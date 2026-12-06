@@ -6,14 +6,25 @@ import {
   jobLabel,
   MAX_JOB_OUTPUT,
   nextSignal,
+  noticeAbout,
   parseJobOutput,
   parseJobs,
   plainText,
   textLines,
+  writtenLines,
+  writtenText,
 } from './jobs';
 import { DEFAULT_BG, DEFAULT_FG } from './blockView/snapshot';
 
 const dev = { command: 'pnpm dev &', blockId: 4, cwd: '/src' };
+
+/** A background block of the block view, by its key, with lines of plain text. */
+const block = (key: number, ...lines: string[]) => ({
+  key,
+  lines: lines.map((text) => ({ runs: [{ text, style: {} }] })),
+  text: lines.join('\n'),
+});
+const keysOf = (j: { blocks: readonly { key: number }[] }) => j.blocks.map((b) => b.key);
 
 describe('jobs', () => {
   it('reads the ids of a report', () => {
@@ -37,15 +48,108 @@ describe('jobs', () => {
 
   it('gives a background block to the job started last, once', () => {
     const t = createJobTracker();
-    expect(t.attach(1)).toBeNull();
+    expect(t.attach(block(1, 'x'), 100)).toBeNull();
     t.report(['4242'], dev);
     t.report(['4242', '4250'], { command: 'tail -f log &', blockId: 6, cwd: null });
-    expect(t.attach(2)?.id).toBe('4250');
-    // The same block, grown: still that job's.
+    expect(t.attach(block(2, 'a'), 100)).toMatchObject({ job: { id: '4250' }, ended: false });
+    // The same block, grown: still that job's, in place of what it was.
     t.report(['4242', '4250', '4300'], null);
-    expect(t.attach(2)?.id).toBe('4250');
-    expect(t.running().map((j) => j.cards)).toEqual([[], [2], []]);
-    expect(t.attach(3)?.id).toBe('4300');
+    const grown = t.attach(block(2, 'a', 'b'), 100);
+    expect(grown).toMatchObject({ job: { id: '4250' }, ended: false });
+    expect(t.running().map(keysOf)).toEqual([[], [2], []]);
+    expect(t.running()[1]?.blocks[0]?.text).toBe('a\nb');
+    expect(t.attach(block(3, 'c'), 100)?.job.id).toBe('4300');
+  });
+
+  it('keeps the blocks of a job that ended, also one that grew after its end', () => {
+    const t = createJobTracker();
+    t.report(['4242'], dev);
+    t.attach(block(1, '> turbo dev'), 100);
+    const [ended] = t.report([], null).ended;
+    expect(ended && keysOf(ended)).toEqual([1]);
+    // zsh's notice of its end, in the same block, after it reported the job gone.
+    const grown = t.attach(block(1, '> turbo dev', '[1]  + exit 1     pnpm dev'), 100);
+    expect(grown).toMatchObject({ job: { id: '4242', command: 'pnpm dev &' }, ended: true });
+    expect(grown && writtenLines(grown.job).length).toBe(2);
+    // A new block while no job runs is no job's.
+    expect(t.attach(block(2, 'x'), 100)).toBeNull();
+    // Jobs that ended with the session keep theirs too.
+    t.report(['4300'], dev);
+    t.attach(block(3, 'y'), 100);
+    t.endAll();
+    expect(t.attach(block(3, 'y', 'z'), 100)).toMatchObject({ job: { id: '4300' }, ended: true });
+  });
+
+  it("tells the shells' notices that a job ended, by its command", () => {
+    const cmd = `sh -c 'sleep 1; echo JO""B1; sleep 1' &`;
+    // As bash 5, zsh 5.9 and fish 3.7 print them.
+    expect(
+      noticeAbout(`[1]+  Done                    sh -c 'sleep 1; echo JO""B1; sleep 1'`, cmd),
+    ).toBe(true);
+    expect(
+      noticeAbout(`[2]-  Exit 1                  sh -c 'sleep 1; echo JO""B1; sleep 1'`, cmd),
+    ).toBe(true);
+    expect(noticeAbout(`[1]  + done       sh -c 'sleep 1; echo JO""B1; sleep 1'`, cmd)).toBe(true);
+    expect(noticeAbout(`[1]  + exit 1     pnpm dev`, 'pnpm dev &')).toBe(true);
+    expect(noticeAbout(`fish: Job 1, 'sh -c 'sleep 1; echo JO""B1; …' has ended`, cmd)).toBe(true);
+    expect(noticeAbout(`fish: Job 1, 'pnpm dev &' has ended`, 'pnpm dev &')).toBe(true);
+    expect(
+      noticeAbout(
+        `fish: Job 2, 'pnpm dev' terminated by signal SIGTERM (Polite quit request)`,
+        'pnpm dev &',
+      ),
+    ).toBe(true);
+    // bash prints a subshell in its own way.
+    expect(
+      noticeAbout('[1]+  Done                    ( sleep 1; echo hi )', '(sleep 1; echo hi) &'),
+    ).toBe(true);
+    // Not the job's, or not a notice.
+    expect(noticeAbout('[1]+  Done                    make', 'pnpm dev &')).toBe(false);
+    expect(noticeAbout(`fish: Job 1, 'make …' has ended`, 'pnpm dev &')).toBe(false);
+    expect(noticeAbout('[1] 4242', 'pnpm dev &')).toBe(false);
+    expect(noticeAbout('pnpm dev', 'pnpm dev &')).toBe(false);
+    expect(noticeAbout('[1]+  Done   x', '')).toBe(false);
+  });
+
+  it('gives a notice that a job ended to that job, also after it ended', () => {
+    const t = createJobTracker();
+    t.report(['4242'], dev);
+    t.report(['4242', '4250'], { command: 'tail -f log &', blockId: 6, cwd: null });
+    t.attach(block(1, 'ready'), 100);
+    // bash: the job reported gone, then its notice at the next prompt, a block of its own.
+    t.report(['4250'], null);
+    const done = t.attach(block(2, '', '[1]+  Done                    pnpm dev'), 100);
+    expect(done).toMatchObject({ job: { id: '4242' }, ended: true });
+    // While it still runs (zsh, before its report): that job's, not the one started last.
+    t.report(['4250', '4300'], dev);
+    const running = t.attach(block(3, '[3]  + exit 1     pnpm dev'), 100);
+    expect(running).toMatchObject({ job: { id: '4300' }, ended: false });
+    const other = t.attach(block(4, '[2]  + done       tail -f log'), 100);
+    expect(other).toMatchObject({ job: { id: '4250' }, ended: false });
+  });
+
+  it('forgets the blocks of jobs that ended long ago', () => {
+    const t = createJobTracker();
+    for (let n = 1; n <= 9; n++) {
+      t.report([String(n)], dev);
+      t.attach(block(n, 'x'), 100);
+      t.report([], null);
+    }
+    expect(t.attach(block(1, 'x', 'y'), 100)).toBeNull();
+    expect(t.attach(block(2, 'x', 'y'), 100)?.ended).toBe(true);
+  });
+
+  it('keeps as many lines of what a job wrote as asked, the newest block whole', () => {
+    const t = createJobTracker();
+    t.report(['4242'], dev);
+    t.attach(block(1, 'a', 'b'), 4);
+    t.attach(block(2, 'c', 'd'), 4);
+    t.attach(block(3, 'e'), 4);
+    const [job] = t.running();
+    expect(job && keysOf(job)).toEqual([2, 3]);
+    expect(job && writtenText(job)).toBe('c\nd\ne');
+    t.attach(block(4, '1', '2', '3', '4', '5'), 4);
+    expect(t.running().map(keysOf)).toEqual([[4]]);
   });
 
   it('interrupts first, then kills', () => {

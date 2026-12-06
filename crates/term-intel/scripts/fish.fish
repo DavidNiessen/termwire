@@ -171,11 +171,12 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         end
     end
     # Once for each prompt (fish_prompt runs again each time the prompt is drawn): where it
-    # starts (fish 4 marks it itself), the keys, and the jobs.
+    # starts (fish 4 marks it itself), the keys, and the jobs (with each drawing instead where
+    # fish_prompt reports them, below).
     function __sshc_prompt_start --on-event fish_prompt
         set -q __sshc_f3; and printf '\e]133;A\a'
         printf '\e]633;P;Keys=%s;%s\a' $__sshc_n $__sshc_keys
-        __sshc_jobs
+        set -q __sshc_drawn_jobs; or __sshc_jobs
     end
     for m in default insert
         # To stop a background job: the key, then its data keys.
@@ -199,11 +200,15 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             test "$TERMWIRE_PROMPT" = 1; and return
             functions -q __sshc_orig_right_prompt; and __sshc_orig_right_prompt
         end
+        # A job that ends while the prompt waits: fish says so and draws the prompt again, but
+        # fires no fish_prompt event. Reported with each drawing, it is noticed at once.
+        set -g __sshc_drawn_jobs 1
         function fish_prompt
             set -l ec $status
             __sshc_osc7
             __sshc_list
             __sshc_ctx
+            __sshc_jobs
             # Alt+Enter (the app's Shift+Enter) adds a line.
             printf '\e]633;P;Newline=alt\a'
             # Termwire edits the line (with the session's nonce, and fish 4's keys): each drawing

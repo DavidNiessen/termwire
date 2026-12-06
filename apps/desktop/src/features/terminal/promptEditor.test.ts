@@ -279,6 +279,115 @@ describe('attachPromptEditor', () => {
     expect(screen()).toEqual(['hi', '', '[1]  + done       ( sleep 1; echo hi; )', 'me$ git st']);
   });
 
+  it('runs a command after the output that came before Enter, under the job report', async () => {
+    const { editor, sent, screen, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo hi');
+    await settle();
+    // The report comes, and Enter before the app is through with it (on a busy machine).
+    editor.write(`\x1b[K\r\r\n[1]  + done       sleep 1\r\n${ZSH_REDRAW}`);
+    editor.input('\r');
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo hi\x1b[201~${ACCEPT_KEY}`]);
+    // The report is background output, above the prompt the command was run at.
+    expect(moves[moves.length - 1]).toEqual({ line: 2, input: 2, background: true });
+    expect(screen()).toEqual(['', '[1]  + done       sleep 1', 'me$ echo hi']);
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('edits the line at once while output is handled, and sends keys after Enter after the command', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.write(`\r\r\n[1]  + done       sleep 1\r\n${ZSH_REDRAW}`);
+    // What the line is reads at once (↑ at an empty prompt opens the history).
+    expect(editor.input('ls')).toBe(true);
+    expect(editor.line()).toEqual({ text: 'ls', cursor: 2 });
+    expect(editor.input('\r')).toBe(true);
+    // Typed after Enter, while the command waits: after it.
+    expect(editor.input('x')).toBe(true);
+    expect(sent).toEqual([]);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`, 'x']);
+    expect(editor.state()).toBe('submitted');
+  });
+
+  it('puts a command in after the output that came before it', async () => {
+    const { editor, sent, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.write(`\r\r\n[1]  + done       sleep 1\r\n${ZSH_REDRAW}`);
+    expect(editor.put('ls -l', true)).toBe(true);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls -l\x1b[201~${ACCEPT_KEY}`]);
+    expect(moves[moves.length - 1]).toEqual({ line: 2, input: 2, background: true });
+  });
+
+  it('takes what the shell wrote after Enter as background output when it draws its prompt again', async () => {
+    const { editor, sent, screen, grid, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo hi\r');
+    await settle();
+    // The job's report came before the shell read the command: it draws its prompt again.
+    editor.write(`\x1b[K\r\r\n[1]  + done       sleep 1\r\n${ZSH_REDRAW}`);
+    await settle();
+    expect(moves[moves.length - 1]).toEqual({ line: 2, input: 2, background: true });
+    // The command waits under it, where the shell will show it.
+    expect(screen()).toEqual(['', '[1]  + done       sleep 1', 'me$ echo hi']);
+    editor.write(`\x1b[K\x1b[7mecho hi\x1b[27m\r\r\n${C}hi\r\n`);
+    await settle();
+    expect(grid()).toEqual(['', '[1]  + done       sleep 1', 'me$ echo hi', 'hi']);
+    expect(editor.state()).toBe('idle');
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo hi\x1b[201~${ACCEPT_KEY}`]);
+  });
+
+  it('keeps the echo of keys typed ahead after Enter out of the background', async () => {
+    const { editor, sent, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo 1\r');
+    // Typed while the command waits for the shell: for it, or the next prompt.
+    expect(editor.input('ls')).toBe(false);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo 1\x1b[201~${ACCEPT_KEY}`]);
+    // The shell shows them in its line and draws its prompt again: not output of a process.
+    editor.write(`ls\r\x1b[K${ZSH_REDRAW}`);
+    await settle();
+    expect(moves).toEqual([]);
+  });
+
+  it('keeps the echo of lines typed ahead after one run from the shell’s line out of the background', async () => {
+    const { editor, moves } = setup();
+    editor.write(A);
+    // Typed while a command ran: two lines, the shell's.
+    expect(editor.input('ls\rpwd\r')).toBe(false);
+    editor.write(ZSH_PROMPT.slice(A.length));
+    await settle();
+    expect(editor.state()).toBe('taking');
+    editor.write(OSC(`633;P;Line=${NONCE};ls;run`));
+    await settle();
+    expect(editor.state()).toBe('submitted');
+    // The shell reads the next line typed ahead before `ls`: it shows it, reports it, and
+    // draws its prompt again.
+    editor.write(`${ZSH_REDRAW}pwd\r\x1b[K\r${OSC(`633;P;Line=${NONCE};pwd;run`)}${ZSH_REDRAW}`);
+    await settle();
+    expect(moves.filter((m) => m.background)).toEqual([]);
+  });
+
+  it('keeps what the shell wrote after Enter with the command when it ran it', async () => {
+    const { editor, grid, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo hi\r');
+    await settle();
+    editor.write(`echo hi\r\r\n${C}hi\r\n`);
+    await settle();
+    expect(grid()).toEqual(['me$ echo hi', 'hi']);
+    expect(moves).toEqual([]);
+  });
+
   it('takes what was typed ahead into the shell’s line', async () => {
     const { editor, sent, screen } = setup();
     // Typed while a command ran.
@@ -374,6 +483,25 @@ describe('attachPromptEditor', () => {
     // Typed ahead again, in order, for the prompt after `ls`.
     expect(sent[sent.length - 1]).toBe('pwd\rx');
     expect(editor.input('y')).toBe(false);
+  });
+
+  it('runs what was typed ahead with Enter after what was typed before the prompt started', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('sh ');
+    await settle();
+    // The shell starts another prompt before that line ran (another shell started in it).
+    editor.write(A);
+    await settle();
+    expect(editor.input('-c x\r')).toBe(false);
+    editor.write(ZSH_PROMPT.slice(A.length));
+    await settle();
+    expect(editor.state()).toBe('taking');
+    editor.write(OSC(`633;P;Line=${NONCE};-c x;run`));
+    await settle();
+    // In the order typed: what the app had first, then what the shell had.
+    expect(sent).toEqual([TAKE_KEY, `${CLEAR_KEY}\x1b[200~sh -c x\x1b[201~${ACCEPT_KEY}`]);
   });
 
   it('runs a line Enter was pressed on in the shell where the app does not edit', async () => {

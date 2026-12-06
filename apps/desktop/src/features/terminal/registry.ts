@@ -23,6 +23,8 @@ export interface TerminalHandle {
    * rows), or `null` when it shows nothing.
    */
   inputBox?: () => { cells: BoxCell[]; caret: { row: number; col: number } | null } | null;
+  /** Resolves once the output written so far is handled (see `PromptEditor.handled`). */
+  handled?: () => Promise<void>;
 }
 
 /** Row `y` of the buffer as it shows, with the input box's cells over it. */
@@ -142,5 +144,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_MOCK_IPC === '1') {
     __terminalText: terminalText,
     __terminalGrid: (tabId?: string) => terminalText(tabId, true),
     __terminalScreen: terminalScreen,
+    __terminalHandled: (tabId?: string) =>
+      (tabId ? terminalRegistry.get(tabId) : [...terminalRegistry.values()][0])?.handled?.() ??
+      Promise.resolve(),
   });
 }

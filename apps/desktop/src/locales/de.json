@@ -846,8 +846,8 @@
     "blockRenderingHint": "Fertige Befehle wandern aus dem Terminal in Blöcke über dem Prompt, jeder mit seinem Prompt als Kopfzeile, die beim Scrollen oben bleibt, zum Einklappen und mit einem Menü. Vollbildprogramme bekommen weiterhin das ganze Terminal. Braucht die Shell-Integration; in cmd aus.",
     "blockStatus": "Exit-Status und Dauer an Blöcken",
     "blockStatusHint": "Zeigt rechts am Block, wie ein Befehl endete und wie lange er lief. Fehlgeschlagene Befehle sind so oder so rot hinterlegt.",
-    "endedJobOutput": "Ausgabe beendeter PowerShell-Jobs",
-    "endedJobOutputHint": "Wenn ein Hintergrundjob in PowerShell endet, wird seine Ausgabe als Block über dem Prompt angezeigt. Solange er läuft, siehst du sie, wenn du seine angeheftete Zeile öffnest.",
+    "endedJobOutput": "Ausgabe beendeter Hintergrundjobs",
+    "endedJobOutputHint": "Wenn ein Hintergrundjob endet, wird seine Ausgabe als Block über dem Prompt angezeigt. Solange er läuft, siehst du sie, wenn du seine angeheftete Zeile öffnest.",
     "inputPosition": "Eingabeposition",
     "inputPositionHint": "Wo der Prompt in der Blockdarstellung steht. Unten fixiert: am unteren Rand, die Blöcke darüber. Oben fixiert: am oberen Rand, der neueste Block direkt darunter. Klassisch: beginnt oben und wandert mit der Ausgabe nach unten, wie in einem normalen Terminal. Vollbildprogramme bekommen immer den ganzen Bereich.",
     "inputPositionBottom": "Unten fixiert",
@@ -2792,9 +2792,9 @@
       "lead": "Setze `&` ans Ende eines Befehls, und er läuft im Hintergrund weiter, während du andere Befehle ausführst.",
       "points": [
         "Zum Beispiel `./backup.sh &` oder `npm run build &`.",
-        "Laufende Jobs werden oben rechts im Terminal angeheftet, mit ihrer bisherigen Laufzeit. Klicke einen an, um zu sehen, was er ausgibt.",
+        "Laufende Jobs werden oben rechts im Terminal angeheftet, mit ihrer bisherigen Laufzeit. Klicke einen an, um zu sehen, was er ausgibt: Seine Ausgabe bleibt dort, so gerät nichts zwischen deine Befehle oder in das, was du gerade tippst.",
         "Die Stopp-Schaltfläche beendet einen Job. Hält er nicht an, wird daraus **Beenden erzwingen**.",
-        "Ist ein Job fertig, wird seine Ausgabe zu einem Block zwischen deinen anderen Befehlen. So gerät nichts in das, was du gerade tippst."
+        "Um die Ausgabe eines Jobs zu behalten, wenn er fertig ist, schalte in den Einstellungen **Ausgabe beendeter Hintergrundjobs** ein: Sie wird dann zu einem Block zwischen deinen anderen Befehlen."
       ]
     },
     "blocks": {

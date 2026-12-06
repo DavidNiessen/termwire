@@ -12,16 +12,14 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/cn';
 
 import { Elapsed, JobOutput, type BlockFont } from './blockView/BlockList';
-import type { Card } from './blockView/controller';
-import type { ColourScheme, StyledLine } from './blockView/snapshot';
-import { jobLabel, nextSignal, textLines, type Job } from './jobs';
+import type { ColourScheme } from './blockView/snapshot';
+import { jobLabel, nextSignal, textLines, writtenLines, type Job } from './jobs';
 
 /** How often what a PowerShell job wrote is asked for again, while its row is open. */
 const FETCH_MS = 2000;
 
 function JobRow({
   job,
-  cards,
   font,
   scheme,
   canStop,
@@ -30,7 +28,6 @@ function JobRow({
   onLinkClick,
 }: {
   job: Job;
-  cards: readonly Card[];
   font: BlockFont;
   scheme: ColourScheme;
   canStop: boolean;
@@ -57,13 +54,8 @@ function JobRow({
   const output = useMemo(() => {
     if (!open) return [];
     if (job.text !== undefined) return textLines(job.text);
-    const lines: StyledLine[] = [];
-    for (const key of job.cards) {
-      const card = cards.find((c) => c.key === key);
-      if (card) lines.push(...card.output);
-    }
-    return lines;
-  }, [open, job.text, job.cards, cards]);
+    return writtenLines(job);
+  }, [open, job]);
   useLayoutEffect(() => {
     const el = outputRef.current?.firstElementChild;
     if (el && followRef.current) el.scrollTop = el.scrollHeight;
@@ -148,7 +140,6 @@ function JobRow({
 
 export function JobsBar({
   jobs,
-  cards,
   font,
   scheme,
   canStop,
@@ -158,8 +149,6 @@ export function JobsBar({
   offset,
 }: {
   jobs: readonly Job[];
-  /** The cards of the terminal: a job's output is its background blocks among them. */
-  cards: readonly Card[];
   font: BlockFont;
   scheme: ColourScheme;
   /** The shell waits at its prompt (the key that stops a job would go to a command else). */
@@ -185,7 +174,6 @@ export function JobsBar({
         <JobRow
           key={j.key}
           job={j}
-          cards={cards}
           font={font}
           scheme={scheme}
           canStop={canStop}
