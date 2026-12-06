@@ -1147,12 +1147,14 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   /**
    * The shell did not acknowledge a part of the command: what came of it is dropped (the line
-   * emptied), and the command is edited again; nothing runs.
+   * emptied), and the command is edited again; nothing runs. Handled in turn with the output: an
+   * acknowledgement that came in time but was not handled yet (the app busy) goes first, and
+   * then this timer is no longer the part's (nor is it once the command went, for the next).
    */
-  const partTimer = () =>
-    setTimeout(() => {
+  const partTimer = () => {
+    const timer = setTimeout(() => {
       enqueue(async () => {
-        if (!sending) return;
+        if (sending?.timer !== timer) return;
         const { text } = sending;
         // Nothing runs after a command that did not.
         nextCommands = [];
@@ -1161,6 +1163,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         await reopen(text);
       });
     }, PART_MS);
+    return timer;
+  };
 
   /** The shell acknowledged `count` data keys of the command: the next part goes. */
   const gotPart = (count: number) => {

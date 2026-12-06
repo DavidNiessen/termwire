@@ -960,6 +960,36 @@ describe('attachPromptEditor', () => {
     }
   });
 
+  it('takes a part PowerShell said came in time as come, though handled after its time was up', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { editor, sent } = setup();
+      editor.write(PS_PROMPT);
+      await settle();
+      const long = `echo ${'x'.repeat(195)}`;
+      editor.input(`${long}\r`);
+      await settle();
+      expect(sent).toHaveLength(1);
+      // It came in time, but the app gets to it only after the time is up (busy meanwhile).
+      editor.write(OSC(`633;P;Got=${NONCE};128`));
+      vi.advanceTimersByTime(6000);
+      await settle();
+      // The next part goes; the line is not emptied, nor the command given back.
+      expect(sent).toHaveLength(2);
+      expect(sent).not.toContain(F10);
+      expect(editor.state()).toBe('submitted');
+      for (const count of [256, 384]) {
+        editor.write(OSC(`633;P;Got=${NONCE};${String(count)}`));
+        await settle();
+      }
+      expect(sent).toHaveLength(4);
+      expect(putText(sent.join(''))).toBe(long);
+      expect(editor.state()).toBe('submitted');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('runs the next line typed into PowerShell’s line before it gave a command back with it', async () => {
     const { editor, sent } = setup();
     editor.write(PS_PROMPT);
