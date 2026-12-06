@@ -60,9 +60,11 @@ async function realShell(
   dir: string,
   log: ShellLog,
   settings?: Record<string, unknown>,
+  /** `windows`: a local terminal there, whose screen ConPTY paints (the mock's). */
+  platform: 'linux' | 'windows' = 'linux',
 ) {
   const start = Date.now();
-  await page.goto('/?platform=linux&prompt=termwire');
+  await page.goto(`/?platform=${platform}&prompt=termwire`);
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
@@ -272,4 +274,61 @@ for (const shell of ['bash', 'zsh', 'fish']) {
       }
     });
   }
+}
+
+/** The key the scripts of bash, zsh and fish 3 bind to draw the prompt again. */
+const REDRAW_KEY = '\x1b[2431~';
+
+for (const shell of ['bash', 'zsh', 'fish']) {
+  test(`${shell} through ConPTY: a job's output goes above the prompt, not into the line`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'needs a hardware keyboard');
+    test.skip(!installed(shell), `${shell} is not installed`);
+    const log: ShellLog = [];
+    shellLog = log;
+    const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
+    let child: ChildProcessWithoutNullStreams | null = null;
+    try {
+      child = await realShell(page, shell, dir, log, undefined, 'windows');
+      const cards = page.getByTestId('block-card');
+      const kinds = () =>
+        cards.evaluateAll((els) =>
+          els.map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
+        );
+      const surface = page.getByTestId('prompt-surface');
+      await expect(surface.getByTestId('prompt-chips')).toBeVisible({ timeout: 10_000 });
+      await page.keyboard.type(JOB);
+      await page.keyboard.press('Enter');
+      await expect(cards.filter({ hasText: 'echo JO""B1' })).toHaveCount(1);
+      const job = page.getByTestId('job');
+      await expect(job).toHaveCount(1);
+      await job.getByTestId('job-toggle').click();
+      await page.locator('.xterm-helper-textarea').first().focus();
+      // Typed while the job writes: the line stays, drawn by Termwire over the terminal.
+      await page.keyboard.type('echo hi');
+      await expect(job.getByTestId('job-output')).toContainText('JOB2', { timeout: 5000 });
+      // The shell drew its prompt again under it, asked to (ConPTY paints the screen: Termwire
+      // cannot move the prompt itself).
+      await expect
+        .poll(() => log.filter((e) => e.to && e.data.includes(REDRAW_KEY)).length)
+        .toBeGreaterThan(0);
+      await expect(surface).toContainText('echo hi');
+      await expect(page.locator('.terminal-host.vp-under-surface')).toHaveCount(1);
+      await page.screenshot({ path: `test-results/real-${shell}-conpty-job.png` });
+      // Nothing of it between the blocks while it runs: it is the job's.
+      expect((await kinds()).filter((k) => k.includes('JOB1'))).toEqual([]);
+      await page.keyboard.press('Enter');
+      await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
+      await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('JOB');
+      // Its output under it, the job's lines in neither.
+      await expect(cards.filter({ hasText: 'echo hi' })).toContainText(/echo hi.*hi/);
+      expect((await kinds()).filter((k) => k.includes('JOB'))).toEqual([]);
+    } finally {
+      writeFileSync(join(dir, 'end'), '');
+      if (child) await stop(child);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 }
