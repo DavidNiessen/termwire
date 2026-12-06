@@ -9,7 +9,8 @@
 //! key, the prompt is on the screen under them, and they are still there: with the user's prompt
 //! and with Termwire's (rows over the line typed on), and where the job's last line has no line
 //! break yet (but in bash, which clears the row the cursor is on first: Termwire keeps what it
-//! showed of it).
+//! showed of it). A bash before 4.4 (macOS's 3.2) leaves the line to bash: the integration does
+//! not report the editor there.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::Read as _;
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use term_intel::scripts::{EDITOR_VAR, PROMPT_VAR, Shell, local_launch};
 
 const COLS: u16 = 80;
@@ -115,12 +116,36 @@ struct Variant {
     open_line: bool,
 }
 
+/// Each `program` on `PATH`, in its order.
+fn all_on_path(program: &str) -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(program))
+        .filter(|p| p.is_file() || p.with_extension("exe").is_file())
+        .collect()
+}
+
 fn on_path(program: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).find_map(|dir| {
-        let p = dir.join(program);
-        (p.is_file() || p.with_extension("exe").is_file()).then_some(p)
-    })
+    all_on_path(program).into_iter().next()
+}
+
+/// The major and minor version of `bash`.
+fn bash_version(bash: &Path) -> Option<(u32, u32)> {
+    let out = std::process::Command::new(bash)
+        .args(["-c", r#"echo "${BASH_VERSINFO[0]} ${BASH_VERSINFO[1]}""#])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut parts = text.split_whitespace().map(str::parse::<u32>);
+    Some((parts.next()?.ok()?, parts.next()?.ok()?))
+}
+
+/// The first bash on `PATH` that Termwire edits the line of (4.4 and later), or not.
+fn bash(editing: bool) -> Option<PathBuf> {
+    all_on_path("bash")
+        .into_iter()
+        .find(|b| bash_version(b).is_some_and(|v| (v >= (4, 4)) == editing))
 }
 
 fn cases() -> Vec<Case> {
@@ -141,7 +166,7 @@ fn cases() -> Vec<Case> {
         add("pwsh", Shell::PowerShell, on_path("pwsh"));
         add("powershell", Shell::PowerShell, on_path("powershell"));
     } else {
-        add("bash", Shell::Bash, on_path("bash"));
+        add("bash", Shell::Bash, bash(true));
         add("zsh", Shell::Zsh, on_path("zsh"));
         add("fish", Shell::Fish, on_path("fish"));
     }
@@ -192,6 +217,18 @@ struct Term {
     out: Arc<Mutex<Vec<u8>>>,
     writer: Box<dyn std::io::Write + Send>,
     answered: usize,
+    child: Box<dyn Child + Send + Sync>,
+    /// Kept: the pseudo-terminal closes with it.
+    _master: Box<dyn MasterPty + Send>,
+    /// The shell's home and startup files.
+    tmp: PathBuf,
+}
+
+impl Drop for Term {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = std::fs::remove_dir_all(&self.tmp);
+    }
 }
 
 impl Term {
@@ -280,14 +317,42 @@ fn the_prompt_is_drawn_again_under_output_of_the_background() {
     }
 }
 
-fn check(case: &Case, v: Variant) {
-    let nonce = "redrawTestNonce0123456789";
+/// macOS's bash 3.2 cannot run commands bound to keys of a keymap: the line stays bash's.
+#[test]
+fn bash_before_4_4_edits_its_line_itself() {
+    let Some(program) = bash(false) else { return };
+    let case = Case {
+        name: "old bash",
+        shell: Shell::Bash,
+        program,
+    };
+    let nonce = nonce();
+    let mut t = start(&case, false, &nonce, "old");
+    t.wait("prompt", 0, has_input_mark);
+    t.quiet();
+    assert!(
+        !t.text().contains("633;P;Editor="),
+        "the editor was reported: {:?}",
+        t.text()
+    );
+}
+
+/// The session's secret, as Termwire makes one for each session.
+fn nonce() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("redraw{}x{nanos}", std::process::id())
+}
+
+/// Starts `case`'s shell with its integration (Termwire edits the line), with Termwire's prompt
+/// or the user's, in a pseudo-terminal.
+fn start(case: &Case, termwire_prompt: bool, nonce: &str, tag: &str) -> Term {
     let tmp = std::env::temp_dir().join(format!(
-        "termwire-redraw-{}-{}-{}{}",
+        "termwire-redraw-{}-{}-{tag}",
         std::process::id(),
         case.name.replace(' ', "-"),
-        u8::from(v.termwire_prompt),
-        u8::from(v.open_line),
     ));
     let (home, dir) = (tmp.join("home"), tmp.join("launch"));
     std::fs::create_dir_all(&home).unwrap();
@@ -303,7 +368,7 @@ fn check(case: &Case, v: Variant) {
         cmd.env(k, v);
     }
     cmd.env(EDITOR_VAR, "1");
-    if v.termwire_prompt {
+    if termwire_prompt {
         cmd.env(PROMPT_VAR, "1");
     }
     cmd.env("TERM", "xterm-256color");
@@ -319,7 +384,7 @@ fn check(case: &Case, v: Variant) {
             pixel_height: 0,
         })
         .unwrap();
-    let mut child = pair.slave.spawn_command(cmd).unwrap();
+    let child = pair.slave.spawn_command(cmd).unwrap();
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().unwrap();
     let out = Arc::new(Mutex::new(Vec::new()));
@@ -333,11 +398,20 @@ fn check(case: &Case, v: Variant) {
             sink.lock().unwrap().extend_from_slice(&buf[..n]);
         }
     });
-    let mut t = Term {
+    Term {
         out,
         writer: pair.master.take_writer().unwrap(),
         answered: 0,
-    };
+        child,
+        _master: pair.master,
+        tmp,
+    }
+}
+
+fn check(case: &Case, v: Variant) {
+    let nonce = nonce();
+    let tag = format!("{}{}", u8::from(v.termwire_prompt), u8::from(v.open_line));
+    let mut t = start(case, v.termwire_prompt, &nonce, &tag);
 
     // The prompt, with the editor reported (and the key that draws it again).
     let editor = format!("633;P;Editor={nonce}");
@@ -382,15 +456,16 @@ fn check(case: &Case, v: Variant) {
     });
     t.quiet();
     let after = screen(&t.text());
-    let _ = child.kill();
-    let _ = std::fs::remove_dir_all(&tmp);
+    drop(t);
 
-    // The first one after the prompt it came at.
-    let row = |s: &str| after.rows.iter().rposition(|r| r.ends_with(s));
-    let (Some(job1), Some(job2)) = (row("JOB1"), row("JOB2")) else {
+    // The lines (the first one after the prompt it came at), the last ones of them.
+    let lines = after.lines();
+    let line = |s: &str| lines.iter().rposition(|l| l.text.ends_with(s));
+    let (Some(job1), Some(job2)) = (line("JOB1"), line("JOB2")) else {
         panic!("{what}: the job's lines are gone: {after:?}");
     };
     assert_eq!(job1 + 1, job2, "{what}: {after:?}");
+    let job2 = lines[job2].last;
     // Under them: the prompt's rows (Termwire's has two empty ones over the line typed on), and
     // nothing else.
     let rows = if v.termwire_prompt { 3 } else { 1 };
@@ -419,13 +494,39 @@ fn has_input_mark(t: &str) -> bool {
 #[derive(Debug)]
 struct Screen {
     rows: Vec<String>,
+    /// Rows the terminal wrapped the one before onto.
+    continued: Vec<bool>,
     /// The cursor's row.
     y: usize,
+}
+
+/// A line on the screen, over the rows the terminal wrapped it onto.
+struct Line {
+    text: String,
+    last: usize,
 }
 
 impl Screen {
     fn cursor_row(&self) -> &str {
         &self.rows[self.y]
+    }
+
+    fn lines(&self) -> Vec<Line> {
+        let mut out: Vec<Line> = Vec::new();
+        for (y, row) in self.rows.iter().enumerate() {
+            match out.last_mut() {
+                Some(line) if self.continued[y] => {
+                    // The row before was full: its blank cells at the end were not trimmed off.
+                    line.text = format!("{:<w$}{row}", line.text, w = usize::from(COLS));
+                    line.last = y;
+                }
+                _ => out.push(Line {
+                    text: row.clone(),
+                    last: y,
+                }),
+            }
+        }
+        out
     }
 }
 
@@ -458,6 +559,7 @@ fn screen(data: &str) -> Screen {
             .into_iter()
             .map(|r| r.into_iter().collect::<String>().trim_end().to_owned())
             .collect(),
+        continued: vt.continued,
         y: vt.row,
     }
 }
@@ -465,6 +567,8 @@ fn screen(data: &str) -> Screen {
 /// A terminal as far as the shells use it to draw the prompt and the line.
 struct Vt {
     grid: Vec<Vec<char>>,
+    /// Rows the terminal wrapped the one before onto.
+    continued: Vec<bool>,
     width: usize,
     col: usize,
     row: usize,
@@ -477,6 +581,7 @@ impl Vt {
     fn new(width: usize, height: usize) -> Self {
         Self {
             grid: vec![vec![' '; width]; height],
+            continued: vec![false; height],
             width,
             col: 0,
             row: 0,
@@ -492,6 +597,8 @@ impl Vt {
     fn scroll(&mut self) {
         self.grid.remove(0);
         self.grid.push(vec![' '; self.width]);
+        self.continued.remove(0);
+        self.continued.push(false);
     }
 
     fn line_feed(&mut self) {
@@ -506,6 +613,7 @@ impl Vt {
         if self.wrap {
             self.col = 0;
             self.line_feed();
+            self.continued[self.row] = true;
             self.wrap = false;
         }
         self.grid[self.row][self.col] = c;
