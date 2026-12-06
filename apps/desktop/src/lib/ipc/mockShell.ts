@@ -133,6 +133,18 @@ function framed(s: FakeSession, f: () => void) {
 
 function send(s: FakeSession, text: string) {
   s.channel.onmessage({ type: 'output', data: b64(text) });
+  outputHook?.(text);
+}
+
+/** Called as each piece of output reaches the app (see `mockOnOutput`). */
+let outputHook: ((text: string) => void) | null = null;
+
+/**
+ * Calls `f` with each piece of output a session sends, right after the app got it (before the
+ * terminal parsed it): `window.__mockOnOutput(f)` in tests, to act at that moment. `null` stops.
+ */
+export function mockOnOutput(f: ((text: string) => void) | null): void {
+  outputHook = f;
 }
 
 /** Shell integration marks, as Termwire's bash/zsh scripts emit them. */

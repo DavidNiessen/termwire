@@ -12,6 +12,7 @@ import {
   indexAtCell,
   isMacSelectAll,
   layOut,
+  isShiftEnter,
   newlineKey,
   nextWordStart,
   offsetAt,
@@ -208,21 +209,25 @@ describe('selections in the command line', () => {
 describe('Shift+Enter', () => {
   const at = { fullScreen: false, atPrompt: true };
   it('sends what each shell takes to add a line to the command', () => {
-    const shiftEnter = key('Enter', { shift: true });
     // bash and zsh: the key their integration binds; fish and PowerShell: Alt+Enter.
-    expect(newlineKey(shiftEnter, { ...at, newline: 'key' })).toBe('\x1b[2426~');
-    expect(newlineKey(shiftEnter, { ...at, newline: 'alt' })).toBe('\x1b\r');
+    expect(newlineKey({ ...at, newline: 'key' })).toBe('\x1b[2426~');
+    expect(newlineKey({ ...at, newline: 'alt' })).toBe('\x1b\r');
     // cmd, or a shell without integration (reports none): Enter as before.
-    expect(newlineKey(shiftEnter, { ...at, newline: null })).toBeNull();
+    expect(newlineKey({ ...at, newline: null })).toBeNull();
   });
 
-  it('stays Enter in full-screen programs, while a command runs and with other keys', () => {
-    const shiftEnter = key('Enter', { shift: true });
-    expect(newlineKey(shiftEnter, { ...at, fullScreen: true, newline: 'key' })).toBeNull();
-    expect(newlineKey(shiftEnter, { ...at, atPrompt: false, newline: 'key' })).toBeNull();
-    expect(newlineKey(key('Enter'), { ...at, newline: 'key' })).toBeNull();
-    const ctrl = key('Enter', { shift: true, ctrl: true });
-    expect(newlineKey(ctrl, { ...at, newline: 'key' })).toBeNull();
+  it('stays Enter in full-screen programs and while a command runs', () => {
+    expect(newlineKey({ ...at, fullScreen: true, newline: 'key' })).toBeNull();
+    expect(newlineKey({ ...at, atPrompt: false, newline: 'key' })).toBeNull();
+  });
+
+  it('is Shift+Enter alone, without other modifiers', () => {
+    expect(isShiftEnter(key('Enter', { shift: true }))).toBe(true);
+    expect(isShiftEnter(key('Enter'))).toBe(false);
+    expect(isShiftEnter(key('Enter', { shift: true, ctrl: true }))).toBe(false);
+    expect(isShiftEnter(key('Enter', { shift: true, alt: true }))).toBe(false);
+    expect(isShiftEnter(key('Enter', { shift: true, meta: true }))).toBe(false);
+    expect(isShiftEnter({ ...key('Enter', { shift: true }), type: 'keyup' })).toBe(false);
   });
 });
 

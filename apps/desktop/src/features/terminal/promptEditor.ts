@@ -1437,9 +1437,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           await handle(pieces);
         } finally {
           outputPending--;
+          // Once the terminal parsed it, without holding up the output after it (also when
+          // handling it failed: what waits for it still goes).
+          if (done) void settled().then(done);
         }
-        // Once the terminal parsed it, without holding up the output after it.
-        if (done) void settled().then(done);
       });
     },
     input: (data) => {

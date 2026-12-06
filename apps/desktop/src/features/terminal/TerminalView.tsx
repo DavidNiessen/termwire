@@ -164,6 +164,7 @@ import { CopyModeOverlay } from './CopyModeOverlay';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { commandShapes } from './commandShapes';
+import { KeyOrder } from './keyOrder';
 import { attachInputBox, boxLastRow, boxedSelection, type InputBox } from './inputBox';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
@@ -188,6 +189,7 @@ import {
   editorKey,
   historyOnArrowUp,
   isMacSelectAll,
+  isShiftEnter,
   layOut,
   macEditingKeys,
   newlineKey,
@@ -687,6 +689,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const lastTypedRef = useRef(0);
   /** The command at a bash or zsh prompt, edited in the app (see `promptEditor.ts`). */
   const promptEditorRef = useRef<PromptEditor | null>(null);
+  /** Keys read against the output that came before them (see `keyOrder.ts`). */
+  const keyOrderRef = useRef<KeyOrder | null>(null);
   /** The terminal's selected text, with the input box over it (see `inputBox.ts`). */
   const selectionTextRef = useRef<() => string>(() => '');
   const lastOutputRef = useRef(0);
@@ -945,8 +949,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const typeKeys = (data: string) => {
       if (!promptEditorRef.current?.input(data)) sendRaw(data);
     };
+    /**
+     * Keys typed wait behind a key that waits for the output before it (Shift+Enter, see
+     * `keyOrder.ts`), so they reach the shell in the order they were typed.
+     */
+    const keyOrder = new KeyOrder();
+    keyOrderRef.current = keyOrder;
     // Sends input to the session, or to every terminal of the split when broadcasting.
-    const send = (data: string) => {
+    const send = (data: string) => keyOrder.inOrder(() => sendNow(data));
+    const sendNow = (data: string) => {
       const panes = broadcastPanes();
       if (panes) {
         for (const pane of panes) {
@@ -1755,6 +1766,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         selectedCardRef.current = null;
         setSelectedCard(null);
       }
+      // After a key that waits for the output before it (see `keyOrder.ts`).
+      keyOrder.inOrder(() => typed(data));
+    });
+    /** Keys typed (or pasted), in the order they were typed. */
+    const typed = (data: string) => {
       // Integration is being loaded: keys wait until its prompt shows.
       if (bootRef.current) {
         bootRef.current.queue.push(data);
@@ -1772,8 +1788,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Enter: the line as coloured now is the command that runs.
       if (data === '\r') highlighter.freeze();
       else highlighter.noteTyping();
-      send(data);
-    });
+      sendNow(data);
+    };
     term.onBinary((data) => {
       const id = sessionRef.current;
       if (id) void commands.sessionWrite(id, data).catch(() => undefined);
@@ -1968,6 +1984,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
      * Settings → Terminal → Text-editor shortcuts.
      */
     const editing = () => useKeymap.getState().apple || settingsRef.current.editorShortcuts;
+    /**
+     * Shift+Enter at a prompt: a new line into the command, if the shell's integration reported
+     * how it takes one. `false` where it is Enter.
+     */
+    const shiftEnter = (): boolean => {
+      const nl = newlineKey({
+        fullScreen: term.buffer.active.type === 'alternate',
+        atPrompt: ac.phase() === 'input',
+        newline: ac.newline(),
+      });
+      if (!nl) return false;
+      // Over a selected part of the command, the new line replaces it.
+      const p = promptLine();
+      const sel = p ? selectionInLine(p) : null;
+      if (p && sel) deleteSelection(p, sel);
+      term.input(nl);
+      return true;
+    };
     /** Deletes the selected part of the command (as Backspace presses). */
     const deleteSelection = (p: PromptLine, sel: LineSelection) => {
       // The command edited in the app deletes its own selection with Backspace.
@@ -2092,19 +2126,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
       // Shift+Enter at a prompt puts a new line into the command, as in a text editor (only
       // where the shell's integration reported how it takes one).
-      if (editing()) {
-        const nl = newlineKey(e, {
-          fullScreen: term.buffer.active.type === 'alternate',
-          atPrompt: ac.phase() === 'input',
-          newline: ac.newline(),
-        });
-        if (nl) {
+      if (editing() && isShiftEnter(e)) {
+        // Output came that the terminal has not parsed yet (the prompt it draws, its marks):
+        // whether the shell is at a prompt then is known only once it has. Keys typed
+        // meanwhile wait for it (see `keyOrder.ts`).
+        if (keyOrder.behind() || keyOrder.waiting()) {
           e.preventDefault();
-          // Over a selected part of the command, the new line replaces it.
-          const p = promptLine();
-          const sel = p ? selectionInLine(p) : null;
-          if (p && sel) deleteSelection(p, sel);
-          term.input(nl);
+          keyOrder.afterOutput(() => {
+            if (!shiftEnter()) term.input('\r');
+          });
+          return false;
+        }
+        if (shiftEnter()) {
+          e.preventDefault();
           return false;
         }
       }
@@ -2407,6 +2441,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       highlighter.dispose();
       promptEditor.dispose();
       promptEditorRef.current = null;
+      // The terminal goes: keys still waiting go (nowhere, as the session goes with it).
+      keyOrder.release();
+      keyOrderRef.current = null;
       showCaret();
       blockView.dispose();
       blockViewRef.current = null;
@@ -3632,9 +3669,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // buffer, so it waits until xterm has parsed the write (which it does in a later task),
       // and runs at most once a frame however much output arrives.
       const highlighted = settingsRef.current.highlightKeywords ? highlightSoon : undefined;
+      // Keys that depend on what this draws (Shift+Enter at a prompt) wait until it is parsed.
+      const parsed = keyOrderRef.current?.output();
+      const done = () => {
+        parsed?.();
+        highlighted?.();
+      };
       const editor = promptEditorRef.current;
-      if (editor) editor.write(decoder.decode(bytes, { stream: true }), highlighted);
-      else term.write(bytes, highlighted);
+      if (editor) editor.write(decoder.decode(bytes, { stream: true }), done);
+      else term.write(bytes, done);
     };
     /** Loading integration is over: what the user typed meanwhile goes to the shell. */
     const endBoot = () => {

@@ -288,23 +288,29 @@ export function deleteSelectionKeys(
 /** The key Termwire's bash and zsh integration bind to putting a new line into the command. */
 export const NEWLINE_KEY = '\x1b[2426~';
 
-/**
- * Shift+Enter at a prompt with shell integration puts a new line into the command instead of
- * running it, with what the shell reported it takes (`OSC 633;P;Newline=…`): the key its
- * integration binds (bash, zsh) or Alt+Enter (fish, PowerShell's AddLine). Elsewhere (a
- * full-screen program, a command running, cmd or a shell without integration) it stays Enter.
- */
-export function newlineKey(
+/** Shift+Enter pressed, with no other modifier (what `newlineKey` decides for). */
+export function isShiftEnter(
   e: Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
-  ctx: {
-    fullScreen: boolean;
-    /** The shell waits at a prompt it marked (OSC 133;B). */
-    atPrompt: boolean;
-    newline: 'key' | 'alt' | null;
-  },
-): string | null {
-  if (e.type !== 'keydown' || e.key !== 'Enter' || !e.shiftKey) return null;
-  if (e.ctrlKey || e.metaKey || e.altKey || ctx.fullScreen || !ctx.atPrompt) return null;
+): boolean {
+  return (
+    e.type === 'keydown' && e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
+  );
+}
+
+/**
+ * What Shift+Enter sends now (see `isShiftEnter`). At a prompt with shell integration it puts a
+ * new line into the command instead of running it, with what the shell reported it takes
+ * (`OSC 633;P;Newline=…`): the key its integration binds (bash, zsh) or Alt+Enter (fish,
+ * PowerShell's AddLine). Elsewhere (a full-screen program, a command running, cmd or a shell
+ * without integration) it stays Enter: `null`.
+ */
+export function newlineKey(ctx: {
+  fullScreen: boolean;
+  /** The shell waits at a prompt it marked (OSC 133;B). */
+  atPrompt: boolean;
+  newline: 'key' | 'alt' | null;
+}): string | null {
+  if (ctx.fullScreen || !ctx.atPrompt) return null;
   switch (ctx.newline) {
     case 'key':
       return NEWLINE_KEY;
