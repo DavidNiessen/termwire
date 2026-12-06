@@ -12,6 +12,8 @@ import {
   indexAtCell,
   isMacSelectAll,
   layOut,
+  decidedOnKeydown,
+  isShiftEnter,
   newlineKey,
   nextWordStart,
   offsetAt,
@@ -208,21 +210,63 @@ describe('selections in the command line', () => {
 describe('Shift+Enter', () => {
   const at = { fullScreen: false, atPrompt: true };
   it('sends what each shell takes to add a line to the command', () => {
-    const shiftEnter = key('Enter', { shift: true });
     // bash and zsh: the key their integration binds; fish and PowerShell: Alt+Enter.
-    expect(newlineKey(shiftEnter, { ...at, newline: 'key' })).toBe('\x1b[2426~');
-    expect(newlineKey(shiftEnter, { ...at, newline: 'alt' })).toBe('\x1b\r');
+    expect(newlineKey({ ...at, newline: 'key' })).toBe('\x1b[2426~');
+    expect(newlineKey({ ...at, newline: 'alt' })).toBe('\x1b\r');
     // cmd, or a shell without integration (reports none): Enter as before.
-    expect(newlineKey(shiftEnter, { ...at, newline: null })).toBeNull();
+    expect(newlineKey({ ...at, newline: null })).toBeNull();
   });
 
-  it('stays Enter in full-screen programs, while a command runs and with other keys', () => {
-    const shiftEnter = key('Enter', { shift: true });
-    expect(newlineKey(shiftEnter, { ...at, fullScreen: true, newline: 'key' })).toBeNull();
-    expect(newlineKey(shiftEnter, { ...at, atPrompt: false, newline: 'key' })).toBeNull();
-    expect(newlineKey(key('Enter'), { ...at, newline: 'key' })).toBeNull();
-    const ctrl = key('Enter', { shift: true, ctrl: true });
-    expect(newlineKey(ctrl, { ...at, newline: 'key' })).toBeNull();
+  it('stays Enter in full-screen programs and while a command runs', () => {
+    expect(newlineKey({ ...at, fullScreen: true, newline: 'key' })).toBeNull();
+    expect(newlineKey({ ...at, atPrompt: false, newline: 'key' })).toBeNull();
+  });
+
+  it('is Shift+Enter alone, without other modifiers', () => {
+    expect(isShiftEnter(key('Enter', { shift: true }))).toBe(true);
+    expect(isShiftEnter(key('Enter'))).toBe(false);
+    expect(isShiftEnter(key('Enter', { shift: true, ctrl: true }))).toBe(false);
+    expect(isShiftEnter(key('Enter', { shift: true, alt: true }))).toBe(false);
+    expect(isShiftEnter(key('Enter', { shift: true, meta: true }))).toBe(false);
+    expect(isShiftEnter({ ...key('Enter', { shift: true }), type: 'keyup' })).toBe(false);
+  });
+});
+
+describe('keys the terminal decides on their keydown', () => {
+  const linux = { mac: false, windows: false, optionIsMeta: false };
+  const typed = (k: ReturnType<typeof key>, ctx = linux) =>
+    decidedOnKeydown({ ...k, isComposing: false }, ctx);
+
+  it('are keys that send or do something of their own', () => {
+    expect(typed(key('r', { ctrl: true }))).toBe(true);
+    expect(typed(key('Enter'))).toBe(true);
+    expect(typed(key('Enter', { shift: true }))).toBe(true);
+    expect(typed(key('ArrowUp'))).toBe(true);
+    expect(typed(key('Tab'))).toBe(true);
+    expect(typed(key('Escape'))).toBe(true);
+    expect(typed(key('F5'))).toBe(true);
+    // Alt+letter: Escape and the letter (Linux, Windows; Option as Meta on a Mac).
+    expect(typed(key('b', { alt: true }))).toBe(true);
+    expect(typed(key('b', { alt: true }), { ...linux, mac: true, optionIsMeta: true })).toBe(true);
+  });
+
+  it('are not text typed, which comes as input after the keydown', () => {
+    expect(typed(key('a'))).toBe(false);
+    expect(typed(key('A', { shift: true }))).toBe(false);
+    expect(typed(key(' '))).toBe(false);
+    expect(typed(key('é'))).toBe(false);
+    // Option on a Mac, AltGr on Windows: a character of the keyboard's third level.
+    expect(typed(key('ƒ', { alt: true }), { ...linux, mac: true })).toBe(false);
+    expect(typed(key('@', { ctrl: true, alt: true }), { ...linux, windows: true })).toBe(false);
+    expect(typed(key('Dead'))).toBe(false);
+    expect(typed(key('Process'))).toBe(false);
+    expect(decidedOnKeydown({ ...key('Enter'), isComposing: true }, linux)).toBe(false);
+  });
+
+  it('are not modifiers alone, nor a key let go', () => {
+    expect(typed(key('Shift', { shift: true }))).toBe(false);
+    expect(typed(key('Control', { ctrl: true }))).toBe(false);
+    expect(typed({ ...key('Enter'), type: 'keyup' })).toBe(false);
   });
 });
 

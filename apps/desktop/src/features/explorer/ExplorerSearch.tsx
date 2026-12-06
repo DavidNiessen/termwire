@@ -159,8 +159,8 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
       });
       if (!ok) return;
     }
-    await replaceInFiles(root, paths, query, replacement, opts, near);
-    content.drop(paths);
+    // Files it could not change keep their matches shown.
+    content.drop(await replaceInFiles(root, paths, query, replacement, opts, near));
   };
 
   const onFieldKey = (e: KeyboardEvent<HTMLInputElement>) => {

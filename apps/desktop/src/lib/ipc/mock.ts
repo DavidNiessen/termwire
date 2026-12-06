@@ -44,6 +44,7 @@ import {
   MOCK_COMMAND_NAMES,
   MOCK_HISTORY,
   mockConptyPaints,
+  mockOnOutput,
   mockScriptedShell,
   mockSessionClose,
   mockSessionOpen,
@@ -1503,6 +1504,7 @@ export function installMockIpc(): void {
   (window as unknown as { __mockLaunch: typeof mockLaunch }).__mockLaunch = mockLaunch;
   (window as unknown as { __mockConptyPaints: typeof mockConptyPaints }).__mockConptyPaints =
     mockConptyPaints;
+  (window as unknown as { __mockOnOutput: typeof mockOnOutput }).__mockOnOutput = mockOnOutput;
   (window as unknown as { __mockScriptedShell: typeof mockScriptedShell }).__mockScriptedShell =
     mockScriptedShell;
   mockIPC(

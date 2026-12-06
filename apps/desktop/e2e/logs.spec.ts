@@ -17,7 +17,8 @@ async function unlock(page: Page) {
   await page.goto('/');
   await page.getByLabel('Master password').fill('password');
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Unlock', exact: true })).toHaveCount(0);
+  // The app, not only the lock screen gone (the app may still be loading).
+  await expect(page.getByRole('main')).toBeVisible();
 }
 
 async function openLogs(page: Page) {

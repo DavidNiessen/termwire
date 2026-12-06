@@ -602,6 +602,66 @@ test('offers the saved password at a sudo prompt and types it', async ({ page, i
   await expect.poll(() => text(page)).toContain('Sorry, try again.');
 });
 
+test('the password offer goes with its prompt when the blocks scroll', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const cards = page.getByTestId('block-card');
+  // More lines than the screen has, then a password prompt on the last row.
+  await page.keyboard.type('help\r');
+  await expect(cards.filter({ hasText: 'trap [-lp]' })).toHaveCount(1);
+  await page.keyboard.type('sudo whoami\r');
+  const offer = page.getByTestId('password-offer');
+  await expect(offer).toBeVisible();
+  const scroll = page.getByTestId('terminal-scroll');
+  const live = page.locator('.vp-live');
+  /** Where a box is against the blocks' view: above it, in it or below it. */
+  const where = async (box: { y: number; height: number } | null) => {
+    const view = await scroll.boundingBox();
+    if (!box || !view) return 'none';
+    if (box.y + box.height <= view.y) return 'above';
+    if (box.y >= view.y + view.height) return 'below';
+    return 'in view';
+  };
+
+  // Back up through the blocks, the window made lower meanwhile: the prompt is out of view
+  // below, and the offer with it. The blocks are where they were scrolled to, not moved up to
+  // make room for an offer under a prompt that is not there. (The wheel over the blocks at the
+  // top: over the terminal, it scrolls the terminal.)
+  await scroll.hover({ position: { x: 200, y: 20 } });
+  await page.mouse.wheel(0, -20_000);
+  await expect.poll(async () => where(await live.boundingBox())).toBe('below');
+  const size = page.viewportSize() ?? { width: 1440, height: 900 };
+  await page.setViewportSize({ width: size.width, height: 600 });
+  await expect(offer).toBeHidden();
+  // Scrolled to the top, the first block starts there.
+  await expect
+    .poll(async () => {
+      const [view, first] = await Promise.all([scroll.boundingBox(), cards.first().boundingBox()]);
+      return view && first ? Math.round(first.y - view.y) : null;
+    })
+    .toBe(0);
+
+  // Esc goes back down to the prompt (the offer, not shown, does not take it), and the offer
+  // shows under it again, in view.
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => where(await live.boundingBox())).toBe('in view');
+  await expect(offer).toBeVisible();
+  await expect.poll(async () => where(await offer.boundingBox())).toBe('in view');
+
+  // Down by hand works the same.
+  await page.mouse.wheel(0, -20_000);
+  await expect(offer).toBeHidden();
+  await page.mouse.wheel(0, 20_000);
+  await expect.poll(async () => where(await live.boundingBox())).toBe('in view');
+  await expect(offer).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  await expect(offer).toHaveCount(0);
+  await expect.poll(() => text(page)).toMatch(/password for deploy: ?\n+root\n/);
+});
+
 test('draws tmux -CC windows and panes natively', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await openRouter(page);
@@ -1629,6 +1689,8 @@ async function playZsh(page: Page, settings?: Record<string, unknown>) {
       settings,
     );
   }
+  // The app, not only the lock screen gone (the app may still be loading).
+  await expect(page.getByRole('main')).toBeVisible();
   await page.keyboard.press('Meta+t');
   await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to');
   await page.evaluate(() => {
@@ -2088,7 +2150,14 @@ const promptClear = (page: Page) =>
     const cell = screen.height / scr.rows.length;
     const top = screen.top + scr.cursor * cell;
     const bottom = top + cell;
-    if (top < view.top - 0.5 || bottom > view.bottom + 0.5) return 'the prompt is out of view';
+    if (top < view.top - 0.5 || bottom > view.bottom + 0.5) {
+      // What a failure needs to tell why: where the cursor's row is against the view, and how
+      // the view is scrolled.
+      const el = document.querySelector<HTMLElement>('[data-testid="terminal-scroll"]');
+      const live = document.querySelector('.vp-live');
+      const at = (n: number) => Math.round(n);
+      return `the prompt is out of view: row ${String(scr.cursor)} of ${String(scr.rows.length)} at ${String(at(top))}–${String(at(bottom))}, view ${String(at(view.top))}–${String(at(view.bottom))}, scrolled ${String(el?.scrollTop ?? -1)} of ${String(el?.scrollHeight ?? -1)} (${String(el?.clientHeight ?? -1)} shown), live ${live?.className ?? 'none'}`;
+    }
     // The lines of the cards (not of the prompt drawn on its own).
     const lines = [...document.querySelectorAll('.vp-card-line')]
       .filter((el) => !el.closest('[data-testid="prompt-surface"]'))
@@ -2184,6 +2253,87 @@ test('the prompt never covers the output of the blocks above it', async ({ page,
     await page.setViewportSize({ width, height });
     await expect.poll(() => promptClear(page)).toBe('');
   }
+});
+
+test('a running command resized while scrolled out of view still shows its last rows', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const cards = page.getByTestId('block-card');
+  // More lines than the screen has: from here on, the cursor is on the terminal's last row.
+  await page.keyboard.type('help\r');
+  await expect(cards.filter({ hasText: 'trap [-lp]' })).toHaveCount(1);
+  // A command that runs (quietly), its line right above that last row.
+  await page.keyboard.type('sleep 60\r');
+  /** The cursor's row shows, and the command's line with it (not rows of the scrollback). */
+  const lastRows = () =>
+    page.evaluate(() => {
+      const scr = (
+        window as unknown as { __terminalScreen: () => { rows: string[]; cursor: number } }
+      ).__terminalScreen();
+      return {
+        cursorShown: scr.cursor >= 0 && scr.cursor < scr.rows.length,
+        command: scr.rows.some((r) => r.includes('sleep 60')),
+      };
+    });
+  await expect.poll(lastRows).toEqual({ cursorShown: true, command: true });
+  const scroll = page.getByTestId('terminal-scroll');
+  // The live part: the terminal's rows shown (the terminal itself reaches past it, clipped).
+  const live = page.locator('.vp-live');
+  /** The terminal's rows are on the screen (not scrolled away with the blocks). */
+  const inView = async () => {
+    const [view, term] = await Promise.all([scroll.boundingBox(), live.boundingBox()]);
+    return Boolean(view && term && term.y < view.y + view.height && term.y + term.height > view.y);
+  };
+  // Back up through the blocks: the running command's terminal goes out of view (and the
+  // terminal stops drawing while it is). The wheel over the blocks at the top: over the
+  // terminal, it scrolls the terminal.
+  await scroll.hover({ position: { x: 200, y: 20 } });
+  await page.mouse.wheel(0, -20_000);
+  await expect.poll(inView).toBe(false);
+  // The terminal learns it is out of view in the next frames.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  // Lower meanwhile: the terminal has fewer rows, the rows at the top go into its scrollback.
+  const size = page.viewportSize() ?? { width: 1440, height: 900 };
+  await page.setViewportSize({ width: size.width, height: 600 });
+  // Back down: its last rows show as before (not scrolled back into its scrollback).
+  await scroll.hover();
+  await page.mouse.wheel(0, 20_000);
+  await expect.poll(inView).toBe(true);
+  await expect.poll(lastRows).toEqual({ cursorShown: true, command: true });
+  await page.keyboard.press('Control+c');
+});
+
+test('a wheel scrolls back through the blocks even when its scroll comes late', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a mouse wheel');
+  await openRouter(page);
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('help\r');
+  await expect(cards.filter({ hasText: 'trap [-lp]' })).toHaveCount(1);
+  const scroll = page.getByTestId('terminal-scroll');
+  const fromBottom = () =>
+    scroll.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  await expect.poll(fromBottom).toBeLessThan(2);
+  // A wheel whose scroll the browser draws well after it, as on a busy machine: the wheel
+  // event first (dispatched, it scrolls nothing itself), its scroll most of a second later.
+  await scroll.evaluate(async (el) => {
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 800));
+    el.scrollTop -= 400;
+  });
+  // The user's scroll all the same: the view stays where it went, not back at the prompt.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  await page.waitForTimeout(300);
+  expect(await fromBottom()).toBeGreaterThan(300);
 });
 
 /** Where the live part (the prompt) and the cards are, relative to the scroll area. */
@@ -2709,6 +2859,105 @@ test('Shift+Enter puts a new line into the command; it runs as one block', async
   await expect(card).toHaveCount(1);
   await expect(card.locator('header .vp-card-line')).toHaveText([/echo one$/, 'echo two']);
   await expect(card.locator('.vp-card-body')).toHaveText(/one\s*two/);
+});
+
+interface KeyHook {
+  __mockOnOutput: (f: ((text: string) => void) | null) => void;
+  /** What the test typed so far (see `keyAsPromptComes`). */
+  __typed?: string;
+  /** The key went, and what had been typed by then. */
+  __keyWent?: { typed: string };
+}
+
+/**
+ * Presses key `init` the moment the prompt after the next command reaches the app, before the
+ * terminal parsed it (what the key means there is not known yet). Wait for it with `keyWent`.
+ */
+async function keyAsPromptComes(
+  page: Page,
+  init: { key: string; code: string; shiftKey?: boolean; ctrlKey?: boolean },
+) {
+  await page.evaluate((key) => {
+    const w = window as unknown as KeyHook;
+    w.__typed = '';
+    let ran = false;
+    w.__mockOnOutput((text) => {
+      // The prompt after the command (not one drawn before it started).
+      if (text.includes('\x1b]133;C')) ran = true;
+      if (!ran || !text.includes('\x1b]133;B')) return;
+      w.__mockOnOutput(null);
+      // After the shell's own work (it puts back a line typed ahead), still before xterm parses
+      // the output (a later task).
+      queueMicrotask(() => {
+        document
+          .querySelector('.xterm-helper-textarea')
+          ?.dispatchEvent(
+            new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }),
+          );
+        w.__keyWent = { typed: w.__typed ?? '' };
+      });
+    });
+  }, init);
+}
+
+/** Types `text`, noting it was (see `keyAsPromptComes`). */
+async function typeNoted(page: Page, text: string) {
+  await page.keyboard.type(text);
+  await page.evaluate((t) => {
+    const w = window as unknown as KeyHook;
+    w.__typed = `${w.__typed ?? ''}${t}`;
+  }, text);
+}
+
+/** What had been typed when the key of `keyAsPromptComes` went. */
+async function keyWent(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as KeyHook).__keyWent), {
+      timeout: 10_000,
+    })
+    .toBeTruthy();
+  return page.evaluate(() => (window as unknown as KeyHook).__keyWent?.typed);
+}
+
+test('Shift+Enter pressed as the prompt comes, before the terminal read it, is a new line', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await expect.poll(() => screenRows(page)).toContainEqual(expect.stringMatching(/\$ ?$/));
+  await keyAsPromptComes(page, { key: 'Enter', code: 'Enter', shiftKey: true });
+  await page.keyboard.type('sleep 3\r');
+  // Typed while it runs: the shell reads it at its next prompt.
+  await typeNoted(page, 'echo one');
+  expect(await keyWent(page)).toBe('echo one');
+  await page.keyboard.type('echo two');
+  // Two lines at the prompt, nothing run yet.
+  await expect.poll(() => screenRows(page)).toContainEqual('echo two');
+  expect(await text(page)).not.toContain('\none\n');
+  await page.keyboard.press('Enter');
+  const card = page.getByTestId('block-card').filter({ hasText: 'echo two' });
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('header .vp-card-line')).toHaveText([/echo one$/, 'echo two']);
+  await expect(card.locator('.vp-card-body')).toHaveText(/one\s*two/);
+});
+
+test('Ctrl+R pressed as the prompt comes, before the terminal read it, searches the history', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await expect.poll(() => screenRows(page)).toContainEqual(expect.stringMatching(/\$ ?$/));
+  await keyAsPromptComes(page, { key: 'r', code: 'KeyR', ctrlKey: true });
+  await page.keyboard.type('sleep 1\r');
+  await keyWent(page);
+  // Not taken for a key of the command running then.
+  const search = page.getByTestId('history-popup');
+  await search.getByRole('combobox').fill('nginx');
+  await expect(search.getByRole('option', { name: /systemctl status nginx/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeHidden();
 });
 
 test('a click in the command moves the cursor there; dragging still selects', async ({

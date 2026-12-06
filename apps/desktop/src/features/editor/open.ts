@@ -15,7 +15,7 @@ import { isSameOrInside, parentDir } from '../sftp/paths';
 import { dirOn, openExplorer, useShownDirs } from '../sftp/store';
 import { terminalCwd } from '../terminal/cwdStore';
 import { terminalRegistry } from '../terminal/registry';
-import { editorOfTab, focusPaneElement, splitEditor, terminalOfTab } from '../workspaces/paneFocus';
+import { editorOfTab, focusPaneSoon, splitEditor, terminalOfTab } from '../workspaces/paneFocus';
 import { ensureDoc, newUntitled, revealAt } from './documents';
 import { fileName, type ViewerKind } from './fileTypes';
 import { contextPane, holds, openTarget, type OpenTarget } from './openTarget';
@@ -124,7 +124,7 @@ export function revealPane(id: string): void {
     }
     s.focusPane(ws, id);
   }
-  requestAnimationFrame(() => focusPaneElement(id));
+  focusPaneSoon(id);
 }
 
 /** Where a document for `ref` opens now (see `openTarget`). */

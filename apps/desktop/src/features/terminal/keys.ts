@@ -288,23 +288,63 @@ export function deleteSelectionKeys(
 /** The key Termwire's bash and zsh integration bind to putting a new line into the command. */
 export const NEWLINE_KEY = '\x1b[2426~';
 
+/** Keys that are modifiers alone (they send nothing). */
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'OS', 'Fn']);
+
 /**
- * Shift+Enter at a prompt with shell integration puts a new line into the command instead of
- * running it, with what the shell reported it takes (`OSC 633;P;Newline=…`): the key its
- * integration binds (bash, zsh) or Alt+Enter (fish, PowerShell's AddLine). Elsewhere (a
- * full-screen program, a command running, cmd or a shell without integration) it stays Enter.
+ * Whether key `e` is decided by the terminal on its own (from its keydown), and can wait until
+ * output it may depend on is parsed (see `keyOrder.ts`). Not text typed, which the terminal
+ * takes from the input that follows the keydown (letters, a character with Shift, Option on a
+ * Mac, AltGr, a dead key or an input method composing): that input keeps its order anyway.
  */
-export function newlineKey(
-  e: Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+export function decidedOnKeydown(
+  e: Pick<
+    KeyboardEvent,
+    'type' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'isComposing'
+  > & { getModifierState?: (key: string) => boolean },
   ctx: {
-    fullScreen: boolean;
-    /** The shell waits at a prompt it marked (OSC 133;B). */
-    atPrompt: boolean;
-    newline: 'key' | 'alt' | null;
+    mac: boolean;
+    windows: boolean;
+    /** The terminal reads Option as Meta (Settings → Terminal), not as a third character level. */
+    optionIsMeta: boolean;
   },
-): string | null {
-  if (e.type !== 'keydown' || e.key !== 'Enter' || !e.shiftKey) return null;
-  if (e.ctrlKey || e.metaKey || e.altKey || ctx.fullScreen || !ctx.atPrompt) return null;
+): boolean {
+  if (e.type !== 'keydown' || e.isComposing) return false;
+  if (MODIFIERS.has(e.key) || e.key === 'Dead' || e.key === 'Process' || e.key === 'Unidentified') {
+    return false;
+  }
+  // A third level of the keyboard: what it types comes as input.
+  if (ctx.mac && !ctx.optionIsMeta && e.altKey && !e.ctrlKey && !e.metaKey) return false;
+  if (ctx.windows && e.altKey && e.ctrlKey && !e.metaKey) return false;
+  if (e.getModifierState?.('AltGraph')) return false;
+  // Text: a character without Ctrl, Alt or Meta (Shift only picks the character).
+  if (/^.$/su.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) return false;
+  return true;
+}
+
+/** Shift+Enter pressed, with no other modifier (what `newlineKey` decides for). */
+export function isShiftEnter(
+  e: Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+): boolean {
+  return (
+    e.type === 'keydown' && e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
+  );
+}
+
+/**
+ * What Shift+Enter sends now (see `isShiftEnter`). At a prompt with shell integration it puts a
+ * new line into the command instead of running it, with what the shell reported it takes
+ * (`OSC 633;P;Newline=…`): the key its integration binds (bash, zsh) or Alt+Enter (fish,
+ * PowerShell's AddLine). Elsewhere (a full-screen program, a command running, cmd or a shell
+ * without integration) it stays Enter: `null`.
+ */
+export function newlineKey(ctx: {
+  fullScreen: boolean;
+  /** The shell waits at a prompt it marked (OSC 133;B). */
+  atPrompt: boolean;
+  newline: 'key' | 'alt' | null;
+}): string | null {
+  if (ctx.fullScreen || !ctx.atPrompt) return null;
   switch (ctx.newline) {
     case 'key':
       return NEWLINE_KEY;

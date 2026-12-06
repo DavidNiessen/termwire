@@ -57,6 +57,16 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     READLINE_LINE= READLINE_POINT=0
   }
   __sshc_enter() { __sshc_take ';run'; }
+  # Where another program paints the screen (Windows' console), Termwire cannot move the prompt
+  # under output of a process in the background: a key it sends has bash draw it again there.
+  # bash clears the row the cursor is on and draws the prompt's last line there after a command
+  # bound to a key ran: the command prints the lines before it.
+  __sshc_redraw() {
+    local p=${PS1@P}
+    p=${p//[$'\001\002']/}
+    [[ $p == *$'\n'* ]] && printf '%s\n' "${p%$'\n'*}"
+    return 0
+  }
   # A name escaped for a mark (in REPLY): backslash doubled, `;` as \x3b.
   __sshc_esc() {
     REPLY=${1//\\/\\\\}
@@ -175,7 +185,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     printf '\e]133;A\a'
     # The keys bound below (with the nonce): what the app sends goes with them.
     [[ -n ${__sshc_stops-}${__sshc_editor-} ]] && printf '\e]633;P;Keys=%s;csi\a' "$__sshc_n"
-    [[ -n ${__sshc_editor-} ]] && printf '\e]633;P;Editor=%s\a' "$__sshc_n"
+    [[ -n ${__sshc_editor-} ]] && printf '\e]633;P;Editor=%s;redraw\a' "$__sshc_n"
     [[ -n ${__sshc_stops-} ]] && __sshc_jobs
     [[ -n ${__sshc_nl-} ]] && printf '\e]633;P;Newline=key\a'
     [[ $PS1 == *'\e]133;B'* ]] || PS1+='\[\e]133;B\a\]'
@@ -187,8 +197,8 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   }
   # Keys no keyboard sends, which the app sends: on Shift+Enter to put a line feed into the
   # line (quoted-insert), to stop a background job (with its data keys), and while it edits the
-  # line itself, to take what was typed ahead into the shell's line, to empty the line before a
-  # command is sent and to run it. From bash 5.1, a command bound to a key draws just the line
+  # line itself, to take what was typed ahead into the shell's line, to draw the prompt again
+  # under output of the background, to empty the line before a command is sent and to run it. From bash 5.1, a command bound to a key draws just the line
   # again after it ran (not the prompt on a new line), which stopping a job needs.
   for __sshc_km in emacs vi-insert vi-command; do
     __sshc_i=0
@@ -199,8 +209,11 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
       done
     ((__sshc_i == 16)) && bind -m $__sshc_km -x '"\e[2428~": __sshc_left=9 __sshc_v=0' &&
       __sshc_stops=1
-    [[ ${TERMWIRE_EDITOR-} == 1 ]] &&
+    # Not before bash 4.4 (macOS's 3.2): its commands bound to keys of a keymap fail when the key
+    # comes, and it reports no command line (PS0).
+    [[ ${TERMWIRE_EDITOR-} == 1 ]] && ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404)) &&
       bind -m $__sshc_km -x '"\e[2429~": __sshc_take' &&
+      bind -m $__sshc_km -x '"\e[2431~": __sshc_redraw' &&
       bind -m $__sshc_km -x '"\C-m": __sshc_enter' &&
       bind -m $__sshc_km '"\e[2430~": kill-whole-line' '"\e[2432~": accept-line' \
         '"\C-j": "\C-m"' && __sshc_editor=1
