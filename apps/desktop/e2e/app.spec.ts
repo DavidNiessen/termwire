@@ -149,6 +149,10 @@ test('shows commands as blocks, searches history and suggests inline', async ({
   await fix.getByRole('button', { name: 'Run' }).click();
   await expect(fix).toBeHidden();
   await expect.poll(text).toContain('$ git status');
+  // It ended (while it runs, Ctrl+R is its key).
+  await expect(
+    page.getByTestId('block-card').filter({ hasText: 'git status' }).last(),
+  ).toContainText('git: command not found');
 
   // Ctrl+R searches the command history.
   await page.locator('.xterm-helper-textarea').first().focus();
