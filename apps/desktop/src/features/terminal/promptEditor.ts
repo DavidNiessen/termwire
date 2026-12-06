@@ -487,7 +487,16 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
    * Keys (and commands put in) queued to follow output that came before them (see `afterOutput`).
    */
   let inputPending = 0;
+  /**
+   * Text the shell wrote (no marks), queued as the last job and not handled yet: text that
+   * comes meanwhile joins it, so a shell writing a little at a time (echoing keys typed ahead
+   * one by one) is handled in one go once the app gets to it, not a wait for the terminal per
+   * piece (see `write`).
+   */
+  let batch: { pieces: Piece[]; dones: (() => void)[] } | null = null;
   const enqueue = (job: () => Promise<void> | void) => {
+    // Anything queued after it comes after its text: what comes next is not part of it.
+    batch = null;
     pending++;
     chain = chain
       .then(job)
@@ -1435,17 +1444,36 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         return;
       }
       carry = rest;
+      const plain = pieces.every((p) => 'text' in p);
+      if (plain && batch) {
+        // One text, as if it had come at once.
+        const last = batch.pieces.at(-1);
+        const text = pieces.map((p) => ('text' in p ? p.text : '')).join('');
+        if (last && 'text' in last) last.text += text;
+        else if (text) batch.pieces.push({ text });
+        if (done) batch.dones.push(done);
+        return;
+      }
+      const job = { pieces, dones: done ? [done] : [] };
       outputPending++;
       enqueue(async () => {
+        // Handled from now on: text that comes next is a job of its own.
+        if (batch === job) batch = null;
         try {
-          await handle(pieces);
+          await handle(job.pieces);
         } finally {
           outputPending--;
           // Once the terminal parsed it, without holding up the output after it (also when
           // handling it failed: what waits for it still goes).
-          if (done) void settled().then(done);
+          const { dones } = job;
+          if (dones.length > 0) {
+            void settled().then(() => {
+              for (const d of dones) d();
+            });
+          }
         }
       });
+      if (plain) batch = job;
     },
     input: (data) => {
       // The terminal answering the shell, not keys.

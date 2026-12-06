@@ -198,6 +198,30 @@ describe('attachPromptEditor', () => {
     expect(editor.line()).toEqual({ text: 'ls', cursor: 2 });
   });
 
+  it('handles what a process writes a little at a time in one go once it gets to it', async () => {
+    const { t, editor, screen, cursor } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('ls');
+    await settle();
+    // Each wait for the terminal to parse what was written (an empty write).
+    const write = t.write.bind(t);
+    let waits = 0;
+    vi.spyOn(t, 'write').mockImplementation((data, callback) => {
+      if (data === '') waits++;
+      write(data, callback);
+    });
+    // A character at a time, faster than the editor gets to them; the first is handled
+    // first, the rest together.
+    const text = `${'x'.repeat(29)}\r\n`.repeat(6);
+    for (const ch of text) editor.write(ch);
+    await settle();
+    expect(screen()).toEqual([...Array<string>(6).fill('x'.repeat(29)), 'me$ ls']);
+    expect(cursor()).toEqual({ row: 6, col: 6 });
+    expect(editor.line()).toEqual({ text: 'ls', cursor: 2 });
+    expect(waits).toBeLessThan(20);
+  });
+
   it('takes output that comes before the prompt is drawn as background output', async () => {
     const { editor, moves } = setup();
     editor.write(`${A}${EDITOR}> turbo dev\r\n`);
