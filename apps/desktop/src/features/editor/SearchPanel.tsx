@@ -17,7 +17,7 @@ import { commands, errorMessage, newId, type SearchEvent, type SearchMatch } fro
 import type { FileRef } from '@/stores/app';
 
 import { EntryIcon } from '../files/fileIcons';
-import { ensureDoc, modelOf } from './documents';
+import { ensureDoc, modelOf, whenLoaded } from './documents';
 import { fileName } from './fileTypes';
 import { openInEditor } from './open';
 import { useEditor } from './store';
@@ -198,7 +198,9 @@ export function useContentSearch(
 
 /**
  * Replaces the matches of `query` in the files `paths` under `root` with `replacement`, in
- * their documents (opened in the background beside pane `near`, unsaved for review).
+ * their documents (opened in the background beside pane `near`, unsaved for review). Returns
+ * the files that have no match left: those it replaced in, and those that had none anymore.
+ * Files it could not change (read-only, unreadable) are named in a warning, and not returned.
  */
 export async function replaceInFiles(
   root: FileRef,
@@ -207,22 +209,31 @@ export async function replaceInFiles(
   replacement: string,
   opts: SearchOptions,
   near?: string,
-): Promise<void> {
-  let count = 0;
+): Promise<string[]> {
   let re: RegExp;
   try {
     re = regexFor(query, opts);
   } catch (e) {
     toast.error(errorMessage(e));
-    return;
+    return [];
   }
-  for (const path of paths) {
-    const id = ensureDoc({ source: root.source, path }, 'text');
-    // Wait for the document to load.
-    for (let i = 0; i < 100 && useEditor.getState().docs[id]?.state === 'loading'; i++)
-      await new Promise((r) => setTimeout(r, 50));
+  // Every file's document is read at once; then each is changed (in the order of `paths`).
+  const docs = paths.map((path) => ({
+    path,
+    id: ensureDoc({ source: root.source, path }, 'text'),
+  }));
+  await Promise.all(docs.map(({ id }) => whenLoaded(id)));
+  let count = 0;
+  let files = 0;
+  const done: string[] = [];
+  const failed: string[] = [];
+  for (const { path, id } of docs) {
     const model = modelOf(id);
-    if (!model || useEditor.getState().docs[id]?.readOnly) continue;
+    if (!model || useEditor.getState().docs[id]?.readOnly) {
+      failed.push(path);
+      continue;
+    }
+    done.push(path);
     const found = model.findMatches(re.source, false, true, opts.caseSensitive, null, true);
     if (found.length === 0) continue;
     model.pushEditOperations(
@@ -237,6 +248,7 @@ export async function replaceInFiles(
       () => null,
     );
     count += found.length;
+    files += 1;
     openInEditor({
       source: root.source,
       path,
@@ -245,12 +257,20 @@ export async function replaceInFiles(
       preview: false,
     });
   }
-  toast.success(
-    i18n.t('editor.replaced', {
-      count,
-      files: i18n.t('editor.fileCount', { count: paths.length }),
-    }),
-  );
+  if (count > 0) {
+    toast.success(
+      i18n.t('editor.replaced', { count, files: i18n.t('editor.fileCount', { count: files }) }),
+    );
+  }
+  if (failed.length > 0) {
+    toast.warning(
+      i18n.t('editor.notReplaced', {
+        count: failed.length,
+        names: failed.map((path) => fileName(path)).join(', '),
+      }),
+    );
+  }
+  return done;
 }
 
 /**

@@ -1778,7 +1778,9 @@ test.describe('file explorer beside the terminal', () => {
     await expect(dialog).toContainText('Replace all matches?');
     await expect(dialog).toContainText('“brand”');
     await dialog.getByRole('button', { name: 'Replace all' }).click();
-    await expect(results.getByRole('treeitem')).toHaveCount(0);
+    // The files' documents are read first, and with them the code editor itself (no editor was
+    // open yet), which takes a while on a busy machine.
+    await expect(results.getByRole('treeitem')).toHaveCount(0, { timeout: 20_000 });
     await expect(docTab(page, 'style.css')).toBeVisible();
     expect(await readText(page, `${HOME}/Projects/site/style.css`)).toContain('--accent');
     // Saved, the file on disk has the replacement.

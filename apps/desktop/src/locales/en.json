@@ -1863,6 +1863,8 @@
     "replaceInFile": "Replace in {{name}}",
     "replaced_one": "Replaced {{count}} match in {{files}}. Review and save them.",
     "replaced_other": "Replaced {{count}} matches in {{files}}. Review and save them.",
+    "notReplaced_one": "Could not replace in {{names}} (read-only or unreadable).",
+    "notReplaced_other": "Could not replace in {{count}} files: {{names}} (read-only or unreadable).",
     "include": "Files to include",
     "exclude": "Files to exclude",
     "includePlaceholder": "Files to include (e.g. *.ts, src/)",
