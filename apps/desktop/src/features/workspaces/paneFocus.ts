@@ -39,6 +39,25 @@ export function focusPaneElement(id: string): void {
   pane.querySelector<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true });
 }
 
+/** Whether pane (or tab) `id` is the one the user is in: the active tab, or its focused pane. */
+export function isCurrentPane(id: string): boolean {
+  const { tabs, activeTab } = useApp.getState();
+  return focusedPane(tabs, activeTab)?.id === id;
+}
+
+/**
+ * Gives pane (or tab) `id` the keyboard after `ms` (once a menu that closed has returned focus
+ * to its trigger), or else on the next frame, unless by then the user is in another pane or
+ * tab: a key that moved to another pane meanwhile wins over a focus asked for before it.
+ */
+export function focusPaneSoon(id: string, ms?: number): void {
+  const focus = () => {
+    if (isCurrentPane(id)) focusPaneElement(id);
+  };
+  if (ms === undefined) requestAnimationFrame(focus);
+  else setTimeout(focus, ms);
+}
+
 /** Marks pane `id` as the focused pane of its split (it got the keyboard on its own). */
 export function markPaneFocused(id: string): void {
   const s = useApp.getState();

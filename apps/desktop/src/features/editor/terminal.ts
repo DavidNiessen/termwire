@@ -13,7 +13,7 @@ import { useApp, type EditorTab, type FileRef } from '@/stores/app';
 import { terminalTabAt } from '../files/actions';
 import { terminalRegistry } from '../terminal/registry';
 import { localTerminalTab } from '../terminal/tabActions';
-import { focusPaneElement, splitTerminal } from '../workspaces/paneFocus';
+import { focusPaneElement, isCurrentPane, splitTerminal } from '../workspaces/paneFocus';
 import { MAX_PANES } from '../workspaces/paneTree';
 import { parentPath } from './open';
 import { useEditor } from './store';
@@ -63,13 +63,19 @@ export function editorTerminal(
 }
 
 /** Gives the keyboard to terminal pane `id` (once it has started). */
-export function focusTerminalPane(id: string, tries = 30): void {
+export function focusTerminalPane(id: string): void {
   const s = useApp.getState();
   const tab = s.tabs.find((t) => t.id === id);
   if (tab?.kind !== 'terminal') return;
   if (tab.workspace) s.focusPane(tab.workspace, id);
+  focusWhenStarted(id, 30);
+}
+
+/** Focuses terminal `id` once it has started, unless the user went to another pane meanwhile. */
+function focusWhenStarted(id: string, tries: number): void {
+  if (!isCurrentPane(id)) return;
   if (terminalRegistry.get(id)) focusPaneElement(id);
-  else if (tries > 0) setTimeout(() => focusTerminalPane(id, tries - 1), 100);
+  else if (tries > 0) setTimeout(() => focusWhenStarted(id, tries - 1), 100);
 }
 
 /** Ctrl+` in an editor: to the terminal beside it, opening one if there is none. */
