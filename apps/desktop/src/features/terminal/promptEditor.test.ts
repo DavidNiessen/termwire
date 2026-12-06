@@ -37,13 +37,21 @@ function setup(opts: { repaints?: boolean } = {}) {
   const t = new Terminal({ cols: 40, rows: 10, allowProposedApi: true });
   term = t;
   const sent: string[] = [];
-  const moves: { line: number; input: number; background: boolean }[] = [];
+  const moves: {
+    line: number;
+    input: number;
+    background: boolean;
+    from?: { line: number; col: number };
+  }[] = [];
+  const redraws: { line: number; col: number }[] = [];
   const editor: PromptEditor = attachPromptEditor(t, {
     send: (d) => sent.push(d),
     nonce: () => NONCE,
     allowed: () => true,
     history: () => ['ls -l'],
-    onPromptMoved: (line, input, background) => moves.push({ line, input, background }),
+    onPromptMoved: (line, input, background, from) =>
+      moves.push({ line, input, background, ...(from ? { from } : {}) }),
+    onRedraw: (from) => redraws.push(from),
     repaints: () => opts.repaints ?? false,
   });
   /** The terminal's rows as they are, without the input box. */
@@ -87,8 +95,16 @@ function setup(opts: { repaints?: boolean } = {}) {
     const buf = t.buffer.active;
     return { row: buf.baseY + buf.cursorY, col: buf.cursorX };
   };
-  return { t, editor, sent, moves, screen, grid, cursor };
+  return { t, editor, sent, moves, redraws, screen, grid, cursor };
 }
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How long the prompt counts as being painted (`PAINT_MS`), and a little more. */
+const PAINTED_MS = 300;
+/** bash's prompt (`me$ `) where the script binds the key that draws it again. */
+const REDRAW_PROMPT = `${A}${keysReport('csi')}${OSC(`633;P;Editor=${NONCE};redraw`)}${P}me$ ${B}`;
+/** The shell drawing the prompt again where the cursor is. */
+const REDRAWN = `${P}me$ ${B}`;
 
 describe('splitMarks', () => {
   it('finds the marks, and keeps one cut off for the next write', () => {
@@ -691,6 +707,140 @@ describe('attachPromptEditor', () => {
     await settle();
     expect(editor.view()).toBeNull();
     expect(grid()[0]).toBe('PS C:\\> dir');
+  });
+
+  it('through ConPTY has the shell draw the prompt again under output of the background', async () => {
+    const { editor, sent, moves, redraws, grid } = setup({ repaints: true });
+    editor.write(REDRAW_PROMPT);
+    await settle();
+    await wait(PAINTED_MS);
+    editor.input('ls');
+    await settle();
+    // A job writes where the shell's cursor waits, after the prompt.
+    editor.write('JOB1\r\nJOB2\r\n');
+    await settle();
+    expect(grid()).toEqual(['me$ JOB1', 'JOB2']);
+    // It is not the command's: the command stays where it started.
+    expect(editor.backgroundFrom()).toEqual({ line: 0, col: 4 });
+    expect(editor.view()).toEqual({ text: 'ls', cursor: 2, anchor: { line: 0, col: 4 } });
+    await wait(60);
+    expect(sent).toEqual([KEY_SETS.csi.redraw]);
+    expect(redraws).toEqual([{ line: 0, col: 4 }]);
+    // Asked once, until the shell drew it.
+    editor.write('JOB3\r\n');
+    await settle();
+    await wait(60);
+    expect(sent).toEqual([KEY_SETS.csi.redraw]);
+    editor.write(REDRAWN);
+    await settle();
+    expect(grid()).toEqual(['me$ JOB1', 'JOB2', 'JOB3', 'me$ ']);
+    expect(moves.at(-1)).toEqual({
+      line: 3,
+      input: 3,
+      background: true,
+      from: { line: 0, col: 4 },
+    });
+    expect(editor.backgroundFrom()).toBeNull();
+    expect(editor.inputStart()).toEqual({ line: 3, col: 4 });
+    expect(editor.view()).toEqual({ text: 'ls', cursor: 2, anchor: { line: 3, col: 4 } });
+    // More of it, once this prompt is painted: under it again.
+    await wait(PAINTED_MS);
+    editor.write('JOB4\r\n');
+    await settle();
+    await wait(60);
+    expect(sent).toEqual([KEY_SETS.csi.redraw, KEY_SETS.csi.redraw]);
+    expect(redraws.at(-1)).toEqual({ line: 3, col: 4 });
+    editor.write(REDRAWN);
+    await settle();
+    expect(moves.at(-1)).toEqual({
+      line: 4,
+      input: 4,
+      background: true,
+      from: { line: 3, col: 4 },
+    });
+  });
+
+  it('through ConPTY waits a moment for the last line of background output to end', async () => {
+    const { editor, sent } = setup({ repaints: true });
+    editor.write(REDRAW_PROMPT);
+    await settle();
+    await wait(PAINTED_MS);
+    editor.write('\r\nJOB');
+    await settle();
+    await wait(100);
+    expect(sent).toEqual([]);
+    editor.write('2 done\r\n');
+    await settle();
+    await wait(60);
+    expect(sent).toEqual([KEY_SETS.csi.redraw]);
+  });
+
+  it('through ConPTY takes a prompt the shell drew again on its own as drawn under the output', async () => {
+    const { editor, sent, moves } = setup({ repaints: true });
+    editor.write(REDRAW_PROMPT);
+    await settle();
+    await wait(PAINTED_MS);
+    // zsh's report that a job ended, with its prompt drawn again under it.
+    editor.write(`\r\n[1]  + done       sleep 1\r\n${REDRAWN}`);
+    await settle();
+    expect(moves.at(-1)).toEqual({
+      line: 2,
+      input: 2,
+      background: true,
+      from: { line: 0, col: 4 },
+    });
+    await wait(PAINTED_MS);
+    expect(sent).toEqual([]);
+    expect(editor.backgroundFrom()).toBeNull();
+  });
+
+  it('through ConPTY draws the prompt under output of the background before a command runs', async () => {
+    const { editor, sent, moves } = setup({ repaints: true });
+    editor.write(REDRAW_PROMPT);
+    await settle();
+    await wait(PAINTED_MS);
+    editor.write('JOB1\r\n');
+    await settle();
+    editor.input('ls\r');
+    await settle();
+    // The prompt goes under the output first: the command shows there.
+    expect(sent).toEqual([KEY_SETS.csi.redraw, `${CLEAR_KEY}ls${ACCEPT_KEY}`]);
+    editor.write(`${REDRAWN}ls\r\n${C}`);
+    await settle();
+    expect(moves.at(-1)).toEqual({
+      line: 1,
+      input: 1,
+      background: true,
+      from: { line: 0, col: 4 },
+    });
+  });
+
+  it('through ConPTY leaves a right prompt beside the command alone', async () => {
+    const { editor, sent } = setup({ repaints: true });
+    editor.write(REDRAW_PROMPT);
+    await settle();
+    // Painted with the prompt, at the right of its row.
+    editor.write('\x1b[1;30H12:00\x1b[1;5H');
+    await settle();
+    await wait(PAINTED_MS + 60);
+    expect(sent).toEqual([]);
+    expect(editor.backgroundFrom()).toBeNull();
+    editor.write('JOB1\r\n');
+    await settle();
+    await wait(60);
+    expect(sent).toEqual([KEY_SETS.csi.redraw]);
+  });
+
+  it('through ConPTY leaves output where it shows where the shell binds no key to draw the prompt again', async () => {
+    const { editor, sent } = setup({ repaints: true });
+    editor.write(`${A}${EDITOR}${P}me$ ${B}`);
+    await settle();
+    await wait(PAINTED_MS);
+    editor.write('JOB1\r\n');
+    await settle();
+    await wait(60);
+    expect(sent).toEqual([]);
+    expect(editor.backgroundFrom()).toBeNull();
   });
 
   it('writes nothing of its own where the shell says its console paints the screen', async () => {

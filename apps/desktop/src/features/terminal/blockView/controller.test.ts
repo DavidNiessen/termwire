@@ -519,6 +519,103 @@ describe('background blocks', () => {
   });
 });
 
+describe('background blocks through ConPTY', () => {
+  const EDITOR = `\x1b]633;P;Keys=${NONCE};csi\x07\x1b]633;P;Editor=${NONCE};redraw\x07`;
+  const P = '\x1b]133;P;k=i\x07';
+  const PROMPT = `${A}${EDITOR}${P}me$ ${B}`;
+  /** The shell drawing its prompt again where the cursor is. */
+  const REDRAWN = `${P}me$ ${B}`;
+  /** bash drawing it again: it clears the cursor's row first. */
+  const BASH_REDRAWN = `\r\x1b[K\r${REDRAWN}`;
+  /** How long the prompt counts as being painted, with some slack. */
+  const painted = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+  /**
+   * The block view with the command edited in the app, where ConPTY paints the screen: the shell
+   * draws its prompt again when asked (see `promptEditor.ts`).
+   */
+  function withEditor(rows = 12) {
+    const s = setup(rows, { conpty: true });
+    const sent: string[] = [];
+    const editor = attachPromptEditor(s.t, {
+      send: (d) => sent.push(d),
+      nonce: () => NONCE,
+      allowed: () => true,
+      repaints: () => true,
+      onPromptMoved: (line, input, background, from) => {
+        s.tracker.movePrompt(line, input);
+        if (background) s.view.background(from ? { from, input } : undefined);
+      },
+      onRedraw: (from) => s.view.noteBackground(from),
+    });
+    return { ...s, editor, sent };
+  }
+  const bgText = (cards: Card[]) =>
+    cards.filter((c) => c.kind === 'background').map((c) => c.outputText);
+
+  it('makes a block of only the output, the prompt it came after hidden', async () => {
+    const s = withEditor();
+    s.editor.write(PROMPT);
+    await painted();
+    s.editor.input('git st');
+    s.editor.write('JOB1\r\nJOB2\r\n');
+    await settled();
+    expect(s.sent).toEqual([KEY_SETS.csi.redraw]);
+    s.editor.write(REDRAWN);
+    await settled();
+    expect(bgText(s.cards)).toEqual(['JOB1\nJOB2']);
+    expect(s.shown()).toBe('me$');
+    expect(s.editor.view()?.anchor).toEqual({ line: 2, col: 4 });
+    // More of it: the same block, without the prompt it came after.
+    await painted();
+    s.editor.write('JOB3\r\n');
+    await settled();
+    s.editor.write(REDRAWN);
+    await settled();
+    expect(bgText(s.cards)).toEqual(['JOB1\nJOB2\nJOB3']);
+    expect(s.shown()).toBe('me$');
+    // The command typed meanwhile is a block of its own.
+    s.editor.input('atus\r');
+    s.editor.write(`git status\r\n${E('git status')}${C}fatal\r\n${D(128)}${PROMPT}`);
+    await settled();
+    const cmd = s.cards[s.cards.length - 1];
+    expect(cmd?.command).toBe('git status');
+    expect(text(cmd?.prompt ?? [])).toEqual(['me$ git status']);
+    expect(bgText(s.cards)).toEqual(['JOB1\nJOB2\nJOB3']);
+  });
+
+  it('keeps the last line bash clears before it draws the prompt there', async () => {
+    const s = withEditor();
+    s.editor.write(PROMPT);
+    await painted();
+    s.editor.write('\r\nJOB1\r\n50%');
+    // It is not through: asked for a moment later.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(s.sent).toEqual([KEY_SETS.csi.redraw]);
+    s.editor.write(BASH_REDRAWN);
+    await settled();
+    expect(s.t.buffer.active.getLine(2)?.translateToString(true)).toBe('me$ ');
+    expect(bgText(s.cards)).toEqual(['JOB1\n50%']);
+    expect(s.shown()).toBe('me$');
+  });
+
+  it('keeps a line the terminal wrapped that bash clears the end of', async () => {
+    const s = withEditor();
+    s.editor.write(PROMPT);
+    await painted();
+    const long = 'x'.repeat(50);
+    s.editor.write(`\r\n${long}`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    s.editor.write(BASH_REDRAWN);
+    await settled();
+    expect(bgText(s.cards)).toEqual([long]);
+    // Placed again as the prompt is painted (the same output): not twice.
+    const input = s.t.buffer.active.baseY + s.t.buffer.active.cursorY;
+    s.view.background({ from: { line: 0, col: 4 }, input });
+    expect(bgText(s.cards)).toEqual([long]);
+  });
+});
+
 describe('block view through ConPTY', () => {
   /** Termwire's prompt: a row for its chips, one of space, then the line typed on. */
   const PROMPT = `${A}\r\n\r\n${B}`;

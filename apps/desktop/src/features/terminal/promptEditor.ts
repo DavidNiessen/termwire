@@ -14,7 +14,11 @@
  * and the prompt is drawn again under it, as the shell drew it: rows above the prompt are a
  * background block, by what the shell wrote and not by when it wrote it. Where another program
  * paints the screen between the shell and the app (`repaints`: ConPTY on Windows, Mosh), the
- * app writes nothing of its own into the terminal: output shows where that program put it.
+ * app writes nothing of its own into the terminal: output shows where that program put it. Where
+ * the shell binds the key that draws its prompt again (`Editor=<nonce>;redraw`), output that
+ * shows after the command's start (nothing else can: the shell sees no keys) has the shell draw
+ * the prompt again under it, and the rows from there to the prompt are a background block (see
+ * `lookForBackground`).
  *
  * Each prompt the shell draws after reporting `OSC 633;P;Editor=<nonce>` is edited this way
  * (the scripts do with `TERMWIRE_EDITOR=1`, set when commands show as blocks). The nonce is the
@@ -81,9 +85,15 @@ export interface PromptEditorDeps {
   /**
    * The prompt being typed at was drawn again from absolute row `line`, its input on row
    * `input`; `background`: under output of a process in the background, which is on the rows
-   * above it.
+   * above it. Where another program paints the screen, that output starts at `from` (absolute
+   * row, column): the rows above it, the prompt it came after, are not its.
    */
-  onPromptMoved: (line: number, input: number, background: boolean) => void;
+  onPromptMoved: (
+    line: number,
+    input: number,
+    background: boolean,
+    from?: { line: number; col: number },
+  ) => void;
   /** The shell's integration reported the keys it binds (`OSC 633;P;Keys=`). */
   onKeys?: (keys: IntegrationKeys) => void;
   /**
@@ -91,6 +101,13 @@ export interface PromptEditorDeps {
    * moves under it, then `onPromptMoved` tells).
    */
   onBackground?: () => void;
+  /**
+   * Where another program paints the screen: the shell is asked to draw its prompt again under
+   * output of a process in the background, which shows from `from` (absolute row, column) to the
+   * cursor. bash clears the cursor's row before it draws the prompt there: what is on it is kept
+   * now.
+   */
+  onRedraw?: (from: { line: number; col: number }) => void;
   /** Tab: the shell sees no keys, so completing is the app's. */
   onComplete?: () => void;
   /** A command was sent to the shell. */
@@ -129,6 +146,12 @@ export interface PromptEditor {
    * moved there: output from the background comes after it); elsewhere where it is now.
    */
   inputStart: () => { line: number; col: number } | null;
+  /**
+   * Where output of a process in the background starts (absolute row, column) that shows after
+   * the command's start on a screen another program paints, until the shell drew the prompt
+   * again under it: it is not the command's, nor the prompt's. `null` when there is none.
+   */
+  backgroundFrom: () => { line: number; col: number } | null;
   /** Selects from offset `anchor` to `focus` (a click or a drag); `false` when nothing is edited. */
   selectRange: (anchor: number, focus: number) => boolean;
   /** The selected part of the command edited (made with `selectKey`), as offsets. */
@@ -179,6 +202,21 @@ const ECHO_MS = 1000;
  * painted (see `inputStart`): where the command is placed meanwhile is where it starts.
  */
 const PAINT_MS = 250;
+/**
+ * Where another program paints the screen, the shell is asked to draw its prompt again under
+ * output of a process in the background once none came for this long (several writes at once
+ * go under one prompt)...
+ */
+const BATCH_MS = 30;
+/** ...or for this long while its last line is not through (it would be cut in two)... */
+const LINE_MS = 300;
+/** ...but at the latest this long after it started (a process that keeps writing). */
+const ASK_MAX_MS = 1000;
+/**
+ * How long the shell is given to draw its prompt again: then the output stays where it is, as
+ * where the shell binds no such key.
+ */
+const REDRAW_MS = 3000;
 
 /** A position in the terminal: its row (a marker) and column. */
 interface Spot {
@@ -343,11 +381,45 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let firstPinAt = 0;
   /** The command sent last, until the next prompt (see `surface`). */
   let lastSent: string | null = null;
+  /** Where the command sent last started (see `bgAfterSend`). */
+  let sentFrom: { line: number; col: number } | null = null;
   /** A drawing of the line is queued. */
   let drawQueued = false;
   /** The shell's integration said that its console paints the screen (`;paints`). */
   let painted = false;
   const repaints = () => painted || (deps.repaints?.() ?? false);
+  /** The shell binds the key that draws its prompt again (`;redraw`). */
+  let redraws = false;
+  /**
+   * Where another program paints the screen: output of a process in the background shows after
+   * the command's start (see `lookForBackground`), from `from`, since `at`, the last of it at
+   * `last`; whether the shell was asked to draw the prompt under it (`asked`), and the timer of
+   * that (or of giving up on it).
+   */
+  let bgOut: {
+    from: Spot;
+    at: number;
+    last: number;
+    asked: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
+  /** The shell did not draw its prompt again when asked: not asked again at this prompt. */
+  let redrawFailed = false;
+  /** What shows on the row the command starts on after it, as the prompt was painted. */
+  let besideInput = '';
+  /** Where another program paints the screen: the prompt's first row, as shown. */
+  let shownTop: IMarker | null = null;
+  /**
+   * The shell drew its prompt again under output of a process in the background (from `from`),
+   * `depth` rows over the line typed on: it is placed where it is painted (see `pin`).
+   */
+  let placing: { from: { line: number; col: number }; depth: number; at: number } | null = null;
+  /** A look for output after the command's start once the prompt is painted. */
+  let lookTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Output came before the prompt was drawn, from where its start mark is (see the `P` mark). */
+  let bgBeforeDraw: { line: number; col: number } | null = null;
+  /** After Enter, the shell drew its prompt again under such output (see the `B` mark). */
+  let bgAfterSend: { line: number; col: number } | null = null;
   let carry = '';
   let chain: Promise<void> = Promise.resolve();
   let disposed = false;
@@ -401,6 +473,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     term.onResize(() => {
       drop(firstPin);
       firstPin = null;
+      // The screen is painted again: the block view puts the prompt where it is then.
+      placing = null;
     }),
   );
   disposables.push(term.parser.registerOscHandler(633, onMark));
@@ -432,14 +506,20 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (disposed || programHidesCaret(term)) return;
     const buf = term.buffer.active;
     const line = buf.baseY + buf.cursorY;
+    const beside = () => buf.getLine(line)?.translateToString(true, buf.cursorX).trim() ?? '';
     if (
       anchor &&
       !anchor.row.isDisposed &&
       anchor.row.line === line &&
       anchor.col === buf.cursorX
     ) {
+      // What the prompt paints beside the command (a right prompt), while it is painted.
+      if (!bgOut && firstPin && Date.now() - firstPinAt < PAINT_MS) besideInput = beside();
       return;
     }
+    // Not after output of a process in the background that is still to go above the prompt:
+    // the command starts where it did.
+    if (bgOut) return;
     drop(anchor);
     anchor = spotHere();
     // While the prompt is being painted (ConPTY paints it in a frame after its marks), it
@@ -448,7 +528,140 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (!firstPin || firstPin.row.isDisposed || Date.now() - firstPinAt < PAINT_MS) {
       drop(firstPin);
       firstPin = spotHere();
+      besideInput = beside();
+      place();
     }
+  };
+
+  /** A spot as an absolute row and column (`null` once its row left the scrollback). */
+  const at = (s: Spot | null) => (s && !s.row.isDisposed ? { line: s.row.line, col: s.col } : null);
+  /** A marker for absolute row `line`. */
+  const markerAt = (line: number) => {
+    const buf = term.buffer.active;
+    return term.registerMarker(line - (buf.baseY + buf.cursorY));
+  };
+
+  /**
+   * Where another program paints the screen, the prompt drawn again under output of a process in
+   * the background (see `placing`) is where the command is placed: its rows over the line typed
+   * on are the prompt's, the rows above them from where the output started are a background
+   * block. While the prompt is being painted, each time the command moves with it.
+   */
+  const place = () => {
+    const input = at(firstPin);
+    if (!placing || !input) return;
+    if (Date.now() - placing.at > 2 * PAINT_MS) {
+      placing = null;
+      return;
+    }
+    const top = Math.max(0, input.line - placing.depth);
+    shownTop?.dispose();
+    shownTop = markerAt(top);
+    // Not above the prompt it came after (the screen was cleared meanwhile).
+    const from = placing.from.line <= top ? placing.from : { line: top, col: 0 };
+    deps.onPromptMoved(top, input.line, true, from);
+  };
+
+  /**
+   * Where another program paints the screen and the shell binds the key that draws its prompt
+   * again: is there output after where the command starts? The shell sees no keys, so it is
+   * output of a process in the background (written where the shell's cursor waits), and the
+   * shell is asked to draw the prompt again under it (see `askRedraw`). Not while the prompt is
+   * still being painted (see `PAINT_MS`): once it is.
+   */
+  const lookForBackground = () => {
+    if (!keys || !redraws || redrawFailed || !repaints() || state !== 'editing') return;
+    if (disposed || programHidesCaret(term) || !firstPin || firstPin.row.isDisposed) return;
+    const settle = firstPinAt + PAINT_MS - Date.now();
+    if (settle > 0) {
+      lookTimer ??= setTimeout(() => {
+        lookTimer = null;
+        enqueue(async () => {
+          await settled();
+          lookForBackground();
+          if (!atPrompt()) return;
+          pin();
+          deps.onChange?.();
+        });
+      }, settle);
+      return;
+    }
+    const buf = term.buffer.active;
+    const start = firstPin;
+    const last = Math.max(start.row.line, buf.baseY + buf.cursorY);
+    let found = false;
+    for (let y = start.row.line; y <= last && !found; y++) {
+      const text = buf.getLine(y)?.translateToString(true, y === start.row.line ? start.col : 0);
+      const shown = text?.trim() ?? '';
+      // What the prompt shows to the right of the command (zsh's or fish's right prompt).
+      found = y === start.row.line ? shown !== '' && shown !== besideInput : shown !== '';
+    }
+    const now = Date.now();
+    if (!found) return;
+    if (!bgOut) {
+      placing = null;
+      bgOut = {
+        from: { row: markerAt(start.row.line), col: start.col },
+        at: now,
+        last: now,
+        asked: false,
+        timer: null,
+      };
+    } else bgOut.last = now;
+    if (!bgOut.asked) scheduleAsk();
+  };
+
+  /** When the shell is asked to draw its prompt again (see `BATCH_MS` to `ASK_MAX_MS`). */
+  const askDue = () => {
+    if (!bgOut) return 0;
+    const open = term.buffer.active.cursorX > 0;
+    return Math.min(bgOut.last + (open ? LINE_MS : BATCH_MS), bgOut.at + ASK_MAX_MS);
+  };
+  const scheduleAsk = () => {
+    if (!bgOut || bgOut.asked) return;
+    if (bgOut.timer) clearTimeout(bgOut.timer);
+    bgOut.timer = setTimeout(
+      () => {
+        if (bgOut) bgOut.timer = null;
+        enqueue(askRedraw);
+      },
+      Math.max(0, askDue() - Date.now()),
+    );
+  };
+  /** The key that has the shell draw its prompt again (where its cursor is: under the output). */
+  const sendRedraw = () => {
+    const from = at(bgOut?.from ?? null);
+    if (!bgOut || !keys || !from) return;
+    bgOut.asked = true;
+    deps.onRedraw?.(from);
+    toShell(keys.redraw);
+    if (bgOut.timer) clearTimeout(bgOut.timer);
+    // No answer: the output stays where it is, as where the shell binds no such key.
+    const asked = bgOut;
+    asked.timer = setTimeout(() => {
+      enqueue(() => {
+        if (bgOut !== asked) return;
+        redrawFailed = true;
+        dropBackground();
+        deps.onChange?.();
+      });
+    }, REDRAW_MS);
+  };
+  const askRedraw = async () => {
+    if (!bgOut || bgOut.asked || state !== 'editing') return;
+    await settled();
+    // More came meanwhile, or halfway through a frame being painted: a moment later.
+    if (programHidesCaret(term) || Date.now() < askDue()) {
+      scheduleAsk();
+      return;
+    }
+    sendRedraw();
+  };
+  /** The output after the command's start is through with (see `bgOut`). */
+  const dropBackground = () => {
+    if (bgOut?.timer) clearTimeout(bgOut.timer);
+    bgOut?.from.row.dispose();
+    bgOut = null;
   };
 
   /** The line changed or may show elsewhere: once the terminal parsed what came before. */
@@ -576,6 +789,58 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   const atPrompt = () => state === 'editing' || state === 'taking';
 
+  /**
+   * Where another program paints the screen, the shell drew its prompt (at its marks) under
+   * output of a process in the background that starts at `from`: before it read the command
+   * sent, or before it drew the prompt the first time.
+   */
+  const drawnUnder = (from: { line: number; col: number }) => {
+    const top = at(promptAt);
+    const input = at(inputAt);
+    if (!top || !input) return;
+    deps.onPromptMoved(top.line, input.line, true, from.line <= top.line ? from : top);
+  };
+
+  /**
+   * Where another program paints the screen, the shell drew its prompt again while the command
+   * was edited: when asked to (see `askRedraw`), or on its own (zsh and fish when a job ended,
+   * after their report of it). It is placed where it is painted (see `place`), under what showed
+   * after the command's start.
+   */
+  const redrawn = () => {
+    const input = at(firstPin);
+    const top = shownTop && !shownTop.isDisposed ? shownTop.line : null;
+    const from = at(bgOut?.from ?? null) ?? input;
+    dropBackground();
+    if (!from) return;
+    // As many rows over the line typed on as it had (its marks can come before it is painted).
+    const depth =
+      input && top !== null
+        ? Math.max(0, input.line - top)
+        : promptAt && inputAt && !promptAt.row.isDisposed && !inputAt.row.isDisposed
+          ? Math.max(0, inputAt.row.line - promptAt.row.line)
+          : 0;
+    placing = { from, depth, at: Date.now() };
+    // The command starts where the prompt is painted now (see `pin`).
+    drop(firstPin);
+    firstPin = null;
+    drop(anchor);
+    anchor = null;
+  };
+
+  /** A new prompt, or the session ended: nothing is under way about background output. */
+  const resetBackground = () => {
+    dropBackground();
+    if (lookTimer) clearTimeout(lookTimer);
+    lookTimer = null;
+    redrawFailed = false;
+    placing = null;
+    bgBeforeDraw = null;
+    bgAfterSend = null;
+    shownTop?.dispose();
+    shownTop = null;
+  };
+
   const handle = async (pieces: Piece[]) => {
     // Only marks and reports (nothing that shows or moves the cursor): the line stays.
     const quiet = pieces.every((p) => 'text' in p && !stripOsc(p.text));
@@ -616,6 +881,18 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             await settled();
             deps.onBackground?.();
             bgSinceDraw = true;
+          } else if (
+            !own &&
+            redraws &&
+            state === 'prompt' &&
+            reported &&
+            !typedAhead &&
+            visible(p.text) &&
+            !bgBeforeDraw
+          ) {
+            // Where another program paints the screen, the prompt is drawn under it as well.
+            await settled();
+            bgBeforeDraw = at(promptAt);
           }
           if (state === 'submitted') sinceSend += p.text;
           write(p.text);
@@ -655,6 +932,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           bgEnd = null;
           bgPending = false;
           bgSinceDraw = false;
+          resetBackground();
           write(p.raw);
           break;
         }
@@ -666,6 +944,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             // Also where the app does not edit the line: Enter in it is reported to be run.
             // The console paints the screen where the shell runs (Windows, over SSH too).
             painted = opts.includes('paints');
+            redraws = opts.includes('redraw');
             if (state === 'prompt' && deps.allowed()) reported = true;
           }
           write(p.raw);
@@ -680,6 +959,16 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
               // Unless keys went to the shell: what it wrote may be their echo.
               if (own && sentAlone && !typedAhead && visible(sinceSend)) {
                 await backgroundAfterSend();
+              } else if (
+                !own &&
+                redraws &&
+                sentAlone &&
+                !typedAhead &&
+                (bgOut?.asked || visible(sinceSend))
+              ) {
+                // Where another program paints the screen: under output of a process in the
+                // background (asked for before the command, or a job's report).
+                bgAfterSend = at(bgOut?.from ?? null) ?? sentFrom;
               }
               sinceSend = '';
             }
@@ -702,6 +991,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
               // Under output of a background process: the command shows under it.
               if (bgSinceDraw) {
                 await afterDrawing(null);
+                movedSent();
+              } else if (bgAfterSend) {
+                const from = bgAfterSend;
+                bgAfterSend = null;
+                dropBackground();
+                await settled();
+                drawnUnder(from);
                 movedSent();
               }
               break;
@@ -729,13 +1025,20 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             }
             // Under output that came first: the rows above it are a background block.
             if (bgSinceDraw) await afterDrawing(null);
+            else if (bgBeforeDraw) drawnUnder(bgBeforeDraw);
+            bgBeforeDraw = null;
+            shownTop?.dispose();
+            shownTop = promptAt && !promptAt.row.isDisposed ? markerAt(promptAt.row.line) : null;
             if (typedAhead) beginTake();
             else startEditing();
           } else if (own && atPrompt() && wasDrawing !== null) await afterDrawing(old);
+          else if (atPrompt() && wasDrawing !== null) redrawn();
           break;
         }
         case 'C':
           sinceSend = '';
+          dropBackground();
+          bgAfterSend = null;
           sent?.from?.dispose();
           sent = null;
           state = 'idle';
@@ -799,6 +1102,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     }
     if (atPrompt()) {
       await settled();
+      // Before the command is placed after it.
+      lookForBackground();
       pin();
       deps.onChange?.();
     } else if (echo && state === 'idle') {
@@ -985,6 +1290,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       };
     }
     lastSent = text;
+    sentFrom = at(firstPin);
+    // Output of a process in the background shows after the command's start (see `bgOut`): the
+    // prompt goes under it first, and the command shows there.
+    if (bgOut && !bgOut.asked) sendRedraw();
     sendCommand(text);
     deps.onSubmit?.(text);
     deps.onChange?.();
@@ -1207,6 +1516,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       const at = repaints() ? firstPin : anchor;
       return at && !at.row.isDisposed ? { line: at.row.line, col: at.col } : null;
     },
+    backgroundFrom: () => at(bgOut?.from ?? null),
     selectRange: (a, f) => {
       if (state !== 'editing') return false;
       editor.selectRange(a, f);
@@ -1249,6 +1559,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       anchor = null;
       drop(firstPin);
       firstPin = null;
+      resetBackground();
+      sentFrom = null;
       deps.onChange?.();
     },
     dispose: () => {
@@ -1261,6 +1573,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       drop(bgEnd);
       drop(anchor);
       drop(firstPin);
+      resetBackground();
       if (echo?.timer) clearTimeout(echo.timer);
     },
   };

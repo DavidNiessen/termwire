@@ -1218,10 +1218,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (shown.sent && editor.state() !== 'submitted' && !starting) return null;
       // Text on the terminal's cells from where the command started at this prompt: output
       // that came where it came (a screen another program paints, where the prompt is not
-      // moved), or a line typed ahead into the shell. The terminal shows, as it is.
+      // moved), or a line typed ahead into the shell. The terminal shows, as it is. Not output
+      // of a process in the background the shell is to draw the prompt under: it goes above it.
       const anchor = editor.view()?.anchor ?? null;
       const start = editor.inputStart() ?? anchor;
-      if (!shown.sent && start) {
+      if (!shown.sent && start && !editor.backgroundFrom()) {
         const end = Math.max(start.line, anchor?.line ?? 0, buf.baseY + buf.cursorY);
         for (let y = start.line; y <= end; y++) {
           const text = buf.getLine(y)?.translateToString(true, y === start.line ? start.col : 0);
@@ -1483,13 +1484,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       allowed: () => settingsRef.current.blockRendering && settingsRef.current.shellIntegration,
       // The screen is painted by the PTY (ConPTY) or by Mosh: the app writes nothing into it.
       repaints: () => term.options.windowsPty?.backend === 'conpty' || tab.protocol === 'mosh',
-      onPromptMoved: (line, input, background) => {
+      onPromptMoved: (line, input, background, from) => {
         blocks.movePrompt(line, input);
         const b = blocks.blocks().at(-1);
         if (b && !b.output) moveChips(b, input);
-        if (background) blockView.background();
+        if (background) blockView.background(from ? { from, input } : undefined);
       },
       onBackground: () => blockView.holdForBackground(),
+      onRedraw: (from) => blockView.noteBackground(from),
       onComplete: () => ac.open(),
       onSubmit: () => {
         // An empty line typed ahead is a block of its own as well.
