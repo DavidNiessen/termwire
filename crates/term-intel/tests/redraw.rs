@@ -443,8 +443,12 @@ fn check(case: &Case, v: Variant) {
     let what = format!("{} {v:?}", case.name);
     let user = case.prompt();
     let before = screen(&t.text());
+    let shown = before
+        .lines()
+        .swap_remove(before.cursor_line(&before.lines()))
+        .text;
     assert!(
-        v.termwire_prompt || !before.cursor_row().starts_with(user),
+        v.termwire_prompt || !shown.starts_with(user),
         "{what}: the prompt is under the output already: {before:?}"
     );
 
@@ -465,19 +469,19 @@ fn check(case: &Case, v: Variant) {
         panic!("{what}: the job's lines are gone: {after:?}");
     };
     assert_eq!(job1 + 1, job2, "{what}: {after:?}");
-    let job2 = lines[job2].last;
-    // Under them: the prompt's rows (Termwire's has two empty ones over the line typed on), and
-    // nothing else.
-    let rows = if v.termwire_prompt { 3 } else { 1 };
+    // Under them: the prompt (Termwire's has two empty rows over the line typed on, a long one
+    // wraps), and nothing else.
+    let at = after.cursor_line(&lines);
+    let gap = if v.termwire_prompt { 2 } else { 0 };
     assert!(
-        after.y >= job2 + rows,
+        at > job2 + gap,
         "{what}: the prompt is not under the job's lines: {after:?}"
     );
     assert!(
-        after.rows[job2 + 1..after.y].iter().all(String::is_empty),
+        lines[job2 + 1..at].iter().all(|l| l.text.is_empty()),
         "{what}: {after:?}"
     );
-    let shown = after.cursor_row();
+    let shown = &lines[at].text;
     if v.termwire_prompt {
         assert!(shown.is_empty(), "{what}: {after:?}");
     } else {
@@ -507,8 +511,12 @@ struct Line {
 }
 
 impl Screen {
-    fn cursor_row(&self) -> &str {
-        &self.rows[self.y]
+    /// Which of `lines` the cursor is on.
+    fn cursor_line(&self, lines: &[Line]) -> usize {
+        lines
+            .iter()
+            .position(|l| l.last >= self.y)
+            .unwrap_or(lines.len() - 1)
     }
 
     fn lines(&self) -> Vec<Line> {
