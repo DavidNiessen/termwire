@@ -1137,6 +1137,8 @@ test('draws the terminals shown last with the GPU, however many tabs are open', 
   isMobile,
 }) => {
   test.skip(isMobile, 'phones list tabs instead of a tab bar');
+  // Ten terminals, most of them drawn with WebGL (in software on a machine without a GPU).
+  test.slow();
   // A webview keeps 16 WebGL contexts: a page that creates more loses its oldest. Each terminal
   // drawing with the GPU has one, so no more than 8 draw with it however many are open: two
   // more tabs than that show it (each tab costs a terminal, slow on a busy machine).
