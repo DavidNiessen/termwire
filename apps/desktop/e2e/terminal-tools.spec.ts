@@ -2090,7 +2090,14 @@ const promptClear = (page: Page) =>
     const cell = screen.height / scr.rows.length;
     const top = screen.top + scr.cursor * cell;
     const bottom = top + cell;
-    if (top < view.top - 0.5 || bottom > view.bottom + 0.5) return 'the prompt is out of view';
+    if (top < view.top - 0.5 || bottom > view.bottom + 0.5) {
+      // What a failure needs to tell why: where the cursor's row is against the view, and how
+      // the view is scrolled.
+      const el = document.querySelector<HTMLElement>('[data-testid="terminal-scroll"]');
+      const live = document.querySelector('.vp-live');
+      const at = (n: number) => Math.round(n);
+      return `the prompt is out of view: row ${String(scr.cursor)} of ${String(scr.rows.length)} at ${String(at(top))}–${String(at(bottom))}, view ${String(at(view.top))}–${String(at(view.bottom))}, scrolled ${String(el?.scrollTop ?? -1)} of ${String(el?.scrollHeight ?? -1)} (${String(el?.clientHeight ?? -1)} shown), live ${live?.className ?? 'none'}`;
+    }
     // The lines of the cards (not of the prompt drawn on its own).
     const lines = [...document.querySelectorAll('.vp-card-line')]
       .filter((el) => !el.closest('[data-testid="prompt-surface"]'))
