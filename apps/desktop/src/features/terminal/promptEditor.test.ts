@@ -452,6 +452,25 @@ describe('attachPromptEditor', () => {
     expect(editor.input('y')).toBe(false);
   });
 
+  it('runs what was typed ahead with Enter after what was typed before the prompt started', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('sh ');
+    await settle();
+    // The shell starts another prompt before that line ran (another shell started in it).
+    editor.write(A);
+    await settle();
+    expect(editor.input('-c x\r')).toBe(false);
+    editor.write(ZSH_PROMPT.slice(A.length));
+    await settle();
+    expect(editor.state()).toBe('taking');
+    editor.write(OSC(`633;P;Line=${NONCE};-c x;run`));
+    await settle();
+    // In the order typed: what the app had first, then what the shell had.
+    expect(sent).toEqual([TAKE_KEY, `${CLEAR_KEY}\x1b[200~sh -c x\x1b[201~${ACCEPT_KEY}`]);
+  });
+
   it('runs a line Enter was pressed on in the shell where the app does not edit', async () => {
     const t = new Terminal({ cols: 40, rows: 10, allowProposedApi: true });
     term = t;

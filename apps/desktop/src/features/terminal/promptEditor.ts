@@ -918,8 +918,9 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       // Typed ahead with Enter: it runs now. The rest of the shell's line, and the keys held
       // since, follow once the line is taken (`took`).
       if (state === 'editing') takeLate = false;
-      // After a command given back (see `reopen`): its next lines.
-      const full = state === 'taking' ? `${restore ?? ''}${text}` : text;
+      // After what the app had for this prompt (typed before it started, see `startEditing`),
+      // and after a command given back (see `reopen`): its next lines.
+      const full = state === 'taking' ? `${editor.text}${restore ?? ''}${text}` : text;
       // An empty line too: a block of its own.
       if (state === 'taking') restore = null;
       awaitingTake = state === 'taking' || awaitingTake;
