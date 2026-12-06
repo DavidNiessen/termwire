@@ -288,6 +288,12 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
    * the `P` mark).
    */
   let sinceSend = '';
+  /**
+   * The command sent was edited here, with nothing typed ahead into the shell's line: what the
+   * shell writes until it reads it can be no echo of keys. Not for a line run from the shell's
+   * (typed ahead): more lines typed ahead may follow it there.
+   */
+  let sentAlone = false;
   /** The shell's line was not waited for any longer (see `TAKE_MS`): it may still come. */
   let takeLate = false;
   /** The take key was sent and not answered yet; keys typed meanwhile are held (`queued`). */
@@ -671,7 +677,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             // resize), not the prompt of a command left open (PS2 has no such mark).
             if (state === 'submitted') {
               redrawnAfterSend = true;
-              if (own && visible(sinceSend)) await backgroundAfterSend();
+              // Unless keys went to the shell: what it wrote may be their echo.
+              if (own && sentAlone && !typedAhead && visible(sinceSend)) {
+                await backgroundAfterSend();
+              }
               sinceSend = '';
             }
             write(p.raw);
@@ -927,6 +936,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       if (state === 'taking') restore = null;
       awaitingTake = state === 'taking' || awaitingTake;
       submit(full);
+      sentAlone = false;
     } else if (awaitingTake) {
       // More lines typed ahead: after the one sent, in turn.
       heldRuns += `${text}\r`;
@@ -945,6 +955,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     state = 'submitted';
     redrawnAfterSend = false;
     sinceSend = '';
+    sentAlone = true;
     typedAhead = false;
     editor.reset();
     sent?.from?.dispose();

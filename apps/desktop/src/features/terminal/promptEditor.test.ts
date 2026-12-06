@@ -343,6 +343,39 @@ describe('attachPromptEditor', () => {
     expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo hi\x1b[201~${ACCEPT_KEY}`]);
   });
 
+  it('keeps the echo of keys typed ahead after Enter out of the background', async () => {
+    const { editor, sent, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('echo 1\r');
+    // Typed while the command waits for the shell: for it, or the next prompt.
+    expect(editor.input('ls')).toBe(false);
+    await settle();
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~echo 1\x1b[201~${ACCEPT_KEY}`]);
+    // The shell shows them in its line and draws its prompt again: not output of a process.
+    editor.write(`ls\r\x1b[K${ZSH_REDRAW}`);
+    await settle();
+    expect(moves).toEqual([]);
+  });
+
+  it('keeps the echo of lines typed ahead after one run from the shell’s line out of the background', async () => {
+    const { editor, moves } = setup();
+    editor.write(A);
+    // Typed while a command ran: two lines, the shell's.
+    expect(editor.input('ls\rpwd\r')).toBe(false);
+    editor.write(ZSH_PROMPT.slice(A.length));
+    await settle();
+    expect(editor.state()).toBe('taking');
+    editor.write(OSC(`633;P;Line=${NONCE};ls;run`));
+    await settle();
+    expect(editor.state()).toBe('submitted');
+    // The shell reads the next line typed ahead before `ls`: it shows it, reports it, and
+    // draws its prompt again.
+    editor.write(`${ZSH_REDRAW}pwd\r\x1b[K\r${OSC(`633;P;Line=${NONCE};pwd;run`)}${ZSH_REDRAW}`);
+    await settle();
+    expect(moves.filter((m) => m.background)).toEqual([]);
+  });
+
   it('keeps what the shell wrote after Enter with the command when it ran it', async () => {
     const { editor, grid, moves } = setup();
     editor.write(ZSH_PROMPT);
