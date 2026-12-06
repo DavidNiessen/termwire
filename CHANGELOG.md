@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.7.0](https://github.com/DavidNiessen/termwire/compare/v0.6.0...v0.7.0) (2026-12-06)
+
+
+### Features
+
+* keep background output out of the line where Windows' console paints the screen ([5525399](https://github.com/DavidNiessen/termwire/commit/552539908ab0cc603e0c6bc63e34eb68228f8a32))
+* **term-intel:** bind a key that draws the prompt again under background output ([5526ceb](https://github.com/DavidNiessen/termwire/commit/5526ceb164e9990f9f9f723e6bc7fd460427ebc7))
+* **terminal:** keep background output out of the line where ConPTY paints ([8edd5f0](https://github.com/DavidNiessen/termwire/commit/8edd5f0ecdcb082afdcacb4368b1dd3cee80093b))
+* **terminal:** keep what a background job writes with the job, out of the blocks ([89b8a10](https://github.com/DavidNiessen/termwire/commit/89b8a1019551f4836881130e6bc21a4d8e558ea1))
+* **terminal:** keep what a background job writes with the job, out of the blocks ([54915cf](https://github.com/DavidNiessen/termwire/commit/54915cff2cce13af3304acad73f3e8bfaa9bdc35))
+* **terminal:** know the key that has the shell draw its prompt again ([98768ab](https://github.com/DavidNiessen/termwire/commit/98768ab054ccf95dcd1aa57e98202d2ae7f2c827))
+
+
+### Bug Fixes
+
+* **editor:** keep dismissed files out of a search that is still running ([2eab6d0](https://github.com/DavidNiessen/termwire/commit/2eab6d0edd805aac5e3ba40b360199fcbe2add73))
+* **editor:** keep the search results shown until the next search's come ([334dbf1](https://github.com/DavidNiessen/termwire/commit/334dbf1fde1f79d59c6e04564c6e855897c38486))
+* **editor:** replace in every file however long its document takes to load ([391396c](https://github.com/DavidNiessen/termwire/commit/391396c2f3f2515889faca5c783bec688e995847))
+* **focus:** leave the keyboard where F6 took it right after another tab shows ([65b430c](https://github.com/DavidNiessen/termwire/commit/65b430cd0e0e38f2a51c56b3e2e756aef7ebd930))
+* **settings:** let the settings list scroll when the window is too short ([14e06ca](https://github.com/DavidNiessen/termwire/commit/14e06cad49efaf3fda4545086d5e87b973de955c))
+* **settings:** let the settings list scroll when the window is too short ([b3f9591](https://github.com/DavidNiessen/termwire/commit/b3f9591bc497eea5519bf35913523350aa32248f))
+* **shell:** handle shortcuts from the first frame the app shows ([f539c89](https://github.com/DavidNiessen/termwire/commit/f539c894145d20c1762f57ea95b1c8a823f18d8f))
+* **term-intel:** leave the command line to bash before 4.4 ([e1c080a](https://github.com/DavidNiessen/termwire/commit/e1c080a5eb7ac170b770f64728024bed8e9958ca))
+* **term-intel:** report fish's background jobs each time the prompt is drawn ([b30509d](https://github.com/DavidNiessen/termwire/commit/b30509d995d4f03389fdf611bff76d212cb216db))
+* **terminal:** count a part of a command acknowledged before its time ran out ([56e5481](https://github.com/DavidNiessen/termwire/commit/56e54813de400b1c8776c4263b074c1fe80f817c))
+* **terminal:** count a wheel's scroll as the user's however late it comes ([fd6c46d](https://github.com/DavidNiessen/termwire/commit/fd6c46dc63e480c5c50458d2f78028bd10420a34))
+* **terminal:** decide keys against the prompt they were pressed at ([fe0a41f](https://github.com/DavidNiessen/termwire/commit/fe0a41ffed07d87c6bb206fb036b1e33e8a41dc1))
+* **terminal:** drop keys still waiting when the terminal goes ([45af325](https://github.com/DavidNiessen/termwire/commit/45af325b2197b125c043ced4d09f522211e2a364))
+* **terminal:** give a shell's notice that a job ended to that job ([140144c](https://github.com/DavidNiessen/termwire/commit/140144c735181ec3c6e3b98d2b4f8e838258812c))
+* **terminal:** hide the caret between a command's end and the next prompt ([616ba57](https://github.com/DavidNiessen/termwire/commit/616ba5727acf1b4c8f8ca5ad31831a138177d436))
+* **terminal:** keep a job's report out of the command run after it ([0769e7f](https://github.com/DavidNiessen/termwire/commit/0769e7f6b3b639b8163085720df7ae5718d60b8f))
+* **terminal:** keep a panel under the prompt with its prompt ([cdf8039](https://github.com/DavidNiessen/termwire/commit/cdf8039353b083ced2fb62c143c26b9c7c3b8b5e))
+* **terminal:** keep a taken line where the prompt's input starts ([30c3766](https://github.com/DavidNiessen/termwire/commit/30c3766f7c7bf2d39291426952f48cf9214be32c))
+* **terminal:** keep the shell's reports out of text handled in one go ([7e26843](https://github.com/DavidNiessen/termwire/commit/7e268437ca7a1ad1dbce9afb83b11a1192a6c1fd))
+* **terminal:** keep the terminal at its last rows when resized out of view ([b2b412f](https://github.com/DavidNiessen/termwire/commit/b2b412fc47acc85a151a2c2366c61ff97cf098b9))
+* **terminal:** keep to the webview's WebGL contexts with many tabs open ([eb317d7](https://github.com/DavidNiessen/termwire/commit/eb317d7c76934d8665cdea06594979633c41103e))
+* **terminal:** read Shift+Enter against the output that came before it ([9f487ee](https://github.com/DavidNiessen/termwire/commit/9f487ee761af4152c862a293d2fd7deb7e904686))
+* **terminal:** run a line typed ahead after what the app had for the prompt ([3905119](https://github.com/DavidNiessen/termwire/commit/3905119e1e6be0e1faa11727602bfc933da611f6))
+* **terminal:** take nothing a shell echoes after Enter for background output ([9541259](https://github.com/DavidNiessen/termwire/commit/95412598e1c19f530ca32bbb9bc4e7418d4983b8))
+* **terminal:** write what the shell wrote together to the terminal at once ([27b7cfa](https://github.com/DavidNiessen/termwire/commit/27b7cfa7b8542e7d28e864c86e8e2abbf5916b35))
+* **ui:** rename a tab from its menu without the menu taking the keyboard back ([e11f9a8](https://github.com/DavidNiessen/termwire/commit/e11f9a80400d2dd938b83f7987624cc2aaa70878))
+* **workspaces:** keep the keyboard where a pane key moved it after a split ([9593a63](https://github.com/DavidNiessen/termwire/commit/9593a63318576535ebef0ed02ccfb526dd86bddf))
+* **workspaces:** leave the keyboard where the user took it before a pane's late focus ([526e7ee](https://github.com/DavidNiessen/termwire/commit/526e7ee3e9b5de248869918f905d14fbe9825efb))
+
+
+### Performance
+
+* **terminal:** handle text the shell writes a little at a time in one go ([458459e](https://github.com/DavidNiessen/termwire/commit/458459ee1e2fac89e98668e629cef29e385b60a2))
+
+
+### Documentation
+
+* background blocks on Windows, and no shell integration over Mosh ([bb88dd9](https://github.com/DavidNiessen/termwire/commit/bb88dd9cebc8aa2720e4ad6758f3c6160c9106fe))
+* **jobs:** describe where a background job's output goes and the setting for ended jobs ([d914f72](https://github.com/DavidNiessen/termwire/commit/d914f72b2248b153df75ea4d4f5e6cfc0cc5a5b3))
+* **jobs:** say when each shell reports a job's end and how its notice is told ([dd451ad](https://github.com/DavidNiessen/termwire/commit/dd451ad2af2ee4efe0e5e18f49f8ec5975bec0f6))
+
 ## [0.6.0](https://github.com/DavidNiessen/termwire/compare/v0.5.0...v0.6.0) (2026-12-05)
 
 
