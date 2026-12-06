@@ -48,4 +48,6 @@ Mosh sessions are recorded to [encrypted session logs](/guide/session-logs) like
 
 Mosh carries an interactive terminal only. Port forwarding, agent forwarding and SFTP need an SSH connection; use a regular SSH tab or a [file explorer tab](/guide/sftp) for those. Scrollback is what Termwire's terminal has received; Mosh itself does not resend history.
 
+`mosh-server` passes on only window titles and the clipboard of the escape sequences programs write. [Shell integration](/guide/shell-integration) reports prompts, commands and the working directory with such sequences, so it does not work over Mosh: Mosh sessions have no [command blocks](/guide/command-blocks), [background jobs](/guide/background-jobs) or command line edited by Termwire, and the shell edits the line as in any terminal.
+
 **See also:** [Hosts & groups](/guide/hosts-and-groups) · [Jump hosts & proxies](/guide/jump-hosts-and-proxies) · [Session logs](/guide/session-logs)
