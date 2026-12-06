@@ -164,6 +164,7 @@ import { CopyModeOverlay } from './CopyModeOverlay';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { commandShapes } from './commandShapes';
+import { gpuRenderers, type GpuRendererHandle } from './gpuRenderers';
 import { KeyOrder } from './keyOrder';
 import { keyPlatform, keyReplay } from './keyReplay';
 import { attachInputBox, boxLastRow, boxedSelection, type InputBox } from './inputBox';
@@ -760,6 +761,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const baseFontSize = inherited?.fontSize ?? settings.fontSize;
   const fontSize = Math.min(40, Math.max(6, baseFontSize + zoom));
 
+  /** Whether the terminal is on screen, for the GPU renderer it is created with. */
+  const activeRef = useRef(active);
+  /** Its place among the terminals that draw with the GPU. */
+  const gpuRef = useRef<GpuRendererHandle | null>(null);
+  // Shown, it takes the GPU renderer before it is drawn (and fitted, below); hidden, it may
+  // give it to another.
+  useLayoutEffect(() => {
+    activeRef.current = active;
+    gpuRef.current?.show(active);
+  }, [active]);
+
   // Create the terminal once.
   useEffect(() => {
     const el = containerRef.current;
@@ -808,15 +820,32 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // File names in the output open in the editor (disposed with the terminal).
     registerFileLinks(term, tab.id, () => blocksRef.current);
     term.open(el);
-    try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => {
-        webgl.dispose();
-      });
-      term.loadAddon(webgl);
-    } catch {
-      // Canvas/DOM renderer fallback (e.g. WebKitGTK without WebGL).
-    }
+    // The GPU renderer while the terminal is on screen or among the last shown (see
+    // `gpuRenderers.ts`); xterm's DOM renderer otherwise, or without WebGL (e.g. WebKitGTK).
+    let webgl: WebglAddon | null = null;
+    const gpu = gpuRenderers.add(
+      {
+        attach: (lost) => {
+          const addon = new WebglAddon();
+          addon.onContextLoss(lost);
+          try {
+            term.loadAddon(addon);
+          } catch (e) {
+            // No WebGL: the addon is given up (xterm keeps it until then).
+            addon.dispose();
+            throw e;
+          }
+          webgl = addon;
+          return true;
+        },
+        detach: () => {
+          webgl?.dispose();
+          webgl = null;
+        },
+      },
+      activeRef.current,
+    );
+    gpuRef.current = gpu;
 
     // OSC 52 clipboard writes, gated by user policy. Clipboard *reads* are never allowed.
     term.parser.registerOscHandler(52, (data) => {
@@ -2466,6 +2495,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       acRef.current = null;
       terminalRegistry.delete(tab.id);
       forgetTerminalCwd(tab.id);
+      gpu.dispose();
+      gpuRef.current = null;
       term.dispose();
       termRef.current = null;
     };

@@ -9,7 +9,7 @@ overrides:
 
 patchedDependencies:
   '@xterm/addon-webgl@0.19.0':
-    hash: 8e9e293250e25f33b316e46127658960c52b416b840441f971ab0824b0a68eb7
+    hash: e56be4e7d845cbc4f7ee128fdace1f936fef27cc2f1306417a5b174eaf750d42
     path: patches/@xterm__addon-webgl@0.19.0.patch
   '@xterm/xterm@6.0.0':
     hash: 9630172cf18f68ae6ca5fcceab82d54cf42ae749e561d411dd24232949ecf82c
@@ -144,7 +144,7 @@ importers:
         version: 0.12.0
       '@xterm/addon-webgl':
         specifier: ^0.19.0
-        version: 0.19.0(patch_hash=8e9e293250e25f33b316e46127658960c52b416b840441f971ab0824b0a68eb7)
+        version: 0.19.0(patch_hash=e56be4e7d845cbc4f7ee128fdace1f936fef27cc2f1306417a5b174eaf750d42)
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0(patch_hash=9630172cf18f68ae6ca5fcceab82d54cf42ae749e561d411dd24232949ecf82c)
@@ -5683,7 +5683,7 @@ snapshots:
 
   '@xterm/addon-web-links@0.12.0': {}
 
-  '@xterm/addon-webgl@0.19.0(patch_hash=8e9e293250e25f33b316e46127658960c52b416b840441f971ab0824b0a68eb7)': {}
+  '@xterm/addon-webgl@0.19.0(patch_hash=e56be4e7d845cbc4f7ee128fdace1f936fef27cc2f1306417a5b174eaf750d42)': {}
 
   '@xterm/xterm@6.0.0(patch_hash=9630172cf18f68ae6ca5fcceab82d54cf42ae749e561d411dd24232949ecf82c)': {}
 

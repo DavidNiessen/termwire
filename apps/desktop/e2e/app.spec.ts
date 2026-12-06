@@ -1126,6 +1126,49 @@ test('scrolls the tab bar with the mouse wheel, with or without Shift', async ({
   await expect.poll(scrollLeft).toBeLessThan(before);
 });
 
+test('draws the terminals shown last with the GPU, however many tabs are open', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'phones list tabs instead of a tab bar');
+  // A webview keeps 16 WebGL contexts: a page that creates more loses its oldest.
+  const lost: string[] = [];
+  page.on('console', (m) => {
+    if (/too many active webgl contexts|webglcontextlost/i.test(m.text())) lost.push(m.text());
+  });
+  await unlock(page);
+  const strip = page.locator('[data-tab-strip]');
+  const tabs = strip.getByRole('tab');
+  for (let n = 1; n <= 18; n++) {
+    await page.keyboard.press('Control+Shift+t');
+    await expect(tabs).toHaveCount(n);
+  }
+  /** Per terminal (in the order opened): on screen, and drawn with the GPU (not in DOM rows). */
+  const renderers = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('[data-terminal-box]')].map((box) => ({
+        shown: box.style.visibility === 'visible',
+        gpu: box.querySelector('.xterm') !== null && box.querySelector('.xterm-rows') === null,
+      })),
+    );
+  const gpu = (all: { gpu: boolean }[]) => all.filter((r) => r.gpu).length;
+  let now = await renderers();
+  expect(now).toHaveLength(18);
+  // The one on screen and a few shown before it.
+  expect(now.at(-1)).toEqual({ shown: true, gpu: true });
+  expect(gpu(now)).toBeGreaterThan(1);
+  expect(gpu(now)).toBeLessThanOrEqual(8);
+  // The first, shown long ago, draws with the GPU again once it is shown.
+  expect(now[0].gpu).toBe(false);
+  await tabs.first().click();
+  await expect.poll(async () => (await renderers())[0]).toEqual({ shown: true, gpu: true });
+  now = await renderers();
+  expect(gpu(now)).toBeLessThanOrEqual(8);
+  // It still has what it showed.
+  await expect.poll(activeTerminalText(page)).toContain('$');
+  expect(lost).toEqual([]);
+});
+
 test('renames a tab from its menu, typing straight into the name', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones rename from the tab list');
   await unlock(page);
