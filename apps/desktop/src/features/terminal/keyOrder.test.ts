@@ -65,15 +65,16 @@ describe('keys read against the output that came before them', () => {
     expect(sent).toEqual(['first', 'second']);
   });
 
-  it('lets what waits go when the output will not be parsed', () => {
+  it('drops what waits when the terminal goes', () => {
     const order = new KeyOrder();
-    order.output();
+    const parsed = order.output();
     const sent: string[] = [];
     order.afterOutput(() => sent.push('shift-enter'));
     order.inOrder(() => sent.push('x'));
-    order.release();
-    expect(sent).toEqual(['shift-enter', 'x']);
-    expect(order.behind()).toBe(false);
+    order.dispose();
+    parsed();
+    expect(sent).toEqual([]);
+    expect(order.waiting()).toBe(false);
   });
 
   it('counts output parsed once however often it is reported', () => {

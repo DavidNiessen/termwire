@@ -2441,8 +2441,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       highlighter.dispose();
       promptEditor.dispose();
       promptEditorRef.current = null;
-      // The terminal goes: keys still waiting go (nowhere, as the session goes with it).
-      keyOrder.release();
+      // Keys still waiting go with the terminal.
+      keyOrder.dispose();
       keyOrderRef.current = null;
       showCaret();
       blockView.dispose();

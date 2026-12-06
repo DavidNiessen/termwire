@@ -53,13 +53,10 @@ export class KeyOrder {
     else this.queue.push({ after: 0, run: job });
   }
 
-  /**
-   * Output that arrived will not be parsed (the terminal is gone, or what it was written
-   * through was dropped): what waits runs now, as it would have.
-   */
-  release(): void {
+  /** The terminal goes: what waits is dropped (its session goes with it). */
+  dispose(): void {
+    this.queue = [];
     this.parsed = this.arrived;
-    this.flush();
   }
 
   private flush(): void {
