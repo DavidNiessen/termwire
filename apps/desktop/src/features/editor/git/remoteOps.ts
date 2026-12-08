@@ -378,7 +378,12 @@ export async function deleteRemoteTag(repo: Repo, tag: GitTag): Promise<boolean>
   return true;
 }
 
-export async function publishRepo(repo: Repo, offerPull = true): Promise<boolean> {
+export async function publishRepo(
+  repo: Repo,
+  offerPull = true,
+  /** The remote to publish to; asked when not given. */
+  into?: string,
+): Promise<boolean> {
   const branch = repo.status.branch;
   if (!branch) {
     toast.error(t('git.detachedNoPush'));
@@ -386,7 +391,7 @@ export async function publishRepo(repo: Repo, offerPull = true): Promise<boolean
   }
   let remote: string | null;
   try {
-    remote = await pickRemote(repo, t('git.publishTo', { branch }));
+    remote = into ?? (await pickRemote(repo, t('git.publishTo', { branch })));
   } catch (e) {
     toast.error(errorMessage(e));
     return false;
@@ -401,10 +406,27 @@ export async function publishRepo(repo: Repo, offerPull = true): Promise<boolean
   return pushedToast(repo, o.value, t('git.published', { branch, remote: to }), offer);
 }
 
-/** A remote of `repo`: the only one, the one picked, or a new one; `null`: cancelled. */
+/**
+ * A remote of `repo`: the only one, the one picked, or a new one (a new repository on GitHub,
+ * or another remote); `null`: cancelled.
+ */
 async function pickRemote(repo: Repo, title: string): Promise<string | null> {
   const remotes = await commands.gitRemotes(repo.source, repo.status.root);
-  if (remotes.length === 0) return addRemote(repo);
+  if (remotes.length === 0) {
+    const where = await askChoice({
+      title: t('git.publishWhereTitle'),
+      description: t('git.publishWhereBody'),
+      choices: [
+        { value: 'other', label: t('git.otherRemote'), variant: 'secondary' },
+        { value: 'github', label: t('git.newOnGitHub'), variant: 'primary' },
+      ],
+    });
+    if (where === 'other') return addRemote(repo);
+    if (where !== 'github') return null;
+    // Loaded when needed: the GitHub side builds on this module.
+    const { newGitHubRemote } = await import('../github/publish');
+    return newGitHubRemote(repo);
+  }
   const only = remotes[0];
   if (remotes.length === 1 && only) return only.name;
   const shown = remotes.slice(0, 4);

@@ -93,13 +93,18 @@ export function githubOf(repo: Repo): Promise<RepoOnGitHub | null> {
 }
 
 export function useGitHubOf(repo: Repo | null): RepoOnGitHub | null {
+  return useGitHubOfKnown(repo) ?? null;
+}
+
+/** [`useGitHubOf`], `undefined` until it is known (`null`: no remote is on GitHub). */
+export function useGitHubOfKnown(repo: Repo | null): RepoOnGitHub | null | undefined {
   const q = useQuery({
     queryKey: repo ? githubKey(repo) : ['githubNone'],
     queryFn: () => (repo ? findGitHub(repo) : null),
     staleTime: 60_000,
     enabled: Boolean(repo),
   });
-  return q.data ?? null;
+  return q.data;
 }
 
 /** What is known of `repo`'s GitHub repository without asking (for menus built on the spot). */

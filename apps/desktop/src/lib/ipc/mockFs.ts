@@ -907,9 +907,20 @@ const remoteHandlers: Record<string, Handler> = {
   },
   git_remote_remove: (a) => {
     checkRepo(a);
-    const i = mockRemotes.findIndex((r) => r.name === a.name);
-    if (i < 0) throw fail('notFound', `no remote named ${String(a.name)}`);
+    const name = a.name as string;
+    const i = mockRemotes.findIndex((r) => r.name === name);
+    if (i < 0) throw fail('notFound', `no remote named ${name}`);
     mockRemotes.splice(i, 1);
+    // As git does: its remote-tracking branches go, and branches no longer follow them.
+    for (let k = mockBranches.length - 1; k >= 0; k--) {
+      const b = mockBranches[k];
+      if (!b) continue;
+      if (b.refname.startsWith(`refs/remotes/${name}/`)) mockBranches.splice(k, 1);
+      else if (b.upstream?.startsWith(`${name}/`)) {
+        b.upstream = null;
+        b.ahead = null;
+      }
+    }
     return null;
   },
   git_fetch: async (a) => {
@@ -1824,6 +1835,19 @@ const gitHandlers: Record<string, Handler> = {
       repo('acme', 'legacy', 2000, { archived: true }),
     ];
     return { login: 'you', repos, total: repos.length };
+  },
+  github_owners: (a) => {
+    if (a.host !== 'github.com')
+      throw fail('authentication', `gh is not logged in to ${String(a.host)}`);
+    return { login: 'you', orgs: ['acme'] };
+  },
+  github_create_repo: (a) => {
+    const r = a.repo as { org: string | null; name: string; description: string; private: boolean };
+    const owner = r.org ?? 'you';
+    const taken = owner === 'you' && ['site', 'dotfiles', 'vite'].includes(r.name);
+    if (taken)
+      throw fail('invalid', 'Repository creation failed.: name already exists on this account');
+    return { owner, name: r.name, url: `https://github.com/${owner}/${r.name}` };
   },
   github_comment: (a) => {
     const p = mockPullOf(a.number);

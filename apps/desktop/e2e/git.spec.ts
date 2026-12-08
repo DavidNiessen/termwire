@@ -693,6 +693,70 @@ test.describe('git', () => {
     ).toHaveText('On origin');
   });
 
+  test('publishes a repository without remotes to a new repository on GitHub', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+    const more = async () => {
+      await panel(page).getByRole('button', { name: 'More actions' }).click();
+    };
+
+    // With its remote on GitHub, nothing to publish there.
+    await more();
+    await expect(page.getByRole('menuitem', { name: 'Publish to GitHub…' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Remove Remote…' }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove remote origin?' })
+      .getByRole('button', { name: 'Remove' })
+      .click();
+    await expect(toast('Removed remote origin')).toBeVisible();
+    await more();
+    await expect(page.getByRole('menuitem', { name: 'Publish to GitHub…' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Publishing the branch asks where to: a new repository on GitHub.
+    await panel(page).getByRole('button', { name: 'Publish Branch' }).click();
+    const where = page.getByRole('dialog', { name: 'Publish where?' });
+    await where.getByRole('button', { name: 'New on GitHub…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Publish to GitHub' });
+    await expect(dialog.getByLabel('Repository name')).toHaveValue('site');
+    await expect(dialog.getByRole('radio', { name: 'Private' })).toBeChecked();
+    await expect(dialog).toContainText('Only you and the people given access can see it.');
+    await dialog.getByLabel('Repository name').fill('my site');
+    await expect(dialog).toContainText('it cannot end in .git');
+    await expect(dialog.locator('[data-github-publish]')).toBeDisabled();
+    // A name the account has already: GitHub says so, and the dialog stays.
+    await dialog.getByLabel('Repository name').fill('site');
+    await dialog.locator('[data-github-publish]').click();
+    await expect(dialog.getByRole('alert')).toContainText('name already exists on this account');
+    // In the organization instead, public.
+    await dialog.getByLabel('Owner').selectOption('acme');
+    await expect(dialog.getByRole('alert')).toBeHidden();
+    await dialog.getByRole('radio', { name: 'Public' }).click();
+    await dialog.getByLabel('Description').fill('The site');
+    await dialog.locator('[data-github-publish]').click();
+    await expect(dialog).toBeHidden();
+
+    // Added as origin, and the branch pushed there.
+    const ask = page.getByRole('dialog', { name: 'Git asks · site' });
+    await ask.getByLabel("Username for 'https://github.com':").fill('you');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await expect(toast('Published main to origin')).toBeVisible();
+    await more();
+    await expect(page.getByRole('menuitem', { name: 'Publish to GitHub…' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Open Repository on GitHub' }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window as unknown as { __openedUrls?: string[] }).__openedUrls?.at(-1) ?? '',
+        ),
+      )
+      .toBe('https://github.com/acme/site');
+  });
+
   test('merges a branch, stashing the local changes in the way', async ({ page }) => {
     await unlock(page);
     await inSite(page);

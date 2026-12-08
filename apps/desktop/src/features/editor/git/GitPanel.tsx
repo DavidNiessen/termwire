@@ -58,10 +58,11 @@ import { openClone } from './clone';
 import {
   openBranchOnGitHub,
   openRepoOnGitHub,
-  useGitHubOf,
+  useGitHubOfKnown,
   type RepoOnGitHub,
 } from '../github/github';
 import { GitHubMark } from '../github/GitHubMark';
+import { publishToGitHub } from '../github/publish';
 import { takeSide } from './mergeSession';
 import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
 import {
@@ -148,13 +149,14 @@ function RepoCodeNote({ repo }: { repo: Repo }) {
 /**
  * The actions of `repo` in the Changes view's ⋯ menu: remotes, merging and rebasing, the stash
  * and cloning (a clone goes beside it, and opens beside pane `near`), and its pages on GitHub
- * when a remote is there (`onGitHub`).
+ * when a remote is there (`onGitHub`), or publishing it there when none is (`null`; `undefined`
+ * while that is not known).
  */
 export function remoteMenu(
   repo: Repo,
   busy: boolean,
   near?: string,
-  onGitHub: RepoOnGitHub | null = null,
+  onGitHub?: RepoOnGitHub | null,
 ): MenuItemDef[] {
   const t = i18n.t.bind(i18n);
   const s = repo.status;
@@ -190,6 +192,16 @@ export function remoteMenu(
     { label: t('git.fetchAll'), disabled: busy, onSelect: () => void fetchRepo(repo, true) },
     { separator: true },
     { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo) },
+    ...(onGitHub === null
+      ? [
+          {
+            label: t('github.publish.menu'),
+            icon: <GitHubMark />,
+            disabled: busy,
+            onSelect: () => void publishToGitHub(repo),
+          },
+        ]
+      : []),
     { label: t('git.removeRemoteMenu'), onSelect: () => void removeRemote(repo) },
     { separator: true },
     {
@@ -616,7 +628,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
     return r !== undefined ? r : (repoFor(target.source, target.dir, s.repos) ?? undefined);
   });
   const repoBusy = useGitBusy((s) => (found ? Boolean(s.busy[found.key]) : false));
-  const onGitHub = useGitHubOf(found ?? null);
+  const onGitHub = useGitHubOfKnown(found ?? null);
   const sourceType = target?.source.type;
   const dir = target?.dir;
   const hostId = target?.source.type === 'remote' ? target.source.hostId : null;

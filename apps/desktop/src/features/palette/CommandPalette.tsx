@@ -88,8 +88,9 @@ import {
   openPathOnGitHub,
   openRepoOnGitHub,
   selectedLines,
-  useGitHubOf,
+  useGitHubOfKnown,
 } from '../editor/github/github';
+import { publishToGitHub } from '../editor/github/publish';
 import { GitHubMark } from '../editor/github/GitHubMark';
 import { openNewPull } from '../editor/github/newPull';
 import {
@@ -231,7 +232,8 @@ function Palette({ onLock, onImport }: PaletteProps) {
   // The repository of the current file, else of the pane's folder: what the git actions act on.
   const gitAt = doc?.ref ?? group?.root ?? editorTab?.root ?? null;
   const gitRepo = useGit((s) => (gitAt ? repoFor(gitAt.source, gitAt.path, s.repos) : null));
-  const onGitHub = useGitHubOf(gitRepo) !== null;
+  const gitHubOf = useGitHubOfKnown(gitRepo);
+  const onGitHub = Boolean(gitHubOf);
   /** The current file on GitHub, at the selected lines (or a link to it, with `copy`). */
   const fileOnGitHub = (copy: boolean) => {
     if (!doc?.ref) return;
@@ -609,6 +611,22 @@ function Palette({ onLock, onImport }: PaletteProps) {
                           <Upload />,
                           () => void publishRepo(gitRepo),
                           ['git', 'publish', 'push', 'remote', 'branch'],
+                        )
+                      : null,
+                    gitHubOf === null
+                      ? action(
+                          t('github.publish.palette'),
+                          <GitHubMark />,
+                          () => void publishToGitHub(gitRepo),
+                          [
+                            'github',
+                            'publish',
+                            'create',
+                            'repository',
+                            'upload',
+                            'share',
+                            'remote',
+                          ],
                         )
                       : null,
                   ]
