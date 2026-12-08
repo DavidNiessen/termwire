@@ -555,6 +555,40 @@ test.describe('git', () => {
     await expect(panel(page).getByText('No changes.')).toBeVisible();
   });
 
+  test('runs the hooks of a repository only once its folder is trusted', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+
+    const note = panel(page).getByRole('note');
+    await expect(note).toContainText('Its hooks (commit-msg, pre-commit) do not run here.');
+    await note.getByRole('button', { name: 'Trust folder' }).click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('Trust site?');
+    await expect(ask).toContainText(`Code from the project in ${SITE} can then run`);
+
+    // Not trusted: nothing changes.
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(ask).toBeHidden();
+    await expect(note).toBeVisible();
+
+    await note.getByRole('button', { name: 'Trust folder' }).click();
+    await ask.getByRole('button', { name: 'Trust folder' }).click();
+    await expect(note).toBeHidden();
+    // The same list as the language servers' trusted folders.
+    const trusted = await page.evaluate(async () => {
+      const lsp = (await (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__.invoke('get_settings', { name: 'editor-lsp' })) as {
+        trusted?: string[];
+      } | null;
+      return lsp?.trusted ?? [];
+    });
+    expect(trusted).toEqual([SITE]);
+  });
+
   test('says when a folder is not in a repository', async ({ page }) => {
     await unlock(page);
     await page.keyboard.press('Control+Shift+t');

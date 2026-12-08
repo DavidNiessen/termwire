@@ -19,8 +19,10 @@ import {
   Minus,
   Plus,
   RefreshCw,
+  ShieldAlert,
   Undo2,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
@@ -29,11 +31,12 @@ import { Button } from '@/components/ui/button';
 import { Spinner, Tooltip } from '@/components/ui/controls';
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
-import type { GitFile } from '@/lib/ipc';
+import { commands, type GitFile } from '@/lib/ipc';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import type { FileRef } from '@/stores/app';
 
 import { EntryIcon } from '../../files/fileIcons';
+import { askTrustFolder } from '../trust';
 import { comparableWithHead, compareWithHead, openChange, openChangedFile } from './actions';
 import { BranchPicker } from './BranchPicker';
 import { GitLetter } from './GitLetter';
@@ -88,6 +91,50 @@ function RowAction({
 }
 
 /** The commit message, the Amend switch and the Commit button. */
+/**
+ * What of the repository's own code does not run here (its hooks, filters such as Git LFS),
+ * and the way to let it: trusting the folder.
+ */
+function RepoCodeNote({ repo }: { repo: Repo }) {
+  const { t } = useTranslation();
+  const code = useQuery({
+    queryKey: ['gitRepoCode', repo.key],
+    queryFn: () => commands.gitRepoCode(repo.source, repo.status.root),
+    staleTime: 30_000,
+  }).data;
+  if (!code || code.trusted || (code.hooks.length === 0 && code.filters.length === 0)) return null;
+  const hooks = code.hooks.map((h) => (h === 'config' ? t('git.hooksConfig') : h)).join(', ');
+  return (
+    <div
+      role="note"
+      className="border-warning/30 bg-warning-soft text-muted mx-2 mb-1.5 flex items-start gap-2 rounded-lg border px-2 py-1.5 text-[12px] leading-snug"
+    >
+      <ShieldAlert className="text-warning mt-0.5 size-3.5 shrink-0" />
+      <div className="min-w-0 flex-1">
+        {code.hooks.length > 0 ? <p>{t('git.hooksOff', { hooks })}</p> : null}
+        {code.filters.length > 0 ? (
+          <p>{t('git.filtersOff', { filters: code.filters.join(', ') })}</p>
+        ) : null}
+        {code.canTrust ? null : <p className="text-subtle">{t('git.codeOffServer')}</p>}
+      </div>
+      {code.canTrust ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="shrink-0"
+          onClick={() =>
+            void askTrustFolder(repo.status.root).then((ok) => {
+              if (ok) void refreshGit(repo.source, repo.status.root);
+            })
+          }
+        >
+          {t('git.trustFolder')}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function CommitBox({ repo, stagedCount }: { repo: Repo; stagedCount: number }) {
   const { t } = useTranslation();
   const platform = usePlatform();
@@ -428,6 +475,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
             </div>
           ) : null}
           {picking ? <BranchPicker repo={found} onClose={() => setPicking(false)} /> : null}
+          <RepoCodeNote repo={found} />
           <CommitBox repo={found} stagedCount={staged.length} />
           {staged.length === 0 && unstaged.length === 0 ? (
             <p className="text-subtle px-3 py-2 text-[12.5px]">{t('git.noChanges')}</p>

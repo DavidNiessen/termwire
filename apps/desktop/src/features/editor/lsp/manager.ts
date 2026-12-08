@@ -92,6 +92,8 @@ export async function loadPrefs(): Promise<LspPrefs> {
 export async function savePrefs(prefs: LspPrefs): Promise<void> {
   await commands.saveSettings(LSP_DOC, prefs, true);
   queryClient.setQueryData(['settings', LSP_DOC], prefs);
+  // The trusted folders also decide whether a repository's hooks and filters run.
+  void queryClient.invalidateQueries({ queryKey: ['gitRepoCode'] });
   await refreshServers();
 }
 

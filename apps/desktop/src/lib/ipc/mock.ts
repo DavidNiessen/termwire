@@ -54,7 +54,7 @@ import {
   mockFillPassword,
   mockTermComplete,
 } from './mockShell';
-import { fsHandlers, installMockFs } from './mockFs';
+import { fsHandlers, installMockFs, mockRepoCode } from './mockFs';
 import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
 import { logHandlers } from './mockLogs';
 import { lspHandlers } from './mockLsp';
@@ -1360,6 +1360,11 @@ const handlers: Record<string, Handler> = {
   get_settings: (a) => db.settings.get(a.name as string) ?? null,
   // Language servers: see mockLsp.ts.
   ...lspHandlers(() => db.settings.get('editor-lsp') ?? {}),
+  git_repo_code: (a) =>
+    mockRepoCode(
+      a,
+      (db.settings.get('editor-lsp') as { trusted?: string[] } | undefined)?.trusted ?? [],
+    ),
   save_settings: (a) => {
     db.settings.set(a.name as string, a.value);
     emit('settings');

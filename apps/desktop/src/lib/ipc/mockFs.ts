@@ -705,6 +705,22 @@ function checkout(target: MockBranch, refname: string): void {
   currentRef = refname;
 }
 
+/**
+ * `git_repo_code` for the mock repository: it has hooks (husky-like) and no filters; they run
+ * once its folder is in `trusted` (the language servers' settings).
+ */
+export function mockRepoCode(a: Record<string, unknown>, trusted: readonly string[]) {
+  const local = (a.source as Source).type === 'local';
+  const root = norm(a.root as string);
+  const isTrusted = local && trusted.some((t) => inside(norm(t), root));
+  return {
+    trusted: isTrusted,
+    canTrust: local,
+    hooks: root === REPO ? ['commit-msg', 'pre-commit'] : [],
+    filters: [],
+  };
+}
+
 const gitHandlers: Record<string, Handler> = {
   git_status: (a) => {
     const source = a.source as Source;

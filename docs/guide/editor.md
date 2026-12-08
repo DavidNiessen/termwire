@@ -222,13 +222,13 @@ Hover a file in the source control view for its buttons: **Stage Changes** (+) a
 
 Every action reads the status again when it is done; errors (such as a missing `user.name`) show as a notification.
 
-::: warning Hooks do not run
-No `pre-commit`, `commit-msg`, `post-commit` or any other hook runs, so checks your hooks would do (linters, commit message rules) are skipped. A repository that sets up hooks in its configuration (`hook.*`, newer git) is refused instead. Commit in a terminal when you want your hooks.
+::: warning Hooks run only in trusted folders
+Outside [trusted folders](#trusted-folders), no `pre-commit`, `commit-msg`, `post-commit` or any other hook runs, so checks your hooks would do (linters, commit message rules) are skipped, and a repository that sets up hooks in its configuration (`hook.*`, newer git) is refused instead. The source control view says so when the repository has hooks, with **Trust folder**. Trust the folder, or commit in a terminal, when you want your hooks.
 :::
 
-**Signed commits**: when you sign commits (`commit.gpgSign`, with GPG, SSH or X.509 keys), commits made here are signed too, but only with the signing programs from your own (`~/.gitconfig`) or the system's git configuration, never ones the repository sets. Termwire cannot ask for a passphrase: the key has to be unlocked in its agent (`gpg-agent`, `ssh-agent`, or a pinentry window that the agent opens itself). If signing fails, nothing is committed and the notification says why.
+**Signed commits**: when you sign commits (`commit.gpgSign`, with GPG, SSH or X.509 keys), commits made here are signed too, but only with the signing programs from your own (`~/.gitconfig`) or the system's git configuration, never ones the repository sets (in a trusted folder, the repository's settings apply as in a terminal). Termwire cannot ask for a passphrase: the key has to be unlocked in its agent (`gpg-agent`, `ssh-agent`, or a pinentry window that the agent opens itself). If signing fails, nothing is committed and the notification says why.
 
-**Filters**: staging or discarding a file that uses a git filter (such as Git LFS) is refused, because Termwire does not run filters and git would store or write the wrong content; use a terminal for those files.
+**Filters**: outside trusted folders, staging or discarding a file that uses a git filter (such as Git LFS) is refused, because Termwire does not run filters there and git would store or write the wrong content; trust the folder, or use a terminal for those files. In a trusted folder, filters run as in a terminal.
 
 ### Switching branches
 
@@ -239,13 +239,21 @@ Click the branch at the top of the source control view to open the branch picker
 
 Switching never forces anything. When you have changes that the other branch would overwrite, git refuses, and Termwire lists the files and offers **Stash and Switch**: your changes, untracked files included (never ignored ones), go into a git stash named “Termwire: before switching to …”, then the branch is switched. They stay in the stash until you restore them, on this branch or another, with `git stash pop` in a terminal. **Cancel** changes nothing. Changes that the other branch does not touch simply come along, as with `git switch`.
 
-After switching, the status is read again, and open files show the other branch's text: files without unsaved edits reload, files with unsaved edits are marked as changed on disk. Hooks (`post-checkout`) do not run, submodules are not updated, and with git filters (such as Git LFS) a switch that would write filtered files is refused. Switching needs git 2.23 or newer.
+After switching, the status is read again, and open files show the other branch's text: files without unsaved edits reload, files with unsaved edits are marked as changed on disk. Submodules are not updated. Outside trusted folders, hooks (`post-checkout`) do not run, and with git filters (such as Git LFS) a switch that would write filtered files is refused. Switching needs git 2.23 or newer.
 
 ### How git runs
 
 The status is read when an editor pane or the source control view shows, when the window gets focus, after a save, and every few seconds while they are visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, switching branches, blame and history work on servers the same way.
 
-Git runs without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, signature checks, no automatic maintenance after a commit, no network access (not even the on-demand downloads of a partial clone), no prompts, no editor and no pager. File names are passed as they are (a `*` in a name is not a pattern), and a commit message goes to git on its input, never on its command line. Reading the status never takes the repository's lock; only staging, discarding, committing, stashing and switching branches write to it. Branch names are checked before they reach git, never read as options. In repositories that rely on a clean filter, files may therefore show as modified. On this device, Termwire looks for `git` on your `PATH` (and in the usual install locations); on macOS it does not use the `/usr/bin/git` stub until the developer tools are installed.
+Outside trusted folders, git runs without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, signature checks, no automatic maintenance after a commit, no network access (not even the on-demand downloads of a partial clone), no prompts, no editor and no pager. File names are passed as they are (a `*` in a name is not a pattern), and a commit message goes to git on its input, never on its command line. Reading the status never takes the repository's lock; only staging, discarding, committing, stashing and switching branches write to it. Branch names are checked before they reach git, never read as options. In repositories that rely on a clean filter, files may therefore show as modified.
+
+### Trusted folders
+
+A repository's hooks and filters are code from the project, as a language server's build scripts are, so they share one list of **trusted folders** on this device (**Settings → Editor → Language servers**, never synced). In a trusted folder and its subfolders, git runs as in your terminal: hooks (`pre-commit`, `commit-msg`, `post-checkout`…), filters such as Git LFS, and the repository's signing settings, with the environment of your login shell (so hooks find `node`, `npx` and the like) and longer time limits (10 minutes for a commit). When a commit fails because of a hook, the notification shows what the hook printed. File system monitors, diff drivers, text conversions, prompts, editors and network access stay off everywhere.
+
+When a repository has hooks (in `.git/hooks`, a `core.hooksPath` such as husky's, or `hook.*` configuration) or filters that do not run, the source control view says which, with **Trust folder**; it asks first. On servers, a repository's hooks and filters never run.
+
+On this device, Termwire looks for `git` on your `PATH` (and in the usual install locations); on macOS it does not use the `/usr/bin/git` stub until the developer tools are installed.
 
 ## Markdown
 

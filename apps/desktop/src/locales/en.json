@@ -2155,14 +2155,14 @@
     "command": "Command",
     "commandHint": "The program and its arguments; it must talk LSP over standard input and output.",
     "trustedTitle": "Trusted folders",
-    "trustedIntro": "Language servers run code from the project (build scripts, plugins). They start only in these folders and their subfolders.",
-    "trustedNone": "No folders yet. Termwire asks the first time a server could start in a project.",
+    "trustedIntro": "Code from projects in these folders and their subfolders may run on this device: language servers (build scripts, plugins) and the repository's git hooks and filters (such as Git LFS).",
+    "trustedNone": "No folders yet. Termwire asks the first time a server could start in a project, or when you trust a repository's folder in Changes.",
     "untrust": "Stop trusting {{folder}}",
     "offer": "{{server}} can add code intelligence to this project",
     "start": "Start",
     "startIn": "Start {{server}} in this folder",
     "trustTitle": "Start {{server}}?",
-    "trustBody": "Language servers can run code from the project in {{folder}}, such as build scripts. Only start them in folders you trust.",
+    "trustBody": "Language servers can run code from the project in {{folder}}, such as build scripts, and so can its git hooks and filters once you trust it. Only start them in folders you trust.",
     "trustConfirm": "Trust and start",
     "failed": "{{server}} could not start: {{error}}",
     "notStarted": "{{server}} (not started)",
@@ -2329,6 +2329,11 @@
     "fileCount_one": "{{count}} file",
     "fileCount_other": "{{count}} files"
   },
+  "trust": {
+    "title": "Trust {{name}}?",
+    "body": "Code from the project in {{folder}} can then run on this device: its git hooks and filters (such as Git LFS) and language servers (build scripts, plugins). Only trust folders whose code you would run yourself.",
+    "confirm": "Trust folder"
+  },
   "git": {
     "changes": "Changes",
     "shortcut": "Show changes (source control)",
@@ -2414,7 +2419,12 @@
       "copied": "Copied",
       "untracked": "Untracked",
       "conflicted": "Conflict"
-    }
+    },
+    "hooksOff": "Its hooks ({{hooks}}) do not run here.",
+    "hooksConfig": "set in git config",
+    "filtersOff": "Its filters ({{filters}}) do not run here: files that use them cannot be staged or checked out as they should be.",
+    "trustFolder": "Trust folder",
+    "codeOffServer": "On servers, a repository's hooks and filters never run."
   },
   "explorer": {
     "label": "Project explorer",

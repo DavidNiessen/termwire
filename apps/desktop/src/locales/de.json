@@ -2155,14 +2155,14 @@
     "command": "Befehl",
     "commandHint": "Das Programm und seine Argumente; es muss LSP über Standardein- und -ausgabe sprechen.",
     "trustedTitle": "Vertrauenswürdige Ordner",
-    "trustedIntro": "Language-Server führen Code aus dem Projekt aus (Build-Skripte, Plugins). Sie starten nur in diesen Ordnern und deren Unterordnern.",
-    "trustedNone": "Noch keine Ordner. Termwire fragt, wenn ein Server zum ersten Mal in einem Projekt starten könnte.",
+    "trustedIntro": "Code aus Projekten in diesen Ordnern und deren Unterordnern darf auf diesem Gerät laufen: Language-Server (Build-Skripte, Plugins) und die Git-Hooks und -Filter des Repositorys (etwa Git LFS).",
+    "trustedNone": "Noch keine Ordner. Termwire fragt, wenn ein Server zum ersten Mal in einem Projekt starten könnte oder wenn du dem Ordner eines Repositorys unter Änderungen vertraust.",
     "untrust": "{{folder}} nicht mehr vertrauen",
     "offer": "{{server}} kann diesem Projekt Code-Intelligenz hinzufügen",
     "start": "Starten",
     "startIn": "{{server}} in diesem Ordner starten",
     "trustTitle": "{{server}} starten?",
-    "trustBody": "Language-Server können Code aus dem Projekt in {{folder}} ausführen, etwa Build-Skripte. Starte sie nur in Ordnern, denen du vertraust.",
+    "trustBody": "Language-Server können Code aus dem Projekt in {{folder}} ausführen, etwa Build-Skripte, und sobald du ihm vertraust, auch seine Git-Hooks und -Filter. Starte sie nur in Ordnern, denen du vertraust.",
     "trustConfirm": "Vertrauen und starten",
     "failed": "{{server}} konnte nicht starten: {{error}}",
     "notStarted": "{{server}} (nicht gestartet)",
@@ -2329,6 +2329,11 @@
     "fileCount_one": "{{count}} Datei",
     "fileCount_other": "{{count}} Dateien"
   },
+  "trust": {
+    "title": "{{name}} vertrauen?",
+    "body": "Code aus dem Projekt in {{folder}} kann dann auf diesem Gerät laufen: seine Git-Hooks und -Filter (etwa Git LFS) und Language-Server (Build-Skripte, Plugins). Vertraue nur Ordnern, deren Code du selbst ausführen würdest.",
+    "confirm": "Ordner vertrauen"
+  },
   "git": {
     "changes": "Änderungen",
     "shortcut": "Änderungen zeigen (Quellcodeverwaltung)",
@@ -2414,7 +2419,12 @@
       "copied": "Kopiert",
       "untracked": "Nicht verfolgt",
       "conflicted": "Konflikt"
-    }
+    },
+    "hooksOff": "Seine Hooks ({{hooks}}) laufen hier nicht.",
+    "hooksConfig": "in der Git-Konfiguration festgelegt",
+    "filtersOff": "Seine Filter ({{filters}}) laufen hier nicht: Dateien, die sie nutzen, lassen sich nicht richtig stagen oder auschecken.",
+    "trustFolder": "Ordner vertrauen",
+    "codeOffServer": "Auf Servern laufen die Hooks und Filter eines Repositorys nie."
   },
   "explorer": {
     "label": "Projekt-Explorer",
