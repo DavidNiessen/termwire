@@ -905,6 +905,24 @@ const remoteHandlers: Record<string, Handler> = {
     mockRemotes.push({ name, url: a.url as string });
     return null;
   },
+  git_remote_rename: (a) => {
+    checkRepo(a);
+    const from = a.from as string;
+    const to = a.to as string;
+    const r = mockRemotes.find((x) => x.name === from);
+    if (!r) throw fail('notFound', `no remote named ${from}`);
+    if (mockRemotes.some((x) => x.name === to))
+      throw fail('conflict', `a remote named ${to} exists`);
+    r.name = to;
+    // As git does: its remote-tracking branches move, and the branches following them too.
+    for (const b of mockBranches) {
+      if (b.refname.startsWith(`refs/remotes/${from}/`))
+        b.refname = `refs/remotes/${to}/${b.refname.slice(`refs/remotes/${from}/`.length)}`;
+      if (b.upstream?.startsWith(`${from}/`))
+        b.upstream = `${to}/${b.upstream.slice(from.length + 1)}`;
+    }
+    return null;
+  },
   git_remote_remove: (a) => {
     checkRepo(a);
     const name = a.name as string;
@@ -1759,7 +1777,7 @@ const gitHandlers: Record<string, Handler> = {
       repo: { host: r.host, owner: 'you', name: 'site' },
       url: 'https://github.com/you/site',
       defaultBranch: 'main',
-      canPush: true,
+      canPush: (globalThis as { __mockGh?: { canPush?: boolean } }).__mockGh?.canPush ?? true,
       parent: null,
       templates: [
         {
@@ -1848,6 +1866,14 @@ const gitHandlers: Record<string, Handler> = {
     if (taken)
       throw fail('invalid', 'Repository creation failed.: name already exists on this account');
     return { owner, name: r.name, url: `https://github.com/${owner}/${r.name}` };
+  },
+  github_fork: (a) => {
+    const r = a.repo as { host: string; owner: string; name: string };
+    const f = a.forkTo as { org: string | null; name: string | null };
+    const owner = f.org ?? 'you';
+    if (owner === r.owner) throw fail('invalid', 'Cannot fork a repository into its own account');
+    const name = f.name ?? r.name;
+    return { owner, name, url: `https://github.com/${owner}/${name}` };
   },
   github_comment: (a) => {
     const p = mockPullOf(a.number);

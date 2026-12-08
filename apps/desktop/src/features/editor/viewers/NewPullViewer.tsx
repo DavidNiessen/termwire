@@ -14,6 +14,7 @@ import {
   FileDiff,
   GitBranch,
   GitCommitHorizontal,
+  GitFork,
   GitPullRequestArrow,
   GitPullRequestCreate,
   Pencil,
@@ -35,6 +36,7 @@ import { useGitBusy } from '../git/ops';
 import { fetchRepo } from '../git/remoteOps';
 import { remotesKey, repoFor, useGit, type Repo } from '../git/status';
 import { remoteOf } from '../github/checkout';
+import { forkOnGitHub } from '../github/fork';
 import { useGitHubOf } from '../github/github';
 import { GitHubGate } from '../github/GitHubGate';
 import { GitHubMarkdown } from '../github/GitHubMarkdown';
@@ -275,8 +277,19 @@ function NewPull({
             <Notice tone="warning">{t('github.create.diverged', { branch })}</Notice>
           ) : null}
           {own.data && !own.data.canPush && state !== 'pushed' && !own.data.parent ? (
-            <Notice tone="warning">
-              {t('github.create.cannotPush', { repo: repoId(own.data.repo) })}
+            <Notice tone="warning" marker="cannotPush">
+              <span className="min-w-0 flex-1">
+                {t('github.create.cannotPush', { repo: repoId(own.data.repo) })}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                data-github-fork-offer
+                onClick={() => forkOnGitHub(repo, gh)}
+              >
+                <GitFork className="size-3.5" />
+                {t('github.fork.menu')}
+              </Button>
             </Notice>
           ) : null}
           {intoItself ? (

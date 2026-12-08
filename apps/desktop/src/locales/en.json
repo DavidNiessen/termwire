@@ -2394,6 +2394,23 @@
       "notAdded": "The repository was created on GitHub, but could not be added here ({{error}}). Add it as a remote yourself: {{url}}",
       "addedNoCommit": "The new repository was added as {{remote}}. Commit, then publish your branch to push it."
     },
+    "fork": {
+      "menu": "Fork on GitHub…",
+      "palette": "GitHub: Fork Repository…",
+      "title": "Fork {{repo}}",
+      "description": "Makes your own copy of the repository on GitHub. You can push to it and open pull requests from it.",
+      "button": "Fork",
+      "itself": "A repository cannot be forked into the account that owns it.",
+      "remotes": "Remotes",
+      "swap": "Your fork as {{remote}}, the original as upstream",
+      "swapHint": "As gh repo fork does. Your branches keep following the original until you publish them to the fork.",
+      "swapTaken": "There is an upstream remote already.",
+      "beside": "Your fork as {{remote}}",
+      "besideHint": "{{remote}} stays as it is.",
+      "doneSwap": "Forked to {{fork}}: it is {{remote}} now, the original {{upstream}}.",
+      "doneBeside": "Forked to {{fork}}, added as {{remote}}.",
+      "notAdded": "Forked to {{fork}}, but it could not be added as a remote: {{error}}"
+    },
     "compose": {
       "title": "Add a comment",
       "placeholder": "Leave a comment (Markdown). Ctrl/⌘ + Enter comments.",

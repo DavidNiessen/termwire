@@ -12,18 +12,19 @@ import {
   Archive,
   Check,
   ChevronDown,
+  ChevronsLeft,
+  ChevronsRight,
   CloudDownload,
   CloudUpload,
-  MoreHorizontal,
   FileDiff,
   FileText,
   GitBranch,
   GitCompare,
-  ChevronsLeft,
-  ChevronsRight,
+  GitFork,
   GitMerge,
   GitPullRequestArrow,
   Minus,
+  MoreHorizontal,
   PackageOpen,
   Plus,
   RefreshCw,
@@ -62,6 +63,7 @@ import {
   type RepoOnGitHub,
 } from '../github/github';
 import { GitHubMark } from '../github/GitHubMark';
+import { forkOnGitHub } from '../github/fork';
 import { publishToGitHub } from '../github/publish';
 import { takeSide } from './mergeSession';
 import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
@@ -265,6 +267,12 @@ export function remoteMenu(
             label: t('github.openBranch'),
             disabled: !tracked,
             onSelect: () => void openBranchOnGitHub(repo),
+          },
+          {
+            label: t('github.fork.menu'),
+            icon: <GitFork />,
+            disabled: busy,
+            onSelect: () => forkOnGitHub(repo, onGitHub),
           },
         ]
       : []),

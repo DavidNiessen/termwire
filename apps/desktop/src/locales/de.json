@@ -2394,6 +2394,23 @@
       "notAdded": "Das Repository wurde auf GitHub angelegt, ließ sich hier aber nicht hinzufügen ({{error}}). Füge es selbst als Remote hinzu: {{url}}",
       "addedNoCommit": "Das neue Repository wurde als {{remote}} hinzugefügt. Committe und veröffentliche dann deinen Branch, um ihn zu pushen."
     },
+    "fork": {
+      "menu": "Auf GitHub forken …",
+      "palette": "GitHub: Repository forken …",
+      "title": "{{repo}} forken",
+      "description": "Legt deine eigene Kopie des Repositorys auf GitHub an. Du kannst dorthin pushen und von dort Pull Requests öffnen.",
+      "button": "Forken",
+      "itself": "Ein Repository lässt sich nicht in das Konto forken, dem es gehört.",
+      "remotes": "Remotes",
+      "swap": "Dein Fork als {{remote}}, das Original als upstream",
+      "swapHint": "Wie bei gh repo fork. Deine Branches folgen weiter dem Original, bis du sie auf dem Fork veröffentlichst.",
+      "swapTaken": "Es gibt schon ein Remote namens upstream.",
+      "beside": "Dein Fork als {{remote}}",
+      "besideHint": "{{remote}} bleibt, wie es ist.",
+      "doneSwap": "Nach {{fork}} geforkt: Das ist jetzt {{remote}}, das Original {{upstream}}.",
+      "doneBeside": "Nach {{fork}} geforkt, als {{remote}} hinzugefügt.",
+      "notAdded": "Nach {{fork}} geforkt, ließ sich aber nicht als Remote hinzufügen: {{error}}"
+    },
     "compose": {
       "title": "Kommentar hinzufügen",
       "placeholder": "Kommentar schreiben (Markdown). Strg/⌘ + Enter sendet ihn.",

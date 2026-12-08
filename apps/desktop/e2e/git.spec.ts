@@ -757,6 +757,72 @@ test.describe('git', () => {
       .toBe('https://github.com/acme/site');
   });
 
+  test('forks a repository it cannot push to, the fork as origin or beside it', async ({
+    page,
+  }) => {
+    await unlock(page);
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = { canPush: false };
+    });
+    await inSite(page);
+    await sourceControl(page);
+    const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+
+    // In the command palette, by a file of a repository on GitHub.
+    await panel(page).getByRole('tab', { name: 'Files' }).click();
+    await row(page, 'app.ts').click();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await page.keyboard.press('Control+Shift+p');
+    await page.locator('[cmdk-input]').fill('GitHub: Fork');
+    await expect(page.getByRole('option', { name: 'GitHub: Fork Repository…' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await sourceControl(page);
+
+    // Opening a pull request from a repository you cannot push to offers a fork.
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await page.locator('[cmdk-input]').fill('typo');
+    await page.locator('[data-git-branch-item="fix/typo"]').click();
+    await group.locator('[data-github-suggest-create]').click();
+    const notice = page.locator('[data-github-notice="cannotPush"]');
+    await expect(notice).toContainText('You cannot push to you/site');
+    await notice.locator('[data-github-fork-offer]').click();
+    const dialog = page.getByRole('dialog', { name: 'Fork you/site' });
+    // Not into the account that owns it.
+    await expect(dialog).toContainText('cannot be forked into the account that owns it');
+    await expect(dialog.locator('[data-github-fork]')).toBeDisabled();
+    await dialog.getByLabel('Owner').selectOption('acme');
+    await expect(
+      dialog.getByRole('radio', { name: /Your fork as origin, the original as upstream/ }),
+    ).toBeChecked();
+    await dialog.locator('[data-github-fork]').click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      toast('Forked to acme/site: it is origin now, the original upstream.'),
+    ).toBeVisible();
+
+    // origin is the fork now, upstream the original.
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Remove Remote…' }).click();
+    const which = page.getByRole('dialog', { name: 'Remove which remote?' });
+    await expect(which.getByRole('button', { name: 'origin' })).toBeVisible();
+    await expect(which.getByRole('button', { name: 'upstream' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Again, from the menu: with an upstream already, the fork goes beside the others.
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Fork on GitHub…' }).click();
+    const again = page.getByRole('dialog', { name: 'Fork acme/site' });
+    await expect(again).toContainText('There is an upstream remote already.');
+    await expect(again.getByRole('radio', { name: 'Your fork as you' })).toBeChecked();
+    await again.getByLabel('Repository name').fill('site-copy');
+    await again.locator('[data-github-fork]').click();
+    await expect(toast('Forked to you/site-copy, added as you.')).toBeVisible();
+  });
+
   test('merges a branch, stashing the local changes in the way', async ({ page }) => {
     await unlock(page);
     await inSite(page);
