@@ -5,8 +5,9 @@
 //! * Termwire installs most known servers itself, on request, into its own folder
 //!   ([`install`], from the pinned [`catalog`]); the others (those that need a toolchain such
 //!   as Go) and the user's own come from the `PATH`. A managed install is used when there is
-//!   one; otherwise the server is looked for on the `PATH`. A server whose command the user set
-//!   is always started with that command.
+//!   one; otherwise the server is looked for on the `PATH` of the user's login shell and in the
+//!   usual install folders ([`crate::shell_env`]), and started with that shell's environment.
+//!   A server whose command the user set is always started with that command.
 //! * Only servers of the known list (or the user's own entries in the device-only settings
 //!   document `editor-lsp`) can be started, by id: the UI never passes a command line.
 //! * A server starts only for a folder the user trusted (`trusted` in the same document):
@@ -48,6 +49,9 @@ struct Known {
     args: &'static [&'static str],
     /// What it needs that Termwire does not install (servers that come with a toolchain).
     needs: Option<&'static str>,
+    /// Other programs that serve the language, with their arguments, tried in order when
+    /// `command` is not installed (an older server many still have).
+    alternatives: &'static [(&'static str, &'static [&'static str])],
 }
 
 /// The known server `id`.
@@ -63,6 +67,7 @@ const KNOWN: &[Known] = &[
         command: "rust-analyzer",
         args: &[],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "typescript",
@@ -71,6 +76,7 @@ const KNOWN: &[Known] = &[
         command: "typescript-language-server",
         args: &["--stdio"],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "pyright",
@@ -79,6 +85,7 @@ const KNOWN: &[Known] = &[
         command: "pyright-langserver",
         args: &["--stdio"],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "pylsp",
@@ -87,6 +94,7 @@ const KNOWN: &[Known] = &[
         command: "pylsp",
         args: &[],
         needs: Some("Python"),
+        alternatives: &[],
     },
     Known {
         id: "gopls",
@@ -95,6 +103,7 @@ const KNOWN: &[Known] = &[
         command: "gopls",
         args: &[],
         needs: Some("Go"),
+        alternatives: &[],
     },
     Known {
         id: "clangd",
@@ -103,6 +112,7 @@ const KNOWN: &[Known] = &[
         command: "clangd",
         args: &[],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "bash",
@@ -111,6 +121,7 @@ const KNOWN: &[Known] = &[
         command: "bash-language-server",
         args: &["start"],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "yaml",
@@ -119,6 +130,7 @@ const KNOWN: &[Known] = &[
         command: "yaml-language-server",
         args: &["--stdio"],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "lua",
@@ -127,6 +139,7 @@ const KNOWN: &[Known] = &[
         command: "lua-language-server",
         args: &[],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "marksman",
@@ -135,6 +148,7 @@ const KNOWN: &[Known] = &[
         command: "marksman",
         args: &["server"],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "taplo",
@@ -143,6 +157,7 @@ const KNOWN: &[Known] = &[
         command: "taplo",
         args: &["lsp", "stdio"],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "jdtls",
@@ -151,6 +166,7 @@ const KNOWN: &[Known] = &[
         command: "jdtls",
         args: &[],
         needs: Some("Java"),
+        alternatives: &[],
     },
     Known {
         id: "csharp",
@@ -159,6 +175,7 @@ const KNOWN: &[Known] = &[
         command: "csharp-ls",
         args: &[],
         needs: Some(".NET"),
+        alternatives: &[],
     },
     Known {
         id: "php",
@@ -167,6 +184,7 @@ const KNOWN: &[Known] = &[
         command: "intelephense",
         args: &["--stdio"],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "ruby",
@@ -175,14 +193,17 @@ const KNOWN: &[Known] = &[
         command: "ruby-lsp",
         args: &[],
         needs: Some("Ruby"),
+        alternatives: &[],
     },
     Known {
         id: "kotlin",
         name: "Kotlin",
         languages: &["kotlin"],
-        command: "kotlin-language-server",
-        args: &[],
+        // JetBrains' server; fwcd's older one (deprecated in its favour) where it is missing.
+        command: "kotlin-lsp",
+        args: &["--stdio"],
         needs: Some("Java"),
+        alternatives: &[("kotlin-language-server", &[])],
     },
     Known {
         id: "terraform",
@@ -191,6 +212,7 @@ const KNOWN: &[Known] = &[
         command: "terraform-ls",
         args: &["serve"],
         needs: None,
+        alternatives: &[],
     },
     Known {
         id: "zls",
@@ -199,6 +221,7 @@ const KNOWN: &[Known] = &[
         command: "zls",
         args: &[],
         needs: Some("Zig"),
+        alternatives: &[],
     },
     Known {
         id: "dockerfile",
@@ -207,6 +230,7 @@ const KNOWN: &[Known] = &[
         command: "docker-langserver",
         args: &["--stdio"],
         needs: None,
+        alternatives: &[],
     },
 ];
 
@@ -382,7 +406,7 @@ impl LspState {
 /// 'rust-analyzer.exe' in official toolchain…"), which would look like a broken server.
 const RUSTUP_PROXIES: &[&str] = &["rust-analyzer"];
 
-/// Finds the language server `command`: on `PATH` (see `find_command`), and for a rustup proxy
+/// Finds the language server `command`: on the search path (see `find_command`), and for a rustup proxy
 /// the program behind it (`None` when the toolchain lacks the component, so Termwire's own
 /// install is offered instead).
 fn find_server(command: &str) -> Option<PathBuf> {
@@ -469,13 +493,19 @@ fn rustup_answer(rustup: &Path, command: &str) -> Option<Which> {
     })
 }
 
-/// Finds `command` on `PATH` (with `PATHEXT` on Windows); absolute paths are taken as they are.
+/// Finds `command` where the user's shell would (see [`crate::shell_env::search_path`]), with
+/// `PATHEXT` on Windows; absolute paths are taken as they are.
 fn find_command(command: &str) -> Option<PathBuf> {
+    find_in(command, &crate::shell_env::search_path())
+}
+
+/// Finds `command` in folders `dirs`, by name only.
+fn find_in(command: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     let p = Path::new(command);
     if p.is_absolute() {
         return p.is_file().then(|| p.to_path_buf());
     }
-    if command.contains(['/', '\\']) {
+    if command.is_empty() || command.contains(['/', '\\']) {
         return None;
     }
     let exts: Vec<String> = if cfg!(windows) {
@@ -487,8 +517,7 @@ fn find_command(command: &str) -> Option<PathBuf> {
     } else {
         vec![String::new()]
     };
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
+    for dir in dirs {
         for ext in &exts {
             let candidate = dir.join(format!("{command}{ext}"));
             if candidate.is_file() {
@@ -620,7 +649,8 @@ fn custom_command(server: &LspServerInfo) -> bool {
 }
 
 /// How `server` starts: the user's own command when they set one; otherwise the managed
-/// install (`managed`) when there is one; otherwise the known command from the `PATH`.
+/// install (`managed`) when there is one; otherwise the known command from the `PATH`, then
+/// the known server's alternatives.
 fn resolve(
     server: &LspServerInfo,
     managed: Option<ManagedCommand>,
@@ -643,7 +673,26 @@ fn resolve(
             source: LspSource::Managed,
         });
     }
-    from_path(LspSource::Path)
+    from_path(LspSource::Path).or_else(|| {
+        let alternatives = known(&server.id).map_or(&[][..], |k| k.alternatives);
+        alternatives.iter().find_map(|(command, args)| {
+            find(command).map(|program| Resolved {
+                program,
+                args: args.iter().map(|a| (*a).to_owned()).collect(),
+                source: LspSource::Path,
+            })
+        })
+    })
+}
+
+/// The alternative of known server `server` that `program` is, if it is one.
+fn alternative_name(server: &LspServerInfo, program: &Path) -> Option<&'static str> {
+    let stem = program.file_stem()?.to_str()?;
+    known(&server.id)?
+        .alternatives
+        .iter()
+        .map(|(command, _)| *command)
+        .find(|c| *c == stem && *c != server.command)
 }
 
 /// The managed command of `id`, if it is installed.
@@ -693,6 +742,13 @@ pub async fn lsp_servers(
                 s.path = resolved
                     .as_ref()
                     .map(|r| r.program.to_string_lossy().into_owned());
+                // An alternative program found: say which one runs, and how.
+                if let Some(r) = resolved.as_ref().filter(|r| r.source == LspSource::Path)
+                    && let Some(name) = alternative_name(&s, &r.program)
+                {
+                    s.command = name.to_owned();
+                    s.args.clone_from(&r.args);
+                }
                 s.source = resolved.map(|r| r.source);
                 s
             })
@@ -903,13 +959,22 @@ pub async fn lsp_start(
         return Err(CmdError::invalid("too many language servers are running"));
     }
     let managed = managed_command(installs.0.as_deref(), &server.id);
-    let Resolved { program, args, .. } =
-        resolve(&server, managed, find_server).ok_or_else(|| {
-            CmdError::not_found(format!(
-                "{} is not installed (not found on PATH)",
-                server.command
-            ))
-        })?;
+    // Looking for it may ask the login shell for its environment (blocking, at most seconds).
+    let lookup = server.clone();
+    let (resolved, env) = tauri::async_runtime::spawn_blocking(move || {
+        (
+            resolve(&lookup, managed, find_server),
+            crate::shell_env::vars(),
+        )
+    })
+    .await
+    .map_err(|e| CmdError::internal(e.to_string()))?;
+    let Resolved { program, args, .. } = resolved.ok_or_else(|| {
+        CmdError::not_found(format!(
+            "{} is not installed (not found on PATH)",
+            server.command
+        ))
+    })?;
     let mut cmd = if cfg!(windows)
         && program
             .extension()
@@ -922,7 +987,10 @@ pub async fn lsp_start(
     } else {
         tokio::process::Command::new(&program)
     };
-    cmd.args(&args)
+    // The environment of the user's shell (its PATH, JAVA_HOME…), as in a terminal: servers
+    // start their runtime (java, node, go) from it.
+    cmd.envs(env)
+        .args(&args)
         .current_dir(&root)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -1251,7 +1319,57 @@ mod tests {
 
     #[test]
     fn finds_commands_on_path_only_by_name() {
-        assert!(find_command("definitely-not-a-command-termwire").is_none());
-        assert!(find_command("../evil").is_none());
+        let dir = tempfile::tempdir().expect("tmp");
+        let exe = if cfg!(windows) {
+            "server.exe"
+        } else {
+            "server"
+        };
+        std::fs::write(dir.path().join(exe), b"").expect("write");
+        let dirs = [PathBuf::from("/nowhere"), dir.path().to_path_buf()];
+        assert_eq!(find_in("server", &dirs), Some(dir.path().join(exe)));
+        assert!(find_in("definitely-not-a-command-termwire", &dirs).is_none());
+        assert!(find_in("../evil", &dirs).is_none());
+        assert!(find_in("", &dirs).is_none());
+    }
+
+    #[test]
+    fn falls_back_to_a_known_servers_alternatives() {
+        let list = effective(&LspPrefs::default());
+        let kotlin = list.iter().find(|s| s.id == "kotlin").expect("kotlin");
+        assert_eq!(kotlin.command, "kotlin-lsp");
+        let only = |name: &'static str| {
+            move |c: &str| (c == name).then(|| PathBuf::from(format!("/opt/homebrew/bin/{c}")))
+        };
+        // JetBrains' server first, over stdio.
+        let both = |c: &str| Some(PathBuf::from(format!("/opt/homebrew/bin/{c}")));
+        let r = resolve(kotlin, None, both).expect("kotlin-lsp");
+        assert_eq!(r.program, PathBuf::from("/opt/homebrew/bin/kotlin-lsp"));
+        assert_eq!(r.args, vec!["--stdio"]);
+        // The older server where it is the one installed, with its own arguments.
+        let r = resolve(kotlin, None, only("kotlin-language-server")).expect("fwcd");
+        assert_eq!(
+            r.program,
+            PathBuf::from("/opt/homebrew/bin/kotlin-language-server")
+        );
+        assert!(r.args.is_empty());
+        assert_eq!(r.source, LspSource::Path);
+        assert_eq!(
+            alternative_name(kotlin, &r.program),
+            Some("kotlin-language-server")
+        );
+        assert_eq!(alternative_name(kotlin, Path::new("/bin/kotlin-lsp")), None);
+        // A command the user set is never replaced by an alternative.
+        let prefs = LspPrefs {
+            servers: vec![LspServerPref {
+                id: "kotlin".into(),
+                command: Some("/opt/my-kotlin".into()),
+                ..LspServerPref::default()
+            }],
+            trusted: Vec::new(),
+        };
+        let mine = effective(&prefs);
+        let mine = mine.iter().find(|s| s.id == "kotlin").expect("kotlin");
+        assert!(resolve(mine, None, only("kotlin-language-server")).is_none());
     }
 }

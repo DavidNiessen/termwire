@@ -30,6 +30,7 @@ mod prefs;
 #[cfg(desktop)]
 mod screen_lock;
 mod sessions;
+mod shell_env;
 #[cfg(desktop)]
 mod sleep;
 mod state;

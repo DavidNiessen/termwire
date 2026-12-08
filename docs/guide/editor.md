@@ -129,26 +129,27 @@ To turn one on, open a file of that language and click **Enable** _Language_ **s
 
 Termwire knows these servers. Most of them it can install for you, into its own folder; the others come with a toolchain you install yourself, and Termwire finds them on your `PATH`:
 
-| Language               | Server (command)                                         | Installed by                             |
-| ---------------------- | -------------------------------------------------------- | ---------------------------------------- |
-| Rust                   | rust-analyzer (`rust-analyzer`)                          | Termwire, or yours                       |
-| TypeScript, JavaScript | typescript-language-server (`--stdio`) with TypeScript   | Termwire (on its Node.js), or yours      |
-| Python                 | Pyright (`pyright-langserver --stdio`)                   | Termwire (on its Node.js), or yours      |
-| Python                 | python-lsp-server (`pylsp`)                              | you (needs Python)                       |
-| Go                     | gopls (`gopls`)                                          | you (needs Go)                           |
-| C, C++, Objective-C    | clangd (`clangd`)                                        | Termwire (not on Linux on Arm), or yours |
-| Shell                  | bash-language-server (`start`)                           | Termwire (on its Node.js), or yours      |
-| YAML                   | yaml-language-server (`--stdio`)                         | Termwire (on its Node.js), or yours      |
-| Lua                    | lua-language-server                                      | Termwire, or yours                       |
-| Markdown               | Marksman (`marksman server`)                             | Termwire, or yours                       |
-| TOML                   | Taplo (`taplo lsp stdio`)                                | Termwire, or yours                       |
-| PHP                    | Intelephense (`--stdio`)                                 | Termwire (on its Node.js), or yours      |
-| Terraform              | terraform-ls (`serve`)                                   | Termwire, or yours                       |
-| Dockerfile             | dockerfile-language-server (`docker-langserver --stdio`) | Termwire (on its Node.js), or yours      |
-| Java, Kotlin           | jdtls, kotlin-language-server                            | you (needs Java)                         |
-| C#                     | csharp-ls                                                | you (needs .NET)                         |
-| Ruby                   | Ruby LSP (`ruby-lsp`)                                    | you (needs Ruby)                         |
-| Zig                    | zls                                                      | you (needs Zig)                          |
+| Language               | Server (command)                                             | Installed by                             |
+| ---------------------- | ------------------------------------------------------------ | ---------------------------------------- |
+| Rust                   | rust-analyzer (`rust-analyzer`)                              | Termwire, or yours                       |
+| TypeScript, JavaScript | typescript-language-server (`--stdio`) with TypeScript       | Termwire (on its Node.js), or yours      |
+| Python                 | Pyright (`pyright-langserver --stdio`)                       | Termwire (on its Node.js), or yours      |
+| Python                 | python-lsp-server (`pylsp`)                                  | you (needs Python)                       |
+| Go                     | gopls (`gopls`)                                              | you (needs Go)                           |
+| C, C++, Objective-C    | clangd (`clangd`)                                            | Termwire (not on Linux on Arm), or yours |
+| Shell                  | bash-language-server (`start`)                               | Termwire (on its Node.js), or yours      |
+| YAML                   | yaml-language-server (`--stdio`)                             | Termwire (on its Node.js), or yours      |
+| Lua                    | lua-language-server                                          | Termwire, or yours                       |
+| Markdown               | Marksman (`marksman server`)                                 | Termwire, or yours                       |
+| TOML                   | Taplo (`taplo lsp stdio`)                                    | Termwire, or yours                       |
+| PHP                    | Intelephense (`--stdio`)                                     | Termwire (on its Node.js), or yours      |
+| Terraform              | terraform-ls (`serve`)                                       | Termwire, or yours                       |
+| Dockerfile             | dockerfile-language-server (`docker-langserver --stdio`)     | Termwire (on its Node.js), or yours      |
+| Java                   | jdtls                                                        | you (needs Java)                         |
+| Kotlin                 | Kotlin LSP (`kotlin-lsp --stdio`), or kotlin-language-server | you (needs Java)                         |
+| C#                     | csharp-ls                                                    | you (needs .NET)                         |
+| Ruby                   | Ruby LSP (`ruby-lsp`)                                        | you (needs Ruby)                         |
+| Zig                    | zls                                                          | you (needs Zig)                          |
 
 A server starts for the project around a file: the closest folder with a marker such as `Cargo.toml`, `package.json`, `go.mod` or `pyproject.toml`. Language servers can run code from the project (build scripts, plugins), so the first time one could start in a folder, Termwire asks; after you **Trust and start**, it starts by itself in that folder and its subfolders. A server without open files stops after a minute.
 
@@ -176,7 +177,11 @@ Everything lives in Termwire's data folder, under `lsp/` (`lsp/<server>/<version
 
 ### Your own installation
 
-A server installed by Termwire is started first. Otherwise Termwire looks for the server's command on the `PATH` it started with; if you changed a server's command in **Settings → Editor → Language servers** (the pencil), that command is always used. The settings show which one runs: **Installed by Termwire**, **On PATH** or **Your command**.
+A server installed by Termwire is started first. Otherwise Termwire looks for the server's command where your shell would: on the `PATH` of your login shell, then on the `PATH` Termwire started with, then in the usual install folders (Homebrew's `/opt/homebrew/bin` and `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin`, `~/go/bin`, `~/.dotnet/tools`, the shims of asdf, mise, pyenv and rbenv, SDKMAN's Java and Kotlin). If you changed a server's command in **Settings → Editor → Language servers** (the pencil), that command is always used. The settings show which one runs: **Installed by Termwire**, **On PATH** or **Your command**. For Kotlin, JetBrains' `kotlin-lsp` is used, or the older `kotlin-language-server` when only that one is installed.
+
+A server you installed starts with the environment of your login shell, as in a terminal: its `PATH`, `JAVA_HOME` and the other variables your shell's start-up files set, so it finds its runtime (`java`, `node`, `go`) even when Termwire was started from the Dock or a launcher. To read it, Termwire starts your shell once a minute at most, as a login and interactive shell, with `TERMWIRE_RESOLVING_ENVIRONMENT=1` set (skip slow parts of your start-up files when it is) and no input, and gives it 5 seconds; not on Windows, where apps get your environment anyway.
+
+Java and Kotlin servers start at the root of the build a file belongs to: the folder with `settings.gradle(.kts)` of a Gradle build, or the outermost `pom.xml` of a Maven build, rather than the module's own folder.
 
 For servers Termwire does not install, the status line shows **Language support is not enabled · Needs** _toolchain_ (for example **Needs Go**). Click it, or **Use your own** in the settings, for:
 

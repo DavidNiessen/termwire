@@ -22,12 +22,13 @@ import i18n from '@/lib/i18n';
 import { queryClient } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
-import { isSameOrInside, parentDir } from '../../sftp/paths';
+import { isSameOrInside } from '../../sftp/paths';
 import { docOfUri, ensureDoc, modelOf, onDocSaved } from '../documents';
 import type { MonacoApi } from '../monaco/loader';
 import { openInEditor } from '../open';
 import { useEditor, without } from '../store';
 import { initKinds, LanguageClient, toWorkspaceEdit, type ClientStatus } from './client';
+import { findProjectRoot } from './projectRoot';
 import type * as L from './types';
 
 export const LSP_DOC = 'editor-lsp';
@@ -38,23 +39,6 @@ export interface LspPrefs {
   trusted: string[];
 }
 const IDLE_MS = 60_000;
-
-/** Files that mark a project's folder, per language. */
-const MARKERS: Record<string, string[]> = {
-  rust: ['Cargo.toml'],
-  typescript: ['tsconfig.json', 'jsconfig.json', 'package.json'],
-  javascript: ['jsconfig.json', 'tsconfig.json', 'package.json'],
-  python: ['pyproject.toml', 'setup.py', 'setup.cfg', 'requirements.txt', 'Pipfile'],
-  go: ['go.mod', 'go.work'],
-  c: ['compile_commands.json', 'CMakeLists.txt', 'Makefile'],
-  cpp: ['compile_commands.json', 'CMakeLists.txt', 'Makefile'],
-  java: ['pom.xml', 'build.gradle', 'build.gradle.kts'],
-  kotlin: ['build.gradle.kts', 'build.gradle'],
-  csharp: ['*.sln', '*.csproj'],
-  php: ['composer.json'],
-  ruby: ['Gemfile'],
-  lua: ['.luarc.json'],
-};
 
 export interface ServerState {
   serverId: string;
@@ -151,21 +135,10 @@ function tabRootOf(path: string): string | null {
 
 /** The project folder of `path` for `languageId`. */
 async function projectRoot(path: string, languageId: string): Promise<string> {
-  const limit = tabRootOf(path);
-  const markers = MARKERS[languageId] ?? [];
-  let dir = parentDir(path);
-  while (dir && markers.length > 0) {
+  return findProjectRoot(path, languageId, tabRootOf(path), async (dir) => {
     const listing = await commands.fsList({ type: 'local' }, dir).catch(() => null);
-    const names = listing?.entries.map((e) => e.name) ?? [];
-    const hit = markers.some((mk) =>
-      mk.startsWith('*') ? names.some((n) => n.endsWith(mk.slice(1))) : names.includes(mk),
-    );
-    if (hit) return dir;
-    if (limit && dir.length <= limit.length) break;
-    if (!limit && names.includes('.git')) break;
-    dir = parentDir(dir);
-  }
-  return limit ?? parentDir(path) ?? path;
+    return listing?.entries.map((e) => e.name) ?? [];
+  });
 }
 
 function trustedIn(prefs: LspPrefs, root: string): boolean {
