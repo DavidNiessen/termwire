@@ -97,6 +97,8 @@ pub enum ArgKind {
     Version,
     /// A named project of a tool (tmuxinator projects, Angular and Nx workspace projects).
     Project,
+    /// A named profile of a tool's configuration (AWS CLI profiles).
+    Profile,
 }
 
 impl ArgKind {
@@ -134,6 +136,7 @@ impl ArgKind {
             "script" => Self::Script,
             "version" => Self::Version,
             "project" => Self::Project,
+            "profile" => Self::Profile,
             _ => return None,
         })
     }

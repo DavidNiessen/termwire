@@ -389,10 +389,11 @@ pub async fn values(
                 let Some(text) = read_text(fs, &join(&home, &path)).await else {
                     continue;
                 };
-                out.extend(if path.ends_with("known_hosts") {
-                    generators::known_hosts_names(&text)
-                } else {
-                    generators::ssh_config_hosts(&text)
+                out.extend(match path.as_str() {
+                    generators::AWS_CONFIG => generators::aws_config_names(&text, false, kind),
+                    generators::AWS_CREDENTIALS => generators::aws_config_names(&text, true, kind),
+                    p if p.ends_with("known_hosts") => generators::known_hosts_names(&text),
+                    _ => generators::ssh_config_hosts(&text),
                 });
             }
             Source::HomeDir { path } => {
