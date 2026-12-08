@@ -508,12 +508,9 @@ fn find_in(command: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     if command.is_empty() || command.contains(['/', '\\']) {
         return None;
     }
-    let exts: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())
-            .split(';')
-            .map(str::to_owned)
-            .collect()
+    let exts = if cfg!(windows) {
+        let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        command_suffixes(command, &pathext)
     } else {
         vec![String::new()]
     };
@@ -521,11 +518,54 @@ fn find_in(command: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
         for ext in &exts {
             let candidate = dir.join(format!("{command}{ext}"));
             if candidate.is_file() {
-                return Some(candidate);
+                return Some(if cfg!(windows) {
+                    named_as_on_disk(candidate)
+                } else {
+                    candidate
+                });
             }
         }
     }
     None
+}
+
+/// What Windows tries after `command` (as `CreateProcess` and `where` do): the name as it is
+/// when it ends in one of `pathext`'s extensions (`kotlin-lsp.cmd`), else each extension.
+fn command_suffixes(command: &str, pathext: &str) -> Vec<String> {
+    let exts: Vec<&str> = pathext.split(';').filter(|e| !e.is_empty()).collect();
+    let lower = command.to_ascii_lowercase();
+    if exts
+        .iter()
+        .any(|e| lower.ends_with(&e.to_ascii_lowercase()))
+    {
+        vec![String::new()]
+    } else {
+        exts.into_iter().map(str::to_owned).collect()
+    }
+}
+
+/// `path` with its file name spelled as in its folder (Windows matches names in any case:
+/// `PATHEXT`'s `.EXE` finds `server.exe`).
+fn named_as_on_disk(path: PathBuf) -> PathBuf {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return path;
+    };
+    let name = name.to_string_lossy();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return path;
+    };
+    let mut other = None;
+    for entry in entries.flatten() {
+        let real = entry.file_name();
+        let real_name = real.to_string_lossy();
+        if real_name == name {
+            return path;
+        }
+        if other.is_none() && real_name.eq_ignore_ascii_case(&name) {
+            other = Some(real);
+        }
+    }
+    other.map_or(path.clone(), |real| dir.join(real))
 }
 
 /// The known servers with the user's settings applied.
@@ -1302,6 +1342,33 @@ mod tests {
     }
 
     #[test]
+    fn tries_the_extensions_windows_would() {
+        let pathext = ".COM;.EXE;.BAT;.CMD;";
+        assert_eq!(
+            command_suffixes("kotlin-lsp", pathext),
+            [".COM", ".EXE", ".BAT", ".CMD"]
+        );
+        assert_eq!(command_suffixes("kotlin-lsp.cmd", pathext), [""]);
+        assert_eq!(command_suffixes("Server.Exe", pathext), [""]);
+        // A dot that is not an extension Windows runs.
+        assert_eq!(command_suffixes("node.js", pathext).len(), 4);
+    }
+
+    #[test]
+    fn names_a_file_as_it_is_on_disk() {
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::write(dir.path().join("Server.exe"), b"").expect("write");
+        assert_eq!(
+            named_as_on_disk(dir.path().join("server.EXE")),
+            dir.path().join("Server.exe")
+        );
+        assert_eq!(
+            named_as_on_disk(dir.path().join("Server.exe")),
+            dir.path().join("Server.exe")
+        );
+    }
+
+    #[test]
     fn finds_commands_on_path_only_by_name() {
         let dir = tempfile::tempdir().expect("tmp");
         let exe = if cfg!(windows) {
@@ -1311,7 +1378,13 @@ mod tests {
         };
         std::fs::write(dir.path().join(exe), b"").expect("write");
         let dirs = [PathBuf::from("/nowhere"), dir.path().to_path_buf()];
+        // As spelled on disk, whatever case `PATHEXT` has.
         assert_eq!(find_in("server", &dirs), Some(dir.path().join(exe)));
+        // With its extension, as Windows finds it too.
+        if cfg!(windows) {
+            assert_eq!(find_in("server.exe", &dirs), Some(dir.path().join(exe)));
+            assert_eq!(find_in("SERVER.EXE", &dirs), Some(dir.path().join(exe)));
+        }
         assert!(find_in("definitely-not-a-command-termwire", &dirs).is_none());
         assert!(find_in("../evil", &dirs).is_none());
         assert!(find_in("", &dirs).is_none());
