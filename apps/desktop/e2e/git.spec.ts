@@ -550,9 +550,79 @@ test.describe('git', () => {
     await blocked.getByRole('button', { name: 'Stash and Switch' }).click();
     const toast = page.locator('[data-sonner-toast]', { hasText: 'Switched to feature/dark-mode' });
     await expect(toast).toBeVisible();
-    await expect(toast).toContainText('git stash pop');
+    await expect(toast).toContainText('Pop the stash from Stashes');
     await expect(panel(page).locator('[data-git-branch="feature/dark-mode"]')).toBeVisible();
     await expect(panel(page).getByText('No changes.')).toBeVisible();
+    await expect(changes(page).getByRole('treeitem', { name: 'Stashes' })).toContainText('1');
+  });
+
+  test('keeps stashes to look at, apply, pop and drop', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const view = changes(page);
+    const toast = (text: string | RegExp) => page.locator('[data-sonner-toast]').getByText(text);
+    const stashes = view.getByRole('treeitem', { name: 'Stashes' });
+    const stash = (i: number) => stashes.locator(`[data-git-stash="${String(i)}"]`);
+    const stashAction = async (i: number, action: string) => {
+      await stash(i).hover();
+      await stash(i).locator(`[data-git-action="${action}"]`).click();
+    };
+    const menu = async (item: string) => {
+      await panel(page).getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: item }).click();
+    };
+    await expect(stashes).toHaveCount(0);
+
+    // Without untracked files: TODO.md stays.
+    await menu('Stash Changes…');
+    const ask = page.getByRole('dialog', { name: 'Stash your changes' });
+    await ask.getByLabel('Message').fill('half done');
+    await ask.getByRole('button', { name: 'Stash' }).click();
+    await expect(toast('Stashed your changes')).toBeVisible();
+    await expect(view.locator('[data-git-file="app.ts"]')).toHaveCount(0);
+    await expect(view.locator('[data-git-file="TODO.md"]')).toBeVisible();
+
+    // The list is closed at first; a stash lists its files, and a file compares.
+    await stashes.getByRole('button', { name: 'Stashes' }).click();
+    await expect(stash(0)).toContainText('half done');
+    await expect(stash(0)).toContainText('main');
+    await stash(0)
+      .getByRole('button', { name: /half done/ })
+      .click();
+    await expect(stashes.locator('[data-git-stash-file="style.css"]')).toBeVisible();
+    await stashes.locator('[data-git-stash-file="app.ts"]').click();
+    await expect(docTab(page, 'app.ts (stash@{0})')).toBeVisible();
+
+    // With untracked files, and git's message.
+    await menu('Stash Including Untracked…');
+    await page
+      .getByRole('dialog', { name: 'Stash your changes and untracked files' })
+      .getByRole('button', { name: 'Stash' })
+      .click();
+    await expect(panel(page).getByText('No changes.')).toBeVisible();
+    await expect(stash(0)).toContainText('Work in progress on');
+    await expect(stash(1)).toContainText('half done');
+
+    // Pop the older one; apply the newer one, which stays.
+    await stashAction(1, 'pop-stash');
+    await expect(toast('Popped stash@{1}')).toBeVisible();
+    await expect(view.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await expect(stash(1)).toHaveCount(0);
+    await stashAction(0, 'apply-stash');
+    await expect(toast('Applied stash@{0}')).toBeVisible();
+    await expect(view.locator('[data-git-file="TODO.md"]')).toBeVisible();
+    // Again: its file is there now.
+    await stashAction(0, 'apply-stash');
+    await expect(toast(/in the way of the stash/)).toBeVisible();
+
+    // Dropping asks first.
+    await stashAction(0, 'drop-stash');
+    const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(confirm).toContainText('Drop stash@{0}?');
+    await confirm.getByRole('button', { name: 'Drop' }).click();
+    await expect(toast('Dropped stash@{0}')).toBeVisible();
+    await expect(stashes).toHaveCount(0);
   });
 
   test('syncs with the remote, asking for the password git needs', async ({ page }) => {

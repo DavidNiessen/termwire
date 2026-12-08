@@ -260,14 +260,20 @@ export function branchesKey(repoKey: string): string[] {
   return ['gitBranches', repoKey];
 }
 
+/** The query key of the stashes of the repository with key `repoKey`. */
+export function stashesKey(repoKey: string): string[] {
+  return ['gitStashes', repoKey];
+}
+
 /**
- * Reads `repo` again after a git command of the app ran in it: its status, and its branches
- * (which commands change without moving HEAD, such as renaming, deleting or fetching).
+ * Reads `repo` again after a git command of the app ran in it: its status, its branches and its
+ * stashes (which commands change without moving HEAD, such as renaming, fetching or stashing).
  */
 export async function refreshAfterGit(repo: Repo): Promise<void> {
   await Promise.all([
     refreshGit(repo.source, repo.status.root, { force: true }),
     queryClient.invalidateQueries({ queryKey: branchesKey(repo.key) }),
+    queryClient.invalidateQueries({ queryKey: stashesKey(repo.key) }),
   ]);
 }
 

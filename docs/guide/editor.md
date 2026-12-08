@@ -204,7 +204,7 @@ Termwire also looks for the server again when the window gets the focus back, an
 
 ## Git
 
-When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes, switch, merge, rebase, rename and delete branches, resolve conflicts, fetch, pull, push and publish them, and clone repositories.
+When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes, switch, merge, rebase, rename and delete branches, resolve conflicts, stash changes, fetch, pull, push and publish them, and clone repositories.
 
 - **Project explorer and file tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
 - **Gutter**: bars next to lines added (green) or changed (blue), and a triangle where lines were deleted, compared with the file's **staged version** (the index, which is the last commit unless you staged changes): what `git diff` shows. The marks follow your typing and update after saving.
@@ -237,7 +237,7 @@ Click the branch at the top of the source control view to open the branch picker
 - **A remote branch** (`origin/feature`) is checked out as a local branch of the same name (`feature`) that tracks it; when that local branch exists already, Termwire switches to it.
 - **Create New Branch…** creates a branch at the current commit and switches to it; what you typed in the filter becomes its name. **Create New Branch From…** first asks for the branch to start from (local or remote). Names git does not allow (spaces, `..`, `~^:?*[\`, a leading `-`…) or that a branch already has are refused as you type.
 
-Switching never forces anything. When you have changes that the other branch would overwrite, git refuses, and Termwire lists the files and offers **Stash and Switch**: your changes, untracked files included (never ignored ones), go into a git stash named “Termwire: before switching to …”, then the branch is switched. They stay in the stash until you restore them, on this branch or another, with `git stash pop` in a terminal. **Cancel** changes nothing. Changes that the other branch does not touch simply come along, as with `git switch`.
+Switching never forces anything. When you have changes that the other branch would overwrite, git refuses, and Termwire lists the files and offers **Stash and Switch**: your changes, untracked files included (never ignored ones), go into a git stash named “Termwire: before switching to …”, then the branch is switched. They stay in the stash until you restore them, on this branch or another, from [Stashes](#stashes). **Cancel** changes nothing. Changes that the other branch does not touch simply come along, as with `git switch`.
 
 After switching, the status is read again, and open files show the other branch's text: files without unsaved edits reload, files with unsaved edits are marked as changed on disk. Submodules are not updated. Outside trusted folders, hooks (`post-checkout`) do not run, and with git filters (such as Git LFS) a switch that would write filtered files is refused. Switching needs git 2.23 or newer.
 
@@ -262,11 +262,22 @@ In the branch picker, the **⋯** button of a branch (or <kbd>→</kbd> on the s
 - **Delete…** asks first and is offered for every branch but the current one. A branch with commits that no other branch or its upstream has asks again before it goes (`git branch -D`), since those commits are hard to get back.
 - **Delete on Remote…** deletes the branch on the server, for everyone (`git push origin --delete`), with your [passwords and keys](#pull-push-and-sync); local branches that track it keep their commits.
 
+### Stashes
+
+A stash puts your changes away and takes the files back to the last commit, to pick them up later, on this branch or another.
+
+- **Stash Changes…** and **Stash Including Untracked…** (in the **⋯** menu of the source control view, and in the command palette as **Git: Stash Changes…** and **Git: Stash Including Untracked…**) ask for a message, which you can leave empty for git's (“Work in progress on 1a2b3c4 …”). The first leaves untracked files where they are; neither touches ignored files.
+- **Stashes**, below the changes, lists them newest first, with the branch each was made on and its age; it is closed at first and stays as you leave it. Open a stash to list its files, and click a file to compare it as it was stashed (right) with the version it was changed from (left); both sides are read-only.
+- Hover a stash for **Pop Stash** (apply it, then drop it), **Apply Stash** (keep it) and **Drop Stash…**, which asks first; the group header has **Drop All Stashes…**. Its context menu has the same. **Pop Latest Stash** (in the **⋯** menu and the command palette) pops the newest.
+- When your local changes touch the stash's files, git refuses and nothing changes: commit or stash them first. When the stash conflicts with what was committed since, its files show under **Merge Changes**: [resolve them](#merging-and-rebasing) and stage them. A popped stash is then kept, so drop it once you are done.
+
+Termwire checks that a stash is still the one you see before it acts on it, so one made or dropped in a terminal meanwhile is never taken for another. Outside [trusted folders](#trusted-folders), applying a stash that would write files using a git filter (such as Git LFS) is refused, as for switching branches.
+
 ### Pull, push and sync
 
 When the branch has an upstream, the source control view shows **Sync Changes** with the commits to pull (↓) and to push (↑): it pulls, then pushes your commits, as VS Code does. A branch without an upstream shows **Publish Branch** instead: it is pushed to the remote under the same name and tracks it from then on (with several remotes, Termwire asks which one; with none, it asks for one to add). The **⋯** menu of the view, and the command palette (**Git: Pull**, **Git: Push**…), have every action:
 
-- **Pull** brings in the upstream's commits as `git pull` would, following your `pull.rebase` and `pull.ff` settings; **Pull (Rebase)** and **Pull (Merge)** choose. When your local changes are in the way, Termwire offers **Stash and Pull**: they are stashed, the pull runs, and they are put back (if they no longer apply cleanly, they stay in the stash). When the pull stops on conflicts, the notification lists the files; [resolve them](#merging-and-rebasing) in the source control view.
+- **Pull** brings in the upstream's commits as `git pull` would, following your `pull.rebase` and `pull.ff` settings; **Pull (Rebase)** and **Pull (Merge)** choose. When your local changes are in the way, Termwire offers **Stash and Pull**: they are stashed, the pull runs, and they are put back (if they no longer apply cleanly, they stay in the [stash](#stashes)). When the pull stops on conflicts, the notification lists the files; [resolve them](#merging-and-rebasing) in the source control view.
 - **Push** pushes the branch as `git push` would. When the remote has commits you do not have, the push is refused and the notification offers **Pull**. **Force Push…** asks first and uses `--force-with-lease`: it is refused when the remote changed since you last fetched.
 - **Fetch** gets the upstream's remote, **Fetch From All Remotes** every remote. With **Settings → Editor → Fetch in the background**, the repositories you have open are fetched every 3 minutes, so the view shows what there is to pull; background fetches never ask for passwords.
 - **Add Remote…** and **Remove Remote…** change the repository's remotes (`https://…`, `ssh://…`, `git@host:path` or a folder).
@@ -290,9 +301,9 @@ A repository whose files use git filters (Git LFS and the like) needs them to wr
 
 ### How git runs
 
-The status is read when an editor pane or the source control view shows, when the window gets focus, after a save, and every few seconds while they are visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, switching branches, blame and history work on servers the same way.
+The status is read when an editor pane or the source control view shows, when the window gets focus, after a save, and every few seconds while they are visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, switching, merging and rebasing branches, stashes, blame and history work on servers the same way.
 
-Outside trusted folders, git runs without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, signature checks, no automatic maintenance after a commit, no network access except for the actions above (not even the on-demand downloads of a partial clone), no prompts, no editor and no pager. File names are passed as they are (a `*` in a name is not a pattern), and a commit message goes to git on its input, never on its command line. Reading the status never takes the repository's lock; only staging, discarding, committing, stashing and switching branches write to it. Branch names are checked before they reach git, never read as options. In repositories that rely on a clean filter, files may therefore show as modified.
+Outside trusted folders, git runs without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, signature checks, no automatic maintenance after a commit, no network access except for the actions above (not even the on-demand downloads of a partial clone), no prompts, no editor and no pager. File names are passed as they are (a `*` in a name is not a pattern), and a commit message goes to git on its input, never on its command line. Reading the status never takes the repository's lock; only the actions above (staging, committing, switching branches, merging, stashing…) write to it. Branch names are checked before they reach git, never read as options. In repositories that rely on a clean filter, files may therefore show as modified.
 
 ### Trusted folders
 

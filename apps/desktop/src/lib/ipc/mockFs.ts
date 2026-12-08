@@ -1067,6 +1067,143 @@ function putBack(kept: Map<string, string | null>) {
   for (const [p, t] of kept) if (t !== null) writeRepoFile(p, t);
 }
 
+// --- The stash: what `git_stash_push` put away, newest first ----------------------------------
+
+interface MockStash {
+  commit: string;
+  time: number;
+  branch: string | null;
+  message: string;
+  /** Git made the message (none was given). */
+  wip: boolean;
+  base: string;
+  untracked: string | null;
+  files: { path: string; change: Change; untracked: boolean }[];
+}
+const mockStashes: MockStash[] = [];
+/** The texts of the commits a stash is made of (its base, itself, its untracked files). */
+const stashTexts = new Map<string, Map<string, string>>();
+
+/** Stash `a.index`, checked to still be `a.commit`. */
+function stashAt(a: Record<string, unknown>): MockStash {
+  const s = mockStashes.at(a.index as number);
+  if (!s || s.commit !== a.commit)
+    throw fail('conflict', 'the stashes changed meanwhile: look at the list again');
+  return s;
+}
+
+const stashHandlers: Record<string, Handler> = {
+  git_stash_push: (a) => {
+    checkRepo(a);
+    const withUntracked = a.untracked !== false;
+    const files = gitFiles().filter((f) => withUntracked || f.unstaged !== 'untracked');
+    if (files.length === 0) return null;
+    stashes++;
+    const commit = hexHash(`stash:${String(stashes)}`);
+    const base = hexHash(`stash-base:${String(stashes)}`);
+    const untracked = files.some((f) => f.unstaged === 'untracked')
+      ? hexHash(`stash-untracked:${String(stashes)}`)
+      : null;
+    const before = new Map<string, string>();
+    const after = new Map<string, string>();
+    const loose = new Map<string, string>();
+    const listed: MockStash['files'] = [];
+    for (const f of files) {
+      const p = repoPath(f.path);
+      const text = textOf(p);
+      if (f.unstaged === 'untracked') {
+        if (text !== null) loose.set(p, text);
+        listed.push({ path: f.path, change: 'untracked', untracked: true });
+        localFs.nodes.delete(p);
+        continue;
+      }
+      const h = head.get(p);
+      if (h !== undefined) before.set(p, h);
+      if (text !== null) after.set(p, text);
+      const change = h === undefined ? 'added' : text === null ? 'deleted' : 'modified';
+      listed.push({ path: f.path, change, untracked: false });
+      if (h === undefined) {
+        localFs.nodes.delete(p);
+        staged.delete(p);
+      } else {
+        if (text !== h) writeRepoFile(p, h);
+        staged.set(p, h);
+      }
+    }
+    stashTexts.set(base, before);
+    stashTexts.set(commit, after);
+    if (untracked) stashTexts.set(untracked, loose);
+    mockStashes.unshift({
+      commit,
+      time: Math.floor(Date.now() / 1000),
+      branch: currentRef.startsWith('refs/heads/') ? shortRef(currentRef) : null,
+      message:
+        (a.message as string) ||
+        `${commits[0]?.commit.slice(0, 7) ?? ''} ${commits[0]?.subject ?? ''}`,
+      wip: !(a.message as string),
+      base,
+      untracked,
+      files: listed,
+    });
+    return commit.slice(0, 7);
+  },
+  git_stashes: (a) => {
+    checkRepo(a);
+    return {
+      stashes: mockStashes.map((s, index) => ({
+        index,
+        commit: s.commit,
+        time: s.time,
+        branch: s.branch,
+        message: s.message,
+        wip: s.wip,
+      })),
+      truncated: false,
+    };
+  },
+  git_stash_show: (a) => {
+    checkRepo(a);
+    const s = mockStashes.find((x) => x.commit === a.commit);
+    if (!s) throw fail('invalid', 'not a stash');
+    return { base: s.base, untracked: s.untracked, files: s.files, truncated: false };
+  },
+  git_stash_apply: (a) => {
+    checkRepo(a);
+    const s = stashAt(a);
+    const local = new Set(gitFiles().map((f) => repoPath(f.path)));
+    const after = stashTexts.get(s.commit) ?? new Map<string, string>();
+    const loose = s.untracked ? (stashTexts.get(s.untracked) ?? new Map<string, string>()) : null;
+    for (const f of s.files) {
+      const p = repoPath(f.path);
+      if (local.has(p) || (f.untracked && textOf(p) !== null))
+        throw fail(
+          'conflict',
+          'your local changes are in the way of the stash: commit or stash them first',
+        );
+    }
+    for (const f of s.files) {
+      const p = repoPath(f.path);
+      const text = (f.untracked ? loose : after)?.get(p);
+      if (text === undefined) localFs.nodes.delete(p);
+      else writeRepoFile(p, text);
+    }
+    if (a.pop) mockStashes.splice(a.index as number, 1);
+    return { conflicts: [], dropped: Boolean(a.pop) };
+  },
+  git_stash_drop: (a) => {
+    checkRepo(a);
+    stashAt(a);
+    mockStashes.splice(a.index as number, 1);
+    return null;
+  },
+  git_stash_clear: (a) => {
+    checkRepo(a);
+    stashAt({ index: 0, commit: a.newest });
+    mockStashes.length = 0;
+    return null;
+  },
+};
+
 const branchHandlers: Record<string, Handler> = {
   git_merge: (a) => integrate(a, 'merge'),
   git_rebase: (a) => integrate(a, 'rebase'),
@@ -1184,6 +1321,8 @@ const gitHandlers: Record<string, Handler> = {
   git_original_at: (a) => {
     checkRepo(a);
     const id = a.commit as string;
+    const stashed = stashTexts.get(id);
+    if (stashed) return stashed.get(repoPath(a.path as string)) ?? null;
     const c = commits.find((x) => x.commit.startsWith(id));
     if (!c) throw fail('internal', `git cat-file: not a valid object name ${id}`);
     return c.texts.get(repoPath(a.path as string)) ?? null;
@@ -1358,23 +1497,8 @@ const gitHandlers: Record<string, Handler> = {
     }
     return null;
   },
-  git_stash_push: (a) => {
-    checkRepo(a);
-    if (gitFiles().length === 0) return null;
-    for (const p of new Set([...head.keys(), ...staged.keys(), ...filesAt(REPO)])) {
-      const h = head.get(p);
-      if (h === undefined) {
-        localFs.nodes.delete(p);
-        staged.delete(p);
-      } else {
-        if (textOf(p) !== h) writeRepoFile(p, h);
-        staged.set(p, h);
-      }
-    }
-    stashes++;
-    return hexHash(`stash:${String(stashes)}`).slice(0, 7);
-  },
   ...branchHandlers,
+  ...stashHandlers,
 };
 
 function toBase64(bytes: Uint8Array): string {

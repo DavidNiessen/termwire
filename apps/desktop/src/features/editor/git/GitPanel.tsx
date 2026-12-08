@@ -9,12 +9,12 @@
  * out a remote branch, create a branch).
  */
 import {
+  Archive,
   Check,
   ChevronDown,
   CloudDownload,
   CloudUpload,
   MoreHorizontal,
-  ChevronRight,
   FileDiff,
   FileText,
   GitBranch,
@@ -22,13 +22,14 @@ import {
   GitMerge,
   GitPullRequestArrow,
   Minus,
+  PackageOpen,
   Plus,
   RefreshCw,
   ShieldAlert,
   Undo2,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 
@@ -45,6 +46,7 @@ import { EntryIcon } from '../../files/fileIcons';
 import { parentPath } from '../open';
 import { askTrustFolder } from '../trust';
 import { comparableWithHead, compareWithHead, openChange, openChangedFile } from './actions';
+import { Group, RowAction } from './ChangeTree';
 import { openBranchPicker } from './BranchPicker';
 import { operationStep } from './branchOps';
 import { GitLetter } from './GitLetter';
@@ -62,6 +64,8 @@ import {
   syncRepo,
   useGitNet,
 } from './remoteOps';
+import { StashGroup } from './Stashes';
+import { popLatestStash, stashChanges } from './stashOps';
 import { joinRepoPath, refreshGit, repoFor, repoOfFolder, useGit, type Repo } from './status';
 
 /** Commit messages being written, by repository (they survive switching views). */
@@ -78,39 +82,6 @@ function setDraft(key: string, draft: { message: string; amend: boolean } | null
 }
 
 /** A small icon button of a row or group header (shown on hover and keyboard focus). */
-function RowAction({
-  label,
-  icon,
-  onClick,
-  disabled,
-  action,
-}: {
-  label: string;
-  icon: ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  /** `data-git-action`, for tests. */
-  action: string;
-}) {
-  return (
-    <Tooltip content={label}>
-      <button
-        type="button"
-        aria-label={label}
-        data-git-action={action}
-        disabled={disabled}
-        onClick={(e) => {
-          e.stopPropagation();
-          onClick();
-        }}
-        className="text-subtle hover:text-text hover:bg-text/[0.08] hidden size-6 shrink-0 items-center justify-center rounded-md group-focus-within:flex group-hover:flex disabled:opacity-40 pointer-coarse:flex [&>svg]:size-3.5"
-      >
-        {icon}
-      </button>
-    </Tooltip>
-  );
-}
-
 /** The commit message, the Amend switch and the Commit button. */
 /**
  * What of the repository's own code does not run here (its hooks, filters such as Git LFS),
@@ -157,8 +128,8 @@ function RepoCodeNote({ repo }: { repo: Repo }) {
 }
 
 /**
- * The remote actions of `repo` (the Changes view's ⋯ menu); a clone goes beside it, and opens
- * beside pane `near`.
+ * The actions of `repo` in the Changes view's ⋯ menu: remotes, merging and rebasing, the stash
+ * and cloning (a clone goes beside it, and opens beside pane `near`).
  */
 export function remoteMenu(repo: Repo, busy: boolean, near?: string): MenuItemDef[] {
   const t = i18n.t.bind(i18n);
@@ -208,6 +179,24 @@ export function remoteMenu(repo: Repo, busy: boolean, near?: string): MenuItemDe
       icon: <GitPullRequestArrow />,
       disabled: busy || !onBranch,
       onSelect: () => openBranchPicker(repo, 'rebase'),
+    },
+    { separator: true },
+    {
+      label: t('git.stash.menu'),
+      icon: <Archive />,
+      disabled: busy,
+      onSelect: () => void stashChanges(repo, false),
+    },
+    {
+      label: t('git.stash.menuUntracked'),
+      disabled: busy,
+      onSelect: () => void stashChanges(repo, true),
+    },
+    {
+      label: t('git.stash.popLatest'),
+      icon: <PackageOpen />,
+      disabled: busy,
+      onSelect: () => void popLatestStash(repo),
     },
     { separator: true },
     {
@@ -544,45 +533,6 @@ function ChangeRow({
   );
 }
 
-function Group({
-  label,
-  count,
-  actions,
-  children,
-}: {
-  label: string;
-  count: number;
-  /** Buttons for the whole group (stage all…). */
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(true);
-  return (
-    <div role="treeitem" aria-expanded={open} aria-selected={false} aria-label={label}>
-      <div className="group hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1">
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch px-1 text-left text-[13px]"
-        >
-          <ChevronRight
-            className={cn(
-              'text-subtle size-3.5 shrink-0 transition-transform',
-              open && 'rotate-90',
-            )}
-          />
-          <span className="text-text min-w-0 flex-1 truncate font-semibold">{label}</span>
-        </button>
-        {actions}
-        <span className="bg-text/[0.08] text-muted ml-1 rounded-full px-1.5 text-[11px] font-bold tabular-nums">
-          {count}
-        </span>
-      </div>
-      {open ? <div role="group">{children}</div> : null}
-    </div>
-  );
-}
-
 /**
  * The changes of the repository folder `root` is in. Files open beside (or in) pane `near`, as
  * files from the explorer do.
@@ -735,6 +685,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
             {conflicted.length > 0 ? (
               <Group
                 label={t('git.ops.mergeChanges')}
+                openKey={`${found.key}\nconflicts`}
                 count={conflicted.length}
                 actions={
                   <RowAction
@@ -754,6 +705,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
             {staged.length > 0 ? (
               <Group
                 label={t('git.staged')}
+                openKey={`${found.key}\nstaged`}
                 count={staged.length}
                 actions={
                   <RowAction
@@ -773,6 +725,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
             {unstaged.length > 0 ? (
               <Group
                 label={t('git.unstaged')}
+                openKey={`${found.key}\nunstaged`}
                 count={unstaged.length}
                 actions={
                   <>
@@ -798,6 +751,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
                 ))}
               </Group>
             ) : null}
+            <StashGroup repo={found} near={near} />
             {s?.truncated ? (
               <p className="text-subtle px-3 py-2 text-[12px]">
                 {t('git.truncated', { count: s.files.length })}

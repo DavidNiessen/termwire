@@ -2,6 +2,7 @@
 /** ⌘K / Ctrl+K command palette: hosts, open tabs, snippets and app actions. */
 import { Command } from 'cmdk';
 import {
+  Archive,
   BookOpen,
   ArrowDown,
   ArrowUp,
@@ -23,6 +24,7 @@ import {
   CloudDownload,
   Download,
   ListTree,
+  PackageOpen,
   PanelLeft,
   Play,
   Replace,
@@ -81,6 +83,7 @@ import { fetchRepo, publishRepo, pullRepo, pushRepo, syncRepo } from '../editor/
 import { openClone } from '../editor/git/clone';
 import { openBranchPicker } from '../editor/git/BranchPicker';
 import { operationStep } from '../editor/git/branchOps';
+import { popLatestStash, stashChanges } from '../editor/git/stashOps';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { docKey, useEditor } from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
@@ -511,6 +514,24 @@ function Palette({ onLock, onImport }: PaletteProps) {
                           ['git', 'rebase', 'branch', 'onto'],
                         )
                       : null,
+                    action(
+                      t('git.stash.paletteStash'),
+                      <Archive />,
+                      () => void stashChanges(gitRepo, false),
+                      ['git', 'stash', 'save', 'shelve'],
+                    ),
+                    action(
+                      t('git.stash.paletteStashUntracked'),
+                      <Archive />,
+                      () => void stashChanges(gitRepo, true),
+                      ['git', 'stash', 'untracked', 'all', 'shelve'],
+                    ),
+                    action(
+                      t('git.stash.palettePop'),
+                      <PackageOpen />,
+                      () => void popLatestStash(gitRepo),
+                      ['git', 'stash', 'pop', 'unshelve', 'restore'],
+                    ),
                     gitRepo.status.operation
                       ? action(
                           t('git.ops.paletteAbort', {
