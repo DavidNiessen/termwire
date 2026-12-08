@@ -33,9 +33,9 @@ use tokio::sync::watch;
 use super::{
     CmdError, CmdResult, Deserialize, Duration, ErrorCode, FsSource, GitOutput, KEPT_ENV,
     MAX_SMALL_OUTPUT, MAX_STDERR, Path, Runner, Serialize, Type, UNSET_ENV, check_branch_name,
-    check_path, git_error, hooks_dir, hooks_in, local_env, need_runner, read_capped,
-    refuse_filtered_checkout, remote_script, repo_config, signing_overrides, text, would_overwrite,
-    write_overrides,
+    check_path, check_start_point, git_error, hooks_dir, hooks_in, local_env, need_runner,
+    read_capped, refuse_filtered_checkout, remote_script, repo_config, signing_overrides, text,
+    would_overwrite, write_overrides,
 };
 use crate::askpass::{Askpass, Question, QuestionKind};
 use crate::net::PromptBroker;
@@ -694,7 +694,7 @@ pub(crate) fn pinned_network_config(user: &[(String, String)]) -> Vec<String> {
 /// The `-c` options of a network call in the repository at `root` (and the extra arguments for
 /// `fetch`/`pull` or `push`): the transports, and outside trusted folders what
 /// [`pinned_network_config`] pins. Refuses a repository that names a remote helper.
-async fn network_config(r: &Runner, root: &str) -> CmdResult<Vec<String>> {
+pub(super) async fn network_config(r: &Runner, root: &str) -> CmdResult<Vec<String>> {
     let mut extra = protocols(r.trusted());
     if r.trusted() {
         return Ok(extra);
@@ -916,7 +916,7 @@ pub(crate) async fn remote_remove(r: &Runner, root: &str, name: &str) -> CmdResu
 // --- Fetch, pull, push ----------------------------------------------------------------------
 
 /// The current branch's short name; `None` when `HEAD` is detached.
-async fn current_branch(r: &Runner, root: &str) -> CmdResult<Option<String>> {
+pub(super) async fn current_branch(r: &Runner, root: &str) -> CmdResult<Option<String>> {
     let out = r
         .git(
             &[],
@@ -929,7 +929,7 @@ async fn current_branch(r: &Runner, root: &str) -> CmdResult<Option<String>> {
 }
 
 /// One value of the repository's configuration (`None`: not set).
-async fn config_value(r: &Runner, root: &str, key: &str) -> CmdResult<Option<String>> {
+pub(super) async fn config_value(r: &Runner, root: &str, key: &str) -> CmdResult<Option<String>> {
     let out = r
         .git(&[], &["-C", root, "config", "--get", key], MAX_SMALL_OUTPUT)
         .await?;
@@ -938,7 +938,7 @@ async fn config_value(r: &Runner, root: &str, key: &str) -> CmdResult<Option<Str
 }
 
 /// The commit `rev` names; `None` when it names none.
-async fn rev(r: &Runner, root: &str, rev: &str) -> CmdResult<Option<String>> {
+pub(super) async fn rev(r: &Runner, root: &str, rev: &str) -> CmdResult<Option<String>> {
     let out = r
         .git(
             &[],
@@ -950,7 +950,7 @@ async fn rev(r: &Runner, root: &str, rev: &str) -> CmdResult<Option<String>> {
     Ok((out.ok() && !v.is_empty()).then_some(v))
 }
 
-fn no_branch() -> CmdError {
+pub(super) fn no_branch() -> CmdError {
     CmdError::invalid("HEAD is detached: switch to a branch first")
 }
 
@@ -1082,7 +1082,7 @@ async fn pull(
 }
 
 /// The files with conflicts in the repository at `root`.
-async fn conflicted(r: &Runner, root: &str) -> CmdResult<Vec<String>> {
+pub(super) async fn conflicted(r: &Runner, root: &str) -> CmdResult<Vec<String>> {
     let out = r
         .git(
             &[],
@@ -1104,7 +1104,7 @@ async fn conflicted(r: &Runner, root: &str) -> CmdResult<Vec<String>> {
 
 /// Refuses a repository that sets up merge drivers in its own configuration (programs git
 /// would start to merge files).
-async fn refuse_merge_drivers(r: &Runner, root: &str) -> CmdResult<()> {
+pub(super) async fn refuse_merge_drivers(r: &Runner, root: &str) -> CmdResult<()> {
     let out = r
         .git(
             &[],
@@ -1133,7 +1133,7 @@ async fn refuse_merge_drivers(r: &Runner, root: &str) -> CmdResult<()> {
 
 /// Refuses to push outside trusted folders when the repository has a `pre-push` hook: it would
 /// not run (Git LFS uploads its files there).
-async fn refuse_skipped_pre_push(r: &Runner, root: &str) -> CmdResult<()> {
+pub(super) async fn refuse_skipped_pre_push(r: &Runner, root: &str) -> CmdResult<()> {
     if r.trusted() {
         return Ok(());
     }
@@ -1214,7 +1214,7 @@ async fn push(r: &Runner, root: &str, force: bool, op: &mut NetOp) -> CmdResult<
     push_out(r, op, &extra, &args).await
 }
 
-async fn push_out(
+pub(super) async fn push_out(
     r: &Runner,
     op: &mut NetOp,
     extra: &[String],
@@ -1372,6 +1372,75 @@ pub async fn git_publish(
     publish(&r, &root, &remote, &mut op).await
 }
 
+/// Deletes the branch that remote-tracking branch `refname` (`refs/remotes/origin/x`) of the
+/// repository at `root` follows, on its remote (`git push <remote> --delete`), as operation
+/// `op`.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_remote_branch_delete(
+    app: tauri::AppHandle,
+    source: FsSource,
+    root: String,
+    refname: String,
+    op: String,
+    events: Channel<GitNetEvent>,
+) -> CmdResult<GitPushResult> {
+    check_path(&root)?;
+    let r = need_runner(&app, &source, &root).await?;
+    let mut op = NetOp::start(&app, &op, &root, events, true)?;
+    delete_remote_branch(&r, &root, &refname, &mut op).await
+}
+
+/// The remote and branch of remote-tracking branch `refname`, given the repository's remote
+/// names (which may have `/` in them: the longest that fits).
+pub(crate) fn split_remote_branch<'a>(
+    refname: &'a str,
+    remotes: &[String],
+) -> Option<(String, &'a str)> {
+    let short = refname.strip_prefix("refs/remotes/")?;
+    remotes
+        .iter()
+        .filter(|r| {
+            short.len() > r.len() + 1
+                && short.starts_with(r.as_str())
+                && short.as_bytes()[r.len()] == b'/'
+        })
+        .max_by_key(|r| r.len())
+        .map(|r| (r.clone(), &short[r.len() + 1..]))
+}
+
+async fn delete_remote_branch(
+    r: &Runner,
+    root: &str,
+    refname: &str,
+    op: &mut NetOp,
+) -> CmdResult<GitPushResult> {
+    check_start_point(refname)?;
+    let names: Vec<String> = remotes(r, root)
+        .await?
+        .into_iter()
+        .map(|x| x.name)
+        .collect();
+    let Some((remote, branch)) = split_remote_branch(refname, &names) else {
+        return Err(CmdError::not_found(format!(
+            "{refname} is not a branch of a remote"
+        )));
+    };
+    if branch == "HEAD" {
+        return Err(CmdError::invalid("the remote's HEAD is not a branch"));
+    }
+    check_branch_name(branch)?;
+    // Refuses `hook.*` configuration outside trusted folders.
+    repo_config(r, root).await?;
+    refuse_skipped_pre_push(r, root).await?;
+    let extra = network_config(r, root).await?;
+    let target = format!("refs/heads/{branch}");
+    let mut args = vec!["-C", root, "push", "--progress"];
+    args.extend(pack_program(r, true));
+    args.extend([remote.as_str(), "--delete", target.as_str()]);
+    push_out(r, op, &extra, &args).await
+}
+
 /// Stops network operation `op` (it fails with code `cancelled`); nothing when it is not
 /// running.
 #[tauri::command]
@@ -1475,6 +1544,33 @@ mod tests {
         assert!(messages.starts_with("To /tmp/remote.git\n ! [rejected]"));
         assert!(messages.ends_with("error: failed to push some refs\n"));
         assert_eq!(push_rejection(&messages), Some(GitPushRejection::Behind));
+    }
+
+    #[test]
+    fn splits_remote_branches() {
+        let remotes = vec![
+            "origin".to_owned(),
+            "team/fork".to_owned(),
+            "team".to_owned(),
+        ];
+        assert_eq!(
+            split_remote_branch("refs/remotes/origin/feature/x", &remotes),
+            Some(("origin".to_owned(), "feature/x"))
+        );
+        assert_eq!(
+            split_remote_branch("refs/remotes/team/fork/main", &remotes),
+            Some(("team/fork".to_owned(), "main"))
+        );
+        assert_eq!(
+            split_remote_branch("refs/remotes/team/main", &remotes),
+            Some(("team".to_owned(), "main"))
+        );
+        assert_eq!(
+            split_remote_branch("refs/remotes/other/main", &remotes),
+            None
+        );
+        assert_eq!(split_remote_branch("refs/heads/main", &remotes), None);
+        assert_eq!(split_remote_branch("refs/remotes/origin", &remotes), None);
     }
 
     #[test]
@@ -1783,6 +1879,33 @@ mod tests {
             .output()
             .expect("git");
         assert!(remote.status.success(), "the remote has the branch");
+    }
+
+    #[tokio::test]
+    async fn deletes_branches_on_their_remote() {
+        let Some(git) = find_git() else {
+            return;
+        };
+        let t = Remote::new(git.clone());
+        setup(&git, &t.a, &["push", "-q", "origin", "main:gone"]);
+        setup(&git, &t.a, &["fetch", "-q", "origin"]);
+        let r = t.runner();
+        let a = s(&t.a);
+        let (mut op, _stop, _) = detached();
+        let res = delete_remote_branch(&r, &a, "refs/remotes/origin/gone", &mut op)
+            .await
+            .expect("delete");
+        assert_eq!(res.rejected, None);
+        let heads = std::process::Command::new(&git)
+            .args(["--git-dir", &s(&t.bare), "branch", "--list"])
+            .output()
+            .expect("git runs");
+        let heads = String::from_utf8_lossy(&heads.stdout).into_owned();
+        assert!(!heads.contains("gone"), "{heads}");
+        let e = delete_remote_branch(&r, &a, "refs/remotes/nowhere/x", &mut op)
+            .await
+            .expect_err("no remote");
+        assert_eq!(e.code, ErrorCode::NotFound);
     }
 
     #[tokio::test]

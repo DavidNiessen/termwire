@@ -556,6 +556,12 @@ export const commands = {
 	 */
 	gitStop: (op: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("git_stop", { op }, options),
 	/**
+	 *  Deletes the branch that remote-tracking branch `refname` (`refs/remotes/origin/x`) of the
+	 *  repository at `root` follows, on its remote (`git push <remote> --delete`), as operation
+	 *  `op`.
+	 */
+	gitRemoteBranchDelete: (source: FsSource, root: string, refname: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_remote_branch_delete", { source, root, refname, op, events }, options),
+	/**
 	 *  Clones the repository at `url` into a new folder `name` in folder `parent` on `source`, as
 	 *  operation `op` (see the module documentation).
 	 */
@@ -565,6 +571,26 @@ export const commands = {
 	 *  was not trusted), once the folder is trusted, as operation `op`.
 	 */
 	gitCloneCheckout: (source: FsSource, root: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_clone_checkout", { source, root, op, events }, options),
+	/**
+	 *  Merges branch (or other revision) `target` into the current branch of the repository at
+	 *  `root`. Local changes in the way fail with code `conflict`; with `autostash` they are
+	 *  stashed first and put back after. Stops on conflicts (see the result).
+	 */
+	gitMerge: (source: FsSource, root: string, target: string, autostash: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_merge", { source, root, target, autostash }, options),
+	/**
+	 *  Rebases the current branch of the repository at `root` onto `target`, as [`git_merge`]
+	 *  merges.
+	 */
+	gitRebase: (source: FsSource, root: string, target: string, autostash: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_rebase", { source, root, target, autostash }, options),
+	/**
+	 *  Continues, skips or aborts the merge, rebase, cherry-pick or revert in progress in the
+	 *  repository at `root`.
+	 */
+	gitOperationStep: (source: FsSource, root: string, step: GitOperationStep, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_operation_step", { source, root, step }, options),
+	/**  Renames local branch `from` of the repository at `root` to `to`. */
+	gitBranchRename: (source: FsSource, root: string, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_branch_rename", { source, root, from, to }, options),
+	/**  Deletes local branch `name` of the repository at `root` (unmerged ones only with `force`). */
+	gitBranchDelete: (source: FsSource, root: string, name: string, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_branch_delete", { source, root, name, force }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -1698,6 +1724,16 @@ export type GitLogEntry = {
 	path: string,
 };
 
+/**  How a merge, rebase or continue ended. */
+export type GitMergeResult = {
+	/**  `HEAD` moved (`false`: already up to date). */
+	updated: boolean,
+	/**  Files with conflicts: it stopped there (see [`super::GitStatus::operation`]). */
+	conflicts: string[],
+	/**  It stopped without conflicts (a rebase step that stops to edit a commit). */
+	stopped: boolean,
+};
+
 /**  What a network operation reports while it runs. */
 export type GitNetEvent = GitNetEvent_Serialize | GitNetEvent_Deserialize;
 
@@ -1714,6 +1750,57 @@ export type GitNetEvent_Serialize =
 { type: "progress"; phase: string; percent: number | null } | 
 /**  ssh tells the user something while it waits (touch your security key); `None`: over. */
 { type: "notice"; text: string | null };
+
+/**  The operation in progress in a repository ([`super::GitStatus::operation`]). */
+export type GitOperation = GitOperation_Serialize | GitOperation_Deserialize;
+
+/**
+ *  What is in progress in a repository: a merge, rebase, cherry-pick or revert that stopped
+ *  (on conflicts, or to edit).
+ */
+export type GitOperationKind = "merge" | "rebase" | "cherryPick" | "revert";
+
+/**  What to do with the operation in progress. */
+export type GitOperationStep = 
+/**
+ *  Goes on, once the conflicts are resolved and staged (a merge commits, with git's
+ *  message).
+ */
+"continue" | 
+/**  A rebase, cherry-pick or revert: leaves out the commit it stopped at. */
+"skip" | 
+/**  Puts everything back as it was before the operation started. */
+"abort";
+
+/**  The operation in progress in a repository ([`super::GitStatus::operation`]). */
+export type GitOperation_Deserialize = {
+	kind: GitOperationKind,
+	/**
+	 *  The message git proposes for the commit it makes when continuing (a merge's
+	 *  “Merge branch 'x'”, with the conflicts listed), if any.
+	 */
+	message?: string | null,
+	/**  A rebase: the commit it is at (from 1) and how many it applies. */
+	step?: number | null,
+	total?: number | null,
+	/**  A rebase: the branch being rebased (`None`: a detached `HEAD`). */
+	branch?: string | null,
+};
+
+/**  The operation in progress in a repository ([`super::GitStatus::operation`]). */
+export type GitOperation_Serialize = {
+	kind: GitOperationKind,
+	/**
+	 *  The message git proposes for the commit it makes when continuing (a merge's
+	 *  “Merge branch 'x'”, with the conflicts listed), if any.
+	 */
+	message: string | null,
+	/**  A rebase: the commit it is at (from 1) and how many it applies. */
+	step: number | null,
+	total: number | null,
+	/**  A rebase: the branch being rebased (`None`: a detached `HEAD`). */
+	branch: string | null,
+};
 
 /**  How to bring in the upstream's commits. */
 export type GitPullMode = 
@@ -1821,6 +1908,8 @@ export type GitStatus_Deserialize = {
 	files: GitFile_Deserialize[],
 	/**  More files changed than are listed. */
 	truncated: boolean,
+	/**  A merge, rebase, cherry-pick or revert that is in progress (stopped on conflicts). */
+	operation?: GitOperation_Deserialize | null,
 };
 
 /**  The state of the repository a folder is in. */
@@ -1838,6 +1927,8 @@ export type GitStatus_Serialize = {
 	files: GitFile_Serialize[],
 	/**  More files changed than are listed. */
 	truncated: boolean,
+	/**  A merge, rebase, cherry-pick or revert that is in progress (stopped on conflicts). */
+	operation: GitOperation_Serialize | null,
 };
 
 /**

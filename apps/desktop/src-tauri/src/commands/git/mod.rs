@@ -4,8 +4,9 @@
 //! ([`git_original`], [`git_original_at`]), who changed which line ([`git_blame`]) and a file's
 //! history ([`git_log_file`]); and the few writes the Changes view offers: staging
 //! ([`git_stage`], [`git_unstage`]), discarding ([`git_discard`]), committing ([`git_commit`])
-//! and switching branches ([`git_branches`], [`git_switch`], [`git_stash_push`]). Talking to
-//! remotes is in [`remote`], cloning in [`clone`].
+//! and switching branches ([`git_branches`], [`git_switch`], [`git_stash_push`]). Merging,
+//! rebasing, the operation in progress and managing branches are in [`branch`], talking to
+//! remotes in [`remote`], cloning in [`clone`].
 //!
 //! Git runs as the `git` program: on this device as a child process, on hosts (and terminal
 //! sessions) over an exec channel of the existing SSH connection. A repository is someone
@@ -46,6 +47,7 @@
 //!   passphrase here (no terminal); when signing needs one that no agent provides, the commit
 //!   fails with an error that says so, and nothing is committed unsigned.
 
+pub mod branch;
 pub mod clone;
 pub mod remote;
 
@@ -141,6 +143,8 @@ pub struct GitStatus {
     pub files: Vec<GitFile>,
     /// More files changed than are listed.
     pub truncated: bool,
+    /// A merge, rebase, cherry-pick or revert that is in progress (stopped on conflicts).
+    pub operation: Option<branch::GitOperation>,
 }
 
 /// The code of its own a repository would run: its hooks and filter drivers, and whether it
@@ -1137,6 +1141,98 @@ impl Runner {
     }
 }
 
+impl Runner {
+    /// The files `names` in the repository's git folder `git_dir` (`MERGE_HEAD`,
+    /// `rebase-merge/msgnum`…), in their order: `None` when one is not there, its text (at most
+    /// `max` bytes; empty for a folder) when it is. Reads git's state, not the repository's
+    /// files: one call on hosts.
+    pub(crate) async fn state_files(
+        &self,
+        git_dir: &str,
+        names: &[&str],
+        max: usize,
+    ) -> CmdResult<Vec<Option<String>>> {
+        match self {
+            Runner::Local(_) | Runner::Trusted(_) => {
+                let dir = PathBuf::from(git_dir);
+                let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+                tokio::task::spawn_blocking(move || {
+                    names
+                        .iter()
+                        .map(|n| read_state_file(&dir.join(n), max))
+                        .collect()
+                })
+                .await
+                .map_err(|e| CmdError::internal(e.to_string()))
+            }
+            Runner::Ssh(conn) => {
+                let script = state_script(git_dir, names, max);
+                let out = conn
+                    .exec_with(
+                        "sh -s",
+                        ssh_engine::ExecOptions {
+                            max_output: names.len() * (max + 2) + 1024,
+                            stdin: Some(script.into_bytes()),
+                            timeout: Some(REMOTE_TIMEOUT),
+                            env: Vec::new(),
+                        },
+                    )
+                    .await
+                    .map_err(crate::net::map_ssh)?;
+                Ok(parse_state_files(&out.stdout, names.len()))
+            }
+        }
+    }
+}
+
+/// The script of [`Runner::state_files`] on hosts (read by `sh -s`): per file `N` (not there),
+/// `D` (a folder) or `F` and its text without NULs, each ended by a NUL.
+pub(crate) fn state_script(git_dir: &str, names: &[&str], max: usize) -> String {
+    use std::fmt::Write as _;
+    let mut script = String::from("for f in");
+    for n in names {
+        let _ = write!(script, " {}", sh_quote(&format!("{git_dir}/{n}")));
+    }
+    let _ = writeln!(
+        script,
+        "; do if [ -d \"$f\" ]; then printf 'D\\0'; elif [ -f \"$f\" ]; then \
+         printf F; head -c {max} -- \"$f\" | tr -d '\\000'; printf '\\0'; \
+         else printf 'N\\0'; fi; done"
+    );
+    script
+}
+
+/// One of [`Runner::state_files`] on this device.
+fn read_state_file(path: &Path, max: usize) -> Option<String> {
+    use std::io::Read as _;
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.is_dir() {
+        return Some(String::new());
+    }
+    let mut buf = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(max as u64)
+        .read_to_end(&mut buf)
+        .ok()?;
+    Some(text(&buf))
+}
+
+/// The output of [`state_script`].
+pub(crate) fn parse_state_files(out: &[u8], n: usize) -> Vec<Option<String>> {
+    let mut found: Vec<Option<String>> = out
+        .split(|&b| b == 0)
+        .take(n)
+        .map(|rec| match rec.first() {
+            Some(b'D') => Some(String::new()),
+            Some(b'F') => Some(text(&rec[1..])),
+            _ => None,
+        })
+        .collect();
+    found.resize(n, None);
+    found
+}
+
 /// [`HARDENING`] (without `--literal-pathspecs` unless `literal_pathspecs`; without what keeps
 /// hooks from running in a `trusted` folder).
 fn hardening(literal_pathspecs: bool, trusted: bool) -> Vec<String> {
@@ -1309,7 +1405,14 @@ pub(crate) async fn status(r: &Runner, dir: &str) -> CmdResult<Option<GitStatus>
     let found = r
         .git(
             &[],
-            &["-C", dir, "rev-parse", "--show-toplevel", "--show-prefix"],
+            &[
+                "-C",
+                dir,
+                "rev-parse",
+                "--show-toplevel",
+                "--show-prefix",
+                "--absolute-git-dir",
+            ],
             MAX_SMALL_OUTPUT,
         )
         .await?;
@@ -1322,6 +1425,7 @@ pub(crate) async fn status(r: &Runner, dir: &str) -> CmdResult<Option<GitStatus>
         return Ok(None);
     };
     let prefix = lines.next().unwrap_or_default();
+    let git_dir = lines.next().unwrap_or_default().to_owned();
     let root = root_of(dir, prefix).unwrap_or_else(|| top.clone());
 
     let extra = filters_off(r, &top).await?;
@@ -1346,7 +1450,13 @@ pub(crate) async fn status(r: &Runner, dir: &str) -> CmdResult<Option<GitStatus>
         return Err(CmdError::internal(format!("git status: {}", msg.trim())));
     }
     let p = parse_porcelain(&out.stdout, out.cut, MAX_FILES);
+    let operation = if git_dir.is_empty() {
+        None
+    } else {
+        branch::operation(r, &git_dir).await?
+    };
     Ok(Some(GitStatus {
+        operation,
         root,
         commit: p.oid.as_deref().map(|o| o.chars().take(7).collect()),
         branch: p.branch,
@@ -1852,31 +1962,7 @@ pub(crate) async fn commit(
     if keep && !amend {
         return Err(CmdError::invalid("the commit message is empty"));
     }
-    let cfg = repo_config(r, root).await?;
-    // Signing programs from the system's and the user's own configuration only (outside
-    // trusted folders).
-    let mut user = Vec::new();
-    for scope in ["--system", "--global"]
-        .into_iter()
-        .filter(|_| !r.trusted())
-    {
-        let out = r
-            .git(
-                &[],
-                &["-C", root, "config", scope, "-z", "--get-regexp", r"^gpg\."],
-                MAX_SMALL_OUTPUT,
-            )
-            .await?;
-        user.extend(config_pairs(&out.stdout));
-    }
-    let mut extra = cfg.overrides;
-    if !r.trusted() {
-        extra.extend(signing_overrides(&user));
-    }
-    for o in ["gc.auto=0", "maintenance.auto=false", "core.editor=false"] {
-        extra.push("-c".to_owned());
-        extra.push(o.to_owned());
-    }
+    let extra = commit_overrides(r, root, "false").await?;
     // Hooks run in trusted folders (`pre-commit`, `commit-msg`…).
     let mut args = vec!["-C", root, "commit", "-q"];
     if !r.trusted() {
@@ -1904,6 +1990,49 @@ pub(crate) async fn commit(
         )
         .await?;
     Ok(text(&head.stdout).trim().to_owned())
+}
+
+/// The `-c` options of a command that makes commits in the repository at `root` (commit,
+/// merge, rebase…): outside trusted folders, filters off and the signing programs from the
+/// user's own and the system's configuration only; no automatic maintenance, no submodule
+/// recursion, and `editor` as the editor (`false`: none, `:`: keep the message git proposes).
+/// Refuses a repository that sets up hooks in its configuration outside trusted folders.
+pub(crate) async fn commit_overrides(
+    r: &Runner,
+    root: &str,
+    editor: &str,
+) -> CmdResult<Vec<String>> {
+    let cfg = repo_config(r, root).await?;
+    // Signing programs from the system's and the user's own configuration only (outside
+    // trusted folders).
+    let mut user = Vec::new();
+    for scope in ["--system", "--global"]
+        .into_iter()
+        .filter(|_| !r.trusted())
+    {
+        let out = r
+            .git(
+                &[],
+                &["-C", root, "config", scope, "-z", "--get-regexp", r"^gpg\."],
+                MAX_SMALL_OUTPUT,
+            )
+            .await?;
+        user.extend(config_pairs(&out.stdout));
+    }
+    let mut extra = cfg.overrides;
+    if !r.trusted() {
+        extra.extend(signing_overrides(&user));
+    }
+    for o in [
+        "gc.auto=0",
+        "maintenance.auto=false",
+        "submodule.recurse=false",
+        &format!("core.editor={editor}"),
+    ] {
+        extra.push("-c".to_owned());
+        extra.push(o.to_owned());
+    }
+    Ok(extra)
 }
 
 // --- Branches -----------------------------------------------------------------------------------
