@@ -20,6 +20,7 @@ import {
   GitBranch,
   GitMerge,
   GitPullRequestArrow,
+  GitPullRequestCreate,
   RefreshCw,
   CloudDownload,
   Download,
@@ -90,6 +91,7 @@ import {
   useGitHubOf,
 } from '../editor/github/github';
 import { GitHubMark } from '../editor/github/GitHubMark';
+import { openNewPull } from '../editor/github/newPull';
 import {
   fetchRepo,
   publishRepo,
@@ -629,6 +631,14 @@ function Palette({ onLock, onImport }: PaletteProps) {
                       () => void openRepoOnGitHub(gitRepo),
                       ['github', 'repository', 'browser', 'web', 'open'],
                     ),
+                    gitRepo.status.branch
+                      ? action(
+                          t('github.create.palette'),
+                          <GitPullRequestCreate />,
+                          () => openNewPull(editorTab.id, gitRepo),
+                          ['github', 'pull request', 'pr', 'create', 'open', 'new', 'review'],
+                        )
+                      : null,
                     gitRepo.status.upstream
                       ? action(
                           t('github.paletteOpenBranch'),

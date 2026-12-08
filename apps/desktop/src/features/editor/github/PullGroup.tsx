@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   GitBranch,
+  GitPullRequestCreate,
   Link,
   RefreshCw,
   Search,
@@ -32,6 +33,7 @@ import { checkoutPull, isCheckedOut } from './checkout';
 import { accessOf, GitHubGate } from './GitHubGate';
 import { useGitHubOf, useGitHubStatus, type RepoOnGitHub } from './github';
 import { GitHubMark } from './GitHubMark';
+import { openNewPull, useRepoInfo } from './newPull';
 import { ChecksIcon, PullIcon } from './pullIcons';
 import { epochOf, openPull, pullLook, pullsKey, pullTarget, refreshPulls, usePulls } from './pulls';
 import { repoUrl } from './remote';
@@ -102,6 +104,17 @@ function PullGroupOn({
   }));
 
   const pulls = list.data?.pulls ?? [];
+  // The current branch has no open pull request yet: offer to open one (not for the default
+  // branch, and only in the full list of open ones, where its pull request would show).
+  const info = useRepoInfo(ready ? gh.repo : null);
+  const branch = repo.status.branch;
+  const suggest =
+    Boolean(branch && list.data && !list.isPlaceholderData && info.data) &&
+    filter === 'open' &&
+    !search &&
+    branch !== info.data?.defaultBranch &&
+    (list.data?.total ?? 0) <= pulls.length &&
+    !pulls.some((p) => isCheckedOut(repo.status, p, gh.repo, gh.remote));
   const more = list.data ? list.data.total - pulls.length : 0;
   return (
     <Group
@@ -110,13 +123,22 @@ function PullGroupOn({
       defaultOpen={false}
       count={list.data && ready ? list.data.total : undefined}
       actions={
-        <RowAction
-          label={t('github.pulls.refresh')}
-          action="refresh-pulls"
-          icon={<RefreshCw className={cn(refreshing && 'animate-spin')} />}
-          disabled={!ready || refreshing}
-          onClick={refresh}
-        />
+        <>
+          <RowAction
+            label={t('github.create.button')}
+            action="create-pull"
+            icon={<GitPullRequestCreate />}
+            disabled={!repo.status.branch}
+            onClick={() => openNewPull(near, repo)}
+          />
+          <RowAction
+            label={t('github.pulls.refresh')}
+            action="refresh-pulls"
+            icon={<RefreshCw className={cn(refreshing && 'animate-spin')} />}
+            disabled={!ready || refreshing}
+            onClick={refresh}
+          />
+        </>
       }
     >
       <GitHubGate host={gh.repo.host} compact error={list.error} retryKey={pullsKey(gh.repo)}>
@@ -167,6 +189,19 @@ function PullGroupOn({
             }
           />
         </div>
+        {suggest ? (
+          <button
+            type="button"
+            data-github-suggest-create
+            onClick={() => openNewPull(near, repo)}
+            className="text-accent-text hover:bg-text/[0.06] flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pl-6 text-left text-[12.5px] font-semibold"
+          >
+            <GitPullRequestCreate className="size-3.5 shrink-0" />
+            <span className="truncate">
+              {t('github.create.suggest', { branch: repo.status.branch ?? '' })}
+            </span>
+          </button>
+        ) : null}
         {list.isLoading ? (
           <p className="text-subtle py-1 pl-6 text-[12px]">{t('common.loading')}</p>
         ) : pulls.length === 0 ? (

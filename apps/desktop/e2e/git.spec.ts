@@ -680,10 +680,17 @@ test.describe('git', () => {
     await ask.getByRole('button', { name: 'Continue' }).click();
     await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
     await ask.getByRole('button', { name: 'Continue' }).click();
-    await expect(
-      page.locator('[data-sonner-toast]', { hasText: 'Published fix/typo to origin' }),
-    ).toBeVisible();
+    const published = page.locator('[data-sonner-toast]', {
+      hasText: 'Published fix/typo to origin',
+    });
+    await expect(published).toBeVisible();
     await expect(panel(page).getByRole('button', { name: 'Publish Branch' })).toBeHidden();
+    // On GitHub: a pull request can follow.
+    await published.getByRole('button', { name: 'Create Pull Request' }).click();
+    await expect(docTab(page, 'New Pull Request')).toBeVisible();
+    await expect(
+      page.locator('[data-github-new-pull] [data-github-head-state="pushed"]'),
+    ).toHaveText('On origin');
   });
 
   test('merges a branch, stashing the local changes in the way', async ({ page }) => {
@@ -1032,6 +1039,113 @@ test.describe('git', () => {
     await page.getByRole('menuitem', { name: 'Check Out' }).click();
     await expect(panel(page).locator('[data-git-branch="pr/7"]')).toBeVisible();
     await expect(group.locator('[data-github-pull="7"]')).toHaveAttribute('data-current', 'true');
+  });
+
+  test('opens a pull request from a branch', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    await expect(group.locator('[data-github-pull="12"]')).toBeVisible();
+    // The default branch gets no suggestion.
+    await expect(group.locator('[data-github-suggest-create]')).toHaveCount(0);
+
+    // A branch without a pull request: the list offers to open one.
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await page.locator('[cmdk-input]').fill('typo');
+    await page.locator('[data-git-branch-item="fix/typo"]').click();
+    await expect(panel(page).locator('[data-git-branch="fix/typo"]')).toBeVisible();
+    await group.locator('[data-github-suggest-create]').click();
+    await expect(docTab(page, 'New Pull Request')).toBeVisible();
+    const view = page.locator('[data-github-new-pull]');
+    await expect(view.locator('[data-github-head-state="unpublished"]')).toHaveText(
+      'Not published',
+    );
+    await expect(view.locator('[data-github-new-base]')).toHaveAttribute(
+      'data-github-new-base',
+      'main',
+    );
+    // The only commit's subject, and the repository's template.
+    await expect(view.locator('[data-github-new-title]')).toHaveValue(
+      'Fix a typo on the status page',
+    );
+    await expect(view.locator('[data-github-new-body]')).toHaveValue('## What\n\n## Why\n');
+    await expect(view.locator('[data-github-commit]')).toHaveCount(1);
+
+    // What it changes, compared with where it left main.
+    await view.getByRole('tab', { name: /Files/ }).click();
+    await view.locator('[data-github-file="index.html"]').click();
+    await expect(docTab(page, 'index.html · into main')).toBeVisible();
+    await expect(page.locator('.monaco-diff-editor').first()).toContainText('All systems go');
+    await docTab(page, 'New Pull Request').click();
+
+    // Another base branch, searched on GitHub.
+    await view.locator('[data-github-new-base]').click();
+    const picker = page.getByRole('dialog', { name: 'Base branch' });
+    await picker.getByPlaceholder('Search branches').fill('rel');
+    await picker.locator('[data-github-base-branch="release/1.0"]').click();
+    await expect(view.locator('[data-github-new-base]')).toHaveAttribute(
+      'data-github-new-base',
+      'release/1.0',
+    );
+    await view.locator('[data-github-new-base]').click();
+    await picker.locator('[data-github-base-branch="main"]').click();
+
+    // Written, previewed, as a draft.
+    await view.locator('[data-github-new-body]').fill('## What\n\nFixes the **status** text.');
+    await view.getByRole('radio', { name: 'Preview' }).click();
+    await expect(view.locator('[data-github-new-preview] strong')).toHaveText('status');
+    await view.locator('[data-github-new-draft]').check();
+    await expect(view.locator('[data-github-create]')).toHaveText('Create Draft Pull Request');
+    await expect(view).toContainText('Creating it publishes the branch first.');
+    await view.locator('[data-github-create]').click();
+
+    // The branch is published first (git asks who you are), then the pull request opens.
+    const ask = page.getByRole('dialog', { name: 'Git asks · site' });
+    await ask.getByLabel("Username for 'https://github.com':").fill('you');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    const opened = page.locator('[data-github-pull-view="13"]');
+    await expect(opened.locator('[data-github-state="draft"]')).toBeVisible();
+    await expect(opened).toContainText('Fixes the status text.');
+    await expect(docTab(page, 'New Pull Request')).toHaveCount(0);
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Opened pull request #13' }),
+    ).toBeVisible();
+    await expect(group.locator('[data-github-pull="13"]')).toHaveAttribute('data-current', 'true');
+    await expect(group.locator('[data-github-suggest-create]')).toHaveCount(0);
+  });
+
+  test('says when a branch has a pull request or would go into itself', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await groupAction(group, 'create-pull');
+    const view = page.locator('[data-github-new-pull]');
+    // main into main.
+    await expect(view.locator('[data-github-notice="itself"]')).toContainText(
+      'The pull request would go into main, the branch it comes from',
+    );
+    await expect(view.locator('[data-github-create]')).toBeDisabled();
+
+    // The tab follows the current branch: feature/dark-mode has #12.
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await page.locator('[cmdk-input]').fill('dark');
+    await page.locator('[data-git-branch-item="feature/dark-mode"]').click();
+    await page.getByRole('button', { name: 'Stash and Switch' }).click();
+    await expect(view.locator('[data-github-notice="existing"]')).toContainText(
+      'feature/dark-mode already has an open pull request: #12 Add a dark mode',
+    );
+    await expect(view.locator('[data-github-create]')).toBeDisabled();
+    await view.getByRole('button', { name: 'View #12' }).click();
+    await expect(page.locator('[data-github-pull-view="12"]')).toBeVisible();
   });
 
   test('says what the GitHub CLI needs for pull requests', async ({ page }) => {

@@ -36,23 +36,32 @@ export interface PullTarget {
   local: { source: FsSource; root: string } | null;
 }
 
+/** The repository a document for opening a pull request is for (from its current branch). */
+export interface NewPullTarget {
+  source: FsSource;
+  root: string;
+}
+
 export interface EditorDoc {
   /**
    * `docKey` of the file, `untitled:<n>`, `diff:<…>` for a comparison, `merge:<docKey>` for
-   * the merge of a conflicted file, or `pull:<host>/<owner>/<name>#<number>` for a pull request.
+   * the merge of a conflicted file, `pull:<host>/<owner>/<name>#<number>` for a pull request, or
+   * `newpull:<repository key>` for opening one.
    */
   id: string;
   /** Where the file lives; `null` for a new file that was never saved. */
   ref: FileRef | null;
   name: string;
   /** How the document is shown (a CSV can be switched to `text`, an image to its source…). */
-  viewer: ViewerKind | 'diff' | 'merge' | 'pull';
+  viewer: ViewerKind | 'diff' | 'merge' | 'pull' | 'newPull';
   /** For `diff` documents: what is compared (left: original, right: modified). */
   diff: { original: DiffSide; modified: string } | null;
   /** For `merge` documents: the conflicted file. */
   merge: MergeTarget | null;
   /** For `pull` documents: the pull request. */
   pull: PullTarget | null;
+  /** For `newPull` documents: the repository to open a pull request from. */
+  newPull: NewPullTarget | null;
   /** Monaco language id (text documents). */
   language: string;
   state: 'loading' | 'ready' | 'error';

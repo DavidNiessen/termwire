@@ -235,7 +235,12 @@ export async function pullRepo(repo: Repo, mode: GitPullMode = 'default'): Promi
 }
 
 /** What a push says when the remote refused it; `true` when it went through. */
-function pushedToast(repo: Repo, r: GitPushResult, done: string): boolean {
+function pushedToast(
+  repo: Repo,
+  r: GitPushResult,
+  done: string,
+  action?: { label: string; onClick: () => void },
+): boolean {
   if (r.rejected === 'behind') {
     toast.error(t('git.pushBehind'), {
       duration: 20_000,
@@ -250,8 +255,15 @@ function pushedToast(repo: Repo, r: GitPushResult, done: string): boolean {
     });
     return false;
   }
-  toast.success(done);
+  toast.success(done, action ? { action, duration: 10_000 } : {});
   return true;
+}
+
+/** Opening a pull request from the branch just published, when the repository is on GitHub. */
+async function pullOffer(repo: Repo): Promise<{ label: string; onClick: () => void } | undefined> {
+  // Loaded when needed: the GitHub side builds on this module.
+  const { createPullOffer } = await import('../github/newPull');
+  return createPullOffer(repo) ?? undefined;
 }
 
 /** Pushes the current branch to its upstream (publishes it when it has none). */
@@ -366,7 +378,7 @@ export async function deleteRemoteTag(repo: Repo, tag: GitTag): Promise<boolean>
   return true;
 }
 
-export async function publishRepo(repo: Repo): Promise<boolean> {
+export async function publishRepo(repo: Repo, offerPull = true): Promise<boolean> {
   const branch = repo.status.branch;
   if (!branch) {
     toast.error(t('git.detachedNoPush'));
@@ -384,9 +396,9 @@ export async function publishRepo(repo: Repo): Promise<boolean> {
   const o = await withOp(repo, 'publish', (run) =>
     run((op, events) => commands.gitPublish(repo.source, repo.status.root, to, op, events)),
   );
-  return (
-    settled(o, 'publish') && pushedToast(repo, o.value, t('git.published', { branch, remote: to }))
-  );
+  if (!settled(o, 'publish')) return false;
+  const offer = offerPull && !o.value.rejected ? await pullOffer(repo) : undefined;
+  return pushedToast(repo, o.value, t('git.published', { branch, remote: to }), offer);
 }
 
 /** A remote of `repo`: the only one, the one picked, or a new one; `null`: cancelled. */

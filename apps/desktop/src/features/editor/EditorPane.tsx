@@ -23,6 +23,7 @@ import {
   FolderOpen,
   GitCompare,
   GitPullRequest,
+  GitPullRequestCreate,
   History,
   Link,
   Pin,
@@ -181,6 +182,8 @@ export function distinctFolders(docs: EditorDoc[]): Record<string, string> {
 /** A document's icon in its tab: the file type's, or what the document is. */
 function DocIcon({ doc }: { doc: EditorDoc }) {
   if (doc.viewer === 'pull') return <GitPullRequest className="text-success size-3.5 shrink-0" />;
+  if (doc.viewer === 'newPull')
+    return <GitPullRequestCreate className="text-accent-text size-3.5 shrink-0" />;
   return (
     <EntryIcon name={doc.name} kind="file" path={doc.ref?.path} className="size-3.5 shrink-0" />
   );
@@ -290,6 +293,7 @@ function viewerItems(t: TFunction, doc: EditorDoc) {
     doc.viewer !== 'diff' &&
     doc.viewer !== 'merge' &&
     doc.viewer !== 'pull' &&
+    doc.viewer !== 'newPull' &&
     !doc.tooLarge &&
     hasSource(doc.name, doc.viewer)
   ) {

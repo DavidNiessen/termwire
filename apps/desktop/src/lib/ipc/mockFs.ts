@@ -1119,6 +1119,23 @@ interface MockStash {
 const mockStashes: MockStash[] = [];
 /** The texts of the commits a stash is made of (its base, itself, its untracked files). */
 const stashTexts = new Map<string, Map<string, string>>();
+/** The texts of the commits `git_compare` named (where a branch left the base, and its tip). */
+const compareTexts = new Map<string, Map<string, string>>();
+/** The commit a branch has over the base it is compared with, per branch. */
+const COMPARE_SUBJECTS: Record<string, string> = {
+  'fix/typo': 'Fix a typo on the status page',
+  'feature/dark-mode': 'Add a dark mode',
+};
+
+/** Lines of `b` that `a` does not have, and the other way round (enough for a mock). */
+function lineCounts(a: string, b: string): { additions: number; deletions: number } {
+  const was = a ? a.split('\n') : [];
+  const now = b ? b.split('\n') : [];
+  return {
+    additions: now.filter((l) => !was.includes(l)).length,
+    deletions: was.filter((l) => !now.includes(l)).length,
+  };
+}
 
 /** Stash `a.index`, checked to still be `a.commit`. */
 function stashAt(a: Record<string, unknown>): MockStash {
@@ -1392,6 +1409,70 @@ function logCommits(all: boolean): LogCommit[] {
 }
 
 const historyHandlers: Record<string, Handler> = {
+  // The current branch against a branch (a remote one, as pull requests compare): one commit
+  // for what it changes, or the commit `main` is ahead of `origin/main` by.
+  git_compare: (a) => {
+    checkRepo(a);
+    const baseRef = a.base as string;
+    const base = mockBranches.find((b) => b.refname === baseRef);
+    if (!base || a.head !== 'HEAD')
+      throw fail('notFound', `${shortRef(baseRef)} is not in this repository`);
+    const name = shortRef(currentRef);
+    const paths = [...new Set([...base.tree.keys(), ...head.keys()])].sort();
+    const files = paths.flatMap((p) => {
+      const was = base.tree.get(p);
+      const now = head.get(p);
+      if (was === now) return [];
+      const change = was === undefined ? 'added' : now === undefined ? 'deleted' : 'modified';
+      return [
+        {
+          path: p.slice(REPO.length + 1),
+          origPath: null,
+          change,
+          ...lineCounts(was ?? '', now ?? ''),
+        },
+      ];
+    });
+    const mergeBase = hexHash(`merge-base:${baseRef}`);
+    const tip = hexHash(`compare:${name}`);
+    compareTexts.set(mergeBase, base.tree);
+    compareTexts.set(tip, new Map(head));
+    const ahead = currentBranch()?.ahead ?? 0;
+    const last = logCommits(false)[0];
+    const commits =
+      files.length === 0 && ahead === 0
+        ? []
+        : name === 'main' && last
+          ? [{ ...last, refs: [] }]
+          : [
+              {
+                commit: tip,
+                parents: [mergeBase],
+                author: 'Ada Lovelace',
+                email: 'ada@example.com',
+                time: nowSec - 3600,
+                subject: COMPARE_SUBJECTS[name] ?? `Work on ${name}`,
+                refs: [],
+              },
+            ];
+    return {
+      base: hexHash(`ref:${baseRef}`),
+      head: tip,
+      mergeBase,
+      commits: commits.map((c) => ({
+        commit: c.commit,
+        parents: c.parents,
+        author: c.author,
+        email: c.email,
+        time: c.time,
+        subject: c.subject,
+        refs: c.refs,
+      })),
+      moreCommits: false,
+      files,
+      truncated: false,
+    };
+  },
   git_log: (a) => {
     checkRepo(a);
     const all = logCommits(a.all as boolean);
@@ -1549,7 +1630,7 @@ const gitHandlers: Record<string, Handler> = {
   git_original_at: (a) => {
     checkRepo(a);
     const id = a.commit as string;
-    const stashed = stashTexts.get(id);
+    const stashed = stashTexts.get(id) ?? compareTexts.get(id);
     if (stashed) return stashed.get(repoPath(a.path as string)) ?? null;
     const c = logCommits(true).find((x) => x.commit.startsWith(id));
     if (!c) throw fail('internal', `git cat-file: not a valid object name ${id}`);
@@ -1662,6 +1743,65 @@ const gitHandlers: Record<string, Handler> = {
     const text = PR_FILES.get(`${a.rev as string}:${a.path as string}`);
     if (text === undefined) return null;
     return { text, size: text?.length ?? 4 };
+  },
+  github_repo_info: (a) => {
+    const r = a.repo as { host: string; owner: string; name: string };
+    if (r.owner !== 'you' || r.name !== 'site')
+      throw fail('notFound', 'Could not resolve to a Repository');
+    return {
+      repo: { host: r.host, owner: 'you', name: 'site' },
+      url: 'https://github.com/you/site',
+      defaultBranch: 'main',
+      canPush: true,
+      parent: null,
+      templates: [
+        {
+          filename: '.github/pull_request_template.md',
+          body: '## What\n\n## Why\n',
+        },
+      ],
+    };
+  },
+  github_branches: (a) => {
+    const text = (a.text as string).trim().toLowerCase();
+    const names = ['main', 'feature/dark-mode', 'release/1.0', 'gh-pages'].filter((n) =>
+      n.includes(text),
+    );
+    return { names, total: names.length };
+  },
+  github_open_pull_of: (a) => {
+    const p = MOCK_PULLS.find(
+      (x) => x.state === 'open' && x.headOwner === a.headOwner && x.headRef === a.branch,
+    );
+    return p ? { number: p.number, title: p.title, url: p.url, draft: p.draft } : null;
+  },
+  github_create_pull: (a) => {
+    const n = a.pull as {
+      base: string;
+      head: string;
+      headOwner: string | null;
+      title: string;
+      body: string;
+      draft: boolean;
+    };
+    const owner = n.headOwner ?? 'you';
+    if (MOCK_PULLS.some((x) => x.state === 'open' && x.headOwner === owner && x.headRef === n.head))
+      throw fail(
+        'invalid',
+        `Validation Failed: A pull request already exists for ${owner}:${n.head}.`,
+      );
+    const number = Math.max(...MOCK_PULLS.map((x) => x.number)) + 1;
+    const p = mockPull(number, n.title, {
+      author: 'you',
+      headRef: n.head,
+      baseRef: n.base,
+      draft: n.draft,
+      createdAt: hoursAgo(0),
+      updatedAt: hoursAgo(0),
+    });
+    MOCK_PULLS.unshift(p);
+    createdBodies.set(number, n.body);
+    return { number, title: p.title, url: p.url, draft: p.draft };
   },
   // The GitHub CLI, logged in as the owner of the site's origin; tests change that with
   // `window.__mockGh` (`{ installed: false }`, `{ loggedIn: false }`).
@@ -2061,7 +2201,7 @@ const MOCK_PULLS: MockPull[] = [
   }),
   mockPull(9, 'Fix the footer links', {
     author: 'you',
-    headRef: 'fix/typo',
+    headRef: 'fix/footer-links',
     draft: true,
     review: 'reviewRequired',
     checks: 'pending',
@@ -2079,28 +2219,33 @@ const MOCK_PULLS: MockPull[] = [
   mockPull(3, 'Try a new font', { author: 'bo', headRef: 'font', state: 'closed' }),
 ];
 
+/** The descriptions of the pull requests opened with `github_create_pull`. */
+const createdBodies = new Map<number, string>();
+
 function mockPullDetail(p: MockPull) {
   const dark = p.number === 12;
   return {
     pull: p,
-    body: dark
-      ? [
-          '## What',
-          '',
-          'Adds a **dark mode** that follows the system, see [the design](https://github.com/you/site/issues/4).',
-          '',
-          '- [x] Colours',
-          '- [ ] Images',
-          '',
-          '```ts',
-          "export const theme = 'dark';",
-          '```',
-          '',
-          '![Screenshot](https://example.com/shot.png)',
-          '',
-          'More on [the blog](https://example.com/blog).',
-        ].join('\n')
-      : '',
+    body: createdBodies.has(p.number)
+      ? (createdBodies.get(p.number) ?? '')
+      : dark
+        ? [
+            '## What',
+            '',
+            'Adds a **dark mode** that follows the system, see [the design](https://github.com/you/site/issues/4).',
+            '',
+            '- [x] Colours',
+            '- [ ] Images',
+            '',
+            '```ts',
+            "export const theme = 'dark';",
+            '```',
+            '',
+            '![Screenshot](https://example.com/shot.png)',
+            '',
+            'More on [the blog](https://example.com/blog).',
+          ].join('\n')
+        : '',
     additions: dark ? 4 : 1,
     deletions: 0,
     changedFiles: dark ? 4 : 1,

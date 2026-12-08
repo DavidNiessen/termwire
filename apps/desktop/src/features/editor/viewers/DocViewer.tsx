@@ -23,6 +23,9 @@ const DiffViewer = lazy(() => import('./DiffViewer').then((m) => ({ default: m.D
 const HexViewer = lazy(() => import('./HexViewer').then((m) => ({ default: m.HexViewer })));
 const MergeViewer = lazy(() => import('./MergeViewer').then((m) => ({ default: m.MergeViewer })));
 const PullViewer = lazy(() => import('./PullViewer').then((m) => ({ default: m.PullViewer })));
+const NewPullViewer = lazy(() =>
+  import('./NewPullViewer').then((m) => ({ default: m.NewPullViewer })),
+);
 const LogViewer = lazy(() => import('./LogViewer').then((m) => ({ default: m.LogViewer })));
 const ImageViewer = lazy(() => import('./ImageViewer').then((m) => ({ default: m.ImageViewer })));
 const MarkdownView = lazy(() =>
@@ -83,6 +86,8 @@ function Viewer({ paneId, doc, visible }: Props) {
       return <MergeViewer doc={doc} />;
     case 'pull':
       return <PullViewer paneId={paneId} doc={doc} />;
+    case 'newPull':
+      return <NewPullViewer paneId={paneId} doc={doc} />;
     case 'markdown':
       return <MarkdownView paneId={paneId} doc={doc} visible={visible} />;
     case 'image':

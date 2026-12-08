@@ -104,6 +104,7 @@ function freshDoc(id: string, ref: FileRef | null, name: string, viewer: ViewerK
     diff: null,
     merge: null,
     pull: null,
+    newPull: null,
     language: languageFor(name),
     state: 'loading',
     error: null,

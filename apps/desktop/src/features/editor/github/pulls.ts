@@ -117,6 +117,7 @@ export function openPull(near: string | undefined, target: PullTarget, title?: s
       diff: null,
       merge: null,
       pull: target,
+      newPull: null,
       language: 'plaintext',
       state: 'ready',
       error: null,
