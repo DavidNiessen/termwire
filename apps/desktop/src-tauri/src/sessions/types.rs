@@ -81,6 +81,9 @@ pub enum PromptOrigin {
     Local,
     /// The server (keyboard-interactive): shown as the server's text, never as Termwire's.
     Server,
+    /// A program Termwire runs (git or ssh asking for a password, a passphrase or whether
+    /// to trust a host key): shown as that program's text, never as Termwire's.
+    Program,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]

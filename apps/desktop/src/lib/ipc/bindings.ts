@@ -522,6 +522,39 @@ export const commands = {
 	 *  `message`. Returns the stash's abbreviated commit hash; `None` when nothing was stashed.
 	 */
 	gitStashPush: (source: FsSource, root: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_stash_push", { source, root, message }, options),
+	/**  The remotes of the repository at `root`. */
+	gitRemotes: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitRemote_Serialize[]>("git_remotes", { source, root }, options),
+	/**  Adds remote `name` with `url` to the repository at `root`. */
+	gitRemoteAdd: (source: FsSource, root: string, name: string, url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_add", { source, root, name, url }, options),
+	/**  Removes remote `name` (and its remote-tracking branches) from the repository at `root`. */
+	gitRemoteRemove: (source: FsSource, root: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_remove", { source, root, name }, options),
+	/**
+	 *  Fetches `remote` (every remote with `None`) into the repository at `root`, as operation `op`
+	 *  (to stop it with [`git_stop`]), with its progress on `events`. Unless `interactive`, git
+	 *  fails where it would ask for a password (background fetches).
+	 */
+	gitFetch: (source: FsSource, root: string, remote: string | null, interactive: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch", { source, root, remote, interactive, op, events }, options),
+	/**
+	 *  Pulls the current branch's upstream into the repository at `root` (see [`GitPullMode`]),
+	 *  as operation `op`. Local changes in the way fail with code `conflict`; with `autostash` they
+	 *  are stashed first and put back after.
+	 */
+	gitPull: (source: FsSource, root: string, mode: GitPullMode, autostash: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPullResult>("git_pull", { source, root, mode, autostash, op, events }, options),
+	/**
+	 *  Pushes the current branch of the repository at `root` to its upstream, as operation `op`;
+	 *  with `force`, with `--force-with-lease`. A refusal by the remote is a result, not an error.
+	 */
+	gitPush: (source: FsSource, root: string, force: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_push", { source, root, force, op, events }, options),
+	/**
+	 *  Pushes the current branch of the repository at `root` to `remote` under the same name and
+	 *  makes it the branch's upstream, as operation `op`.
+	 */
+	gitPublish: (source: FsSource, root: string, remote: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_publish", { source, root, remote, op, events }, options),
+	/**
+	 *  Stops network operation `op` (it fails with code `cancelled`); nothing when it is not
+	 *  running.
+	 */
+	gitStop: (op: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("git_stop", { op }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -1614,6 +1647,89 @@ export type GitLogEntry = {
 	 *  renamed since).
 	 */
 	path: string,
+};
+
+/**  What a network operation reports while it runs. */
+export type GitNetEvent = GitNetEvent_Serialize | GitNetEvent_Deserialize;
+
+/**  What a network operation reports while it runs. */
+export type GitNetEvent_Deserialize = 
+/**  git's progress: the phase as git names it (`Receiving objects`) and how far it is. */
+{ type: "progress"; phase: string; percent?: number | null } | 
+/**  ssh tells the user something while it waits (touch your security key); `None`: over. */
+{ type: "notice"; text?: string | null };
+
+/**  What a network operation reports while it runs. */
+export type GitNetEvent_Serialize = 
+/**  git's progress: the phase as git names it (`Receiving objects`) and how far it is. */
+{ type: "progress"; phase: string; percent: number | null } | 
+/**  ssh tells the user something while it waits (touch your security key); `None`: over. */
+{ type: "notice"; text: string | null };
+
+/**  How to bring in the upstream's commits. */
+export type GitPullMode = 
+/**
+ *  As the repository's configuration says (`pull.rebase`, `branch.<name>.rebase`,
+ *  `pull.ff`), like `git pull`.
+ */
+"default" | "merge" | "rebase";
+
+/**  What a pull did. */
+export type GitPullResult = {
+	/**  The branch moved. */
+	updated: boolean,
+	/**  Files with conflicts: the merge or rebase stopped and waits for them. */
+	conflicts: string[],
+	/**  The pull rebased (else it merged), for what to do about conflicts. */
+	rebased: boolean,
+	/**
+	 *  The local changes that were stashed for the pull did not apply cleanly afterwards:
+	 *  they are kept in the stash.
+	 */
+	stashKept: boolean,
+};
+
+/**  Why a push was refused by the remote. */
+export type GitPushRejection = 
+/**  The remote has commits the branch does not: pull first. */
+"behind" | 
+/**  A force push found the remote changed since the last fetch. */
+"stale";
+
+/**  What a push did. */
+export type GitPushResult = GitPushResult_Serialize | GitPushResult_Deserialize;
+
+/**  What a push did. */
+export type GitPushResult_Deserialize = {
+	/**  The remote refused (nothing was pushed for that branch). */
+	rejected?: GitPushRejection | null,
+};
+
+/**  What a push did. */
+export type GitPushResult_Serialize = {
+	/**  The remote refused (nothing was pushed for that branch). */
+	rejected: GitPushRejection | null,
+};
+
+/**  A remote of a repository. */
+export type GitRemote = GitRemote_Serialize | GitRemote_Deserialize;
+
+/**  A remote of a repository. */
+export type GitRemote_Deserialize = {
+	name: string,
+	/**  Where it fetches from. */
+	url?: string | null,
+	/**  Where it pushes to, when that is set apart (`remote.<name>.pushurl`). */
+	pushUrl?: string | null,
+};
+
+/**  A remote of a repository. */
+export type GitRemote_Serialize = {
+	name: string,
+	/**  Where it fetches from. */
+	url: string | null,
+	/**  Where it pushes to, when that is set apart (`remote.<name>.pushurl`). */
+	pushUrl: string | null,
 };
 
 /**
@@ -2782,7 +2898,12 @@ export type PromptOrigin =
 /**  Termwire itself (password, key passphrase, security key PIN, agent confirmation). */
 "local" | 
 /**  The server (keyboard-interactive): shown as the server's text, never as Termwire's. */
-"server";
+"server" | 
+/**
+ *  A program Termwire runs (git or ssh asking for a password, a passphrase or whether
+ *  to trust a host key): shown as that program's text, never as Termwire's.
+ */
+"program";
 
 /**  The user's answer to a prompt. */
 export type PromptResponse = PromptResponse_Serialize | PromptResponse_Deserialize;

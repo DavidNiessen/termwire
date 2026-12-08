@@ -41,7 +41,44 @@ pub struct GlobalPrompt {
     pub event: SessionEvent,
 }
 
+/// Event withdrawing a global prompt nobody waits for any more (`{ promptId }`).
+pub const PROMPT_WITHDRAW_EVENT: &str = "prompt://withdraw";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WithdrawnPrompt {
+    prompt_id: String,
+}
+
 impl PromptBroker {
+    /// Asks in the global prompt dialog until `until` resolves (or 10 minutes pass): then the
+    /// prompt is withdrawn from the UI and there is no answer.
+    pub async fn ask_until(
+        app: &AppHandle,
+        make: impl FnOnce(String) -> SessionEvent,
+        until: impl std::future::Future<Output = ()>,
+    ) -> Option<PromptResponse> {
+        let broker = app.state::<PromptBroker>();
+        let id = uuid::Uuid::now_v7().to_string();
+        let (tx, rx) = oneshot::channel();
+        broker.pending.lock().insert(id.clone(), tx);
+        let _ = app.emit(
+            PROMPT_EVENT,
+            GlobalPrompt {
+                event: make(id.clone()),
+            },
+        );
+        let answer = tokio::select! {
+            a = rx => a.ok(),
+            () = until => None,
+            () = tokio::time::sleep(Duration::from_mins(10)) => None,
+        };
+        if broker.pending.lock().remove(&id).is_some() {
+            let _ = app.emit(PROMPT_WITHDRAW_EVENT, WithdrawnPrompt { prompt_id: id });
+        }
+        answer
+    }
+
     pub fn respond(&self, id: &str, response: PromptResponse) -> CmdResult<()> {
         let tx = self
             .pending

@@ -45,6 +45,8 @@
 //!   passphrase here (no terminal); when signing needs one that no agent provides, the commit
 //!   fails with an error that says so, and nothing is committed unsigned.
 
+pub mod remote;
+
 use crate::commands::files::FsSource;
 use crate::commands::remote_sh::{self, sh_quote};
 use crate::error::{CmdError, CmdResult, ErrorCode};
@@ -2802,7 +2804,7 @@ refs/remotes/origin/cut\0 \0";
     }
 
     /// Runs `git` with `args` in `dir` for setting up a test repository.
-    fn setup(git: &Path, dir: &Path, args: &[&str]) {
+    pub(super) fn setup(git: &Path, dir: &Path, args: &[&str]) {
         let ok = std::process::Command::new(git)
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .args([

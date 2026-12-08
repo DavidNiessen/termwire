@@ -16,6 +16,7 @@
 )]
 
 pub mod agent;
+pub mod askpass;
 mod commands;
 mod confirm;
 mod error;
@@ -204,6 +205,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             git::git_branches,
             git::git_switch,
             git::git_stash_push,
+            git::remote::git_remotes,
+            git::remote::git_remote_add,
+            git::remote::git_remote_remove,
+            git::remote::git_fetch,
+            git::remote::git_pull,
+            git::remote::git_push,
+            git::remote::git_publish,
+            git::remote::git_stop,
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,
@@ -356,6 +365,8 @@ pub fn run() {
         app.manage(AppState::new(data_dir.clone()));
         app.manage(sessions::SessionManager::default());
         app.manage(net::PromptBroker::default());
+        app.manage(askpass::Askpass::default());
+        app.manage(git::remote::GitOps::default());
         app.manage(net::ConnectionPool::default());
         app.manage(forwarding::ForwardManager::default());
         app.manage(files::FilesState::new());
