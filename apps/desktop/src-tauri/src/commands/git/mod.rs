@@ -5,7 +5,8 @@
 //! history ([`git_log_file`]); and the few writes the Changes view offers: staging
 //! ([`git_stage`], [`git_unstage`]), discarding ([`git_discard`]), committing ([`git_commit`])
 //! and switching branches ([`git_branches`], [`git_switch`], [`git_stash_push`]). Merging,
-//! rebasing, the operation in progress and managing branches are in [`branch`], the stash list
+//! rebasing, the operation in progress and managing branches are in [`branch`], the commit
+//! graph and commit details in [`history`], the stash list
 //! in [`stash`], tags in [`tags`], talking to remotes in [`remote`], cloning in [`clone`].
 //!
 //! Git runs as the `git` program: on this device as a child process, on hosts (and terminal
@@ -49,6 +50,7 @@
 
 pub mod branch;
 pub mod clone;
+pub mod history;
 pub mod remote;
 pub mod stash;
 pub mod tags;
@@ -646,10 +648,10 @@ pub(crate) fn check_branch_name(name: &str) -> CmdResult<()> {
     Ok(())
 }
 
-/// Checks a start point of a new branch: `HEAD`, or the full name of a local or
-/// remote-tracking branch (`refs/heads/main`, `refs/remotes/origin/main`).
+/// Checks a start point of a new branch: `HEAD`, a commit's full hash, or the full name of a
+/// local or remote-tracking branch (`refs/heads/main`, `refs/remotes/origin/main`).
 pub(crate) fn check_start_point(start: &str) -> CmdResult<()> {
-    if start == "HEAD" {
+    if start == "HEAD" || (matches!(start.len(), 40 | 64) && is_hex(start)) {
         return Ok(());
     }
     match start
@@ -2774,8 +2776,10 @@ refs/remotes/origin/cut\0 \0";
         assert!(check_start_point("HEAD").is_ok());
         assert!(check_start_point("refs/heads/main").is_ok());
         assert!(check_start_point("refs/remotes/origin/main").is_ok());
+        assert!(check_start_point(&"a1".repeat(20)).is_ok());
         for bad in [
             "main",
+            "a1b2c3d",
             "refs/tags/v1",
             "refs/heads/-x",
             "refs/heads/",

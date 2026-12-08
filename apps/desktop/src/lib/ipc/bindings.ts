@@ -1095,6 +1095,21 @@ export const commands = {
       { source, root, remote, name, op, events },
       options,
     ),
+  /**  A page of the history of the repository at `root` (see [`log`]). */
+  gitLog: (
+    source: FsSource,
+    root: string,
+    all: boolean,
+    skip: number,
+    limit: number,
+    options?: InvokeOptions,
+  ) => __TAURI_INVOKE<GitLog>('git_log', { source, root, all, skip, limit }, options),
+  /**
+   *  Commit `commit` of the repository at `root`: its message, who made it and the files it
+   *  changed.
+   */
+  gitCommitShow: (source: FsSource, root: string, commit: string, options?: InvokeOptions) =>
+    __TAURI_INVOKE<GitCommitDetail_Serialize>('git_commit_show', { source, root, commit }, options),
   /**  Active tunnels. */
   forwardStatus: (options?: InvokeOptions) =>
     __TAURI_INVOKE<ForwardStatus[]>('forward_status', undefined, options),
@@ -2295,6 +2310,79 @@ export type GitCloneResult_Serialize = {
   filteredPaths: string[];
 };
 
+/**  A commit of the history. */
+export type GitCommit = {
+  /**  Its full hash. */
+  commit: string;
+  /**  Its parents' full hashes (none for a first commit, several for a merge). */
+  parents: string[];
+  author: string;
+  email: string;
+  /**  When the author made it (seconds since 1970). */
+  time: number;
+  /**  The first line of its message. */
+  subject: string;
+  refs: GitRef[];
+};
+
+/**  One commit, all of it. */
+export type GitCommitDetail = GitCommitDetail_Serialize | GitCommitDetail_Deserialize;
+
+/**  One commit, all of it. */
+export type GitCommitDetail_Deserialize = {
+  commit: string;
+  parents: string[];
+  author: string;
+  email: string;
+  time: number;
+  /**  Who committed it, when it is not the author. */
+  committer?: string | null;
+  committerEmail?: string | null;
+  commitTime: number;
+  /**  The whole message. */
+  message: string;
+  files: GitCommitFile_Deserialize[];
+  truncated: boolean;
+};
+
+/**  One commit, all of it. */
+export type GitCommitDetail_Serialize = {
+  commit: string;
+  parents: string[];
+  author: string;
+  email: string;
+  time: number;
+  /**  Who committed it, when it is not the author. */
+  committer: string | null;
+  committerEmail: string | null;
+  commitTime: number;
+  /**  The whole message. */
+  message: string;
+  files: GitCommitFile_Serialize[];
+  truncated: boolean;
+};
+
+/**  A file a commit changed (against its first parent). */
+export type GitCommitFile = GitCommitFile_Serialize | GitCommitFile_Deserialize;
+
+/**  A file a commit changed (against its first parent). */
+export type GitCommitFile_Deserialize = {
+  /**  Relative to the repository root, with `/` separators. */
+  path: string;
+  /**  Where a renamed or copied file came from. */
+  origPath?: string | null;
+  change: GitChange;
+};
+
+/**  A file a commit changed (against its first parent). */
+export type GitCommitFile_Serialize = {
+  /**  Relative to the repository root, with `/` separators. */
+  path: string;
+  /**  Where a renamed or copied file came from. */
+  origPath: string | null;
+  change: GitChange;
+};
+
 /**  A changed file of a repository. */
 export type GitFile = GitFile_Serialize | GitFile_Deserialize;
 
@@ -2320,6 +2408,13 @@ export type GitFile_Serialize = {
   staged: GitChange | null;
   /**  The change in the working tree (against the index). */
   unstaged: GitChange | null;
+};
+
+/**  A page of the history. */
+export type GitLog = {
+  commits: GitCommit[];
+  /**  There are older commits. */
+  more: boolean;
 };
 
 /**  A commit of a file's history ([`git_log_file`]). */
@@ -2460,6 +2555,20 @@ export type GitPushResult_Serialize = {
   /**  The remote refused (nothing was pushed for that branch). */
   rejected: GitPushRejection | null;
 };
+
+/**  A branch or tag that points at a commit. */
+export type GitRef = {
+  /**  Its short name (`main`, `origin/main`, `v1.0`; `HEAD`). */
+  name: string;
+  kind: GitRefKind;
+  /**  The branch `HEAD` is on. */
+  current: boolean;
+};
+
+/**  What kind of ref points at a commit. */
+export type GitRefKind =
+  /**  A detached `HEAD`. */
+  'head' | 'branch' | 'remote' | 'tag';
 
 /**  A remote of a repository. */
 export type GitRemote = GitRemote_Serialize | GitRemote_Deserialize;

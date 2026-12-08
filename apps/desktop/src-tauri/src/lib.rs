@@ -231,6 +231,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             git::tags::git_tag_delete,
             git::tags::git_tag_push,
             git::tags::git_tag_delete_remote,
+            git::history::git_log,
+            git::history::git_commit_show,
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,
