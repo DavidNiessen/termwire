@@ -151,6 +151,55 @@ test.describe('git', () => {
     await expect(page.locator('[data-editor-pane]:visible')).toHaveCount(1);
   });
 
+  test('compares a changed file with its last commit', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    const menu = page.getByRole('menu');
+    const diff = page.locator('.monaco-diff-editor:visible');
+
+    // From the explorer: only changed files have a version to compare with.
+    await row(page, 'index.html').click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: 'Open', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Compare with HEAD' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await row(page, 'TODO.md').click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: 'Open', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Compare with HEAD' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // A staged change is compared with the last commit too (not with the staged version).
+    await row(page, 'style.css').click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Compare with HEAD' }).click();
+    await expect(docTab(page, 'style.css (HEAD ↔ Working Tree)')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(diff.locator('.editor.modified')).toContainText('.title');
+    await expect(diff.locator('.editor.original')).not.toContainText('.title');
+    await expect(diff.locator('.editor.original')).toContainText('body');
+
+    // From the source control view's context menu.
+    await sourceControl(page);
+    await changes(page).locator('[data-git-file="app.ts"]').click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Compare with HEAD' }).click();
+    await expect(docTab(page, 'app.ts (HEAD ↔ Working Tree)')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(diff.locator('.editor.original')).toContainText('latency: number');
+    await expect(diff.locator('.editor.modified')).toContainText('export function summary');
+
+    // The right side is the file itself: an edit there shows in the file's own tab.
+    await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await runPalette(page, 'Compare with HEAD');
+    await expect(docTab(page, 'app.ts (HEAD ↔ Working Tree)')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(docTab(page, 'app.ts (HEAD ↔ Working Tree)')).toHaveCount(1);
+  });
+
   test('marks changed lines in the gutter and follows edits and saves', async ({ page }) => {
     await unlock(page);
     await inSite(page);

@@ -25,7 +25,7 @@ const GROUPS: string[][] = [
     'editor.action.clipboardCopyAction',
     'editor.action.clipboardPasteAction',
   ],
-  ['termwire.runFile', 'termwire.runSelection', 'termwire.fileHistory'],
+  ['termwire.runFile', 'termwire.runSelection', 'termwire.fileHistory', 'termwire.compareWithHead'],
   ['termwire.askAi', 'termwire.explainAi'],
   ['editor.action.quickCommand'],
 ];

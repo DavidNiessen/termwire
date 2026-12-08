@@ -11,6 +11,7 @@ import {
   MousePointerClick,
   TextCursor,
   Eraser,
+  FileDiff,
   FilePlus,
   FileSearch,
   FolderOpen,
@@ -65,7 +66,8 @@ import { dataFlavour } from '../editor/fileTypes';
 import { setDataMode } from '../editor/viewers/dataMode';
 import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
-import { openFileHistory } from '../editor/git/actions';
+import { comparableWithHead, compareWithHead, openFileHistory } from '../editor/git/actions';
+import { fileStatus, repoFor } from '../editor/git/status';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { docKey, useEditor } from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
@@ -455,6 +457,19 @@ function Palette({ onLock, onImport }: PaletteProps) {
                     'commits',
                     'blame',
                   ])
+                : null}
+              {textDoc?.ref &&
+              comparableWithHead(
+                fileStatus(repoFor(textDoc.ref.source, textDoc.ref.path), textDoc.ref.path),
+              )
+                ? action(
+                    t('git.compareWithHead'),
+                    <FileDiff />,
+                    () => {
+                      if (textDoc.ref) void compareWithHead(textDoc.ref, editorTab.id);
+                    },
+                    ['git', 'diff', 'original', 'changes', 'revision', 'compare', 'head'],
+                  )
                 : null}
               {doc
                 ? action(

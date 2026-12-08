@@ -3,6 +3,7 @@
 import {
   Copy,
   Download,
+  FileDiff,
   FilePlus,
   FileText,
   FolderInput,
@@ -21,6 +22,8 @@ import type { FileRef } from '@/stores/app';
 
 import { openDiff } from '../editor/diff';
 import { hasSource, viewerFor } from '../editor/fileTypes';
+import { comparableWithHead, compareWithHead } from '../editor/git/actions';
+import { fileStatus, repoFor } from '../editor/git/status';
 import { openInEditor } from '../editor/open';
 import {
   copyText,
@@ -104,6 +107,15 @@ export function entryMenu(
                     onSelect: () => opts.setCompareWith?.(ref),
                   },
                 ]
+            : []),
+          ...(comparableWithHead(fileStatus(repoFor(source, e.path), e.path))
+            ? [
+                {
+                  label: t('git.compareWithHead'),
+                  icon: <FileDiff />,
+                  onSelect: () => void compareWithHead(ref, opts.near),
+                },
+              ]
             : []),
         ]),
     { separator: true },

@@ -2,7 +2,8 @@
 /**
  * The source control view of the project explorer: the branch and the changed files of the
  * repository the explorer's folder is in, staged and not staged. A click compares a file with its
- * staged version (or the staged version with the last commit). Files and whole groups can be
+ * staged version (or the staged version with the last commit); its context menu also compares
+ * it with its version in the last commit, all changes at once. Files and whole groups can be
  * staged, unstaged and discarded; the message box above commits what is staged (or amends the
  * last commit), also with Ctrl/⌘+Enter. The branch line opens the branch picker (switch, check
  * out a remote branch, create a branch).
@@ -11,8 +12,10 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  FileDiff,
   FileText,
   GitBranch,
+  GitCompare,
   Minus,
   Plus,
   RefreshCw,
@@ -24,17 +27,18 @@ import { create } from 'zustand';
 
 import { Button } from '@/components/ui/button';
 import { Spinner, Tooltip } from '@/components/ui/controls';
+import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import type { GitFile } from '@/lib/ipc';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import type { FileRef } from '@/stores/app';
 
 import { EntryIcon } from '../../files/fileIcons';
-import { openChange, openChangedFile } from './actions';
+import { comparableWithHead, compareWithHead, openChange, openChangedFile } from './actions';
 import { BranchPicker } from './BranchPicker';
 import { GitLetter } from './GitLetter';
 import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
-import { refreshGit, repoFor, repoOfFolder, useGit, type Repo } from './status';
+import { joinRepoPath, refreshGit, repoFor, repoOfFolder, useGit, type Repo } from './status';
 
 /** Commit messages being written, by repository (they survive switching views). */
 const useDrafts = create<{ drafts: Record<string, { message: string; amend: boolean }> }>()(() => ({
@@ -160,66 +164,119 @@ function ChangeRow({
   const name = path.split('/').pop() ?? path;
   const dir = path.slice(0, path.length - name.length).replace(/\/$/, '');
   const folder = file.path.endsWith('/');
+  const ref = { source: repo.source, path: joinRepoPath(repo.status.root, path) };
+  const items: MenuItemDef[] = [
+    {
+      label: t('git.showChanges'),
+      icon: <GitCompare />,
+      onSelect: () => void openChange(near, repo, file, staged),
+    },
+    ...(comparableWithHead(file)
+      ? [
+          {
+            label: t('git.compareWithHead'),
+            icon: <FileDiff />,
+            onSelect: () => void compareWithHead(ref, near),
+          },
+        ]
+      : []),
+    ...(!folder && change !== 'deleted'
+      ? [
+          {
+            label: t('editor.open'),
+            icon: <FileText />,
+            onSelect: () => openChangedFile(near, repo, file),
+          },
+        ]
+      : []),
+    { separator: true },
+    ...(staged
+      ? [
+          {
+            label: t('git.unstage'),
+            icon: <Minus />,
+            disabled: busy,
+            onSelect: () => void unstageFiles(repo, [file]),
+          },
+        ]
+      : [
+          {
+            label: t('git.stage'),
+            icon: <Plus />,
+            disabled: busy,
+            onSelect: () => void stageFiles(repo, [file]),
+          },
+          {
+            label: change === 'untracked' ? t('git.delete') : t('git.discard'),
+            icon: <Undo2 />,
+            danger: true,
+            disabled: busy || change === 'conflicted',
+            onSelect: () => void discardFiles(repo, [file]),
+          },
+        ]),
+  ];
   return (
-    <div
-      role="treeitem"
-      aria-selected={false}
-      data-git-file={file.path}
-      className="group hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1"
-    >
-      <button
-        type="button"
-        onClick={() => void openChange(near, repo, file, staged)}
-        title={file.origPath ? t('git.renamedFrom', { path: file.origPath }) : file.path}
-        className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-6 text-left text-[13px]"
+    <ContextMenu items={items}>
+      <div
+        role="treeitem"
+        aria-selected={false}
+        data-git-file={file.path}
+        className="group hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1"
       >
-        <EntryIcon name={name} kind={folder ? 'dir' : 'file'} className="size-3.5" />
-        <span
-          className={cn(
-            'text-text shrink-0 truncate',
-            change === 'deleted' && 'decoration-text/50 line-through',
-          )}
+        <button
+          type="button"
+          onClick={() => void openChange(near, repo, file, staged)}
+          title={file.origPath ? t('git.renamedFrom', { path: file.origPath }) : file.path}
+          className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-6 text-left text-[13px]"
         >
-          {name}
-        </span>
-        {dir ? <span className="text-subtle min-w-0 truncate text-[11.5px]">{dir}</span> : null}
-      </button>
-      {!folder && change !== 'deleted' ? (
-        <RowAction
-          label={t('editor.open')}
-          action="open"
-          icon={<FileText />}
-          onClick={() => openChangedFile(near, repo, file)}
-        />
-      ) : null}
-      {staged ? (
-        <RowAction
-          label={t('git.unstage')}
-          action="unstage"
-          icon={<Minus />}
-          disabled={busy}
-          onClick={() => void unstageFiles(repo, [file])}
-        />
-      ) : (
-        <>
+          <EntryIcon name={name} kind={folder ? 'dir' : 'file'} className="size-3.5" />
+          <span
+            className={cn(
+              'text-text shrink-0 truncate',
+              change === 'deleted' && 'decoration-text/50 line-through',
+            )}
+          >
+            {name}
+          </span>
+          {dir ? <span className="text-subtle min-w-0 truncate text-[11.5px]">{dir}</span> : null}
+        </button>
+        {!folder && change !== 'deleted' ? (
           <RowAction
-            label={change === 'untracked' ? t('git.delete') : t('git.discard')}
-            action="discard"
-            icon={<Undo2 />}
-            disabled={busy || change === 'conflicted'}
-            onClick={() => void discardFiles(repo, [file])}
+            label={t('editor.open')}
+            action="open"
+            icon={<FileText />}
+            onClick={() => openChangedFile(near, repo, file)}
           />
+        ) : null}
+        {staged ? (
           <RowAction
-            label={t('git.stage')}
-            action="stage"
-            icon={<Plus />}
+            label={t('git.unstage')}
+            action="unstage"
+            icon={<Minus />}
             disabled={busy}
-            onClick={() => void stageFiles(repo, [file])}
+            onClick={() => void unstageFiles(repo, [file])}
           />
-        </>
-      )}
-      <GitLetter change={change} className="w-4 shrink-0 text-center" />
-    </div>
+        ) : (
+          <>
+            <RowAction
+              label={change === 'untracked' ? t('git.delete') : t('git.discard')}
+              action="discard"
+              icon={<Undo2 />}
+              disabled={busy || change === 'conflicted'}
+              onClick={() => void discardFiles(repo, [file])}
+            />
+            <RowAction
+              label={t('git.stage')}
+              action="stage"
+              icon={<Plus />}
+              disabled={busy}
+              onClick={() => void stageFiles(repo, [file])}
+            />
+          </>
+        )}
+        <GitLetter change={change} className="w-4 shrink-0 text-center" />
+      </div>
+    </ContextMenu>
   );
 }
 

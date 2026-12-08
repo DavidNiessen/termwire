@@ -19,8 +19,9 @@ import i18n from '@/lib/i18n';
 import { addAiActions } from './ai/actions';
 import { EditorAi } from './ai/EditorAi';
 import { autoSaveAll, docOfUri, modelOf } from './documents';
-import { openFileHistory } from './git/actions';
+import { comparableWithHead, compareWithHead, openFileHistory } from './git/actions';
 import { useInlineBlame } from './git/blame';
+import { fileStatus, repoFor, useGit } from './git/status';
 import { loadMonaco, type MonacoApi } from './monaco/loader';
 import { THEME_NAME } from './monaco/theme';
 import { installEditorMenu } from './editorMenu';
@@ -167,8 +168,8 @@ interface Props {
 }
 
 /**
- * "Run file", "Run selection" and "File history" in the editor's context menu (the keys are
- * app shortcuts).
+ * "Run file", "Run selection", "File history" and "Compare with HEAD" (for a file with changes
+ * against its last commit) in the editor's context menu (the keys are app shortcuts).
  */
 function addRunActions(ed: MonacoEditor.IStandaloneCodeEditor, paneId: string): void {
   const docOf = () => {
@@ -203,6 +204,34 @@ function addRunActions(ed: MonacoEditor.IStandaloneCodeEditor, paneId: string): 
       if (!docOf()?.ref) return;
       markPaneFocused(paneId);
       openFileHistory(paneId);
+    },
+  });
+  // Whether the shown file has changes against its last commit (kept up to date with git).
+  const changed = ed.createContextKey<boolean>('termwire.gitChanged', false);
+  const update = () => {
+    const ref = docOf()?.ref;
+    changed.set(
+      ref ? comparableWithHead(fileStatus(repoFor(ref.source, ref.path), ref.path)) : false,
+    );
+  };
+  update();
+  const unsubscribe = useGit.subscribe((s, prev) => {
+    if (s.repos !== prev.repos) update();
+  });
+  const models = ed.onDidChangeModel(update);
+  ed.onDidDispose(() => {
+    unsubscribe();
+    models.dispose();
+  });
+  ed.addAction({
+    id: 'termwire.compareWithHead',
+    label: i18n.t('git.compareWithHead'),
+    contextMenuGroupId: 'termwire',
+    contextMenuOrder: 4,
+    precondition: 'termwire.gitChanged',
+    run: () => {
+      const ref = docOf()?.ref;
+      if (ref) void compareWithHead(ref, paneId);
     },
   });
 }
