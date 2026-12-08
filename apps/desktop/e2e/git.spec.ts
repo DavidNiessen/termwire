@@ -1673,6 +1673,56 @@ test.describe('git', () => {
     await expect(dialog.getByRole('alert')).toContainText('Cloning stopped');
   });
 
+  test('clones one of the repositories of the GitHub account', async ({ page }) => {
+    await unlock(page);
+    // Logged out first: the dialog says how to log in.
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = { loggedIn: false };
+    });
+    await runPalette(page, 'GitHub: Clone Repository');
+    const dialog = page.getByRole('dialog', { name: 'Clone Repository' });
+    await expect(dialog.getByRole('radio', { name: 'GitHub' })).toBeChecked();
+    const gate = dialog.locator('[data-github-gate]');
+    await expect(gate).toContainText('Log in to github.com');
+    await expect(dialog.getByRole('button', { name: 'Clone', exact: true })).toBeDisabled();
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = {};
+    });
+    await gate.getByRole('button', { name: 'Check Again' }).click();
+
+    // The account's repositories, most recently pushed first, found by name, owner or text.
+    const repos = dialog.locator('[data-github-repo]');
+    await expect(repos).toHaveCount(5);
+    await expect(repos.first()).toHaveAttribute('data-github-repo', 'you/site');
+    await expect(dialog.locator('[data-github-repo="acme/legacy"]')).toContainText('Archived');
+    await dialog.getByPlaceholder('Search your repositories…').fill('tooling');
+    await expect(repos).toHaveCount(1);
+    await expect(repos).toHaveAttribute('data-github-repo', 'you/vite');
+    await dialog.getByPlaceholder('Search your repositories…').fill('');
+    await dialog.getByRole('combobox', { name: 'Owner' }).selectOption('acme');
+    await expect(repos).toHaveCount(2);
+    await dialog.getByRole('combobox', { name: 'Owner' }).selectOption('');
+
+    // Picking one fills in its URL and the folder name.
+    await dialog.locator('[data-github-repo="you/dotfiles"]').click();
+    await expect(dialog.locator('[data-github-clone-url]')).toHaveText(
+      'Clones https://github.com/you/dotfiles.git',
+    );
+    await expect(dialog.getByLabel('Folder name')).toHaveValue('dotfiles');
+    await dialog.getByRole('radio', { name: 'URL' }).click();
+    await expect(dialog.getByLabel('Repository URL')).toHaveValue(
+      'https://github.com/you/dotfiles.git',
+    );
+    await dialog.getByRole('radio', { name: 'GitHub' }).click();
+    await expect(dialog.locator('[data-github-repo="you/dotfiles"]')).toHaveAttribute(
+      'data-picked',
+      'true',
+    );
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await expect(page.locator('[data-sonner-toast]', { hasText: 'Cloned dotfiles' })).toBeVisible();
+    await expect(dialog).toBeHidden();
+  });
+
   test('writes the filtered files of a clone once its folder is trusted', async ({ page }) => {
     await unlock(page);
     await inSite(page);

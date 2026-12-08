@@ -971,6 +971,18 @@ function Palette({ onLock, onImport }: PaletteProps) {
                 }),
               ['git', 'clone', 'repository', 'github', 'download', 'project'],
             )}
+            {action(
+              t('github.clone.palette'),
+              <GitHubMark />,
+              () =>
+                openClone({
+                  source: editorTab?.root?.source ?? localSource,
+                  parent: null,
+                  near: editorTab?.id,
+                  from: 'github',
+                }),
+              ['git', 'clone', 'repository', 'github', 'account', 'my', 'organization'],
+            )}
             {current?.kind === 'terminal' ||
             current?.kind === 'workspace' ||
             current?.kind === 'editor'

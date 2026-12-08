@@ -1799,6 +1799,32 @@ const gitHandlers: Record<string, Handler> = {
     createdBodies.set(number, n.body);
     return { number, title: p.title, url: p.url, draft: p.draft };
   },
+  github_my_repos: (a) => {
+    if (a.host !== 'github.com')
+      throw fail('authentication', `gh is not logged in to ${String(a.host)}`);
+    const repo = (
+      owner: string,
+      name: string,
+      hours: number,
+      more: { description?: string; private?: boolean; fork?: boolean; archived?: boolean } = {},
+    ) => ({
+      owner,
+      name,
+      description: more.description ?? null,
+      private: more.private ?? false,
+      fork: more.fork ?? false,
+      archived: more.archived ?? false,
+      pushedAt: hoursAgo(hours),
+    });
+    const repos = [
+      repo('you', 'site', 1, { description: 'My personal site' }),
+      repo('acme', 'api', 3, { description: 'The Acme API', private: true }),
+      repo('you', 'dotfiles', 30, { private: true }),
+      repo('you', 'vite', 200, { description: 'Next generation frontend tooling', fork: true }),
+      repo('acme', 'legacy', 2000, { archived: true }),
+    ];
+    return { login: 'you', repos, total: repos.length };
+  },
   github_comment: (a) => {
     const p = mockPullOf(a.number);
     p.comments += 1;

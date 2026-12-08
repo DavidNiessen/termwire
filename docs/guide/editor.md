@@ -323,7 +323,7 @@ While git talks to the remote, the view shows what it is doing (**Receiving obje
 
 **Clone Repository…** (in the command palette as **Git: Clone Repository…**, in the Source control view of a folder that is not in a repository, in its **⋯** menu, and as **Clone Repository Here…** in the context menu of a folder in the project explorer) asks for:
 
-- the repository's **URL**: `https://…`, `ssh://…`, `git@github.com:owner/repository.git`, or a folder with a repository;
+- the repository's **URL**: `https://…`, `ssh://…`, `git@github.com:owner/repository.git`, or a folder with a repository. Or switch to **GitHub** (straight there with **GitHub: Clone Repository…** in the command palette) and pick one of the repositories your account can reach: your own, those you collaborate on and your organizations', most recently pushed first, with a search and a choice of owner (the 500 most recent are listed). It is cloned over the protocol the GitHub CLI uses for git (https or ssh); with several GitHub hosts logged in, pick the host first;
 - the folder to **clone into**: the folder you started from, else the one you cloned into last, else your home folder; on a server, a folder there (git runs on the server, with its credentials);
 - the new **folder's name**, which follows the URL (`repository` for `…/repository.git`) until you change it;
 - on this device, whether to **trust the new folder**: its git hooks and filters (such as Git LFS) and its language servers run, as for a [trusted folder](#trusted-folders). Not needed in a folder that is trusted already.
