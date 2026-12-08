@@ -495,10 +495,15 @@ export const commands = {
 	gitDiscard: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_discard", { source, root, paths }, options),
 	/**
 	 *  Commits what is staged in the repository at `root` with `message`, or amends the last
-	 *  commit (`amend`; an empty message keeps its message). No hooks run. Returns the new
-	 *  commit's abbreviated hash.
+	 *  commit (`amend`; an empty message keeps its message). Hooks run only in trusted folders.
+	 *  Returns the new commit's abbreviated hash.
 	 */
 	gitCommit: (source: FsSource, root: string, message: string, amend: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { source, root, message, amend }, options),
+	/**
+	 *  The hooks and filter drivers of the repository at `root`, and whether they run there (its
+	 *  folder is trusted).
+	 */
+	gitRepoCode: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitRepoCode>("git_repo_code", { source, root }, options),
 	/**
 	 *  The local and remote-tracking branches of the repository at `root` (at most 2000, most
 	 *  recently committed to first), with the upstream of each local branch and how far apart they
@@ -1609,6 +1614,21 @@ export type GitLogEntry = {
 	 *  renamed since).
 	 */
 	path: string,
+};
+
+/**
+ *  The code of its own a repository would run: its hooks and filter drivers, and whether it
+ *  may (its folder is trusted).
+ */
+export type GitRepoCode = {
+	/**  The folder is trusted: hooks and filters run. */
+	trusted: boolean,
+	/**  The folder could be trusted (it is on this device). */
+	canTrust: boolean,
+	/**  Hooks that are set up (`pre-commit`…; `hook.*` configuration as `config`), sorted. */
+	hooks: string[],
+	/**  Filter drivers configured (`lfs`…). */
+	filters: string[],
 };
 
 /**  Which version of a file [`git_original`] returns. */

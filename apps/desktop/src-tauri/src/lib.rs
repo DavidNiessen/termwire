@@ -36,6 +36,7 @@ mod shell_env;
 mod sleep;
 mod state;
 mod sync_git;
+mod trust;
 mod unlock;
 
 use commands::{
@@ -199,6 +200,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             git::git_unstage,
             git::git_discard,
             git::git_commit,
+            git::git_repo_code,
             git::git_branches,
             git::git_switch,
             git::git_stash_push,

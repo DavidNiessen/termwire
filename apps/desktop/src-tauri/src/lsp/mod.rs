@@ -10,8 +10,8 @@
 //!   A server whose command the user set is always started with that command.
 //! * Only servers of the known list (or the user's own entries in the device-only settings
 //!   document `editor-lsp`) can be started, by id: the UI never passes a command line.
-//! * A server starts only for a folder the user trusted (`trusted` in the same document):
-//!   language servers may run code from the project (build scripts, plugins).
+//! * A server starts only for a folder the user trusted (`trusted` in the same document, see
+//!   [`crate::trust`]): language servers may run code from the project (build scripts, plugins).
 //! * Messages are framed (`Content-Length`) here and passed to and from the UI as JSON text;
 //!   servers stop when the UI stops them, when the vault locks, and with the app.
 
@@ -591,25 +591,9 @@ fn prefs(app: &AppHandle) -> LspPrefs {
     crate::prefs::load(app, LSP_DOC)
 }
 
-/// Whether `root` is a trusted folder or inside one.
+/// Whether `root` is a trusted folder or inside one (see [`crate::trust`]).
 fn trusted(prefs: &LspPrefs, root: &Path) -> bool {
-    let root = comparable(root);
-    prefs.trusted.iter().any(|t| {
-        let t = Path::new(t);
-        t.is_absolute() && root.starts_with(comparable(t))
-    })
-}
-
-/// `path` as it is compared with trusted folders: canonical where it exists (symlinks resolved,
-/// without Windows' `\\?\` prefix, which the trusted list never has), and in lower case on
-/// Windows, whose paths ignore case.
-fn comparable(path: &Path) -> PathBuf {
-    let path = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    if cfg!(windows) {
-        PathBuf::from(path.to_string_lossy().to_lowercase())
-    } else {
-        path
-    }
+    crate::trust::covers(&prefs.trusted, root)
 }
 
 /// Managed language servers (`None` where Termwire cannot keep a folder for them).
