@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The user's own side of GitHub: the repositories their account can reach (to clone one),
-//! where they may create repositories, and creating one (to publish a local repository).
+//! where they may create repositories, creating one (to publish a local repository) and
+//! forking one.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use super::pulls::GitHubRepo;
 use super::{Gh, check_host, check_name, encode_segment, gh};
 use crate::error::{CmdError, CmdResult};
 
@@ -287,6 +289,51 @@ pub async fn github_create_repo(host: String, repo: NewRepo) -> CmdResult<Create
     create_repo(&gh()?, &host, &repo).await
 }
 
+/// Where a fork goes.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkRequest {
+    /// The organization to fork into; `None`: the account itself.
+    pub org: Option<String>,
+    /// Its name; `None`: the repository's.
+    pub name: Option<String>,
+}
+
+fn fork_request(repo: &GitHubRepo, f: &ForkRequest) -> CmdResult<(String, serde_json::Value)> {
+    let (_, owner, name) = repo.checked()?;
+    let path = format!("repos/{owner}/{name}/forks");
+    let mut body = serde_json::json!({ "default_branch_only": false });
+    if let Some(org) = f.org.as_deref() {
+        body["organization"] = check_name(org)?.into();
+    }
+    if let Some(new) = f.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        if new.to_ascii_lowercase().ends_with(".git") {
+            return Err(CmdError::invalid("a repository name cannot end in .git"));
+        }
+        body["name"] = check_name(new)?.into();
+    }
+    Ok((path, body))
+}
+
+async fn fork(gh: &Gh, repo: &GitHubRepo, f: &ForkRequest) -> CmdResult<CreatedRepo> {
+    let (path, body) = fork_request(repo, f)?;
+    let made: RestRepo = gh.api(&repo.host, "POST", &path, Some(&body)).await?;
+    Ok(CreatedRepo {
+        owner: made.owner.login,
+        name: made.name,
+        url: made.html_url,
+    })
+}
+
+/// Forks `repo` for the account (or into one of its organizations). When it has a fork there
+/// already, GitHub answers with that one. GitHub copies the repository in the background: its
+/// commits may take a moment to be there.
+#[tauri::command]
+#[specta::specta]
+pub async fn github_fork(repo: GitHubRepo, fork_to: ForkRequest) -> CmdResult<CreatedRepo> {
+    fork(&gh()?, &repo, &fork_to).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,6 +432,40 @@ mod tests {
         );
     }
 
+    #[test]
+    fn builds_forks() {
+        let site = GitHubRepo {
+            host: "github.com".into(),
+            owner: "ana".into(),
+            name: "site".into(),
+        };
+        let f = |org: Option<&str>, name: Option<&str>| ForkRequest {
+            org: org.map(str::to_owned),
+            name: name.map(str::to_owned),
+        };
+        let (path, body) = fork_request(&site, &f(None, None)).expect("mine");
+        assert_eq!(path, "repos/ana/site/forks");
+        assert_eq!(body, serde_json::json!({ "default_branch_only": false }));
+        let (_, body) = fork_request(&site, &f(Some("acme"), Some(" site-fork "))).expect("org");
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "default_branch_only": false, "organization": "acme", "name": "site-fork"
+            })
+        );
+        // An empty name keeps the repository's.
+        let (_, body) = fork_request(&site, &f(None, Some(" "))).expect("blank");
+        assert!(body.get("name").is_none());
+        assert!(fork_request(&site, &f(None, Some("a b"))).is_err());
+        assert!(fork_request(&site, &f(None, Some("x.git"))).is_err());
+        assert!(fork_request(&site, &f(Some("a/b"), None)).is_err());
+        let bad = GitHubRepo {
+            owner: "../x".into(),
+            ..site
+        };
+        assert!(fork_request(&bad, &f(None, None)).is_err());
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn creates_repositories_where_it_may() {
@@ -426,6 +507,26 @@ mod tests {
         assert!(args.contains("orgs/acme/repos\n"), "{args}");
         let input = std::fs::read_to_string(dir.path().join("input")).expect("input");
         assert!(input.contains(r#""auto_init":false"#), "{input}");
+
+        let _ = std::fs::remove_file(dir.path().join("args"));
+        let site = GitHubRepo {
+            host: "github.com".into(),
+            owner: "ana".into(),
+            name: "site".into(),
+        };
+        let forked = fork(
+            &gh,
+            &site,
+            &ForkRequest {
+                org: Some("acme".into()),
+                name: None,
+            },
+        )
+        .await
+        .expect("forked");
+        assert_eq!(forked.owner, "acme");
+        let args = std::fs::read_to_string(dir.path().join("args")).expect("args");
+        assert!(args.contains("repos/ana/site/forks\n"), "{args}");
     }
 
     #[cfg(unix)]

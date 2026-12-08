@@ -913,6 +913,39 @@ pub(crate) async fn remote_remove(r: &Runner, root: &str, name: &str) -> CmdResu
     Ok(())
 }
 
+/// Renames remote `from` to `to`: its remote-tracking branches, and the branches that follow
+/// them, move along (`git remote rename`).
+pub(crate) async fn remote_rename(r: &Runner, root: &str, from: &str, to: &str) -> CmdResult<()> {
+    check_remote_name(to)?;
+    let names: Vec<String> = remotes(r, root)
+        .await?
+        .into_iter()
+        .map(|x| x.name)
+        .collect();
+    if !names.iter().any(|n| n == from) {
+        return Err(CmdError::not_found(format!("no remote named {from}")));
+    }
+    if names.iter().any(|n| n == to) {
+        return Err(CmdError::new(
+            ErrorCode::Conflict,
+            format!("a remote named {to} exists"),
+        ));
+    }
+    let out = r
+        .run(
+            &[],
+            &["-C", root, "remote", "rename", "--", from, to],
+            MAX_SMALL_OUTPUT,
+            None,
+            true,
+        )
+        .await?;
+    if !out.ok() {
+        return Err(git_error("remote rename", &out));
+    }
+    Ok(())
+}
+
 // --- Fetch, pull, push ----------------------------------------------------------------------
 
 /// The current branch's short name; `None` when `HEAD` is detached.
@@ -1339,6 +1372,20 @@ pub async fn git_remote_remove(
 ) -> CmdResult<()> {
     check_path(&root)?;
     remote_remove(&need_runner(&app, &source, &root).await?, &root, &name).await
+}
+
+/// Renames remote `from` of the repository at `root` to `to`.
+#[tauri::command]
+#[specta::specta]
+pub async fn git_remote_rename(
+    app: tauri::AppHandle,
+    source: FsSource,
+    root: String,
+    from: String,
+    to: String,
+) -> CmdResult<()> {
+    check_path(&root)?;
+    remote_rename(&need_runner(&app, &source, &root).await?, &root, &from, &to).await
 }
 
 /// Fetches `remote` (every remote with `None`) into the repository at `root`, as operation `op`
@@ -2110,6 +2157,45 @@ mod tests {
         remote_remove(&r, &a, "fork").await.expect("remove");
         assert!(remote_remove(&r, &a, "fork").await.is_err());
         assert_eq!(remotes(&r, &a).await.expect("remotes").len(), 1);
+
+        // Renamed: the branch that followed it follows it under its new name.
+        let upstream = || async {
+            let out = r
+                .git(
+                    &[],
+                    &["-C", &a, "rev-parse", "--abbrev-ref", "@{upstream}"],
+                    MAX_SMALL_OUTPUT,
+                )
+                .await
+                .expect("rev-parse");
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        let before = upstream().await;
+        remote_rename(&r, &a, "origin", "upstream")
+            .await
+            .expect("rename");
+        let names: Vec<String> = remotes(&r, &a)
+            .await
+            .expect("remotes")
+            .into_iter()
+            .map(|x| x.name)
+            .collect();
+        assert_eq!(names, ["upstream"]);
+        if let Some(rest) = before.strip_prefix("origin/") {
+            assert_eq!(upstream().await, format!("upstream/{rest}"));
+        }
+        let e = remote_rename(&r, &a, "origin", "other")
+            .await
+            .expect_err("gone");
+        assert_eq!(e.code, ErrorCode::NotFound);
+        remote_add(&r, &a, "fork", "https://example.com/fork.git")
+            .await
+            .expect("add");
+        let e = remote_rename(&r, &a, "fork", "upstream")
+            .await
+            .expect_err("taken");
+        assert_eq!(e.code, ErrorCode::Conflict);
+        assert!(remote_rename(&r, &a, "fork", "-x").await.is_err());
     }
 
     #[tokio::test]

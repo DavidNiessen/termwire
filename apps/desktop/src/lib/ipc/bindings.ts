@@ -529,6 +529,8 @@ export const commands = {
 	gitRemoteAdd: (source: FsSource, root: string, name: string, url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_add", { source, root, name, url }, options),
 	/**  Removes remote `name` (and its remote-tracking branches) from the repository at `root`. */
 	gitRemoteRemove: (source: FsSource, root: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_remove", { source, root, name }, options),
+	/**  Renames remote `from` of the repository at `root` to `to`. */
+	gitRemoteRename: (source: FsSource, root: string, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_rename", { source, root, from, to }, options),
 	/**
 	 *  Fetches `remote` (every remote with `None`) into the repository at `root`, as operation `op`
 	 *  (to stop it with [`git_stop`]), with its progress on `events`. Unless `interactive`, git
@@ -691,6 +693,12 @@ export const commands = {
 	githubOwners: (host: string, options?: InvokeOptions) => __TAURI_INVOKE<GitHubOwners>("github_owners", { host }, options),
 	/**  Creates an empty repository on `host`, for the account or one of its organizations. */
 	githubCreateRepo: (host: string, repo: NewRepo_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CreatedRepo>("github_create_repo", { host, repo }, options),
+	/**
+	 *  Forks `repo` for the account (or into one of its organizations). When it has a fork there
+	 *  already, GitHub answers with that one. GitHub copies the repository in the background: its
+	 *  commits may take a moment to be there.
+	 */
+	githubFork: (repo: GitHubRepo, forkTo: ForkRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CreatedRepo>("github_fork", { repo, forkTo }, options),
 	/**  Adds a comment to the conversation of pull request `number`. */
 	githubComment: (repo: GitHubRepo, number: number, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_comment", { repo, number, body }, options),
 	/**  Reviews pull request `number` as of commit `commit` (its head as the user saw it). */
@@ -1630,6 +1638,25 @@ export type FileEntry_Serialize = {
 };
 
 export type FileKind = "file" | "dir" | "symlink" | "other";
+
+/**  Where a fork goes. */
+export type ForkRequest = ForkRequest_Serialize | ForkRequest_Deserialize;
+
+/**  Where a fork goes. */
+export type ForkRequest_Deserialize = {
+	/**  The organization to fork into; `None`: the account itself. */
+	org?: string | null,
+	/**  Its name; `None`: the repository's. */
+	name?: string | null,
+};
+
+/**  Where a fork goes. */
+export type ForkRequest_Serialize = {
+	/**  The organization to fork into; `None`: the account itself. */
+	org: string | null,
+	/**  Its name; `None`: the repository's. */
+	name: string | null,
+};
 
 /**  Kind of port forward. */
 export type ForwardKind = 
