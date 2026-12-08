@@ -13,6 +13,11 @@ import { cn } from '@/lib/cn';
  */
 const useOpenRows = create<{ open: Record<string, boolean> }>()(() => ({ open: {} }));
 
+/** Opens (or closes) row `key` of the tree, wherever it is shown. */
+export function setRowOpen(key: string, open: boolean): void {
+  useOpenRows.setState((s) => ({ open: { ...s.open, [key]: open } }));
+}
+
 /**
  * Whether the row `key` is open (`initial` until it is toggled), and how to toggle it. Without
  * a key, the state lives in the component.
@@ -72,7 +77,8 @@ export function Group({
   children,
 }: {
   label: string;
-  count: number;
+  /** How many rows it has (`100+`); none while that is not known. */
+  count?: number | string;
   /** Buttons for the whole group (stage all…). */
   actions?: ReactNode;
   /** Open at first (default: yes). */
@@ -99,9 +105,11 @@ export function Group({
           <span className="text-text min-w-0 flex-1 truncate font-semibold">{label}</span>
         </button>
         {actions}
-        <span className="bg-text/[0.08] text-muted ml-1 rounded-full px-1.5 text-[11px] font-bold tabular-nums">
-          {count}
-        </span>
+        {count === undefined ? null : (
+          <span className="bg-text/[0.08] text-muted ml-1 rounded-full px-1.5 text-[11px] font-bold tabular-nums">
+            {count}
+          </span>
+        )}
       </div>
       {open ? <div role="group">{children}</div> : null}
     </div>

@@ -927,6 +927,75 @@ test.describe('git', () => {
     await expect(toast('Pushed all tags to origin')).toBeVisible();
   });
 
+  test('shows the commit graph and acts on its commits', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const toast = (text: string | RegExp) => page.locator('[data-sonner-toast]').getByText(text);
+    const graph = changes(page).getByRole('treeitem', { name: 'Graph' });
+    const commit = (subject: string) =>
+      graph.locator('[data-git-graph-commit]', { hasText: subject });
+    const ref = (subject: string, name: string) =>
+      commit(subject).locator(`[data-git-ref="${name}"]`);
+
+    // Closed at first, and only read once opened: the current branch and its upstream.
+    await expect(graph).toHaveAttribute('aria-expanded', 'false');
+    await graph.getByRole('button', { name: 'Graph' }).click();
+    await expect(graph.locator('[data-git-graph-commit]')).toHaveCount(2);
+    await expect(graph).toContainText('The current branch and its upstream.');
+    await expect(ref('Show the uptime of every check', 'main')).toBeVisible();
+    await expect(ref('Start the status page', 'origin/main')).toBeVisible();
+    await expect(ref('Start the status page', 'v0.9.0')).toBeVisible();
+    await expect(graph.locator('[data-git-ref="fix/typo"]')).toHaveCount(0);
+
+    // Every branch, each forked from the first commit.
+    await groupAction(graph, 'graph-scope');
+    await expect(graph).toContainText('Every branch, remote branch and tag.');
+    await expect(ref('Work on fix/typo', 'fix/typo')).toBeVisible();
+    await expect(ref('Work on feature/dark-mode', 'origin/feature/dark-mode')).toBeVisible();
+    await expect(ref('Work on release/1.0', 'origin/release/1.0')).toBeVisible();
+    await expect(graph.locator('[data-git-graph-commit]')).toHaveCount(5);
+    await groupAction(graph, 'graph-scope');
+    await expect(graph.locator('[data-git-ref="fix/typo"]')).toHaveCount(0);
+
+    // Opening a commit shows its message, author and files; a file opens the diff.
+    await commit('Show the uptime of every check').click();
+    const detail = graph.locator('[data-git-commit-detail]');
+    await expect(detail).toContainText('Ada Lovelace <ada@example.com>');
+    await expect(detail).toContainText('parents');
+    await detail.locator('[data-git-commit-file="app.ts"]').getByRole('button').click();
+    await expect(docTab(page, 'app.ts (3f2c1ab)')).toBeVisible();
+    await expect(page.locator('.monaco-diff-editor:visible')).toBeVisible();
+
+    // The commit's menu.
+    await commit('Start the status page').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy Commit Hash' }).click();
+    await expect(toast(/^Copied [0-9a-f]{7}$/)).toBeVisible();
+    await commit('Start the status page').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Create Branch Here…' }).click();
+    const ask = page.getByRole('dialog', { name: /^Create a branch at [0-9a-f]{7}$/ });
+    await ask.getByLabel('Branch name').fill('fix/typo');
+    await expect(ask.getByText('A branch with this name already exists.')).toBeVisible();
+    await ask.getByLabel('Branch name').fill('hotfix');
+    await ask.getByLabel('Branch name').press('Enter');
+    // The first commit's files differ from the changed ones: they are stashed first.
+    await page
+      .getByRole('dialog', { name: 'Local changes are in the way of hotfix' })
+      .getByRole('button', { name: 'Stash and Switch' })
+      .click();
+    await expect(panel(page).getByRole('button', { name: /^Switch branch/ })).toContainText(
+      'hotfix',
+    );
+
+    // From the command palette, once a file is open.
+    await graph.getByRole('button', { name: 'Graph' }).click();
+    await expect(commit('Start the status page')).toHaveCount(0);
+    await paletteOpen(page, 'Open file', `${SITE}/index.html`);
+    await expect(docTab(page, 'index.html')).toBeVisible();
+    await runPalette(page, 'Git: Show Commit Graph');
+    await expect(commit('Start the status page')).toBeVisible();
+  });
+
   test('runs the hooks of a repository only once its folder is trusted', async ({ page }) => {
     await unlock(page);
     await inSite(page);

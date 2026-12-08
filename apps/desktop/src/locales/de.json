@@ -2681,6 +2681,29 @@
       "deletedRemote": "Tag {{tag}} auf {{remote}} gelöscht",
       "showMore": "Mehr zeigen ({{count}})",
       "truncated": "Die neuesten {{count}} Tags werden gezeigt."
+    },
+    "graph": {
+      "group": "Graph",
+      "scopeCurrent": "Der aktuelle Branch und sein Upstream.",
+      "scopeAll": "Alle Branches, Remote-Branches und Tags.",
+      "showAll": "Alle Branches zeigen",
+      "showCurrent": "Nur den aktuellen Branch zeigen",
+      "none": "Noch keine Commits.",
+      "loadMore": "Weitere Commits laden",
+      "noFiles": "Dieser Commit ändert keine Dateien.",
+      "authored": "{{author}} <{{email}}>, {{when}}",
+      "committed": "Committet von {{committer}} <{{email}}>, {{when}}",
+      "parents": "Eltern {{parents}}",
+      "copyHash": "Commit-Hash kopieren",
+      "copySubject": "Commit-Nachricht kopieren",
+      "copied": "{{what}} kopiert",
+      "branchHere": "Branch hier erstellen…",
+      "tagHere": "Tag hier erstellen…",
+      "branchTitle": "Branch bei {{commit}} erstellen",
+      "branchBody": "Der neue Branch beginnt bei diesem Commit und wird ausgecheckt.",
+      "diffName": "{{name}} ({{commit}})",
+      "noParent": "{{name}} (vor dem ersten Commit)",
+      "show": "Git: Commit-Graph zeigen"
     }
   },
   "explorer": {

@@ -66,6 +66,7 @@ import {
   syncRepo,
   useGitNet,
 } from './remoteOps';
+import { GraphGroup } from './CommitGraph';
 import { StashGroup } from './Stashes';
 import { TagGroup } from './Tags';
 import { openCreateTag } from './tagOps';
@@ -769,6 +770,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
             ) : null}
             <StashGroup repo={found} near={near} />
             <TagGroup repo={found} />
+            <GraphGroup repo={found} near={near} />
             {s?.truncated ? (
               <p className="text-subtle px-3 py-2 text-[12px]">
                 {t('git.truncated', { count: s.files.length })}

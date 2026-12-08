@@ -24,6 +24,7 @@ import {
   CloudDownload,
   Download,
   ListTree,
+  Network,
   PackageOpen,
   PanelLeft,
   Play,
@@ -91,6 +92,7 @@ import {
 import { openClone } from '../editor/git/clone';
 import { openBranchPicker } from '../editor/git/BranchPicker';
 import { operationStep } from '../editor/git/branchOps';
+import { showGraph } from '../editor/git/historyOps';
 import { popLatestStash, stashChanges } from '../editor/git/stashOps';
 import { openCreateTag } from '../editor/git/tagOps';
 import { pickFile, pickFolder } from '../editor/pickers';
@@ -554,6 +556,14 @@ function Palette({ onLock, onImport }: PaletteProps) {
                       () => void popLatestStash(gitRepo),
                       ['git', 'stash', 'pop', 'unshelve', 'restore'],
                     ),
+                    action(t('git.graph.show'), <Network />, () => showGraph(gitRepo), [
+                      'git',
+                      'graph',
+                      'log',
+                      'history',
+                      'commits',
+                      'tree',
+                    ]),
                     gitRepo.status.operation
                       ? action(
                           t('git.ops.paletteAbort', {

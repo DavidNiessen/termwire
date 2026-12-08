@@ -281,6 +281,16 @@ Termwire checks that a stash is still the one you see before it acts on it, so o
 - Hover a tag for **Push Tag…** and **Delete Tag…**; its context menu also has **Copy Name** and **Delete on Remote…**. **Push All Tags…** (the group's button, the **⋯** menu, or **Git: Push All Tags**) pushes every tag. With several remotes, Termwire asks which one.
 - Deleting a tag here leaves the remotes' alone, and deleting it on a remote leaves yours; both ask first. A remote that has a tag of the same name at another commit refuses the push.
 
+### Commit graph
+
+**Graph**, below the tags in the source control view, shows the history as a graph, the newest commit first: each commit with its message, author and age, the lines that join it to its parents, and the branches and tags that point at it (the current branch is highlighted). It is closed at first; **Git: Show Commit Graph** in the command palette opens it.
+
+- It shows the current branch and its upstream, so you see what there is to pull or push. Its button shows **all branches**, remote branches and tags instead, and back. 100 commits are read at a time; **Load more commits** reads the next ones.
+- Click a commit to open it: its whole message, who wrote it and when (and who committed it and when, if that was someone else), its parents, and the files it changed. Click a file to compare it with its version before the commit.
+- A commit's context menu has **Copy Commit Hash**, **Copy Commit Message**, **Create Branch Here…** (the new branch starts at the commit and you switch to it; local changes in the way can be stashed first) and **Create Tag Here…**.
+
+The graph follows the repository: it is read again when you commit, switch branches, pull or push.
+
 ### Pull, push and sync
 
 When the branch has an upstream, the source control view shows **Sync Changes** with the commits to pull (↓) and to push (↑): it pulls, then pushes your commits, as VS Code does. A branch without an upstream shows **Publish Branch** instead: it is pushed to the remote under the same name and tracks it from then on (with several remotes, Termwire asks which one; with none, it asks for one to add). The **⋯** menu of the view, and the command palette (**Git: Pull**, **Git: Push**…), have every action:

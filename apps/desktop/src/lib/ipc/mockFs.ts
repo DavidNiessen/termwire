@@ -1284,6 +1284,118 @@ const tagHandlers: Record<string, Handler> = {
   },
 };
 
+// --- History: the commits above on the checked-out branch; with `all`, one commit of its own on
+// every other branch, forked from the first commit -------------------------------------------
+
+interface LogCommit {
+  commit: string;
+  parents: string[];
+  author: string;
+  email: string;
+  time: number;
+  subject: string;
+  refs: { name: string; kind: 'head' | 'branch' | 'remote' | 'tag'; current: boolean }[];
+  /** The text of every file in it. */
+  texts: Map<string, string>;
+}
+
+/** The commits `git_log` lists, newest first (topological order: parents after children). */
+function logCommits(all: boolean): LogCommit[] {
+  const list: LogCommit[] = commits.map((c, i) => ({
+    commit: c.commit,
+    parents: commits[i + 1] ? [commits[i + 1]?.commit ?? ''] : [],
+    author: c.author,
+    email: c.email,
+    time: c.time,
+    subject: c.subject,
+    refs: [],
+    texts: c.texts,
+  }));
+  const tip = list[0];
+  const fork = list[1] ?? tip;
+  if (!tip || !fork) return [];
+  const short = (ref: string) => ref.replace(/^refs\/(heads|remotes)\//, '');
+  const upstream = mockBranches.find((b) => b.refname === currentRef)?.upstream ?? null;
+  for (const b of mockBranches) {
+    const name = short(b.refname);
+    const kind = b.refname.startsWith('refs/remotes/') ? 'remote' : 'branch';
+    const ref = { name, kind, current: b.refname === currentRef } as const;
+    if (b.refname === currentRef) tip.refs.push(ref);
+    else if (name === upstream) fork.refs.push(ref);
+    else if (all) {
+      // A branch and its remote-tracking branch share their commit.
+      const own = name.replace(/^origin\//, '');
+      const commit = hexHash(`branch:${own}`);
+      let c = list.find((x) => x.commit === commit);
+      if (!c) {
+        c = {
+          commit,
+          parents: [fork.commit],
+          author: 'Ada Lovelace',
+          email: 'ada@example.com',
+          time: b.time,
+          subject: `Work on ${own}`,
+          refs: [],
+          texts: b.tree,
+        };
+        list.push(c);
+      }
+      c.refs.push(ref);
+    }
+  }
+  for (const tag of mockTags) {
+    const c = list.find((x) => x.commit === tag.commit);
+    if (c) c.refs.push({ name: tag.name, kind: 'tag', current: false });
+  }
+  // Children before their parents, newest first otherwise.
+  const rank = (c: LogCommit): number => {
+    const parent = list.find((x) => x.commit === c.parents[0]);
+    return parent ? rank(parent) + 1 : 0;
+  };
+  return list.sort((x, y) => rank(y) - rank(x) || y.time - x.time);
+}
+
+const historyHandlers: Record<string, Handler> = {
+  git_log: (a) => {
+    checkRepo(a);
+    const all = logCommits(a.all as boolean);
+    const skip = a.skip as number;
+    const limit = a.limit as number;
+    return {
+      commits: all.slice(skip, skip + limit).map(({ texts: _, ...c }) => c),
+      more: all.length > skip + limit,
+    };
+  },
+  git_commit_show: (a) => {
+    checkRepo(a);
+    const all = logCommits(true);
+    const c = all.find((x) => x.commit === a.commit);
+    if (!c) throw fail('notFound', `there is no commit ${String(a.commit)}`);
+    const before = all.find((x) => x.commit === c.parents[0])?.texts ?? new Map<string, string>();
+    const paths = [...new Set([...before.keys(), ...c.texts.keys()])].sort();
+    const files = paths.flatMap((p) => {
+      const was = before.get(p);
+      const now = c.texts.get(p);
+      if (was === now) return [];
+      const change = was === undefined ? 'added' : now === undefined ? 'deleted' : 'modified';
+      return [{ path: p.slice(REPO.length + 1), origPath: null, change }];
+    });
+    return {
+      commit: c.commit,
+      parents: c.parents,
+      author: c.author,
+      email: c.email,
+      time: c.time,
+      committer: null,
+      committerEmail: null,
+      commitTime: c.time,
+      message: `${c.subject}\n`,
+      files,
+      truncated: false,
+    };
+  },
+};
+
 const branchHandlers: Record<string, Handler> = {
   git_merge: (a) => integrate(a, 'merge'),
   git_rebase: (a) => integrate(a, 'rebase'),
@@ -1403,7 +1515,7 @@ const gitHandlers: Record<string, Handler> = {
     const id = a.commit as string;
     const stashed = stashTexts.get(id);
     if (stashed) return stashed.get(repoPath(a.path as string)) ?? null;
-    const c = commits.find((x) => x.commit.startsWith(id));
+    const c = logCommits(true).find((x) => x.commit.startsWith(id));
     if (!c) throw fail('internal', `git cat-file: not a valid object name ${id}`);
     return c.texts.get(repoPath(a.path as string)) ?? null;
   },
@@ -1564,7 +1676,11 @@ const gitHandlers: Record<string, Handler> = {
     if (mockBranches.some((b) => b.refname === refname))
       throw fail('internal', `git switch: fatal: a branch named '${name}' already exists`);
     const from = start === 'HEAD' ? { ...currentBranch(), tree: new Map(head) } : null;
-    const base = from ?? mockBranches.find((b) => b.refname === start);
+    const at = logCommits(true).find((c) => c.commit === start);
+    const base =
+      from ??
+      mockBranches.find((b) => b.refname === start) ??
+      (at ? { time: at.time, tree: at.texts } : undefined);
     if (!base?.tree) throw fail('internal', `git switch: fatal: invalid reference: ${start}`);
     checkout(
       { refname, upstream: null, ahead: null, time: base.time ?? nowSec, tree: new Map(base.tree) },
@@ -1580,6 +1696,7 @@ const gitHandlers: Record<string, Handler> = {
   ...branchHandlers,
   ...stashHandlers,
   ...tagHandlers,
+  ...historyHandlers,
 };
 
 function toBase64(bytes: Uint8Array): string {

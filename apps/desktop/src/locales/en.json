@@ -2681,6 +2681,29 @@
       "deletedRemote": "Deleted tag {{tag}} on {{remote}}",
       "showMore": "Show more ({{count}})",
       "truncated": "Showing the newest {{count}} tags."
+    },
+    "graph": {
+      "group": "Graph",
+      "scopeCurrent": "The current branch and its upstream.",
+      "scopeAll": "Every branch, remote branch and tag.",
+      "showAll": "Show all branches",
+      "showCurrent": "Show the current branch only",
+      "none": "No commits yet.",
+      "loadMore": "Load more commits",
+      "noFiles": "This commit changes no files.",
+      "authored": "{{author}} <{{email}}>, {{when}}",
+      "committed": "Committed by {{committer}} <{{email}}>, {{when}}",
+      "parents": "parents {{parents}}",
+      "copyHash": "Copy Commit Hash",
+      "copySubject": "Copy Commit Message",
+      "copied": "Copied {{what}}",
+      "branchHere": "Create Branch Here…",
+      "tagHere": "Create Tag Here…",
+      "branchTitle": "Create a branch at {{commit}}",
+      "branchBody": "The new branch starts at this commit and you switch to it.",
+      "diffName": "{{name}} ({{commit}})",
+      "noParent": "{{name}} (before the first commit)",
+      "show": "Git: Show Commit Graph"
     }
   },
   "explorer": {
