@@ -1049,6 +1049,52 @@ export const commands = {
   /**  Drops every stash of the repository at `root` (whose newest must still be `newest`). */
   gitStashClear: (source: FsSource, root: string, newest: string, options?: InvokeOptions) =>
     __TAURI_INVOKE<null>('git_stash_clear', { source, root, newest }, options),
+  /**  The tags of the repository at `root`, the most recently made first. */
+  gitTags: (source: FsSource, root: string, options?: InvokeOptions) =>
+    __TAURI_INVOKE<GitTags_Serialize>('git_tags', { source, root }, options),
+  /**
+   *  Creates tag `name` at `target` (`HEAD`, a commit's hash or a branch's full name) in the
+   *  repository at `root`: annotated with `message` when there is one, else lightweight.
+   */
+  gitTagCreate: (
+    source: FsSource,
+    root: string,
+    name: string,
+    target: string,
+    message: string,
+    options?: InvokeOptions,
+  ) => __TAURI_INVOKE<null>('git_tag_create', { source, root, name, target, message }, options),
+  /**  Deletes tag `name` of the repository at `root` (not on its remotes). */
+  gitTagDelete: (source: FsSource, root: string, name: string, options?: InvokeOptions) =>
+    __TAURI_INVOKE<null>('git_tag_delete', { source, root, name }, options),
+  /**
+   *  Pushes tag `name` (every tag when `None`) of the repository at `root` to `remote`, as
+   *  operation `op`.
+   */
+  gitTagPush: (
+    source: FsSource,
+    root: string,
+    remote: string,
+    name: string | null,
+    op: string,
+    events: Channel<GitNetEvent_Deserialize>,
+    options?: InvokeOptions,
+  ) => __TAURI_INVOKE<null>('git_tag_push', { source, root, remote, name, op, events }, options),
+  /**  Deletes tag `name` on `remote` of the repository at `root`, as operation `op`. */
+  gitTagDeleteRemote: (
+    source: FsSource,
+    root: string,
+    remote: string,
+    name: string,
+    op: string,
+    events: Channel<GitNetEvent_Deserialize>,
+    options?: InvokeOptions,
+  ) =>
+    __TAURI_INVOKE<null>(
+      'git_tag_delete_remote',
+      { source, root, remote, name, op, events },
+      options,
+    ),
   /**  Active tunnels. */
   forwardStatus: (options?: InvokeOptions) =>
     __TAURI_INVOKE<ForwardStatus[]>('forward_status', undefined, options),
@@ -2589,6 +2635,60 @@ export type GitStatus_Serialize = {
   truncated: boolean;
   /**  A merge, rebase, cherry-pick or revert that is in progress (stopped on conflicts). */
   operation: GitOperation_Serialize | null;
+};
+
+/**  A tag of a repository. */
+export type GitTag = GitTag_Serialize | GitTag_Deserialize;
+
+/**  A tag of a repository. */
+export type GitTag_Deserialize = {
+  /**  Its name (`v1.2.0`), without `refs/tags/`. */
+  name: string;
+  /**  The commit it points at (full hash; for an annotated tag, the commit it was made for). */
+  commit: string;
+  /**  An annotated tag (with a message, a tagger and a date of its own). */
+  annotated: boolean;
+  /**  An annotated tag's message (its first paragraph). */
+  message?: string | null;
+  /**
+   *  When it was made (the tagger's date; for a lightweight tag, its commit's), seconds since
+   *  1970.
+   */
+  time: number;
+};
+
+/**  A tag of a repository. */
+export type GitTag_Serialize = {
+  /**  Its name (`v1.2.0`), without `refs/tags/`. */
+  name: string;
+  /**  The commit it points at (full hash; for an annotated tag, the commit it was made for). */
+  commit: string;
+  /**  An annotated tag (with a message, a tagger and a date of its own). */
+  annotated: boolean;
+  /**  An annotated tag's message (its first paragraph). */
+  message: string | null;
+  /**
+   *  When it was made (the tagger's date; for a lightweight tag, its commit's), seconds since
+   *  1970.
+   */
+  time: number;
+};
+
+/**  The tags of a repository, the most recently made first. */
+export type GitTags = GitTags_Serialize | GitTags_Deserialize;
+
+/**  The tags of a repository, the most recently made first. */
+export type GitTags_Deserialize = {
+  tags: GitTag_Deserialize[];
+  /**  There were more than [`MAX_TAGS`]. */
+  truncated: boolean;
+};
+
+/**  The tags of a repository, the most recently made first. */
+export type GitTags_Serialize = {
+  tags: GitTag_Serialize[];
+  /**  There were more than [`MAX_TAGS`]. */
+  truncated: boolean;
 };
 
 /**

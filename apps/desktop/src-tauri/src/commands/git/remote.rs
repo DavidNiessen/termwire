@@ -865,7 +865,7 @@ pub(crate) fn parse_remotes(out: &[u8]) -> Vec<GitRemote> {
     list
 }
 
-async fn need_remote(r: &Runner, root: &str, name: &str) -> CmdResult<()> {
+pub(super) async fn need_remote(r: &Runner, root: &str, name: &str) -> CmdResult<()> {
     check_remote_name(name)?;
     if remotes(r, root).await?.iter().any(|x| x.name == name) {
         Ok(())

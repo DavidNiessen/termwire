@@ -6,7 +6,7 @@
 //! ([`git_stage`], [`git_unstage`]), discarding ([`git_discard`]), committing ([`git_commit`])
 //! and switching branches ([`git_branches`], [`git_switch`], [`git_stash_push`]). Merging,
 //! rebasing, the operation in progress and managing branches are in [`branch`], the stash list
-//! in [`stash`], talking to remotes in [`remote`], cloning in [`clone`].
+//! in [`stash`], tags in [`tags`], talking to remotes in [`remote`], cloning in [`clone`].
 //!
 //! Git runs as the `git` program: on this device as a child process, on hosts (and terminal
 //! sessions) over an exec channel of the existing SSH connection. A repository is someone
@@ -51,6 +51,7 @@ pub mod branch;
 pub mod clone;
 pub mod remote;
 pub mod stash;
+pub mod tags;
 
 use crate::commands::files::FsSource;
 use crate::commands::remote_sh::{self, sh_quote};
