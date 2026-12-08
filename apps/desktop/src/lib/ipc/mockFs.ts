@@ -1714,11 +1714,7 @@ const gitHandlers: Record<string, Handler> = {
     ).filter((p) => !text || p.title.toLowerCase().includes(text));
     return { total: pulls.length, pulls };
   },
-  github_pull: (a) => {
-    const p = MOCK_PULLS.find((x) => x.number === a.number);
-    if (!p) throw fail('notFound', `Pull request #${String(a.number)} was not found`);
-    return mockPullDetail(p);
-  },
+  github_pull: (a) => mockPullDetail(mockPullOf(a.number)),
   github_pull_files: (a) => {
     if (a.number !== 12) return { mergeBase: PR_BASE, head: PR_HEAD, files: [], truncated: false };
     return {
@@ -1802,6 +1798,113 @@ const gitHandlers: Record<string, Handler> = {
     MOCK_PULLS.unshift(p);
     createdBodies.set(number, n.body);
     return { number, title: p.title, url: p.url, draft: p.draft };
+  },
+  github_comment: (a) => {
+    const p = mockPullOf(a.number);
+    p.comments += 1;
+    p.updatedAt = hoursAgo(0);
+    pullActivity(p).events.push({
+      kind: 'comment',
+      id: `c-new-${String(nextEvent++)}`,
+      author: 'you',
+      body: a.body as string,
+      at: hoursAgo(0),
+      url: `${p.url}#issuecomment-${String(nextEvent)}`,
+      state: null,
+      codeComments: 0,
+    });
+    return null;
+  },
+  github_review: (a) => {
+    const p = mockPullOf(a.number);
+    const event = a.event as 'approve' | 'requestChanges' | 'comment';
+    if (p.author === 'you' && event !== 'comment')
+      throw fail(
+        'invalid',
+        event === 'approve'
+          ? 'Review Can not approve your own pull request'
+          : 'Review Can not request changes on your own pull request',
+      );
+    if (a.commit !== PR_HEAD)
+      throw fail('conflict', 'The pull request has new commits; read it again first');
+    const state =
+      event === 'approve'
+        ? 'approved'
+        : event === 'requestChanges'
+          ? 'changesRequested'
+          : 'commented';
+    const act = pullActivity(p);
+    act.events.push({
+      kind: 'review',
+      id: `r-new-${String(nextEvent++)}`,
+      author: 'you',
+      body: a.body as string,
+      at: hoursAgo(0),
+      url: `${p.url}#pullrequestreview-${String(nextEvent)}`,
+      state,
+      codeComments: 0,
+    });
+    if (state !== 'commented') {
+      act.reviewed.set('you', state);
+      act.requested = act.requested.filter((l) => l !== 'you');
+      p.review = state;
+    }
+    p.updatedAt = hoursAgo(0);
+    return null;
+  },
+  github_reviewer_candidates: (a) => {
+    const text = (a.text as string).trim().toLowerCase();
+    return MOCK_PEOPLE.filter(
+      (u) => !text || u.login.includes(text) || (u.name ?? '').toLowerCase().includes(text),
+    );
+  },
+  github_request_reviewers: (a) => {
+    const p = mockPullOf(a.number);
+    const act = pullActivity(p);
+    const remove = a.remove as string[];
+    act.requested = [
+      ...act.requested.filter((l) => !remove.includes(l)),
+      ...(a.add as string[]).filter((l) => !act.requested.includes(l)),
+    ];
+    return null;
+  },
+  github_merge: (a) => {
+    const p = mockPullOf(a.number);
+    const m = a.m as { method: string; head: string; title: string | null; message: string | null };
+    if (p.state !== 'open') throw fail('invalid', 'Pull Request is not mergeable');
+    if (m.head !== PR_HEAD)
+      throw fail(
+        'conflict',
+        'The pull request has new commits since it was shown; read it again before merging',
+      );
+    p.state = 'merged';
+    p.updatedAt = hoursAgo(0);
+    pullActivity(p).merged = { at: hoursAgo(0), ...m };
+    return { sha: 'e'.repeat(40) };
+  },
+  github_delete_branch: (a) => {
+    deletedBranches.add(a.branch as string);
+    return null;
+  },
+  github_update_branch: (a) => {
+    const p = mockPullOf(a.number);
+    pullActivity(p).updated = true;
+    return null;
+  },
+  github_set_pull_open: (a) => {
+    const p = mockPullOf(a.number);
+    if (p.state === 'merged') throw fail('invalid', 'A merged pull request cannot be reopened');
+    p.state = a.open ? 'open' : 'closed';
+    pullActivity(p).closedAt = a.open ? null : hoursAgo(0);
+    p.updatedAt = hoursAgo(0);
+    return null;
+  },
+  github_set_draft: (a) => {
+    const p = MOCK_PULLS.find((x) => `PR_${String(x.number)}` === a.node);
+    if (!p) throw fail('notFound', 'Could not resolve to a node');
+    p.draft = a.draft as boolean;
+    p.updatedAt = hoursAgo(0);
+    return null;
   },
   // The GitHub CLI, logged in as the owner of the site's origin; tests change that with
   // `window.__mockGh` (`{ installed: false }`, `{ loggedIn: false }`).
@@ -2222,10 +2325,73 @@ const MOCK_PULLS: MockPull[] = [
 /** The descriptions of the pull requests opened with `github_create_pull`. */
 const createdBodies = new Map<number, string>();
 
+function mockPullOf(number: unknown): MockPull {
+  const p = MOCK_PULLS.find((x) => x.number === number);
+  if (!p) throw fail('notFound', `Pull request #${String(number)} was not found`);
+  return p;
+}
+
+/** People who can be asked to review. */
+const MOCK_PEOPLE = [
+  { login: 'ana', name: 'Ana Lima' },
+  { login: 'bo', name: 'Bo Berg' },
+  { login: 'cy', name: null },
+  { login: 'dee', name: 'Dee Okafor' },
+  { login: 'you', name: 'You' },
+];
+
+interface MockEvent {
+  kind: 'comment' | 'review';
+  id: string;
+  author: string | null;
+  body: string;
+  at: string;
+  url: string;
+  state: 'approved' | 'changesRequested' | 'commented' | null;
+  codeComments: number;
+}
+
+/** What was done to each pull request in the app: comments, reviews, reviewers, merging. */
+interface PullActivity {
+  events: MockEvent[];
+  /** Who is asked to review (and has not). */
+  requested: string[];
+  reviewed: Map<string, 'approved' | 'changesRequested'>;
+  merged: { at: string; method: string; title: string | null; message: string | null } | null;
+  closedAt: string | null;
+  /** Its branch was brought up to date. */
+  updated: boolean;
+}
+const activity = new Map<number, PullActivity>();
+let nextEvent = 1;
+/** Branches deleted on GitHub. */
+const deletedBranches = new Set<string>();
+
+function pullActivity(p: MockPull): PullActivity {
+  let a = activity.get(p.number);
+  if (!a) {
+    const dark = p.number === 12;
+    a = {
+      events: [],
+      requested: dark ? ['you'] : [],
+      reviewed: new Map(dark ? [['cy', 'approved' as const]] : []),
+      merged: null,
+      closedAt: null,
+      updated: false,
+    };
+    activity.set(p.number, a);
+  }
+  return a;
+}
+
 function mockPullDetail(p: MockPull) {
   const dark = p.number === 12;
+  const act = activity.get(p.number);
+  const behind = p.number === 7 && !act?.updated;
+  const events = [...baseEvents(p), ...(act?.events ?? [])];
   return {
     pull: p,
+    nodeId: `PR_${String(p.number)}`,
     body: createdBodies.has(p.number)
       ? (createdBodies.get(p.number) ?? '')
       : dark
@@ -2252,21 +2418,17 @@ function mockPullDetail(p: MockPull) {
     headOid: PR_HEAD,
     baseOid: PR_BASE,
     mergeable: 'mergeable',
-    mergeState: dark ? 'clean' : p.draft ? 'draft' : 'blocked',
-    mergedAt: p.state === 'merged' ? hoursAgo(2) : null,
+    mergeState: dark ? 'clean' : p.draft ? 'draft' : behind ? 'behind' : 'blocked',
+    mergedAt: p.state === 'merged' ? (act?.merged?.at ?? hoursAgo(2)) : null,
     mergedBy: p.state === 'merged' ? 'you' : null,
-    closedAt: p.state === 'open' ? null : hoursAgo(2),
+    closedAt: p.state === 'open' ? null : (act?.merged?.at ?? act?.closedAt ?? hoursAgo(2)),
     maintainerCanModify: false,
+    headRefExists: !deletedBranches.has(p.headRef),
     viewerCanUpdate: true,
     viewerDidAuthor: p.author === 'you',
     viewerCanPush: true,
     mergeMethods: ['merge', 'squash', 'rebase'],
-    reviewers: dark
-      ? [
-          { login: 'cy', team: false, state: 'approved' },
-          { login: 'you', team: false, state: null },
-        ]
-      : [],
+    reviewers: reviewersOf(p),
     commits: [
       {
         oid: 'd'.repeat(40),
@@ -2288,40 +2450,7 @@ function mockPullDetail(p: MockPull) {
         : []),
     ],
     commitCount: dark ? 2 : 1,
-    events: dark
-      ? [
-          {
-            kind: 'comment',
-            id: 'c1',
-            author: 'bo',
-            body: 'Looks great! Does it follow the system setting?',
-            at: hoursAgo(11),
-            url: `${p.url}#issuecomment-1`,
-            state: null,
-            codeComments: 0,
-          },
-          {
-            kind: 'review',
-            id: 'r1',
-            author: 'cy',
-            body: '',
-            at: hoursAgo(10),
-            url: `${p.url}#pullrequestreview-1`,
-            state: 'commented',
-            codeComments: 2,
-          },
-          {
-            kind: 'review',
-            id: 'r2',
-            author: 'cy',
-            body: 'Ship it :rocket:',
-            at: hoursAgo(9),
-            url: `${p.url}#pullrequestreview-2`,
-            state: 'approved',
-            codeComments: 0,
-          },
-        ]
-      : [],
+    events,
     hiddenEvents: 0,
     checks: dark
       ? [
@@ -2349,6 +2478,56 @@ function mockPullDetail(p: MockPull) {
         ]
       : [],
   };
+}
+
+/** Who reviewed the pull request or is asked to. */
+function reviewersOf(p: MockPull) {
+  const act = activity.get(p.number) ?? pullActivity(p);
+  return [
+    ...[...act.reviewed].map(([login, state]) => ({ login, team: false, state })),
+    ...act.requested
+      .filter((l) => !act.reviewed.has(l))
+      .map((login) => ({ login, team: false, state: null })),
+  ];
+}
+
+/** The conversation each pull request starts with. */
+function baseEvents(p: MockPull): MockEvent[] {
+  const dark = p.number === 12;
+  return dark
+    ? [
+        {
+          kind: 'comment',
+          id: 'c1',
+          author: 'bo',
+          body: 'Looks great! Does it follow the system setting?',
+          at: hoursAgo(11),
+          url: `${p.url}#issuecomment-1`,
+          state: null,
+          codeComments: 0,
+        },
+        {
+          kind: 'review',
+          id: 'r1',
+          author: 'cy',
+          body: '',
+          at: hoursAgo(10),
+          url: `${p.url}#pullrequestreview-1`,
+          state: 'commented',
+          codeComments: 2,
+        },
+        {
+          kind: 'review',
+          id: 'r2',
+          author: 'cy',
+          body: 'Ship it :rocket:',
+          at: hoursAgo(9),
+          url: `${p.url}#pullrequestreview-2`,
+          state: 'approved',
+          codeComments: 0,
+        },
+      ]
+    : [];
 }
 
 export const editorFsHandlers: Record<string, Handler> = {

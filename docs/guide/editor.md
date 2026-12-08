@@ -356,6 +356,14 @@ Clicking one opens it in a tab:
 
 **Check Out** (in the tab, or on a pull request's menu in the list) fetches the pull request from the repository's GitHub remote and switches to it; when you have uncommitted changes, it asks first, as switching branches does. An open pull request from a branch of the same repository is checked out as that branch, following it on the remote, so you can push to it. Others, such as those from forks, become a local branch `pr/<number>`. Once checked out, the button reads **Update**: it fetches the pull request again and moves the branch to its latest commit, unless the branch has commits of its own (then it says so and leaves it alone).
 
+At the end of the conversation you can take part, with the permissions you have on GitHub:
+
+- **Comment** (or <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd>) adds a comment, written in Markdown; **Preview** shows it as GitHub will. **Review** submits a review of the latest commit instead: **Approve**, **Request Changes** (with a comment) or **Comment as Review**. Your own pull requests cannot be approved or have changes requested.
+- **Close Pull Request** closes it, after your comment when there is one; a closed one can be reopened.
+- The merge box offers the ways the repository allows merging (**Create a Merge Commit**, **Squash and Merge**, **Rebase and Merge**; the arrow picks one, and it is remembered for the repository). It first shows the commit GitHub will make: leave the title and message empty to keep GitHub's. **Delete … afterwards** deletes the branch on GitHub once it is merged (a branch of the same repository only; your local branch stays). When GitHub says the requirements are not met yet, merging asks first; it works only when you may bypass them. A pull request with conflicts is not merged here: check it out and merge its base branch, or resolve them on GitHub.
+- **Update Branch** merges the base branch into a branch that is behind it, on GitHub. **Ready for Review** takes a draft out of draft, and **Convert to draft** (below the reviewers) turns it back. The gear next to **Reviewers** asks people to review it, or no longer.
+- A merged or closed pull request whose branch is still there offers **Delete Branch**.
+
 To open a pull request from the current branch, click **Create Pull Request** (the **+** on the Pull Requests group, the suggestion at the top of the list when the branch has none yet, the notification after publishing a branch, or **GitHub: Create Pull Request** in the command palette). A tab opens:
 
 - **Into**: the repository your fork was made from (or the repository itself; you can pick either) and its default branch. **main** opens a search of the repository's branches on GitHub.

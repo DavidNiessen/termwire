@@ -1148,6 +1148,160 @@ test.describe('git', () => {
     await expect(page.locator('[data-github-pull-view="12"]')).toBeVisible();
   });
 
+  test('comments on and reviews pull requests, and chooses who reviews them', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+    await group
+      .locator('[data-github-pull="12"]')
+      .getByRole('button', { name: /Add a dark mode/ })
+      .click();
+    const view = page.locator('[data-github-pull-view="12"]');
+    const composer = view.locator('[data-github-composer]');
+    await expect(view.locator('[data-github-event]')).toHaveCount(3);
+
+    // A comment, previewed first; nothing to send while the box is empty.
+    await expect(composer.locator('[data-github-comment]')).toBeDisabled();
+    await composer.locator('[data-github-comment-text]').fill('Works **here** too');
+    await composer.getByRole('radio', { name: 'Preview' }).click();
+    await expect(composer.locator('strong')).toHaveText('here');
+    await composer.locator('[data-github-comment]').click();
+    await expect(toast('Comment added')).toBeVisible();
+    await expect(view.locator('[data-github-event]')).toHaveCount(4);
+    await expect(view.locator('[data-github-event]').last()).toContainText('Works here too');
+    await expect(composer.locator('[data-github-comment-text]')).toHaveValue('');
+
+    // Ctrl+Enter comments too; then an approval, which the reviewers show.
+    await composer.locator('[data-github-comment-text]').fill('One more thing');
+    await composer.locator('[data-github-comment-text]').press('Control+Enter');
+    await expect(view.locator('[data-github-event]')).toHaveCount(5);
+    await composer.locator('[data-github-review-menu]').click();
+    await expect(page.getByRole('menuitem', { name: 'Request Changes' })).toBeDisabled();
+    await page.getByRole('menuitem', { name: 'Approve' }).click();
+    await expect(toast('Pull request approved')).toBeVisible();
+    await expect(view.locator('[data-github-event]')).toHaveCount(6);
+    await expect(
+      view.locator('[data-github-reviewer="you"]').getByRole('img', { name: 'Approved' }),
+    ).toBeVisible();
+
+    // Reviewers: anyone but the author, found by name.
+    await view.locator('[data-github-edit-reviewers]').click();
+    const dialog = page.getByRole('dialog', { name: 'Reviewers' });
+    await expect(dialog.locator('[data-github-candidate="bo"]')).toBeVisible();
+    await expect(dialog.locator('[data-github-candidate="ana"]')).toHaveCount(0);
+    await expect(dialog.locator('[data-github-save-reviewers]')).toBeDisabled();
+    await dialog.getByPlaceholder('Search people…').fill('okafor');
+    await expect(dialog.locator('[data-github-candidate]')).toHaveCount(1);
+    await dialog.locator('[data-github-candidate="dee"]').click();
+    await dialog.locator('[data-github-save-reviewers]').click();
+    await expect(toast('Reviewers updated')).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(view.locator('[data-github-reviewer="dee"]')).toBeVisible();
+
+    // Your own draft: no approving it, but it can be marked ready, and back.
+    await group
+      .locator('[data-github-pull="9"]')
+      .getByRole('button', { name: /Fix the footer links/ })
+      .click();
+    const own = page.locator('[data-github-pull-view="9"]');
+    await own.locator('[data-github-review-menu]').click();
+    await expect(page.getByRole('menuitem', { name: 'Approve' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(own.locator('[data-github-merge]')).toHaveCount(0);
+    await own.locator('[data-github-ready]').click();
+    await expect(toast('Pull request is ready for review')).toBeVisible();
+    await expect(own.locator('[data-github-merge]')).toBeVisible();
+    await own.locator('[data-github-to-draft]').click();
+    await expect(toast('Pull request is a draft again')).toBeVisible();
+    await expect(own.locator('[data-github-ready]')).toBeVisible();
+  });
+
+  test('merges, updates, closes and reopens pull requests', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+    const open = async (n: number) => {
+      await group
+        .locator(`[data-github-pull="${String(n)}"]`)
+        .locator('button')
+        .first()
+        .click();
+      return page.locator(`[data-github-pull-view="${String(n)}"]`);
+    };
+
+    // Squashed, with the commit GitHub would make shown, and its branch deleted.
+    const view = await open(12);
+    await view.locator('[data-github-merge-method]').click();
+    await page.getByRole('menuitem', { name: 'Squash and Merge' }).click();
+    await view.locator('[data-github-merge="squash"]').click();
+    await expect(view.locator('[data-github-merge-title]')).toHaveAttribute(
+      'placeholder',
+      'Add a dark mode (#12)',
+    );
+    await expect(view.getByRole('textbox', { name: 'Commit message' })).toHaveAttribute(
+      'placeholder',
+      '* Add the dark colours\n* Follow the system',
+    );
+    await expect(view.locator('[data-github-delete-branch]')).toBeChecked();
+    await view.locator('[data-github-confirm-merge]').click();
+    await expect(
+      toast('Pull request #12 merged into main, feature/dark-mode deleted'),
+    ).toBeVisible();
+    await expect(view.locator('[data-github-status="merged"]')).toBeVisible();
+    await expect(view.locator('[data-github-state="merged"]')).toBeVisible();
+    await expect(view.locator('[data-github-delete-branch-now]')).toHaveCount(0);
+    await expect(view.locator('[data-github-toggle-open]')).toHaveCount(0);
+    await expect(view.locator('[data-github-review-menu]')).toHaveCount(0);
+    // The method is remembered for the repository.
+    const fork = await open(7);
+    await expect(fork.locator('[data-github-merge="squash"]')).toBeVisible();
+
+    // Behind its base: brought up to date on GitHub.
+    await expect(fork.locator('[data-github-status-row="merge"]')).toHaveText(
+      'This branch is out of date with main',
+    );
+    await fork.locator('[data-github-update-branch]').click();
+    await expect(toast('Branch brought up to date with main')).toBeVisible();
+    await expect(fork.locator('[data-github-update-branch]')).toHaveCount(0);
+
+    // Requirements not met: merging asks first.
+    await fork.locator('[data-github-merge="squash"]').click();
+    await expect(fork.locator('[data-github-delete-branch]')).toHaveCount(0);
+    await fork.locator('[data-github-confirm-merge]').click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('Merge without the requirements?');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(fork.locator('[data-github-state="open"]')).toBeVisible();
+
+    // Closed with a comment, then reopened.
+    await fork.getByRole('button', { name: 'Cancel' }).click();
+    await fork.locator('[data-github-comment-text]').fill('Not now');
+    await expect(fork.locator('[data-github-toggle-open="close"]')).toHaveText(
+      'Close with Comment',
+    );
+    await fork.locator('[data-github-toggle-open="close"]').click();
+    await expect(toast('Pull request closed')).toBeVisible();
+    await expect(fork.locator('[data-github-status="closed"]')).toBeVisible();
+    await expect(fork.locator('[data-github-event]').last()).toContainText('Not now');
+    await fork.locator('[data-github-toggle-open="reopen"]').click();
+    await expect(toast('Pull request reopened')).toBeVisible();
+    await expect(fork.locator('[data-github-status="open"]')).toBeVisible();
+
+    // A merged pull request whose branch is still there.
+    await group.getByRole('button', { name: 'Show: Open' }).click();
+    await page.getByRole('menuitem', { name: 'Closed' }).click();
+    const merged = await open(5);
+    await merged.locator('[data-github-delete-branch-now]').click();
+    await expect(toast('Branch header deleted')).toBeVisible();
+    await expect(merged.locator('[data-github-delete-branch-now]')).toHaveCount(0);
+  });
+
   test('says what the GitHub CLI needs for pull requests', async ({ page }) => {
     const opened = () =>
       page.evaluate(() => (window as unknown as { __openedUrls?: string[] }).__openedUrls ?? []);

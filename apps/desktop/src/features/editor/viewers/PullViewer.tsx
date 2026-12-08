@@ -59,6 +59,7 @@ import {
 } from '../github/pulls';
 import { commitUrl } from '../github/remote';
 import type { EditorDoc, PullTarget } from '../store';
+import { Composer, DeleteBranch, DraftLink, MergeActions, ReviewersButton } from './PullActions';
 import { Branch, FileRow, SectionTabs, type SectionTab } from './pullParts';
 
 type Section = 'conversation' | 'commits' | 'checks' | 'files';
@@ -362,10 +363,11 @@ function Conversation({ d, target, now }: { d: PullDetail; target: PullTarget; n
         {d.events.map((e) => (
           <Event key={e.id} e={e} host={host} now={now} />
         ))}
-        <StatusBox d={d} now={now} />
+        <StatusBox d={d} target={target} now={now} />
+        <Composer target={target} d={d} />
       </div>
       <aside className="order-first flex flex-col gap-4 @[56rem]:order-none">
-        <Side title={t('github.pr.reviewers')}>
+        <Side title={t('github.pr.reviewers')} action={<ReviewersButton target={target} d={d} />}>
           {d.reviewers.length === 0 ? (
             <p className="text-subtle text-[12.5px]">{t('github.pr.noReviewers')}</p>
           ) : (
@@ -383,6 +385,7 @@ function Conversation({ d, target, now }: { d: PullDetail; target: PullTarget; n
               ))}
             </ul>
           )}
+          <DraftLink target={target} d={d} />
         </Side>
         {p.labels.length > 0 ? (
           <Side title={t('github.pr.labels')}>
@@ -429,12 +432,23 @@ function labelStyle(color: string): CSSProperties {
   };
 }
 
-function Side({ title, children }: { title: string; children: ReactNode }) {
+function Side({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="border-border @[56rem]:border-b @[56rem]:pb-4">
-      <h2 className="text-subtle mb-1.5 text-[11px] font-extrabold tracking-[0.08em] uppercase">
-        {title}
-      </h2>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <h2 className="text-subtle text-[11px] font-extrabold tracking-[0.08em] uppercase">
+          {title}
+        </h2>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -600,7 +614,7 @@ function checkCounts(checks: PullCheck[]) {
 }
 
 /** Whether the pull request can be merged: checks, reviews, conflicts (GitHub's merge box). */
-function StatusBox({ d, now }: { d: PullDetail; now: number }) {
+function StatusBox({ d, target, now }: { d: PullDetail; target: PullTarget; now: number }) {
   const { t, i18n } = useTranslation();
   const p = d.pull;
   if (p.state !== 'open') {
@@ -610,7 +624,7 @@ function StatusBox({ d, now }: { d: PullDetail; now: number }) {
       <div
         data-github-status={p.state}
         className={cn(
-          'flex items-center gap-2.5 rounded-xl border px-4 py-3 text-[13px]',
+          'flex flex-wrap items-center gap-2.5 rounded-xl border px-4 py-3 text-[13px]',
           merged ? 'border-merged/50 bg-merged/[0.06]' : 'border-danger/40 bg-danger/[0.05]',
         )}
       >
@@ -625,6 +639,7 @@ function StatusBox({ d, now }: { d: PullDetail; now: number }) {
             · {relativeTime(epochOf(at), now, i18n.language)}
           </span>
         ) : null}
+        <DeleteBranch target={target} d={d} />
       </div>
     );
   }
@@ -692,7 +707,7 @@ function StatusBox({ d, now }: { d: PullDetail; now: number }) {
     <section
       data-github-status="open"
       aria-label={t('github.status.title')}
-      className="border-border divide-border divide-y rounded-xl border"
+      className="border-border divide-border divide-y overflow-hidden rounded-xl border"
     >
       {rows.map((r) => {
         const Icon = iconFor(r.tone);
@@ -707,6 +722,7 @@ function StatusBox({ d, now }: { d: PullDetail; now: number }) {
           </div>
         );
       })}
+      <MergeActions target={target} d={d} />
     </section>
   );
 }

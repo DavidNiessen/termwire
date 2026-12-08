@@ -2362,6 +2362,77 @@
     "paletteOpenFile": "GitHub: Datei öffnen",
     "paletteCopyLink": "GitHub: Link zur Datei kopieren",
     "ghost": "ghost",
+    "compose": {
+      "title": "Kommentar hinzufügen",
+      "placeholder": "Kommentar schreiben (Markdown). Strg/⌘ + Enter sendet ihn.",
+      "commentButton": "Kommentieren",
+      "review": "Review",
+      "approve": "Genehmigen",
+      "requestChanges": "Änderungen anfordern",
+      "comment": "Als Review kommentieren",
+      "close": "Pull Request schließen",
+      "closeWithComment": "Mit Kommentar schließen",
+      "reopen": "Pull Request wieder öffnen",
+      "reopenWithComment": "Mit Kommentar wieder öffnen"
+    },
+    "act": {
+      "commented": "Kommentar hinzugefügt",
+      "reviewed": {
+        "approve": "Pull Request genehmigt",
+        "requestChanges": "Änderungen angefordert",
+        "comment": "Review abgeschickt"
+      },
+      "reopened": "Pull Request wieder geöffnet",
+      "closed": "Pull Request geschlossen",
+      "drafted": "Pull Request ist wieder ein Entwurf",
+      "ready": "Pull Request ist bereit für Reviews",
+      "updated": "Branch auf den Stand von {{base}} gebracht",
+      "reviewersSaved": "Reviewer aktualisiert",
+      "branchDeleted": "Branch {{branch}} gelöscht"
+    },
+    "merge": {
+      "method": {
+        "merge": "Merge-Commit erstellen",
+        "squash": "Squash and Merge",
+        "rebase": "Rebase and Merge"
+      },
+      "chooseMethod": "Art des Merges wählen",
+      "button": {
+        "merge": "Pull Request mergen",
+        "squash": "Squash and Merge",
+        "rebase": "Rebase and Merge"
+      },
+      "confirm": {
+        "merge": "Merge bestätigen",
+        "squash": "Squash and Merge bestätigen",
+        "rebase": "Rebase and Merge bestätigen"
+      },
+      "commitTitle": "Commit-Titel",
+      "commitMessage": "Commit-Nachricht",
+      "messagePlaceholder": "Commit-Nachricht",
+      "defaultsHint": "Ein leeres Feld übernimmt GitHubs Vorschlag (grau angezeigt).",
+      "rebaseHint_one": "Der {{count}} Commit kommt unverändert auf {{base}}.",
+      "rebaseHint_other": "Die {{count}} Commits kommen einzeln auf {{base}}.",
+      "deleteBranch": "{{branch}} danach löschen",
+      "deleteBranchNow": "Branch löschen",
+      "draftHint": "Dieser Pull Request ist noch ein Entwurf und kann noch nicht gemergt werden.",
+      "ready": "Bereit für Reviews",
+      "toDraft": "In Entwurf umwandeln",
+      "updateBranch": "Branch aktualisieren",
+      "blockedTitle": "Ohne erfüllte Anforderungen mergen?",
+      "blockedBody": "Laut GitHub erfüllt dieser Pull Request die Anforderungen des Branches noch nicht (Reviews oder Checks). Trotzdem mergen geht nur, wenn du sie umgehen darfst.",
+      "anyway": "Trotzdem mergen",
+      "merged": "Pull Request #{{number}} in {{base}} gemergt",
+      "mergedDeleted": "Pull Request #{{number}} in {{base}} gemergt, {{branch}} gelöscht",
+      "deleteFailed": "Gemergt, aber {{branch}} ließ sich nicht löschen: {{error}}"
+    },
+    "reviewers": {
+      "edit": "Reviewer wählen",
+      "title": "Reviewer",
+      "description": "Bitte Personen, diesen Pull Request zu reviewen. Wer schon reviewt hat, bleibt aufgeführt.",
+      "search": "Personen suchen…",
+      "save": "Speichern"
+    },
     "create": {
       "button": "Pull Request erstellen",
       "palette": "GitHub: Pull Request erstellen",

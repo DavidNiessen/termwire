@@ -2362,6 +2362,77 @@
     "paletteOpenFile": "GitHub: Open File",
     "paletteCopyLink": "GitHub: Copy Link to File",
     "ghost": "ghost",
+    "compose": {
+      "title": "Add a comment",
+      "placeholder": "Leave a comment (Markdown). Ctrl/⌘ + Enter comments.",
+      "commentButton": "Comment",
+      "review": "Review",
+      "approve": "Approve",
+      "requestChanges": "Request Changes",
+      "comment": "Comment as Review",
+      "close": "Close Pull Request",
+      "closeWithComment": "Close with Comment",
+      "reopen": "Reopen Pull Request",
+      "reopenWithComment": "Reopen with Comment"
+    },
+    "act": {
+      "commented": "Comment added",
+      "reviewed": {
+        "approve": "Pull request approved",
+        "requestChanges": "Changes requested",
+        "comment": "Review submitted"
+      },
+      "reopened": "Pull request reopened",
+      "closed": "Pull request closed",
+      "drafted": "Pull request is a draft again",
+      "ready": "Pull request is ready for review",
+      "updated": "Branch brought up to date with {{base}}",
+      "reviewersSaved": "Reviewers updated",
+      "branchDeleted": "Branch {{branch}} deleted"
+    },
+    "merge": {
+      "method": {
+        "merge": "Create a Merge Commit",
+        "squash": "Squash and Merge",
+        "rebase": "Rebase and Merge"
+      },
+      "chooseMethod": "Choose how to merge",
+      "button": {
+        "merge": "Merge Pull Request",
+        "squash": "Squash and Merge",
+        "rebase": "Rebase and Merge"
+      },
+      "confirm": {
+        "merge": "Confirm Merge",
+        "squash": "Confirm Squash and Merge",
+        "rebase": "Confirm Rebase and Merge"
+      },
+      "commitTitle": "Commit title",
+      "commitMessage": "Commit message",
+      "messagePlaceholder": "Commit message",
+      "defaultsHint": "Leave a field empty to use what GitHub suggests (shown greyed).",
+      "rebaseHint_one": "The {{count}} commit is put onto {{base}} as it is.",
+      "rebaseHint_other": "The {{count}} commits are put onto {{base}} one by one.",
+      "deleteBranch": "Delete {{branch}} afterwards",
+      "deleteBranchNow": "Delete Branch",
+      "draftHint": "This pull request is still a draft and cannot be merged yet.",
+      "ready": "Ready for Review",
+      "toDraft": "Convert to draft",
+      "updateBranch": "Update Branch",
+      "blockedTitle": "Merge without the requirements?",
+      "blockedBody": "GitHub says this pull request does not meet the branch's requirements yet (reviews or checks). Merging anyway works only if you may bypass them.",
+      "anyway": "Merge Anyway",
+      "merged": "Pull request #{{number}} merged into {{base}}",
+      "mergedDeleted": "Pull request #{{number}} merged into {{base}}, {{branch}} deleted",
+      "deleteFailed": "Merged, but {{branch}} could not be deleted: {{error}}"
+    },
+    "reviewers": {
+      "edit": "Choose reviewers",
+      "title": "Reviewers",
+      "description": "Ask people to review this pull request. Those who reviewed already stay listed.",
+      "search": "Search people…",
+      "save": "Save"
+    },
     "create": {
       "button": "Create Pull Request",
       "palette": "GitHub: Create Pull Request",
