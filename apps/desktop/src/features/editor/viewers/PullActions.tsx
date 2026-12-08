@@ -252,7 +252,10 @@ export function MergeActions({ target, d }: { target: PullTarget; d: PullDetail 
   if (p.draft) {
     return d.viewerCanUpdate ? (
       <Foot>
-        <span className="text-muted min-w-0 flex-1 text-[13px]">{t('github.merge.draftHint')}</span>
+        {/* Takes the row while it can stay readable; below 12rem the button wraps under it. */}
+        <span className="text-muted min-w-0 flex-[1_1_12rem] text-[13px]">
+          {t('github.merge.draftHint')}
+        </span>
         <Button
           size="sm"
           variant="secondary"
@@ -341,6 +344,8 @@ export function MergeActions({ target, d }: { target: PullTarget; d: PullDetail 
             size="sm"
             variant="accent"
             data-github-confirm-merge
+            title={t(`github.merge.confirm.${chosen}`)}
+            className="max-w-full min-w-0 shrink"
             loading={busy === 'merge'}
             disabled={busy !== null}
             onClick={() =>
@@ -348,7 +353,7 @@ export function MergeActions({ target, d }: { target: PullTarget; d: PullDetail 
             }
           >
             <GitMerge className="size-3.5" />
-            {t(`github.merge.confirm.${chosen}`)}
+            <span className="truncate">{t(`github.merge.confirm.${chosen}`)}</span>
           </Button>
         </div>
       </Foot>
@@ -358,11 +363,12 @@ export function MergeActions({ target, d }: { target: PullTarget; d: PullDetail 
   return (
     <Foot>
       {update}
-      <div className="ml-auto flex items-center">
+      <div className="ml-auto flex max-w-full min-w-0 items-center">
         <Button
           size="sm"
           variant="accent"
-          className={cn(allowed.length > 1 && 'rounded-r-none')}
+          title={t(`github.merge.button.${chosen}`)}
+          className={cn('min-w-0 shrink', allowed.length > 1 && 'rounded-r-none')}
           data-github-merge={chosen}
           disabled={conflicts || busy !== null}
           onClick={() => {
@@ -372,7 +378,7 @@ export function MergeActions({ target, d }: { target: PullTarget; d: PullDetail 
           }}
         >
           <GitMerge className="size-3.5" />
-          {t(`github.merge.button.${chosen}`)}
+          <span className="truncate">{t(`github.merge.button.${chosen}`)}</span>
         </Button>
         {allowed.length > 1 ? (
           <DropdownMenu

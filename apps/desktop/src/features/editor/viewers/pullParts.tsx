@@ -102,13 +102,37 @@ export function SectionTabs<S extends string>({
   );
 }
 
-/** A branch name in a line of text. */
+/**
+ * A branch name in a line of text. A long one wraps after its `/` and `:` first (`owner:` and
+ * `feature/` stay whole), and only inside a part that is wider than the line on its own.
+ */
 export function Branch({ children }: { children?: ReactNode }) {
+  const text = plainText(children);
   return (
-    <span className="bg-text/[0.07] text-text rounded px-1 py-px font-mono text-[11.5px] font-semibold break-all">
-      {children}
+    <span className="bg-text/[0.07] text-text rounded box-decoration-clone px-1 py-px font-mono text-[11.5px] font-semibold [overflow-wrap:anywhere]">
+      {text === null ? children : breakAfterSeparators(text)}
     </span>
   );
+}
+
+/** The text `node` is made of, when it is only text (as `<Trans>` hands its values over). */
+function plainText(node: ReactNode): string | null {
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node) && node.every((c) => typeof c === 'string')) return node.join('');
+  return null;
+}
+
+/** `text` with a line break opportunity after each `/` and `:`. */
+export function breakAfterSeparators(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '/' && text[i] !== ':') continue;
+    out.push(text.slice(from, i + 1), <wbr key={i} />);
+    from = i + 1;
+  }
+  if (from < text.length) out.push(text.slice(from));
+  return out;
 }
 
 /** The letter a changed file shows, as in the source control view. */

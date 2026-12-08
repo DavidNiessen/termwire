@@ -629,16 +629,23 @@ function StatusBox({ d, target, now }: { d: PullDetail; target: PullTarget; now:
         )}
       >
         <PullIcon look={merged ? 'merged' : 'closed'} className="size-4" />
-        <span className="text-text font-semibold">
-          {merged
-            ? t('github.status.merged', { who: d.mergedBy ?? t('github.ghost') })
-            : t('github.status.closed')}
-        </span>
-        {at ? (
-          <span className="text-subtle" title={new Date(at).toLocaleString(i18n.language)}>
-            · {relativeTime(epochOf(at), now, i18n.language)}
+        {/* One run of text, so the time wraps with it rather than on a line of its own. */}
+        <span className="min-w-0 flex-[1_1_10rem]">
+          <span className="text-text font-semibold">
+            {merged
+              ? t('github.status.merged', { who: d.mergedBy ?? t('github.ghost') })
+              : t('github.status.closed')}
           </span>
-        ) : null}
+          {at ? (
+            <span
+              className="text-subtle whitespace-nowrap"
+              title={new Date(at).toLocaleString(i18n.language)}
+            >
+              {' · '}
+              {relativeTime(epochOf(at), now, i18n.language)}
+            </span>
+          ) : null}
+        </span>
         <DeleteBranch target={target} d={d} />
       </div>
     );
