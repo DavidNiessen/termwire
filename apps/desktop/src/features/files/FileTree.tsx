@@ -180,9 +180,11 @@ export function FileTree({
       queryFn: () => commands.fsList(source, d),
       staleTime: 5_000,
       retry: false,
-      // Folders here are watched (below); those on servers are read again now and then.
+      // Folders here are watched (below); those on servers are read again now and then. A
+      // folder shown again (expanded again, the tree opened again) was not watched meanwhile.
       refetchInterval: local ? false : REMOTE_REFRESH,
       refetchOnWindowFocus: true,
+      refetchOnMount: 'always' as const,
     })),
   });
   useFolderWatch(source, dirs);

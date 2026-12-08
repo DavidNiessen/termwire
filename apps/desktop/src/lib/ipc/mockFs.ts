@@ -3,7 +3,8 @@
  * In-memory file systems for the browser mock: one for "this device" and one per host, with
  * listing, mkdir, rename, move, delete, chmod and a transfer queue that copies between them.
  * `window.__mockOsDrop(paths, x, y)` simulates files dropped from the OS at a viewport point;
- * `window.__mockTouch(source, path, text)` changes a file as another program would.
+ * `window.__mockTouch(source, path, text)` changes a file as another program would;
+ * `window.__mockMakeDir(source, path, parents)` makes a folder as another program would.
  */
 import { emit } from '@tauri-apps/api/event';
 
@@ -1277,12 +1278,36 @@ function changedOnDisk(source: Source, path: string): void {
   if (named.length > 0) setTimeout(() => void emit('fs://changed', [...new Set(named)]), 150);
 }
 
+/** Creates the missing folders of `dir` (`mkdir -p`), each told as the system's watcher would. */
+function makeDirs(source: Source, dir: string | null, mode: number): void {
+  const fs = fsOf(source);
+  const missing: string[] = [];
+  for (let d = dir; d && !fs.nodes.has(d); d = parent(d)) missing.unshift(d);
+  for (const d of missing) {
+    fs.nodes.set(d, { kind: 'dir', size: 0, modified: Date.now(), mode });
+    changedOnDisk(source, d);
+  }
+}
+
+/**
+ * `mkdir` (`-p`: with the folders above, and no error if it exists). Resolves an error message
+ * as mkdir prints it, or `null`.
+ */
+export function mockMakeDir(source: Source, path: string, parents: boolean): string | null {
+  const fs = fsOf(source);
+  const p = norm(path);
+  if (fs.nodes.has(p)) return parents && mockIsDir(source, p) ? null : 'File exists';
+  const up = parent(p);
+  if (!parents && up && !fs.nodes.has(up)) return 'No such file or directory';
+  makeDirs(source, p, 0o755);
+  return null;
+}
+
 /** Creates an empty file at `path` (and its folders), as `mktemp` would. */
 export function mockCreateFile(source: Source, path: string): void {
   const fs = fsOf(source);
   const p = norm(path);
-  for (let dir = parent(p); dir && !fs.nodes.has(dir); dir = parent(dir))
-    fs.nodes.set(dir, { kind: 'dir', size: 0, modified: Date.now(), mode: 0o1777 });
+  makeDirs(source, parent(p), 0o1777);
   fs.nodes.set(p, {
     kind: 'file',
     size: 0,
@@ -1435,7 +1460,12 @@ async function mockOsDrop(paths: string[], x: number, y: number): Promise<void> 
 }
 
 export function installMockFs(): void {
-  const w = window as unknown as { __mockOsDrop: typeof mockOsDrop; __mockTouch: typeof mockTouch };
+  const w = window as unknown as {
+    __mockOsDrop: typeof mockOsDrop;
+    __mockTouch: typeof mockTouch;
+    __mockMakeDir: typeof mockMakeDir;
+  };
   w.__mockOsDrop = mockOsDrop;
   w.__mockTouch = mockTouch;
+  w.__mockMakeDir = mockMakeDir;
 }

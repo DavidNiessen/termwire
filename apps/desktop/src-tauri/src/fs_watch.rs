@@ -41,6 +41,9 @@ struct Watched {
     real: PathBuf,
     /// The watcher accepted it (it existed then) and has not reported it gone since.
     live: bool,
+    /// It was lost (removed, renamed, replaced) and the watcher may still follow what was
+    /// there before: let go of that before watching the path again.
+    stale: bool,
 }
 
 #[derive(Default)]
@@ -128,23 +131,14 @@ impl FsWatch {
         self.update(app, &[], &removed);
     }
 
-    /// Watches again the folders that were removed and exist again; those it watches now.
+    /// Watches again the folders that were lost and exist again; those it watches now.
     #[cfg(desktop)]
     fn revive(&self) -> Vec<PathBuf> {
         let mut backend = self.watcher.lock();
         let Some(b) = backend.as_mut() else {
             return Vec::new();
         };
-        let mut f = self.folders.lock();
-        let mut back = Vec::new();
-        for (d, w) in &mut f.watched {
-            if !w.live && d.is_dir() && b.watch(d) {
-                w.live = true;
-                w.real = std::fs::canonicalize(d).unwrap_or_else(|_| d.clone());
-                back.push(d.clone());
-            }
-        }
-        back
+        b.revive(&mut self.folders.lock())
     }
 
     /// Starts and stops watching folders as owners came and went.
@@ -167,7 +161,7 @@ impl FsWatch {
                 };
                 w.count -= 1;
                 if w.count == 0 {
-                    if w.live {
+                    if w.live || w.stale {
                         b.unwatch(d);
                     }
                     f.watched.remove(d);
@@ -177,7 +171,7 @@ impl FsWatch {
                 if let Some(w) = f.watched.get_mut(d) {
                     w.count += 1;
                     if !w.live {
-                        w.live = b.watch(d);
+                        b.rewatch(d, w);
                     }
                     continue;
                 }
@@ -193,6 +187,7 @@ impl FsWatch {
                         count: 1,
                         real,
                         live,
+                        stale: false,
                     },
                 );
             }
@@ -211,12 +206,12 @@ mod backend {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    use notify::event::{EventKind, ModifyKind, RemoveKind};
+    use notify::event::{EventKind, ModifyKind};
     use notify::{RecursiveMode, Watcher};
     use parking_lot::Mutex;
     use tauri::{Emitter, Manager};
 
-    use super::{CHANGED_EVENT, Folders};
+    use super::{CHANGED_EVENT, Folders, Watched};
 
     /// How long reports are collected after the first one (a `git checkout` or an unpacked
     /// archive changes many entries at once).
@@ -226,6 +221,9 @@ mod backend {
     /// The shortest time between two rounds of telling (a log file in a watched folder can
     /// change all the time on Windows, where writes are not told apart from other changes).
     const MIN_GAP: Duration = Duration::from_millis(500);
+    /// How often folders that were lost are looked for while some are (a watched folder whose
+    /// parent is not watched, such as a tree's own folder, tells nobody when it is back).
+    const REVIVE_POLL: Duration = Duration::from_secs(2);
 
     pub struct Backend {
         watcher: notify::RecommendedWatcher,
@@ -281,6 +279,31 @@ mod backend {
         pub fn unwatch(&mut self, dir: &Path) {
             let _ = self.watcher.unwatch(dir);
         }
+
+        /// Watches lost folder `dir` again if it is there (letting go of a watch that may
+        /// follow what was there before); whether it is watched now.
+        pub(super) fn rewatch(&mut self, dir: &Path, w: &mut Watched) -> bool {
+            if w.stale {
+                self.unwatch(dir);
+                w.stale = false;
+            }
+            if dir.is_dir() && self.watch(dir) {
+                w.live = true;
+                w.real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+            }
+            w.live
+        }
+
+        /// Watches again the lost folders that are back; those.
+        pub(super) fn revive(&mut self, f: &mut Folders) -> Vec<PathBuf> {
+            let mut back = Vec::new();
+            for (d, w) in &mut f.watched {
+                if !w.live && self.rewatch(d, w) {
+                    back.push(d.clone());
+                }
+            }
+            back
+        }
     }
 
     /// Whether a report can change what a listing of the folder shows. Reading a file, and
@@ -302,9 +325,27 @@ mod backend {
             .checked_sub(MIN_GAP)
             .unwrap_or_else(Instant::now);
         loop {
-            // Wait for the first report of a round (the thread ends with the watcher).
-            let Ok(first) = rx.recv() else {
-                return;
+            // Wait for the first report of a round (the thread ends with the watcher); while
+            // folders are lost, look for them now and then.
+            let lost = folders.lock().watched.values().any(|w| !w.live);
+            let first = if lost {
+                match rx.recv_timeout(REVIVE_POLL) {
+                    Ok(e) => e,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        let back: HashSet<PathBuf> = sink.revive().into_iter().collect();
+                        if !back.is_empty() {
+                            tell(sink, folders, &back);
+                            last = Instant::now();
+                        }
+                        continue;
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            } else {
+                let Ok(first) = rx.recv() else {
+                    return;
+                };
+                first
             };
             let start = Instant::now();
             let mut events = vec![first];
@@ -324,21 +365,27 @@ mod backend {
             if changed.is_empty() {
                 continue;
             }
-            // A folder that was removed and is back (a rebuilt `build/`) is watched again.
+            // A folder that was lost and is back (a rebuilt `build/`) is watched again.
             changed.extend(sink.revive());
-            let (hooks, ui) = folders.lock().listeners(&changed);
+            tell(sink, folders, &changed);
             last = Instant::now();
-            for (hook, dirs) in hooks {
-                hook(&dirs);
-            }
-            if !ui.is_empty() {
-                sink.tell(&ui);
-            }
         }
     }
 
-    /// The watched folders (as owners named them) whose listing `events` changed. Folders the
-    /// watcher lost (removed) are marked so; those that are back are watched again.
+    /// Tells the owners of folders `changed` about them.
+    fn tell(sink: &impl Sink, folders: &Mutex<Folders>, changed: &HashSet<PathBuf>) {
+        let (hooks, ui) = folders.lock().listeners(changed);
+        for (hook, dirs) in hooks {
+            hook(&dirs);
+        }
+        if !ui.is_empty() {
+            sink.tell(&ui);
+        }
+    }
+
+    /// The watched folders (as owners named them) whose listing `events` changed. A watched
+    /// folder reported removed, renamed or replaced (something moved to its path) is marked
+    /// lost: it is watched again (afresh) once a folder is there.
     pub(super) fn changed_folders(
         f: &mut Folders,
         events: &[notify::Result<notify::Event>],
@@ -358,14 +405,20 @@ mod backend {
             if !changes_listing(e.kind) {
                 continue;
             }
+            let lost = matches!(
+                e.kind,
+                EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+            );
             for p in &e.paths {
                 f.named(p, &mut changed);
-                if matches!(
-                    e.kind,
-                    EventKind::Remove(RemoveKind::Folder | RemoveKind::Any)
-                ) && let Some(w) = f.watched.get_mut(p)
-                {
-                    w.live = false;
+                if !lost {
+                    continue;
+                }
+                for (d, w) in &mut f.watched {
+                    if d == p || w.real == *p {
+                        w.live = false;
+                        w.stale = true;
+                    }
                 }
             }
         }
@@ -391,6 +444,7 @@ mod tests {
                         count: 0,
                         real: d.clone(),
                         live: true,
+                        stale: false,
                     })
                     .count += 1;
             }
@@ -437,83 +491,184 @@ mod tests {
         assert_eq!(hooks[0].1, [PathBuf::from("/usr/local/bin")]);
     }
 
-    /// A sink that hands what it is told to the test.
+    /// A sink that hands what it is told to the test, and watches lost folders again as the
+    /// app does.
     #[cfg(desktop)]
-    struct TestSink(std::sync::mpsc::Sender<Vec<PathBuf>>);
+    struct TestSink {
+        told: std::sync::mpsc::Sender<Vec<PathBuf>>,
+        backend: Arc<Mutex<Option<backend::Backend>>>,
+        folders: Arc<Mutex<Folders>>,
+    }
 
     #[cfg(desktop)]
     impl backend::Sink for TestSink {
         fn revive(&self) -> Vec<PathBuf> {
-            Vec::new()
+            let mut b = self.backend.lock();
+            match b.as_mut() {
+                Some(b) => b.revive(&mut self.folders.lock()),
+                None => Vec::new(),
+            }
         }
 
         fn tell(&self, dirs: &[PathBuf]) {
-            let _ = self.0.send(dirs.to_vec());
+            let _ = self.told.send(dirs.to_vec());
         }
+    }
+
+    /// A watcher of the system over `dirs` (owned by the UI), and what it tells.
+    #[cfg(desktop)]
+    fn system_watcher(
+        dirs: &[&Path],
+    ) -> (
+        Arc<Mutex<Option<backend::Backend>>>,
+        std::sync::mpsc::Receiver<Vec<PathBuf>>,
+    ) {
+        let folders = Arc::new(Mutex::new(Folders::default()));
+        let backend = Arc::new(Mutex::new(None));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sink = TestSink {
+            told: tx,
+            backend: backend.clone(),
+            folders: folders.clone(),
+        };
+        let mut b = backend::Backend::start(sink, folders.clone()).expect("watcher");
+        let mut f = folders.lock();
+        for d in dirs {
+            let real = std::fs::canonicalize(d).expect("real");
+            assert!(b.watch(d));
+            f.watched.insert(
+                d.to_path_buf(),
+                Watched {
+                    count: 1,
+                    real,
+                    live: true,
+                    stale: false,
+                },
+            );
+        }
+        f.owners.insert(
+            "ui:main:tree".into(),
+            Owner {
+                dirs: dirs.iter().map(|d| d.to_path_buf()).collect(),
+                hook: None,
+            },
+        );
+        drop(f);
+        *backend.lock() = Some(b);
+        (backend, rx)
+    }
+
+    /// Waits (up to 10 s) until `rx` tells about `want`.
+    #[cfg(desktop)]
+    fn told(rx: &std::sync::mpsc::Receiver<Vec<PathBuf>>, want: &Path) -> bool {
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if let Ok(dirs) = rx.recv_timeout(Duration::from_millis(200))
+                && dirs.iter().any(|d| d == want)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Forgets what `rx` was told so far (after the reports of a step settled).
+    #[cfg(desktop)]
+    fn settle(rx: &std::sync::mpsc::Receiver<Vec<PathBuf>>) {
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        while rx.try_recv().is_ok() {}
     }
 
     #[cfg(desktop)]
     #[test]
-    fn hears_about_new_files_and_permissions_from_the_system() {
-        use std::time::Duration;
+    fn hears_about_new_files_folders_and_permissions_from_the_system() {
         let dir = tempfile::tempdir().expect("tmp");
         let root = dir.path().to_path_buf();
         let sub = root.join("bin");
         std::fs::create_dir(&sub).expect("mkdir");
-        let shared = Arc::new(Mutex::new(Folders::default()));
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut b = backend::Backend::start(TestSink(tx), shared.clone()).expect("watcher");
-        {
-            let mut f = shared.lock();
-            for d in [&root, &sub] {
-                let real = std::fs::canonicalize(d).expect("real");
-                assert!(b.watch(d));
-                f.watched.insert(
-                    d.clone(),
-                    Watched {
-                        count: 1,
-                        real,
-                        live: true,
-                    },
-                );
-            }
-            f.owners.insert(
-                "ui:main:tree".into(),
-                Owner {
-                    dirs: [root.clone(), sub.clone()].into_iter().collect(),
-                    hook: None,
-                },
-            );
-        }
-        let wait = |want: &Path| {
-            let deadline = std::time::Instant::now() + Duration::from_secs(10);
-            while std::time::Instant::now() < deadline {
-                if let Ok(dirs) = rx.recv_timeout(Duration::from_millis(200))
-                    && dirs.iter().any(|d| d == want)
-                {
-                    return true;
-                }
-            }
-            false
-        };
+        let (backend, rx) = system_watcher(&[&root, &sub]);
         // A new script in a subfolder: that folder, not the one above.
         let script = sub.join("deploy.sh");
         std::fs::write(&script, "#!/bin/sh\n").expect("write");
-        assert!(wait(&sub));
+        assert!(told(&rx, &sub));
         // Made executable.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::thread::sleep(Duration::from_millis(700));
-            while rx.try_recv().is_ok() {}
+            settle(&rx);
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
                 .expect("chmod");
-            assert!(wait(&sub));
+            assert!(told(&rx, &sub));
         }
         // A new file in the top folder: that folder.
+        settle(&rx);
         std::fs::write(root.join("a.txt"), "a").expect("write");
-        assert!(wait(&root));
-        b.unwatch(&sub);
+        assert!(told(&rx, &root));
+        // New folders, nested ones (`mkdir -p`) in the top one and one in the subfolder.
+        settle(&rx);
+        std::fs::create_dir_all(root.join("src/main/kotlin")).expect("mkdir -p");
+        assert!(told(&rx, &root));
+        settle(&rx);
+        std::fs::create_dir(sub.join("tools")).expect("mkdir");
+        assert!(told(&rx, &sub));
+        // A folder renamed and removed.
+        settle(&rx);
+        std::fs::rename(root.join("src"), root.join("source")).expect("mv");
+        assert!(told(&rx, &root));
+        settle(&rx);
+        std::fs::remove_dir(sub.join("tools")).expect("rmdir");
+        assert!(told(&rx, &sub));
+        drop(backend);
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn watches_a_folder_again_when_it_is_replaced() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let root = dir.path().to_path_buf();
+        let build = root.join("build");
+        std::fs::create_dir(&build).expect("mkdir");
+        let (_backend, rx) = system_watcher(&[&root, &build]);
+
+        // Rebuilt: removed, made again, filled.
+        std::fs::remove_dir(&build).expect("rm");
+        std::fs::create_dir(&build).expect("mkdir");
+        settle(&rx);
+        std::fs::write(build.join("out.js"), "").expect("write");
+        assert!(told(&rx, &build));
+
+        // Renamed away, and another folder made under its name: the new one is watched, not
+        // the old one wherever it went.
+        settle(&rx);
+        std::fs::rename(&build, root.join("old-build")).expect("mv");
+        std::fs::create_dir(&build).expect("mkdir");
+        settle(&rx);
+        std::fs::write(build.join("next.js"), "").expect("write");
+        assert!(told(&rx, &build));
+        settle(&rx);
+        std::fs::write(root.join("old-build/stray.js"), "").expect("write");
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        assert!(rx.try_iter().all(|dirs| !dirs.contains(&build)));
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn finds_a_watched_folder_nobody_watches_the_parent_of_when_it_is_back() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let project = dir.path().join("project");
+        std::fs::create_dir(&project).expect("mkdir");
+        // Only the project itself is watched (a tree's own folder), not the folder it is in.
+        let (_backend, rx) = system_watcher(&[&project]);
+        std::fs::remove_dir(&project).expect("rm");
+        assert!(told(&rx, &project));
+        settle(&rx);
+        std::fs::create_dir(&project).expect("mkdir");
+        // Looked for now and then: told that it is back, and watched again.
+        assert!(told(&rx, &project));
+        settle(&rx);
+        std::fs::write(project.join("README.md"), "").expect("write");
+        assert!(told(&rx, &project));
     }
 
     #[cfg(desktop)]
@@ -541,14 +696,30 @@ mod tests {
 
     #[cfg(desktop)]
     #[test]
-    fn a_removed_folder_is_no_longer_live_and_errors_mean_everything() {
-        use notify::event::{CreateKind, EventKind, RemoveKind};
+    fn a_removed_or_renamed_folder_is_lost_and_errors_mean_everything() {
+        use notify::event::{CreateKind, EventKind, ModifyKind, RemoveKind, RenameMode};
         let mut f = folders(&[("ui:main:t", &["/w", "/w/build"], false)]);
         let removed = notify::Event::new(EventKind::Remove(RemoveKind::Folder))
             .add_path(PathBuf::from("/w/build"));
         let changed = backend::changed_folders(&mut f, &[Ok(removed)]);
         assert!(changed.contains(Path::new("/w")));
         assert!(!f.watched[Path::new("/w/build")].live);
+
+        // Renamed away, or something renamed to its path: lost as well.
+        let mut f = folders(&[("ui:main:t", &["/w", "/w/a", "/w/b"], false)]);
+        let renamed = notify::Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+            .add_path(PathBuf::from("/w/a"))
+            .add_path(PathBuf::from("/w/b"));
+        let changed = backend::changed_folders(&mut f, &[Ok(renamed)]);
+        assert!(changed.contains(Path::new("/w")));
+        assert!(!f.watched[Path::new("/w/a")].live && f.watched[Path::new("/w/a")].stale);
+        assert!(!f.watched[Path::new("/w/b")].live);
+        // Entries changing in a folder do not lose it.
+        let mut f = folders(&[("ui:main:t", &["/w", "/w/build"], false)]);
+        let created = notify::Event::new(EventKind::Create(CreateKind::Folder))
+            .add_path(PathBuf::from("/w/build/sub"));
+        let changed = backend::changed_folders(&mut f, &[Ok(created)]);
+        assert!(changed.contains(Path::new("/w/build")) && f.watched[Path::new("/w/build")].live);
 
         let created = notify::Event::new(EventKind::Create(CreateKind::File))
             .add_path(PathBuf::from("/w/run.sh"));

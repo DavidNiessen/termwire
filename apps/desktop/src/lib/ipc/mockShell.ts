@@ -9,6 +9,7 @@ import { ConPtyScreen } from './mockConpty';
 import {
   mockCopyContent,
   mockCreateFile,
+  mockMakeDir,
   mockExists,
   mockIsDir,
   mockList,
@@ -741,6 +742,18 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
         if (!mockExists(s.files, p)) mockCreateFile(s.files, p);
       }
       break;
+    case 'mkdir': {
+      // New folders (`-p`: with the folders above them).
+      const parents = args.some((a) => /^-\w*p/.test(a));
+      for (const a of args.filter((x) => !x.startsWith('-'))) {
+        const error = mockMakeDir(s.files, absolute(s, a), parents);
+        if (error) {
+          out(s, `mkdir: cannot create directory '${a}': ${error}\r\n`);
+          exit = 1;
+        }
+      }
+      break;
+    }
     case 'printf': {
       // Enough of printf for escape sequences: `printf '\e]9;Build done\a'`.
       const fmt = c

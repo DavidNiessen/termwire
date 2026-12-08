@@ -416,6 +416,32 @@ test('fits a file explorer into a narrow split', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('explorer-160-path.png') });
 });
 
+test('shows files and folders another program creates at once', async ({ page }) => {
+  const here = local(page);
+  await expect(row(here, 'Documents')).toBeVisible();
+  await expect(row(here, 'Builds')).toHaveCount(0);
+  // Made by another program (a terminal, a build): no refresh.
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __mockMakeDir: (s: { type: 'local' }, path: string, parents: boolean) => string | null;
+      }
+    ).__mockMakeDir({ type: 'local' }, '/home/you/Builds/nightly', true),
+  );
+  await expect(row(here, 'Builds')).toBeVisible();
+  // Into it: its new folders show too.
+  await row(here, 'Builds').dblclick();
+  await expect(row(here, 'nightly')).toBeVisible();
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __mockMakeDir: (s: { type: 'local' }, path: string, parents: boolean) => string | null;
+      }
+    ).__mockMakeDir({ type: 'local' }, '/home/you/Builds/weekly', false),
+  );
+  await expect(row(here, 'weekly')).toBeVisible();
+});
+
 test('shows hidden files until the setting is turned off', async ({ page }) => {
   // On by default: the file explorer and the project explorer list `~/.bashrc`, and no
   // toggle is left in either.

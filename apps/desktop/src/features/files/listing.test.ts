@@ -82,4 +82,26 @@ describe('watching the folders a tree shows', () => {
       exact: true,
     });
   });
+
+  it('tells a component which of its folders changed, until it is gone', async () => {
+    const heard = vi.fn<(dirs: string[]) => void>();
+    const { rerender, unmount } = renderHook(
+      ({ dirs }) => useFolderWatch(local, dirs, (d) => heard(d)),
+      { initialProps: { dirs: ['/home/you'] } },
+    );
+    await waitFor(() => expect(changed).not.toBeNull());
+    changed?.(['/w/other']);
+    expect(heard).not.toHaveBeenCalled();
+    changed?.(['/home/you', '/w/other']);
+    expect(heard).toHaveBeenLastCalledWith(['/home/you']);
+    // It shows another folder now.
+    rerender({ dirs: ['/home/you/Downloads'] });
+    changed?.(['/home/you']);
+    expect(heard).toHaveBeenCalledTimes(1);
+    changed?.(['/home/you/Downloads']);
+    expect(heard).toHaveBeenLastCalledWith(['/home/you/Downloads']);
+    unmount();
+    changed?.(['/home/you/Downloads']);
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
 });

@@ -1345,19 +1345,39 @@ test.describe('editor', () => {
     await expect.poll(() => tree.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
   });
 
-  test('the project explorer shows files created outside it at once', async ({ page }) => {
+  test('the project explorer shows files and folders created outside it at once', async ({
+    page,
+  }) => {
     await unlock(page);
     await terminal(page, 'Projects/site');
     await page.keyboard.press('Control+b');
     const tree = page
       .getByRole('complementary', { name: 'Project explorer' })
       .getByRole('tree', { name: 'Files' });
-    await expect(tree.getByRole('treeitem', { name: 'app.ts' })).toBeVisible();
-    await expect(tree.getByRole('treeitem', { name: 'deploy.sh' })).toHaveCount(0);
+    // A row's name starts with the file's (its git status follows).
+    const item = (name: string) =>
+      tree.getByRole('treeitem', { name: new RegExp(`^${name.replace('.', '\\.')}(\\s|$)`) });
+    await expect(item('app.ts')).toBeVisible();
+    await expect(item('deploy.sh')).toHaveCount(0);
     // Created by a program in the terminal: no refresh, no focus change.
     await clickTerminal(page);
     await page.keyboard.type('touch deploy.sh\n');
-    await expect(tree.getByRole('treeitem', { name: 'deploy.sh' })).toBeVisible();
+    await expect(item('deploy.sh')).toBeVisible();
+    // Folders, with the folders above them.
+    await page.keyboard.type('mkdir -p tools/scripts\n');
+    await expect(item('tools')).toBeVisible();
+    // Inside an open folder.
+    await item('tools').click();
+    await expect(item('scripts')).toBeVisible();
+    await inTerminal(page, 'mkdir tools/bin');
+    await expect(item('bin')).toBeVisible();
+    // A closed folder is not watched: opened again, it shows what changed meanwhile.
+    await item('tools').click();
+    await expect(item('bin')).toHaveCount(0);
+    await inTerminal(page, 'touch tools/release.sh');
+    await item('tools').click();
+    await expect(item('release.sh')).toBeVisible();
+    await expect(item('bin')).toBeVisible();
   });
 
   test('the sidebar keys work with the keyboard in the project explorer', async ({ page }) => {
