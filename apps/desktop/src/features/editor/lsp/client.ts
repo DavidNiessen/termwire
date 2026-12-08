@@ -10,6 +10,7 @@ import type { CancellationToken, editor, IDisposable, languages, Uri } from 'mon
 
 import type { LspServerInfo } from '@/lib/ipc';
 
+import { localPathOf } from '../fileUri';
 import type { MonacoApi } from '../monaco/loader';
 import { Connection } from './connection';
 import type * as L from './types';
@@ -236,7 +237,7 @@ export class LanguageClient {
       const parsed = this.monaco.Uri.parse(uri);
       if (parsed.scheme !== 'file') return { success: false };
       this.events.openFile(
-        parsed.fsPath,
+        localPathOf(parsed),
         (selection?.start.line ?? 0) + 1,
         (selection?.start.character ?? 0) + 1,
       );

@@ -24,6 +24,7 @@ import { useApp } from '@/stores/app';
 
 import { isSameOrInside } from '../../sftp/paths';
 import { docOfUri, ensureDoc, modelOf, onDocSaved } from '../documents';
+import { localPathOf } from '../fileUri';
 import type { MonacoApi } from '../monaco/loader';
 import { openInEditor } from '../open';
 import { useEditor, without } from '../store';
@@ -158,7 +159,7 @@ async function consider(model: editor.ITextModel): Promise<void> {
     detach(model);
   }
   if (!server) return;
-  const path = model.uri.fsPath;
+  const path = localPathOf(model.uri);
   const root = await projectRoot(path, model.getLanguageId());
   if (model.isDisposed()) return;
   const key = keyOf(server.id, root);
@@ -353,7 +354,7 @@ async function ensureModels(uris: Uri[]): Promise<void> {
   const ids: string[] = [];
   for (const uri of uris) {
     if (uri.scheme !== 'file' || monacoRef?.editor.getModel(uri)) continue;
-    ids.push(ensureDoc({ source: { type: 'local' }, path: uri.fsPath }, 'text'));
+    ids.push(ensureDoc({ source: { type: 'local' }, path: localPathOf(uri) }, 'text'));
   }
   for (let i = 0; i < 200 && ids.some((id) => !modelOf(id)); i++) {
     if (ids.every((id) => useEditor.getState().docs[id]?.state === 'error' || modelOf(id))) break;
@@ -499,7 +500,7 @@ export function startLsp(monaco: MonacoApi): void {
                 : undefined;
           openInEditor({
             source: { type: 'local' },
-            path: resource.fsPath,
+            path: localPathOf(resource),
             ...(pos ? { line: pos.line, column: pos.column } : {}),
           });
           return true;
