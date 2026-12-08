@@ -5,8 +5,8 @@
 //! history ([`git_log_file`]); and the few writes the Changes view offers: staging
 //! ([`git_stage`], [`git_unstage`]), discarding ([`git_discard`]), committing ([`git_commit`])
 //! and switching branches ([`git_branches`], [`git_switch`], [`git_stash_push`]). Merging,
-//! rebasing, the operation in progress and managing branches are in [`branch`], talking to
-//! remotes in [`remote`], cloning in [`clone`].
+//! rebasing, the operation in progress and managing branches are in [`branch`], the stash list
+//! in [`stash`], talking to remotes in [`remote`], cloning in [`clone`].
 //!
 //! Git runs as the `git` program: on this device as a child process, on hosts (and terminal
 //! sessions) over an exec channel of the existing SSH connection. A repository is someone
@@ -50,6 +50,7 @@
 pub mod branch;
 pub mod clone;
 pub mod remote;
+pub mod stash;
 
 use crate::commands::files::FsSource;
 use crate::commands::remote_sh::{self, sh_quote};
@@ -2200,10 +2201,15 @@ pub(crate) async fn switch_branch(
     Err(git_error("switch", &out))
 }
 
-/// Stashes the local changes of the repository at `root`, untracked files included (never
-/// ignored ones), as `git stash push -u` does. Returns the stash's abbreviated commit hash, or
-/// `None` when there was nothing to stash.
-pub(crate) async fn stash_push(r: &Runner, root: &str, message: &str) -> CmdResult<Option<String>> {
+/// Stashes the local changes of the repository at `root`, with `untracked` also untracked files
+/// (never ignored ones), as `git stash push -u` does. Returns the stash's abbreviated commit
+/// hash, or `None` when there was nothing to stash.
+pub(crate) async fn stash_push(
+    r: &Runner,
+    root: &str,
+    message: &str,
+    untracked: bool,
+) -> CmdResult<Option<String>> {
     let message = message.lines().next().unwrap_or_default().trim();
     if message.len() > MAX_STASH_MESSAGE || message.contains('\0') {
         return Err(CmdError::invalid("invalid stash message"));
@@ -2258,7 +2264,10 @@ pub(crate) async fn stash_push(r: &Runner, root: &str, message: &str) -> CmdResu
     };
     let before = stash_ref().await?;
     let extra = write_overrides(cfg);
-    let mut args = vec!["-C", root, "stash", "push", "-q", "--include-untracked"];
+    let mut args = vec!["-C", root, "stash", "push", "-q"];
+    if untracked {
+        args.push("--include-untracked");
+    }
     if !message.is_empty() {
         args.extend(["-m", message]);
     }
@@ -2491,8 +2500,9 @@ pub async fn git_switch(
     .await
 }
 
-/// Stashes the local changes of the repository at `root`, untracked files included, with
-/// `message`. Returns the stash's abbreviated commit hash; `None` when nothing was stashed.
+/// Stashes the local changes of the repository at `root` with `message` (git's when empty),
+/// with `untracked` also untracked files. Returns the stash's abbreviated commit hash; `None`
+/// when nothing was stashed.
 #[tauri::command]
 #[specta::specta]
 pub async fn git_stash_push(
@@ -2500,9 +2510,11 @@ pub async fn git_stash_push(
     source: FsSource,
     root: String,
     message: String,
+    untracked: bool,
 ) -> CmdResult<Option<String>> {
     check_path(&root)?;
-    stash_push(&need_runner(&app, &source, &root).await?, &root, &message).await
+    let r = need_runner(&app, &source, &root).await?;
+    stash_push(&r, &root, &message, untracked).await
 }
 
 #[cfg(test)]
@@ -3365,7 +3377,7 @@ refs/remotes/origin/cut\0 \0";
         );
 
         // Stash (untracked files too), then switch; the stash brings everything back.
-        let stash = stash_push(&r, root, "termwire: switching to feat\nmore")
+        let stash = stash_push(&r, root, "termwire: switching to feat\nmore", true)
             .await
             .expect("stash")
             .expect("stashed");
@@ -3375,7 +3387,10 @@ refs/remotes/origin/cut\0 \0";
             std::fs::read_to_string(dir.join("a.txt")).expect("read"),
             "main\n"
         );
-        assert_eq!(stash_push(&r, root, "again").await.expect("nothing"), None);
+        assert_eq!(
+            stash_push(&r, root, "again", true).await.expect("nothing"),
+            None
+        );
         switch_branch(&r, root, "feat", None, false)
             .await
             .expect("switch");

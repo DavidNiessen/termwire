@@ -815,11 +815,18 @@ export const commands = {
     options?: InvokeOptions,
   ) => __TAURI_INVOKE<null>('git_switch', { source, root, branch, start, track }, options),
   /**
-   *  Stashes the local changes of the repository at `root`, untracked files included, with
-   *  `message`. Returns the stash's abbreviated commit hash; `None` when nothing was stashed.
+   *  Stashes the local changes of the repository at `root` with `message` (git's when empty),
+   *  with `untracked` also untracked files. Returns the stash's abbreviated commit hash; `None`
+   *  when nothing was stashed.
    */
-  gitStashPush: (source: FsSource, root: string, message: string, options?: InvokeOptions) =>
-    __TAURI_INVOKE<string | null>('git_stash_push', { source, root, message }, options),
+  gitStashPush: (
+    source: FsSource,
+    root: string,
+    message: string,
+    untracked: boolean,
+    options?: InvokeOptions,
+  ) =>
+    __TAURI_INVOKE<string | null>('git_stash_push', { source, root, message, untracked }, options),
   /**  The remotes of the repository at `root`. */
   gitRemotes: (source: FsSource, root: string, options?: InvokeOptions) =>
     __TAURI_INVOKE<GitRemote_Serialize[]>('git_remotes', { source, root }, options),
@@ -1004,6 +1011,44 @@ export const commands = {
     force: boolean,
     options?: InvokeOptions,
   ) => __TAURI_INVOKE<null>('git_branch_delete', { source, root, name, force }, options),
+  /**  The stashes of the repository at `root`, newest first. */
+  gitStashes: (source: FsSource, root: string, options?: InvokeOptions) =>
+    __TAURI_INVOKE<GitStashes_Serialize>('git_stashes', { source, root }, options),
+  /**
+   *  The files stash `commit` of the repository at `root` changes, and the commits their texts
+   *  are in (to compare with [`super::git_original_at`]).
+   */
+  gitStashShow: (source: FsSource, root: string, commit: string, options?: InvokeOptions) =>
+    __TAURI_INVOKE<GitStashDetail_Serialize>('git_stash_show', { source, root, commit }, options),
+  /**
+   *  Applies stash `index` (which must still be `commit`) to the repository at `root`; with
+   *  `pop`, drops it afterwards unless it had conflicts. Local changes in the way fail with code
+   *  `conflict`.
+   */
+  gitStashApply: (
+    source: FsSource,
+    root: string,
+    index: number,
+    commit: string,
+    pop: boolean,
+    options?: InvokeOptions,
+  ) =>
+    __TAURI_INVOKE<GitStashApplied>(
+      'git_stash_apply',
+      { source, root, index, commit, pop },
+      options,
+    ),
+  /**  Drops stash `index` (which must still be `commit`) of the repository at `root`. */
+  gitStashDrop: (
+    source: FsSource,
+    root: string,
+    index: number,
+    commit: string,
+    options?: InvokeOptions,
+  ) => __TAURI_INVOKE<null>('git_stash_drop', { source, root, index, commit }, options),
+  /**  Drops every stash of the repository at `root` (whose newest must still be `newest`). */
+  gitStashClear: (source: FsSource, root: string, newest: string, options?: InvokeOptions) =>
+    __TAURI_INVOKE<null>('git_stash_clear', { source, root, newest }, options),
   /**  Active tunnels. */
   forwardStatus: (options?: InvokeOptions) =>
     __TAURI_INVOKE<ForwardStatus[]>('forward_status', undefined, options),
@@ -2412,6 +2457,98 @@ export type GitRev =
   | 'head'
   /**  The index (what is staged; the same as `HEAD` for files without staged changes). */
   | 'index';
+
+/**  A stash of a repository, newest first. */
+export type GitStash = GitStash_Serialize | GitStash_Deserialize;
+
+/**  How applying a stash ended. */
+export type GitStashApplied = {
+  /**  Files with conflicts: resolve them and stage them. A popped stash is then kept. */
+  conflicts: string[];
+  /**  The stash was dropped (popped without conflicts). */
+  dropped: boolean;
+};
+
+/**  What a stash holds: its files, and the commits their texts are in. */
+export type GitStashDetail = GitStashDetail_Serialize | GitStashDetail_Deserialize;
+
+/**  What a stash holds: its files, and the commits their texts are in. */
+export type GitStashDetail_Deserialize = {
+  /**  The commit the changes were made on (the left side of a comparison). */
+  base: string;
+  /**  The commit with the untracked files, if it took any. */
+  untracked?: string | null;
+  files: GitStashFile[];
+  truncated: boolean;
+};
+
+/**  What a stash holds: its files, and the commits their texts are in. */
+export type GitStashDetail_Serialize = {
+  /**  The commit the changes were made on (the left side of a comparison). */
+  base: string;
+  /**  The commit with the untracked files, if it took any. */
+  untracked: string | null;
+  files: GitStashFile[];
+  truncated: boolean;
+};
+
+/**  A file a stash changes. */
+export type GitStashFile = {
+  /**  Relative to the repository root, with `/` separators. */
+  path: string;
+  change: GitChange;
+  /**  An untracked file the stash took along (its text is in [`GitStashDetail::untracked`]). */
+  untracked: boolean;
+};
+
+/**  A stash of a repository, newest first. */
+export type GitStash_Deserialize = {
+  /**  Its position: `stash@{index}`. */
+  index: number;
+  /**  Its commit (full hash): what the commands check the position against. */
+  commit: string;
+  /**  When it was made (seconds since 1970). */
+  time: number;
+  /**  The branch it was made on (`None`: a detached `HEAD`). */
+  branch?: string | null;
+  /**  Its message: the one given, or git's (“1a2b3c4 the last commit's subject”). */
+  message: string;
+  /**  Git made the message (`git stash` without one). */
+  wip: boolean;
+};
+
+/**  A stash of a repository, newest first. */
+export type GitStash_Serialize = {
+  /**  Its position: `stash@{index}`. */
+  index: number;
+  /**  Its commit (full hash): what the commands check the position against. */
+  commit: string;
+  /**  When it was made (seconds since 1970). */
+  time: number;
+  /**  The branch it was made on (`None`: a detached `HEAD`). */
+  branch: string | null;
+  /**  Its message: the one given, or git's (“1a2b3c4 the last commit's subject”). */
+  message: string;
+  /**  Git made the message (`git stash` without one). */
+  wip: boolean;
+};
+
+/**  The stashes of a repository. */
+export type GitStashes = GitStashes_Serialize | GitStashes_Deserialize;
+
+/**  The stashes of a repository. */
+export type GitStashes_Deserialize = {
+  stashes: GitStash_Deserialize[];
+  /**  There were more than [`MAX_STASHES`]. */
+  truncated: boolean;
+};
+
+/**  The stashes of a repository. */
+export type GitStashes_Serialize = {
+  stashes: GitStash_Serialize[];
+  /**  There were more than [`MAX_STASHES`]. */
+  truncated: boolean;
+};
 
 /**  The state of the repository a folder is in. */
 export type GitStatus = GitStatus_Serialize | GitStatus_Deserialize;

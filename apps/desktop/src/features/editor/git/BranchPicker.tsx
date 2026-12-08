@@ -92,7 +92,7 @@ export async function switchBranch(repo: Repo, target: SwitchTarget): Promise<bo
         choices: [{ value: 'stash', label: t('git.stashAndSwitch') }],
       });
       if (choice !== 'stash') return false;
-      stash = await commands.gitStashPush(source, root, t('git.stashMessage', { branch }));
+      stash = await commands.gitStashPush(source, root, t('git.stashMessage', { branch }), true);
       await run();
     }
     const done = start ? t('git.created', { branch }) : t('git.switched', { branch });
