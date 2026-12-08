@@ -21,7 +21,7 @@ export type ViewerKind =
   | 'notebook';
 
 /** Viewers that show the file's text (read into an editor model). */
-export function isTextual(viewer: ViewerKind | 'diff' | 'merge'): boolean {
+export function isTextual(viewer: ViewerKind | 'diff' | 'merge' | 'pull'): boolean {
   return viewer === 'text' || viewer === 'markdown' || viewer === 'table' || viewer === 'notebook';
 }
 

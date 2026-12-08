@@ -4,10 +4,12 @@
 //! servers use it too: their remotes name the GitHub repository, and the API does not care
 //! where the clone is.
 //!
-//! Only `gh api` (REST) and `gh auth status` run, with fixed arguments: the UI asks for typed
-//! operations, never for an endpoint of its own. Hosts and names are checked before they become
-//! part of a path.
+//! Only `gh api` (REST, and GraphQL for reads that would take many REST calls) and
+//! `gh auth status` run, with fixed arguments and fixed queries: the UI asks for typed
+//! operations, never for an endpoint or a query of its own. Hosts and names are checked before
+//! they become part of a path.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
@@ -18,6 +20,8 @@ use specta::Type;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
+
+pub mod pulls;
 
 /// How long one call of `gh` may take.
 const TIMEOUT: Duration = Duration::from_mins(1);
@@ -94,7 +98,6 @@ fn find_gh() -> Option<PathBuf> {
 }
 
 /// The GitHub CLI, or an error saying it is not installed.
-#[expect(dead_code, reason = "used by the pull request commands")]
 pub(crate) fn gh() -> CmdResult<Gh> {
     find_gh().map(|path| Gh { path }).ok_or_else(|| {
         CmdError::new(
@@ -121,10 +124,6 @@ pub(crate) fn check_host(host: &str) -> CmdResult<&str> {
 }
 
 /// An owner or repository name (letters, digits, `.`, `-`, `_`).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the pull request commands")
-)]
 pub(crate) fn check_name(name: &str) -> CmdResult<&str> {
     let ok = !name.is_empty()
         && name.len() <= 100
@@ -227,10 +226,6 @@ impl Gh {
             .map_err(|_| CmdError::new(ErrorCode::Timeout, "GitHub took too long to answer"))?
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by the pull request commands")
-    )]
     /// Calls the REST API of `host`: `method` on `path` (no leading `/`), with `body` as JSON.
     pub(crate) async fn api<T: DeserializeOwned>(
         &self,
@@ -239,24 +234,23 @@ impl Gh {
         path: &str,
         body: Option<&serde_json::Value>,
     ) -> CmdResult<T> {
-        let out = self.api_raw(host, method, path, body).await?;
+        let out = self.api_raw(host, method, path, JSON, body).await?;
         serde_json::from_slice(&out)
             .map_err(|e| CmdError::internal(format!("GitHub's answer was not understood: {e}")))
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by the pull request commands")
-    )]
-    /// [`Gh::api`], with the answer as it came (empty for `204 No Content`).
+    /// [`Gh::api`], with the answer as it came in the media type `accept` (empty for
+    /// `204 No Content`).
     pub(crate) async fn api_raw(
         &self,
         host: &str,
         method: &str,
         path: &str,
+        accept: &str,
         body: Option<&serde_json::Value>,
     ) -> CmdResult<Vec<u8>> {
         check_host(host)?;
+        let accept = format!("Accept: {accept}");
         let mut args = vec![
             "api",
             "--hostname",
@@ -264,9 +258,9 @@ impl Gh {
             "--method",
             method,
             "-H",
-            "Accept: application/vnd.github+json",
+            &accept,
             "-H",
-            "X-GitHub-Api-Version: 2022-11-28",
+            API_VERSION,
             path,
         ];
         let input = body.map(serde_json::Value::to_string);
@@ -279,6 +273,99 @@ impl Gh {
         }
         Err(api_error(host, &out))
     }
+
+    /// Runs the GraphQL `query` (one of this crate's own) on `host` with `variables`, and reads
+    /// its `data`.
+    pub(crate) async fn graphql<T: DeserializeOwned>(
+        &self,
+        host: &str,
+        query: &str,
+        variables: serde_json::Value,
+    ) -> CmdResult<T> {
+        check_host(host)?;
+        let body = serde_json::json!({ "query": query, "variables": variables }).to_string();
+        let args = ["api", "graphql", "--hostname", host, "--input", "-"];
+        let out = self.run(&args, Some(body.as_bytes())).await?;
+        // GitHub answers errors in the query (a missing repository…) with `errors` next to
+        // the `data` it could read; `gh` then exits with 1.
+        if let Ok(answer) = serde_json::from_slice::<GraphQlAnswer<T>>(&out.stdout) {
+            if let Some(e) = answer.errors.first() {
+                return Err(graphql_error(e));
+            }
+            if let Some(data) = answer.data {
+                return Ok(data);
+            }
+        }
+        if out.code == Some(0) {
+            return Err(CmdError::internal("GitHub's answer was not understood"));
+        }
+        Err(api_error(host, &out))
+    }
+}
+
+/// The media type of the REST API's JSON.
+pub(crate) const JSON: &str = "application/vnd.github+json";
+/// The media type of a file's contents as they are.
+pub(crate) const RAW: &str = "application/vnd.github.raw";
+const API_VERSION: &str = "X-GitHub-Api-Version: 2022-11-28";
+
+#[derive(Deserialize)]
+#[serde(bound = "T: DeserializeOwned")]
+struct GraphQlAnswer<T> {
+    data: Option<T>,
+    #[serde(default)]
+    errors: Vec<GraphQlError>,
+}
+
+#[derive(Deserialize)]
+struct GraphQlError {
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    message: String,
+}
+
+fn graphql_error(e: &GraphQlError) -> CmdError {
+    let code = match e.kind.as_str() {
+        "NOT_FOUND" => ErrorCode::NotFound,
+        "FORBIDDEN" | "UNPROCESSABLE" => ErrorCode::Invalid,
+        "RATE_LIMITED" => ErrorCode::Network,
+        _ => ErrorCode::Internal,
+    };
+    CmdError::new(code, e.message.clone())
+}
+
+/// `segment` for a URL path: everything but unreserved characters percent-encoded.
+pub(crate) fn encode_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for b in segment.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+/// A path in a repository for a URL path: each part encoded, `/` kept. Refuses `.`/`..`
+/// parts and empty paths, which would point elsewhere.
+pub(crate) fn encode_repo_path(path: &str) -> CmdResult<String> {
+    let parts: Vec<&str> = path.split('/').collect();
+    if path.is_empty()
+        || parts
+            .iter()
+            .any(|p| p.is_empty() || *p == "." || *p == "..")
+    {
+        return Err(CmdError::invalid(format!(
+            "not a path in a repository: {path}"
+        )));
+    }
+    Ok(parts
+        .iter()
+        .map(|p| encode_segment(p))
+        .collect::<Vec<_>>()
+        .join("/"))
 }
 
 /// What GitHub says when a call fails (its JSON on standard output).

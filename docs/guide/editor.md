@@ -343,6 +343,19 @@ When a repository's remote is on GitHub, Termwire links to it. GitHub here means
 
 Opening pages needs nothing else. Everything else on GitHub goes through the [GitHub CLI](https://cli.github.com) (`gh`) on this device, with the account it is logged in to (`gh auth login`): Termwire never sees a token.
 
+#### Pull requests
+
+For a repository on GitHub, the source control view has a **Pull Requests** group. It lists the open pull requests once it is opened, most recently updated first. The pull request of your current branch is marked _current_. Next to the search field you can switch the list to **Created by Me**, **Waiting for My Review** or **Closed**. A check or cross shows how the checks of each one's latest commit went.
+
+Clicking one opens it in a tab:
+
+- **Conversation**: the description and the comments and reviews, in order, with the reviewers and labels. At the end it says whether the pull request can be merged: checks, reviews, and conflicts with the base branch. Links to GitHub open in your browser, and other links ask first. Images are not loaded (Termwire fetches nothing from the web by itself): each one is a link instead.
+- **Commits**, newest last. Clicking one opens it on GitHub.
+- **Checks** of the latest commit, failed ones first. Clicking one opens its log.
+- **Files** it changes. Clicking one compares it with the commit the branch started from, as GitHub does. Files are read from your repository when it has the commits, and from GitHub when it does not.
+
+Pull requests are read through the GitHub CLI on this device, also for repositories on servers. If it is missing or not logged in to the repository's host, the group and the tab say so. **Log In in Terminal** runs `gh auth login` for that host. Run it, then click **Check Again**.
+
 ### How git runs
 
 The status is read when an editor pane or the source control view shows, when the window gets focus, after a save, and every few seconds while they are visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, switching, merging and rebasing branches, stashes, blame and history work on servers the same way.

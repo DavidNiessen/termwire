@@ -103,6 +103,7 @@ function freshDoc(id: string, ref: FileRef | null, name: string, viewer: ViewerK
     viewer,
     diff: null,
     merge: null,
+    pull: null,
     language: languageFor(name),
     state: 'loading',
     error: null,

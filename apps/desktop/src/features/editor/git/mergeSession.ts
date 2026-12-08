@@ -130,6 +130,7 @@ export function openMerge(near: string | undefined, repo: Repo, f: GitFile): voi
       viewer: 'merge',
       diff: null,
       merge: target,
+      pull: null,
       language: languageFor(fileName(ref.path)),
       state: 'ready',
       error: null,

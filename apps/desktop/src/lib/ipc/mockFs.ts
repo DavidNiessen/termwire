@@ -1621,13 +1621,63 @@ const gitHandlers: Record<string, Handler> = {
       theirsName: mockOp.names[1],
     };
   },
-  // The GitHub CLI, logged in as the owner of the site's origin.
-  github_status: () => ({
-    installed: true,
-    version: '2.89.0',
-    tooOld: false,
-    accounts: [{ host: 'github.com', login: 'you', active: true, ok: true, protocol: 'https' }],
-  }),
+  github_pulls: (a) => {
+    const filter = a.filter as string;
+    const text = (a.text as string).trim().toLowerCase();
+    const pulls = MOCK_PULLS.filter((p) =>
+      filter === 'closed'
+        ? p.state !== 'open'
+        : p.state === 'open' &&
+          (filter !== 'mine' || p.author === 'you') &&
+          (filter !== 'review' || p.number === 12),
+    ).filter((p) => !text || p.title.toLowerCase().includes(text));
+    return { total: pulls.length, pulls };
+  },
+  github_pull: (a) => {
+    const p = MOCK_PULLS.find((x) => x.number === a.number);
+    if (!p) throw fail('notFound', `Pull request #${String(a.number)} was not found`);
+    return mockPullDetail(p);
+  },
+  github_pull_files: (a) => {
+    if (a.number !== 12) return { mergeBase: PR_BASE, head: PR_HEAD, files: [], truncated: false };
+    return {
+      mergeBase: PR_BASE,
+      head: PR_HEAD,
+      files: [
+        { path: 'app.ts', previous: null, change: 'modified', additions: 1, deletions: 0 },
+        { path: 'styles/dark.css', previous: null, change: 'added', additions: 3, deletions: 0 },
+        {
+          path: 'docs/README.md',
+          previous: 'README.md',
+          change: 'renamed',
+          additions: 0,
+          deletions: 0,
+        },
+        { path: 'logo.png', previous: null, change: 'added', additions: 0, deletions: 0 },
+      ],
+      truncated: false,
+    };
+  },
+  github_file: (a) => {
+    const text = PR_FILES.get(`${a.rev as string}:${a.path as string}`);
+    if (text === undefined) return null;
+    return { text, size: text?.length ?? 4 };
+  },
+  // The GitHub CLI, logged in as the owner of the site's origin; tests change that with
+  // `window.__mockGh` (`{ installed: false }`, `{ loggedIn: false }`).
+  github_status: () => {
+    const gh = (globalThis as { __mockGh?: { installed?: boolean; loggedIn?: boolean } }).__mockGh;
+    const installed = gh?.installed ?? true;
+    return {
+      installed,
+      version: installed ? '2.89.0' : null,
+      tooOld: false,
+      accounts:
+        installed && (gh?.loggedIn ?? true)
+          ? [{ host: 'github.com', login: 'you', active: true, ok: true, protocol: 'https' }]
+          : [],
+    };
+  },
   git_resolve: (a) => {
     checkRepo(a);
     const p = repoPath(a.path as string);
@@ -1902,6 +1952,223 @@ const archiveHandlers: Record<string, Handler> = {
     return report;
   },
 };
+
+// --- Pull requests on GitHub (the site's origin, you/site) ----------------------------------
+
+const PR_BASE = 'b'.repeat(40);
+const PR_HEAD = 'c'.repeat(40);
+/** Files of the dark-mode pull request, by `<commit>:<path>` (`null`: not text). */
+const PR_FILES = new Map<string, string | null>([
+  [`${PR_BASE}:app.ts`, "export const name = 'site';\n"],
+  [`${PR_HEAD}:app.ts`, "export const name = 'site';\nexport const theme = 'dark';\n"],
+  [`${PR_HEAD}:styles/dark.css`, 'body {\n  background: #111;\n}\n'],
+  [`${PR_BASE}:README.md`, '# Site\n'],
+  [`${PR_HEAD}:docs/README.md`, '# Site\n'],
+  [`${PR_HEAD}:logo.png`, null],
+]);
+
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+interface MockPull {
+  number: number;
+  title: string;
+  url: string;
+  state: 'open' | 'closed' | 'merged';
+  draft: boolean;
+  author: string | null;
+  createdAt: string;
+  updatedAt: string;
+  headRef: string;
+  headOwner: string | null;
+  headRepo: string | null;
+  crossRepository: boolean;
+  baseRef: string;
+  comments: number;
+  review: 'approved' | 'changesRequested' | 'reviewRequired' | null;
+  checks: 'success' | 'failure' | 'pending' | null;
+  labels: { name: string; color: string }[];
+}
+
+function mockPull(
+  number: number,
+  title: string,
+  more: Partial<MockPull> & Pick<MockPull, 'author' | 'headRef'>,
+): MockPull {
+  return {
+    number,
+    title,
+    url: `https://github.com/you/site/pull/${String(number)}`,
+    state: 'open',
+    draft: false,
+    createdAt: hoursAgo(number * 5),
+    updatedAt: hoursAgo(number),
+    headOwner: 'you',
+    headRepo: 'site',
+    crossRepository: false,
+    baseRef: 'main',
+    comments: 0,
+    review: null,
+    checks: null,
+    labels: [],
+    ...more,
+  };
+}
+
+const MOCK_PULLS: MockPull[] = [
+  mockPull(12, 'Add a dark mode', {
+    author: 'ana',
+    headRef: 'feature/dark-mode',
+    comments: 1,
+    review: 'approved',
+    checks: 'success',
+    labels: [{ name: 'enhancement', color: 'a2eeef' }],
+  }),
+  mockPull(9, 'Fix the footer links', {
+    author: 'you',
+    headRef: 'fix/typo',
+    draft: true,
+    review: 'reviewRequired',
+    checks: 'pending',
+  }),
+  mockPull(7, 'Bump vite from 6.0.1 to 6.0.2', {
+    author: 'dependabot',
+    headRef: 'dependabot/npm/vite-6.0.2',
+    headOwner: 'dependabot',
+    headRepo: 'site',
+    crossRepository: true,
+    checks: 'failure',
+    labels: [{ name: 'dependencies', color: '0366d6' }],
+  }),
+  mockPull(5, 'Rewrite the header', { author: 'you', headRef: 'header', state: 'merged' }),
+  mockPull(3, 'Try a new font', { author: 'bo', headRef: 'font', state: 'closed' }),
+];
+
+function mockPullDetail(p: MockPull) {
+  const dark = p.number === 12;
+  return {
+    pull: p,
+    body: dark
+      ? [
+          '## What',
+          '',
+          'Adds a **dark mode** that follows the system, see [the design](https://github.com/you/site/issues/4).',
+          '',
+          '- [x] Colours',
+          '- [ ] Images',
+          '',
+          '```ts',
+          "export const theme = 'dark';",
+          '```',
+          '',
+          '![Screenshot](https://example.com/shot.png)',
+          '',
+          'More on [the blog](https://example.com/blog).',
+        ].join('\n')
+      : '',
+    additions: dark ? 4 : 1,
+    deletions: 0,
+    changedFiles: dark ? 4 : 1,
+    headOid: PR_HEAD,
+    baseOid: PR_BASE,
+    mergeable: 'mergeable',
+    mergeState: dark ? 'clean' : p.draft ? 'draft' : 'blocked',
+    mergedAt: p.state === 'merged' ? hoursAgo(2) : null,
+    mergedBy: p.state === 'merged' ? 'you' : null,
+    closedAt: p.state === 'open' ? null : hoursAgo(2),
+    maintainerCanModify: false,
+    viewerCanUpdate: true,
+    viewerDidAuthor: p.author === 'you',
+    viewerCanPush: true,
+    mergeMethods: ['merge', 'squash', 'rebase'],
+    reviewers: dark
+      ? [
+          { login: 'cy', team: false, state: 'approved' },
+          { login: 'you', team: false, state: null },
+        ]
+      : [],
+    commits: [
+      {
+        oid: 'd'.repeat(40),
+        headline: dark ? 'Add the dark colours' : p.title,
+        author: p.author,
+        date: hoursAgo(p.number + 1),
+        checks: p.checks,
+      },
+      ...(dark
+        ? [
+            {
+              oid: PR_HEAD,
+              headline: 'Follow the system',
+              author: 'ana',
+              date: hoursAgo(12),
+              checks: 'success',
+            },
+          ]
+        : []),
+    ],
+    commitCount: dark ? 2 : 1,
+    events: dark
+      ? [
+          {
+            kind: 'comment',
+            id: 'c1',
+            author: 'bo',
+            body: 'Looks great! Does it follow the system setting?',
+            at: hoursAgo(11),
+            url: `${p.url}#issuecomment-1`,
+            state: null,
+            codeComments: 0,
+          },
+          {
+            kind: 'review',
+            id: 'r1',
+            author: 'cy',
+            body: '',
+            at: hoursAgo(10),
+            url: `${p.url}#pullrequestreview-1`,
+            state: 'commented',
+            codeComments: 2,
+          },
+          {
+            kind: 'review',
+            id: 'r2',
+            author: 'cy',
+            body: 'Ship it :rocket:',
+            at: hoursAgo(9),
+            url: `${p.url}#pullrequestreview-2`,
+            state: 'approved',
+            codeComments: 0,
+          },
+        ]
+      : [],
+    hiddenEvents: 0,
+    checks: dark
+      ? [
+          {
+            name: 'test',
+            workflow: 'CI',
+            state: 'success',
+            url: 'https://github.com/you/site/actions/runs/1',
+            description: null,
+          },
+          {
+            name: 'lint',
+            workflow: 'CI',
+            state: 'success',
+            url: 'https://github.com/you/site/actions/runs/1',
+            description: null,
+          },
+          {
+            name: 'preview',
+            workflow: null,
+            state: 'skipped',
+            url: null,
+            description: 'Not needed',
+          },
+        ]
+      : [],
+  };
+}
 
 export const editorFsHandlers: Record<string, Handler> = {
   ...gitHandlers,

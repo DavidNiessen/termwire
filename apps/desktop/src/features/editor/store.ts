@@ -7,7 +7,7 @@
  */
 import { create } from 'zustand';
 
-import type { FsSource } from '@/lib/ipc';
+import type { FsSource, GitHubRepo } from '@/lib/ipc';
 import type { FileRef } from '@/stores/app';
 
 import type { ViewerKind } from './fileTypes';
@@ -26,21 +26,33 @@ export interface MergeTarget {
   path: string;
 }
 
+/**
+ * The pull request a pull request document shows: on which GitHub repository, and the local
+ * repository it was opened from (to check it out, and to read files from), if any.
+ */
+export interface PullTarget {
+  repo: GitHubRepo;
+  number: number;
+  local: { source: FsSource; root: string } | null;
+}
+
 export interface EditorDoc {
   /**
-   * `docKey` of the file, `untitled:<n>`, `diff:<…>` for a comparison, or `merge:<docKey>` for
-   * the merge of a conflicted file.
+   * `docKey` of the file, `untitled:<n>`, `diff:<…>` for a comparison, `merge:<docKey>` for
+   * the merge of a conflicted file, or `pull:<host>/<owner>/<name>#<number>` for a pull request.
    */
   id: string;
   /** Where the file lives; `null` for a new file that was never saved. */
   ref: FileRef | null;
   name: string;
   /** How the document is shown (a CSV can be switched to `text`, an image to its source…). */
-  viewer: ViewerKind | 'diff' | 'merge';
+  viewer: ViewerKind | 'diff' | 'merge' | 'pull';
   /** For `diff` documents: what is compared (left: original, right: modified). */
   diff: { original: DiffSide; modified: string } | null;
   /** For `merge` documents: the conflicted file. */
   merge: MergeTarget | null;
+  /** For `pull` documents: the pull request. */
+  pull: PullTarget | null;
   /** Monaco language id (text documents). */
   language: string;
   state: 'loading' | 'ready' | 'error';

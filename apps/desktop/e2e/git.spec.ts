@@ -895,6 +895,138 @@ test.describe('git', () => {
       .toMatch(/^https:\/\/github\.com\/you\/site\/commit\/[0-9a-f]{40}$/);
   });
 
+  test('lists pull requests and opens one in a tab', async ({ page }) => {
+    const opened = () =>
+      page.evaluate(() => (window as unknown as { __openedUrls?: string[] }).__openedUrls ?? []);
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+
+    // The open pull requests of you/site, read once the group is opened.
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    const pull = (n: number) => group.locator(`[data-github-pull="${String(n)}"]`);
+    await expect(pull(12)).toContainText('Add a dark mode');
+    await expect(pull(9)).toBeVisible();
+    await expect(pull(7).locator('[data-github-checks="failure"]')).toBeVisible();
+    await expect(pull(5)).toHaveCount(0);
+
+    // Filters and search.
+    await group.getByRole('button', { name: 'Show: Open' }).click();
+    await page.getByRole('menuitem', { name: 'Created by Me' }).click();
+    await expect(pull(9)).toBeVisible();
+    await expect(pull(12)).toHaveCount(0);
+    await group.getByRole('button', { name: 'Show: Created by Me' }).click();
+    await page.getByRole('menuitem', { name: 'Closed' }).click();
+    await expect(pull(5)).toBeVisible();
+    await expect(pull(3)).toBeVisible();
+    await group.getByRole('button', { name: 'Show: Closed' }).click();
+    await page.getByRole('menuitem', { name: 'Open' }).click();
+    await group.getByRole('searchbox', { name: 'Search pull requests' }).fill('dark');
+    await expect(pull(9)).toHaveCount(0);
+    await expect(pull(12)).toBeVisible();
+
+    // The pull request in a tab.
+    await pull(12)
+      .getByRole('button', { name: /Add a dark mode/ })
+      .click();
+    await expect(docTab(page, '#12 Add a dark mode')).toBeVisible();
+    const view = page.locator('[data-github-pull-view="12"]');
+    await expect(view.getByRole('heading', { name: /Add a dark mode/ })).toBeVisible();
+    await expect(view.locator('[data-github-state="open"]')).toHaveText('Open');
+    await expect(view).toContainText(
+      'ana wants to merge 2 commits into main from feature/dark-mode',
+    );
+
+    // The description, rendered: the image is a link, GitHub's links open, others ask first.
+    await expect(view.getByRole('heading', { name: 'What' })).toBeVisible();
+    await expect(view.getByRole('link', { name: 'Screenshot' })).toBeVisible();
+    await expect(view.locator('img')).toHaveCount(0);
+    await view.getByRole('link', { name: 'the design' }).click();
+    await expect.poll(opened).toContain('https://github.com/you/site/issues/4');
+    await view.getByRole('link', { name: 'the blog' }).click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('https://example.com/blog');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(opened).not.toContain('https://example.com/blog');
+
+    // The conversation, the reviewers and whether it can be merged.
+    await expect(view.locator('[data-github-event]')).toHaveCount(3);
+    await expect(view).toContainText('2 comments on code');
+    await expect(view).toContainText('Ship it');
+    await expect(view.locator('[data-github-reviewer="cy"]')).toBeVisible();
+    await expect(view.locator('[data-github-reviewer="you"]')).toBeVisible();
+    await expect(view.locator('[data-github-status-row="checks"]')).toHaveText(
+      'All checks have passed',
+    );
+    await expect(view.locator('[data-github-status-row="review"]')).toHaveText('Changes approved');
+    await expect(view.locator('[data-github-status-row="merge"]')).toHaveText(
+      'No conflicts with main',
+    );
+
+    // Commits and checks.
+    await view.getByRole('tab', { name: /Commits/ }).click();
+    await expect(view.locator('[data-github-commit]')).toHaveCount(2);
+    await view.locator('[data-github-commit]').first().click();
+    await expect
+      .poll(async () => (await opened()).at(-1) ?? '')
+      .toBe(`https://github.com/you/site/commit/${'d'.repeat(40)}`);
+    await view.getByRole('tab', { name: /Checks/ }).click();
+    await expect(view.locator('[data-github-check]')).toHaveCount(3);
+    await expect(view.locator('[data-github-check="preview"]')).toHaveAttribute(
+      'data-state',
+      'skipped',
+    );
+
+    // Files: a changed one compares the branch with where it started; an image cannot.
+    await view.getByRole('tab', { name: /Files/ }).click();
+    await expect(view.locator('[data-github-file]')).toHaveCount(4);
+    await expect(view.locator('[data-github-file="docs/README.md"]')).toContainText('README.md');
+    await view.locator('[data-github-file="app.ts"]').click();
+    await expect(docTab(page, 'app.ts · #12')).toBeVisible();
+    await expect(page.locator('.monaco-diff-editor').first()).toContainText(
+      "export const theme = 'dark';",
+    );
+    await docTab(page, '#12 Add a dark mode').click();
+    await view.locator('[data-github-file="logo.png"]').click();
+    await expect(page.locator('[data-sonner-toast]')).toContainText(
+      'logo.png is not text and cannot be compared here',
+    );
+  });
+
+  test('says what the GitHub CLI needs for pull requests', async ({ page }) => {
+    const opened = () =>
+      page.evaluate(() => (window as unknown as { __openedUrls?: string[] }).__openedUrls ?? []);
+    await unlock(page);
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = { installed: false };
+    });
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    const gate = group.locator('[data-github-gate]');
+    await expect(gate).toContainText('GitHub CLI needed');
+    await gate.getByRole('button', { name: 'Get GitHub CLI' }).click();
+    await expect.poll(opened).toContain('https://cli.github.com');
+
+    // Installed, but not logged in: it offers to log in from a terminal.
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = { loggedIn: false };
+    });
+    await gate.getByRole('button', { name: 'Check Again' }).click();
+    await expect(gate).toContainText('Log in to github.com');
+    await expect(gate).toContainText('gh auth login');
+    await expect(gate.getByRole('button', { name: 'Log In in Terminal' })).toBeVisible();
+
+    // Logged in: the list.
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = {};
+    });
+    await gate.getByRole('button', { name: 'Check Again' }).click();
+    await expect(group.locator('[data-github-pull="12"]')).toBeVisible();
+  });
+
   test('aborts a rebase that stopped with conflicts', async ({ page }) => {
     await unlock(page);
     await inSite(page);

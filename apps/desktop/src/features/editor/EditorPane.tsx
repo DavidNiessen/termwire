@@ -22,6 +22,7 @@ import {
   FolderSearch,
   FolderOpen,
   GitCompare,
+  GitPullRequest,
   History,
   Link,
   Pin,
@@ -177,6 +178,14 @@ export function distinctFolders(docs: EditorDoc[]): Record<string, string> {
  * `focus` (the view keys, as in VS Code) the keyboard moves into it; the sidebar key leaves the
  * keyboard in the editor.
  */
+/** A document's icon in its tab: the file type's, or what the document is. */
+function DocIcon({ doc }: { doc: EditorDoc }) {
+  if (doc.viewer === 'pull') return <GitPullRequest className="text-success size-3.5 shrink-0" />;
+  return (
+    <EntryIcon name={doc.name} kind="file" path={doc.ref?.path} className="size-3.5 shrink-0" />
+  );
+}
+
 function toggleExplorer(view: ExplorerView, focus = true): void {
   const e = useExplorer.getState();
   if (e.open && e.view === view) e.setOpen(false);
@@ -280,6 +289,7 @@ function viewerItems(t: TFunction, doc: EditorDoc) {
     doc.viewer !== 'text' &&
     doc.viewer !== 'diff' &&
     doc.viewer !== 'merge' &&
+    doc.viewer !== 'pull' &&
     !doc.tooLarge &&
     hasSource(doc.name, doc.viewer)
   ) {
@@ -511,12 +521,7 @@ function DocTab({
           }}
           className="flex h-full min-w-0 cursor-default items-center gap-1.5 pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset"
         >
-          <EntryIcon
-            name={doc.name}
-            kind="file"
-            path={doc.ref?.path}
-            className="size-3.5 shrink-0"
-          />
+          <DocIcon doc={doc} />
           <span className={cn('min-w-0 truncate', preview && 'italic', git && TONE_TEXT[git.tone])}>
             {doc.name}
             {folder ? (
@@ -695,7 +700,7 @@ function SingleTitle({
       }}
       className="text-text flex min-w-0 items-center justify-center gap-1.5 font-medium"
     >
-      <EntryIcon name={doc.name} kind="file" path={doc.ref?.path} className="size-3.5 shrink-0" />
+      <DocIcon doc={doc} />
       <span className={cn('min-w-0 truncate', preview && 'italic', git && TONE_TEXT[git.tone])}>
         {doc.name}
       </span>

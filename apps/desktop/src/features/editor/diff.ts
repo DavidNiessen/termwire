@@ -31,6 +31,7 @@ function addDiff(id: string, name: string, original: DiffSide, modified: string)
     viewer: 'diff',
     diff: { original, modified },
     merge: null,
+    pull: null,
     language: 'plaintext',
     state: 'ready',
     error: null,

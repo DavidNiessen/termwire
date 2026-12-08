@@ -78,6 +78,7 @@ import {
 } from './remoteOps';
 import { GraphGroup } from './CommitGraph';
 import { StashGroup } from './Stashes';
+import { PullGroup } from '../github/PullGroup';
 import { TagGroup } from './Tags';
 import { openCreateTag } from './tagOps';
 import { popLatestStash, stashChanges } from './stashOps';
@@ -820,6 +821,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
                 ))}
               </Group>
             ) : null}
+            <PullGroup repo={found} near={near} />
             <StashGroup repo={found} near={near} />
             <TagGroup repo={found} />
             <GraphGroup repo={found} near={near} />
