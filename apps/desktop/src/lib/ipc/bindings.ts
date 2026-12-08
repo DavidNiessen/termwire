@@ -687,6 +687,10 @@ export const commands = {
 	 *  on and those of its organizations), most recently pushed to first; at most 500.
 	 */
 	githubMyRepos: (host: string, options?: InvokeOptions) => __TAURI_INVOKE<MyRepos_Serialize>("github_my_repos", { host }, options),
+	/**  The account logged in on `host` and the organizations it may create repositories in. */
+	githubOwners: (host: string, options?: InvokeOptions) => __TAURI_INVOKE<GitHubOwners>("github_owners", { host }, options),
+	/**  Creates an empty repository on `host`, for the account or one of its organizations. */
+	githubCreateRepo: (host: string, repo: NewRepo_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CreatedRepo>("github_create_repo", { host, repo }, options),
 	/**  Adds a comment to the conversation of pull request `number`. */
 	githubComment: (repo: GitHubRepo, number: number, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_comment", { repo, number, body }, options),
 	/**  Reviews pull request `number` as of commit `commit` (its head as the user saw it). */
@@ -1302,6 +1306,13 @@ export type CreateVaultRequest_Serialize = {
 	password: string | null,
 	/**  Also allow unlocking with Windows Hello / Touch ID / the key store on this device. */
 	deviceUnlock: boolean,
+};
+
+/**  A repository just created. */
+export type CreatedRepo = {
+	owner: string,
+	name: string,
+	url: string,
 };
 
 /**  How the client authenticates against an SSH server. */
@@ -2085,6 +2096,14 @@ export type GitHubFile_Serialize = {
 	/**  The text, unless the file is binary. */
 	text: string | null,
 	size: number,
+};
+
+/**  Where the account may create repositories. */
+export type GitHubOwners = {
+	/**  The account itself. */
+	login: string,
+	/**  Its organizations that let it create repositories, by name. */
+	orgs: string[],
 };
 
 /**  A repository on GitHub. */
@@ -3535,6 +3554,27 @@ export type NewPull_Serialize = {
 	title: string,
 	body: string,
 	draft: boolean,
+};
+
+/**  A repository to create. */
+export type NewRepo = NewRepo_Serialize | NewRepo_Deserialize;
+
+/**  A repository to create. */
+export type NewRepo_Deserialize = {
+	/**  The organization to create it in; `None`: the account's own. */
+	org?: string | null,
+	name: string,
+	description: string,
+	private: boolean,
+};
+
+/**  A repository to create. */
+export type NewRepo_Serialize = {
+	/**  The organization to create it in; `None`: the account's own. */
+	org: string | null,
+	name: string,
+	description: string,
+	private: boolean,
 };
 
 export type OpenSessionRequest = OpenSessionRequest_Serialize | OpenSessionRequest_Deserialize;

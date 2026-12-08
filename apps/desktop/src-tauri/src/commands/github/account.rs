@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The user's own side of GitHub: the repositories their account can reach (to clone one).
+//! The user's own side of GitHub: the repositories their account can reach (to clone one),
+//! where they may create repositories, and creating one (to publish a local repository).
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use super::{Gh, check_host, gh};
-use crate::error::CmdResult;
+use super::{Gh, check_host, check_name, encode_segment, gh};
+use crate::error::{CmdError, CmdResult};
 
 /// A repository the account can reach.
 #[derive(Debug, Clone, Serialize, Type, PartialEq, Eq)]
@@ -139,6 +140,153 @@ pub async fn github_my_repos(host: String) -> CmdResult<MyRepos> {
     my_repos(&gh()?, &host).await
 }
 
+/// Where the account may create repositories.
+#[derive(Debug, Clone, Serialize, Type, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubOwners {
+    /// The account itself.
+    pub login: String,
+    /// Its organizations that let it create repositories, by name.
+    pub orgs: Vec<String>,
+}
+
+const OWNERS_QUERY: &str = r"
+query {
+  viewer {
+    login
+    organizations(first: 100) { nodes { login viewerCanCreateRepositories } }
+  }
+}";
+
+#[derive(Deserialize)]
+struct OwnersData {
+    viewer: OwnersViewer,
+}
+
+#[derive(Deserialize)]
+struct OwnersViewer {
+    login: String,
+    organizations: OrgNodes,
+}
+
+#[derive(Deserialize)]
+struct OrgNodes {
+    #[serde(default)]
+    nodes: Vec<Option<RawOrg>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawOrg {
+    login: String,
+    viewer_can_create_repositories: bool,
+}
+
+async fn owners(gh: &Gh, host: &str) -> CmdResult<GitHubOwners> {
+    check_host(host)?;
+    let data: OwnersData = gh
+        .graphql(host, OWNERS_QUERY, serde_json::json!({}))
+        .await?;
+    let mut orgs: Vec<String> = data
+        .viewer
+        .organizations
+        .nodes
+        .into_iter()
+        .flatten()
+        .filter(|o| o.viewer_can_create_repositories)
+        .map(|o| o.login)
+        .collect();
+    orgs.sort_by_key(|o| o.to_lowercase());
+    Ok(GitHubOwners {
+        login: data.viewer.login,
+        orgs,
+    })
+}
+
+/// The account logged in on `host` and the organizations it may create repositories in.
+#[tauri::command]
+#[specta::specta]
+pub async fn github_owners(host: String) -> CmdResult<GitHubOwners> {
+    owners(&gh()?, &host).await
+}
+
+/// A repository to create.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NewRepo {
+    /// The organization to create it in; `None`: the account's own.
+    pub org: Option<String>,
+    pub name: String,
+    pub description: String,
+    pub private: bool,
+}
+
+/// A repository just created.
+#[derive(Debug, Clone, Serialize, Type, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedRepo {
+    pub owner: String,
+    pub name: String,
+    pub url: String,
+}
+
+/// A repository as the REST API writes it (snake case).
+#[derive(Deserialize)]
+struct RestRepo {
+    owner: Owner,
+    name: String,
+    html_url: String,
+}
+
+/// The longest description GitHub keeps.
+const MAX_DESCRIPTION: usize = 350;
+
+fn create_request(r: &NewRepo) -> CmdResult<(String, serde_json::Value)> {
+    let name = check_name(r.name.trim())?;
+    if name.to_ascii_lowercase().ends_with(".git") {
+        return Err(CmdError::invalid("a repository name cannot end in .git"));
+    }
+    let path = match r.org.as_deref() {
+        Some(org) => format!("orgs/{}/repos", encode_segment(check_name(org)?)),
+        None => "user/repos".to_owned(),
+    };
+    // One line, as GitHub shows it.
+    let description: String = r
+        .description
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_DESCRIPTION)
+        .collect();
+    // Empty: the local repository's history is pushed into it.
+    let body = serde_json::json!({
+        "name": name,
+        "description": description,
+        "private": r.private,
+        "auto_init": false,
+    });
+    Ok((path, body))
+}
+
+async fn create_repo(gh: &Gh, host: &str, r: &NewRepo) -> CmdResult<CreatedRepo> {
+    check_host(host)?;
+    let (path, body) = create_request(r)?;
+    let made: RestRepo = gh.api(host, "POST", &path, Some(&body)).await?;
+    Ok(CreatedRepo {
+        owner: made.owner.login,
+        name: made.name,
+        url: made.html_url,
+    })
+}
+
+/// Creates an empty repository on `host`, for the account or one of its organizations.
+#[tauri::command]
+#[specta::specta]
+pub async fn github_create_repo(host: String, repo: NewRepo) -> CmdResult<CreatedRepo> {
+    create_repo(&gh()?, &host, &repo).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,6 +347,85 @@ mod tests {
         let input = std::fs::read_to_string(dir.path().join("input")).expect("input");
         assert!(input.contains(r#""after":null"#), "{input}");
         assert!(my_repos(&gh, "evil host").await.is_err());
+    }
+
+    fn new_repo(org: Option<&str>, name: &str) -> NewRepo {
+        NewRepo {
+            org: org.map(str::to_owned),
+            name: name.into(),
+            description: "  A   site\nfor me ".into(),
+            private: true,
+        }
+    }
+
+    #[test]
+    fn builds_new_repositories() {
+        let (path, body) = create_request(&new_repo(None, " site ")).expect("mine");
+        assert_eq!(path, "user/repos");
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "name": "site", "description": "A site for me", "private": true, "auto_init": false
+            })
+        );
+        let (path, _) = create_request(&new_repo(Some("acme"), "api")).expect("org");
+        assert_eq!(path, "orgs/acme/repos");
+        assert!(create_request(&new_repo(None, "my site")).is_err());
+        assert!(create_request(&new_repo(None, "site.git")).is_err());
+        assert!(create_request(&new_repo(None, "..")).is_err());
+        assert!(create_request(&new_repo(Some("../x"), "api")).is_err());
+        let long = NewRepo {
+            description: "x".repeat(1000),
+            ..new_repo(None, "site")
+        };
+        let (_, body) = create_request(&long).expect("long");
+        assert_eq!(
+            body["description"].as_str().map(str::len),
+            Some(MAX_DESCRIPTION)
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn creates_repositories_where_it_may() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let gh = fake_gh(
+            dir.path(),
+            r#"{"data":{"viewer":{"login":"you","organizations":{"nodes":[
+                {"login":"zeta","viewerCanCreateRepositories":true},null,
+                {"login":"Acme","viewerCanCreateRepositories":true},
+                {"login":"readonly","viewerCanCreateRepositories":false}]}}}}"#,
+        );
+        assert_eq!(
+            owners(&gh, "github.com").await.expect("owners"),
+            GitHubOwners {
+                login: "you".into(),
+                orgs: vec!["Acme".into(), "zeta".into()],
+            }
+        );
+
+        let _ = std::fs::remove_file(dir.path().join("args"));
+        let _ = std::fs::remove_file(dir.path().join("input"));
+        let gh = fake_gh(
+            dir.path(),
+            r#"{"owner":{"login":"acme"},"name":"api","html_url":"https://github.com/acme/api"}"#,
+        );
+        let made = create_repo(&gh, "github.com", &new_repo(Some("acme"), "api"))
+            .await
+            .expect("created");
+        assert_eq!(
+            made,
+            CreatedRepo {
+                owner: "acme".into(),
+                name: "api".into(),
+                url: "https://github.com/acme/api".into(),
+            }
+        );
+        let args = std::fs::read_to_string(dir.path().join("args")).expect("args");
+        assert!(args.contains("--method\nPOST\n"), "{args}");
+        assert!(args.contains("orgs/acme/repos\n"), "{args}");
+        let input = std::fs::read_to_string(dir.path().join("input")).expect("input");
+        assert!(input.contains(r#""auto_init":false"#), "{input}");
     }
 
     #[cfg(unix)]
