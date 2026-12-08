@@ -21,6 +21,7 @@ const ArchiveViewer = lazy(() =>
 const DataView = lazy(() => import('./DataView').then((m) => ({ default: m.DataView })));
 const DiffViewer = lazy(() => import('./DiffViewer').then((m) => ({ default: m.DiffViewer })));
 const HexViewer = lazy(() => import('./HexViewer').then((m) => ({ default: m.HexViewer })));
+const MergeViewer = lazy(() => import('./MergeViewer').then((m) => ({ default: m.MergeViewer })));
 const LogViewer = lazy(() => import('./LogViewer').then((m) => ({ default: m.LogViewer })));
 const ImageViewer = lazy(() => import('./ImageViewer').then((m) => ({ default: m.ImageViewer })));
 const MarkdownView = lazy(() =>
@@ -77,6 +78,8 @@ function Viewer({ paneId, doc, visible }: Props) {
   switch (doc.viewer) {
     case 'diff':
       return <DiffViewer doc={doc} />;
+    case 'merge':
+      return <MergeViewer doc={doc} />;
     case 'markdown':
       return <MarkdownView paneId={paneId} doc={doc} visible={visible} />;
     case 'image':

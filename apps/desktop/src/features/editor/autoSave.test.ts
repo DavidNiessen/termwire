@@ -24,6 +24,7 @@ const doc = (patch: Partial<EditorDoc> = {}): EditorDoc => ({
   name: 'app.ts',
   viewer: 'text',
   diff: null,
+  merge: null,
   language: 'typescript',
   state: 'ready',
   error: null,

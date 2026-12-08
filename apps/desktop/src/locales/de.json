@@ -2347,6 +2347,67 @@
     "body": "Code aus dem Projekt in {{folder}} kann dann auf diesem Gerät laufen: seine Git-Hooks und -Filter (etwa Git LFS) und Language-Server (Build-Skripte, Plugins). Vertraue nur Ordnern, deren Code du selbst ausführen würdest.",
     "confirm": "Ordner vertrauen"
   },
+  "merge": {
+    "tabName": "{{name}} · Zusammenführen",
+    "loadFailed": "Der Konflikt ließ sich nicht lesen",
+    "notConflicted": "Diese Datei hat keinen Konflikt mehr.",
+    "yours": "Deine",
+    "theirs": "Ihre",
+    "result": "Ergebnis",
+    "versions": "Versionen",
+    "previous": "Vorheriger Konflikt",
+    "next": "Nächster Konflikt",
+    "allResolved": "Alle Konflikte gelöst",
+    "conflictsLeft_one": "Noch {{count}} Konflikt",
+    "conflictsLeft_other": "Noch {{count}} Konflikte",
+    "resolveSimple": "Einfache Konflikte lösen (beide Änderungen übernehmen, wo sie sich nicht überschneiden)",
+    "acceptYours": "Deine übernehmen",
+    "acceptTheirs": "Ihre übernehmen",
+    "apply": "Anwenden",
+    "accept": {
+      "ours": "Deine übernehmen",
+      "theirs": "Ihre übernehmen"
+    },
+    "append": {
+      "ours": "Deine nach ihrer einfügen",
+      "theirs": "Ihre nach deiner einfügen"
+    },
+    "ignore": {
+      "ours": "Deine ignorieren",
+      "theirs": "Ihre ignorieren"
+    },
+    "revert": "Auf die gemeinsame Ausgangsversion zurücksetzen",
+    "chunkActions": "Aktionen zur Änderung",
+    "wholeFile": "Eine ganze Version übernehmen",
+    "unresolvedTitle_one": "{{count}} Konflikt ist nicht gelöst",
+    "unresolvedTitle_other": "{{count}} Konflikte sind nicht gelöst",
+    "unresolvedBody": "Wo ein Konflikt offen bleibt, behält {{name}} die Version, von der beide Seiten ausgingen. Trotzdem anwenden und als gelöst markieren?",
+    "applyAnyway": "Trotzdem anwenden",
+    "applied": "{{name}} zusammengeführt und vorgemerkt",
+    "resolved": "Konflikt in {{name}} gelöst",
+    "discardTitle": "Zusammenführung von {{name}} verwerfen?",
+    "discardBody": "Was du im Merge-Editor geändert hast, geht verloren.",
+    "deleteTitle": "{{name}} löschen?",
+    "deleteBody": "Die Datei wird gelöscht und das Löschen vorgemerkt.",
+    "take": {
+      "ours": "Deine übernehmen",
+      "theirs": "Ihre übernehmen",
+      "delete": "Datei löschen"
+    },
+    "keepYours": "Deine behalten",
+    "keepTheirs": "Ihre behalten",
+    "choice": {
+      "deletedByUs": "Du hast diese Datei gelöscht; {{theirs}} hat sie geändert",
+      "deletedByThem": "{{theirs}} hat diese Datei gelöscht; du hast sie geändert",
+      "addedByUs": "Nur deine Seite hat diese Datei",
+      "addedByThem": "Nur {{theirs}} hat diese Datei",
+      "bothDeleted": "Beide Seiten haben diese Datei gelöscht",
+      "binary": "Diese Datei ist nicht auf beiden Seiten Text",
+      "binaryBody": "Behalte die Version einer Seite als Ganzes."
+    },
+    "open": "Im Merge-Editor lösen",
+    "markResolved": "Als gelöst markieren"
+  },
   "git": {
     "changes": "Änderungen",
     "shortcut": "Änderungen zeigen (Quellcodeverwaltung)",

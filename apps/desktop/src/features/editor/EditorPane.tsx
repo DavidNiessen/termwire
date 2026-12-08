@@ -276,6 +276,7 @@ function viewerItems(t: TFunction, doc: EditorDoc) {
   if (
     doc.viewer !== 'text' &&
     doc.viewer !== 'diff' &&
+    doc.viewer !== 'merge' &&
     !doc.tooLarge &&
     hasSource(doc.name, doc.viewer)
   ) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { initialResult, linesOf, merge3 } from './merge3';
+import { initialResult, linesOf, merge2, merge3 } from './merge3';
 
 const L = (s: string) => s.split(' ').filter(Boolean);
 
@@ -81,6 +81,32 @@ describe('merge3', () => {
     // Ours inserted X before b; theirs changed b: touching, not overlapping.
     const r = run('a b c', 'a X b c', 'a B c');
     expect(r.m.chunks[0]?.simple).toEqual(['X', 'B']);
+  });
+});
+
+describe('merge2', () => {
+  it('keeps the shared lines and makes every difference a conflict', () => {
+    const ours = ['a', 'b', 'c', 'd'];
+    const theirs = ['a', 'x', 'c', 'd', 'e'];
+    const { base, merge } = merge2(ours, theirs);
+    expect(base).toEqual(['a', 'c', 'd']);
+    expect(merge.chunks).toEqual([
+      {
+        kind: 'conflict',
+        base: { start: 1, end: 1 },
+        ours: { start: 1, end: 2 },
+        theirs: { start: 1, end: 2 },
+        simple: null,
+      },
+      {
+        kind: 'conflict',
+        base: { start: 3, end: 3 },
+        ours: { start: 4, end: 4 },
+        theirs: { start: 4, end: 5 },
+        simple: null,
+      },
+    ]);
+    expect(initialResult(merge, base, ours, theirs).lines).toEqual(['a', 'c', 'd']);
   });
 });
 

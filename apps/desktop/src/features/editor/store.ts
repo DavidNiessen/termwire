@@ -19,16 +19,28 @@ export type QuickOpenMode = 'files' | 'languages' | 'tasks' | 'history';
 export type DiffSide =
   { kind: 'doc'; docId: string } | { kind: 'text'; text: string; label: string; language: string };
 
+/** The conflicted file a merge document resolves: its repository, and its path in it. */
+export interface MergeTarget {
+  source: FsSource;
+  root: string;
+  path: string;
+}
+
 export interface EditorDoc {
-  /** `docKey` of the file, `untitled:<n>`, or `diff:<…>` for a comparison. */
+  /**
+   * `docKey` of the file, `untitled:<n>`, `diff:<…>` for a comparison, or `merge:<docKey>` for
+   * the merge of a conflicted file.
+   */
   id: string;
   /** Where the file lives; `null` for a new file that was never saved. */
   ref: FileRef | null;
   name: string;
   /** How the document is shown (a CSV can be switched to `text`, an image to its source…). */
-  viewer: ViewerKind | 'diff';
+  viewer: ViewerKind | 'diff' | 'merge';
   /** For `diff` documents: what is compared (left: original, right: modified). */
   diff: { original: DiffSide; modified: string } | null;
+  /** For `merge` documents: the conflicted file. */
+  merge: MergeTarget | null;
   /** Monaco language id (text documents). */
   language: string;
   state: 'loading' | 'ready' | 'error';

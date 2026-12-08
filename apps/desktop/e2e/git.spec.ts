@@ -761,6 +761,86 @@ test.describe('git', () => {
     ).not.toHaveCount(0);
   });
 
+  test('resolves a conflict in the merge editor', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await row(page, 'app.ts').click();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await sourceControl(page);
+    const merge = changes(page).getByRole('treeitem', { name: 'Merge Changes' });
+    const banner = panel(page).getByRole('region', { name: 'Operation in progress' });
+    await runPalette(page, 'Git: Merge Branch');
+    await page.locator('[data-git-branch-item="feature/dark-mode"]').click();
+    await page.getByRole('button', { name: 'Stash and Go On' }).click();
+    await expect(banner).toContainText('Merging.');
+
+    // A conflicted file opens in the merge editor: yours, the result and theirs.
+    await merge.locator('[data-git-file="app.ts"] button').first().click();
+    await expect(docTab(page, 'app.ts · Merge')).toBeVisible();
+    const yours = page.getByRole('region', { name: 'Yours · main' });
+    const theirs = page.getByRole('region', { name: 'Theirs · feature/dark-mode' });
+    const result = page.getByRole('region', { name: 'Result' });
+    await expect(yours.locator('.view-lines')).toContainText('name: string;');
+    await expect(theirs.locator('.view-lines')).toContainText('label: string;');
+    // What merged cleanly is in: main dropped the fetch option, the branch added the theme.
+    const text = result.locator('.view-lines');
+    await expect(text).toContainText("export const theme = 'dark';");
+    await expect(text).not.toContainText('no-store');
+    // The conflict starts as the version both came from.
+    await expect(text).toContainText('title: string;');
+    await expect(page.getByText('1 conflict left')).toBeVisible();
+
+    // Yours first, then theirs after it.
+    await page.getByRole('button', { name: 'Take yours' }).click();
+    await expect(text).toContainText('name: string;');
+    await expect(text).not.toContainText('title: string;');
+    await page.getByRole('button', { name: 'Add theirs after yours' }).click();
+    await expect(text).toContainText('label: string;');
+    await expect(page.getByText('All conflicts resolved')).toBeVisible();
+
+    // Undo takes the decision back with the text.
+    await text.click();
+    await page.keyboard.press('Control+z');
+    await expect(text).not.toContainText('label: string;');
+    await expect(page.getByText('1 conflict left')).toBeVisible();
+    await page.getByRole('button', { name: 'Ignore theirs' }).click();
+    await expect(page.getByText('All conflicts resolved')).toBeVisible();
+
+    // Applying writes the file, stages it and closes the merge.
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('app.ts merged and staged'),
+    ).toBeVisible();
+    await expect(docTab(page, 'app.ts · Merge')).toHaveCount(0);
+    await expect(merge).toHaveCount(0);
+    await expect(banner).toContainText('Everything is resolved: commit to finish the merge.');
+    await docTab(page, 'app.ts').first().click();
+    await expect(editorLines(page)).toContainText("export const theme = 'dark';");
+    await expect(editorLines(page)).toContainText('name: string;');
+    await expect(editorLines(page)).not.toContainText('<<<<<<<');
+    await expect(editorLines(page)).not.toContainText('label: string;');
+  });
+
+  test('takes a whole side of a conflict from the Changes view', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await row(page, 'app.ts').click();
+    await sourceControl(page);
+    const merge = changes(page).getByRole('treeitem', { name: 'Merge Changes' });
+    await runPalette(page, 'Git: Merge Branch');
+    await page.locator('[data-git-branch-item="feature/dark-mode"]').click();
+    await page.getByRole('button', { name: 'Stash and Go On' }).click();
+
+    await merge.locator('[data-git-file="app.ts"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Accept Theirs' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('Conflict in app.ts resolved'),
+    ).toBeVisible();
+    await expect(merge).toHaveCount(0);
+    await expect(editorLines(page)).toContainText('label: string;');
+    await expect(editorLines(page)).not.toContainText('<<<<<<<');
+  });
+
   test('aborts a rebase that stopped with conflicts', async ({ page }) => {
     await unlock(page);
     await inSite(page);

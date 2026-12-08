@@ -250,9 +250,24 @@ When your local changes are in the way, git refuses and Termwire offers **Stash 
 When git stops on conflicts, the notification lists the files, and the source control view shows what is going on, as VS Code does:
 
 - a banner, “Merging.” or “Rebasing main, commit 2 of 5.”, with how many conflicts are left, and **Abort**, plus **Skip** (drop the commit) and **Continue** for a rebase, cherry-pick or revert;
-- the files with conflicts under **Merge Changes**, marked **C**. Click one to compare, or open it and edit out git's `<<<<<<<`, `=======` and `>>>>>>>` markers. Staging a file (+, or **Stage All Resolved** on the group) marks it as resolved; when it still has markers, Termwire asks first.
+- the files with conflicts under **Merge Changes**, marked **C**. Click one to resolve it in the [merge editor](#the-merge-editor), or open it and edit out git's `<<<<<<<`, `=======` and `>>>>>>>` markers yourself. Staging a file (+, **Mark Resolved** in its menu, or **Stage All Resolved** on the group) marks it as resolved; when it still has markers, Termwire asks first. Its menu also has **Accept Yours** and **Accept Theirs**, which take that version of the whole file.
 
 When nothing is left, commit the merge with **Commit Merge** (the message is git's, which you can change), or **Continue** the rebase: Termwire takes git's message for each commit and never opens an editor. **Abort** asks first, then puts the branch and your files back to how they were before. A merge, rebase, cherry-pick or revert you started in a terminal shows the same way, and while one is going on the command palette has **Git: Abort …** (and **Git: Continue …**, except for a merge, which you finish by committing).
+
+### The merge editor
+
+Clicking a conflicted file opens it in the merge editor, as IntelliJ does: **yours** on the left (the branch you are on; during a rebase, the branch you rebase onto), **theirs** on the right (the branch being merged, or the commit being replayed), and the **result** in the middle. Above each version, its name says what git calls it. The three are lined up and scroll together.
+
+The result starts as the version both sides started from, with every change that does not conflict already applied (marked blue). What is left are the conflicts (red): both sides changed the same lines, or lines next to each other. Between the versions, each conflict has buttons:
+
+- **»** (in yours) or **«** (in theirs) takes that side's lines into the result. Once one side is in, the other's button adds its lines after it, for when you want both, in the order you choose;
+- **✕** ignores that side's change.
+
+A conflict is resolved once both sides are taken or ignored. A change that merged on its own has **↶**, which puts back the lines both started from. The result is an ordinary editor: change anything by hand, and **undo** takes back the buttons' decisions along with the text. The toolbar has **↑** and **↓** to go to the previous or next conflict, how many are left, and the wand, which resolves the simple conflicts (where the two sides' changes only touch: both are applied). **Accept Yours** and **Accept Theirs** take that version of the whole file instead.
+
+**Apply** (or saving, Mod+S) writes the result to the file, stages it, which tells git the conflict is resolved, and closes the merge editor; while conflicts are left, it asks first (they keep the lines both started from). Closing the merge editor with changes asks first, and saving there applies them.
+
+Files that are not text, and files one side deleted (or only one side has), get a choice instead: keep yours, keep theirs, or delete the file. On a phone, one version shows at a time (switch between them above the editor), and each conflict's actions are in a menu beside the result.
 
 ### Branch actions
 

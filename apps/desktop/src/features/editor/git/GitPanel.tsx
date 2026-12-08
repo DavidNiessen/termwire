@@ -19,6 +19,8 @@ import {
   FileText,
   GitBranch,
   GitCompare,
+  ChevronsLeft,
+  ChevronsRight,
   GitMerge,
   GitPullRequestArrow,
   Minus,
@@ -53,6 +55,7 @@ import { operationStep } from './branchOps';
 import { GitLetter } from './GitLetter';
 import { NetProgress } from './NetProgress';
 import { openClone } from './clone';
+import { takeSide } from './mergeSession';
 import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
 import {
   addRemote,
@@ -437,10 +440,12 @@ function ChangeRow({
   const dir = path.slice(0, path.length - name.length).replace(/\/$/, '');
   const folder = file.path.endsWith('/');
   const ref = { source: repo.source, path: joinRepoPath(repo.status.root, path) };
+  const conflicted = !staged && change === 'conflicted';
+  const target = { source: repo.source, root: repo.status.root, path: file.path };
   const items: MenuItemDef[] = [
     {
-      label: t('git.showChanges'),
-      icon: <GitCompare />,
+      label: conflicted ? t('merge.open') : t('git.showChanges'),
+      icon: conflicted ? <GitMerge /> : <GitCompare />,
       onSelect: () => void openChange(near, repo, file, staged),
     },
     ...(comparableWithHead(file)
@@ -472,8 +477,24 @@ function ChangeRow({
           },
         ]
       : [
+          ...(conflicted
+            ? [
+                {
+                  label: t('merge.acceptYours'),
+                  icon: <ChevronsRight />,
+                  disabled: busy,
+                  onSelect: () => void takeSide(target, 'ours'),
+                },
+                {
+                  label: t('merge.acceptTheirs'),
+                  icon: <ChevronsLeft />,
+                  disabled: busy,
+                  onSelect: () => void takeSide(target, 'theirs'),
+                },
+              ]
+            : []),
           {
-            label: t('git.stage'),
+            label: conflicted ? t('merge.markResolved') : t('git.stage'),
             icon: <Plus />,
             disabled: busy,
             onSelect: () => void stageFiles(repo, [file]),

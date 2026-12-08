@@ -108,6 +108,31 @@ export function merge3(base: string[], ours: string[], theirs: string[]): Merge3
   return { chunks };
 }
 
+/**
+ * Two versions with no common base (both sides added the file): the lines they share, as the
+ * base, and every place they differ as a conflict. Nothing merges on its own here: without a
+ * base, lines only one side has may as well have been removed by the other.
+ */
+export function merge2(ours: string[], theirs: string[]): { base: string[]; merge: Merge3 } {
+  const changes = diffLines(ours, theirs);
+  const base: string[] = [];
+  const chunks: MergeChunk[] = [];
+  let at = 0;
+  for (const c of changes) {
+    base.push(...ours.slice(at, c.origStart));
+    chunks.push({
+      kind: 'conflict',
+      base: { start: base.length, end: base.length },
+      ours: { start: c.origStart, end: c.origEnd },
+      theirs: { start: c.modStart, end: c.modEnd },
+      simple: null,
+    });
+    at = c.origEnd;
+  }
+  base.push(...ours.slice(at));
+  return { base, merge: { chunks } };
+}
+
 /** Base lines `start..end` with every change of `group` (none overlapping) applied. */
 function applyBoth(
   base: readonly string[],

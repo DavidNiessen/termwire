@@ -3,6 +3,7 @@
 import type { editor as MonacoEditor } from 'monaco-editor';
 import { create } from 'zustand';
 
+import { MERGE_SCHEME } from './git/mergeModel';
 import type { MonacoApi } from './monaco/loader';
 import { useEditor } from './store';
 
@@ -54,6 +55,8 @@ export function watchProblems(monaco: MonacoApi): void {
     for (const m of monaco.editor.getModelMarkers({})) {
       // Markers of models that are gone (closed files) are not problems any more.
       if (!monaco.editor.getModel(m.resource)) continue;
+      // The versions in the merge editor, checked out of their project.
+      if (m.resource.scheme === MERGE_SCHEME) continue;
       const p = toProblem(monaco, m);
       (byUri[p.uri] ??= []).push(p);
       if (p.severity === 'error' || p.severity === 'warning') count++;

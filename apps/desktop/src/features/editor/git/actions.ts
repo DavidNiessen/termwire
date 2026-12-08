@@ -2,7 +2,7 @@
 /**
  * Opening a change from the Changes view: a comparison of the file's staged version with the
  * file (unstaged changes), of the committed version with the staged one (staged changes), the
- * file itself (untracked) or its last version, read-only (deleted). A changed file compared with
+ * file itself (untracked), its last version, read-only (deleted), or its merge (conflicted). A changed file compared with
  * its version in the last commit. And a version from a file's history compared with the file as
  * it is now.
  */
@@ -19,6 +19,7 @@ import { fileName, languageFor } from '../fileTypes';
 import { openDoc, openInEditor } from '../open';
 import { docKey, useEditor } from '../store';
 import { shortHash } from './format';
+import { openMerge } from './mergeSession';
 import { fileStatus, joinRepoPath, refreshGit, repoFor, type Repo } from './status';
 
 /** Opens the change of `f` (its staged part with `staged`) beside (or in) pane `near`. */
@@ -34,6 +35,10 @@ export async function openChange(
   const change = staged ? f.staged : f.unstaged;
   const t = (k: string) => i18n.t(k, { name });
   try {
+    if (!staged && change === 'conflicted') {
+      openMerge(near, repo, f);
+      return;
+    }
     if (!staged && change === 'untracked') {
       if (!f.path.endsWith('/')) openInEditor({ ...ref, ...(near ? { near } : {}) });
       return;

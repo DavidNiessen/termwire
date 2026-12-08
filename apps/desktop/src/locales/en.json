@@ -2347,6 +2347,67 @@
     "body": "Code from the project in {{folder}} can then run on this device: its git hooks and filters (such as Git LFS) and language servers (build scripts, plugins). Only trust folders whose code you would run yourself.",
     "confirm": "Trust folder"
   },
+  "merge": {
+    "tabName": "{{name}} · Merge",
+    "loadFailed": "Couldn't read the conflict",
+    "notConflicted": "This file has no conflict any more.",
+    "yours": "Yours",
+    "theirs": "Theirs",
+    "result": "Result",
+    "versions": "Versions",
+    "previous": "Previous conflict",
+    "next": "Next conflict",
+    "allResolved": "All conflicts resolved",
+    "conflictsLeft_one": "{{count}} conflict left",
+    "conflictsLeft_other": "{{count}} conflicts left",
+    "resolveSimple": "Resolve simple conflicts (apply both changes where they don't overlap)",
+    "acceptYours": "Accept Yours",
+    "acceptTheirs": "Accept Theirs",
+    "apply": "Apply",
+    "accept": {
+      "ours": "Take yours",
+      "theirs": "Take theirs"
+    },
+    "append": {
+      "ours": "Add yours after theirs",
+      "theirs": "Add theirs after yours"
+    },
+    "ignore": {
+      "ours": "Ignore yours",
+      "theirs": "Ignore theirs"
+    },
+    "revert": "Revert to the version both started from",
+    "chunkActions": "Change actions",
+    "wholeFile": "Take a whole version",
+    "unresolvedTitle_one": "{{count}} conflict is not resolved",
+    "unresolvedTitle_other": "{{count}} conflicts are not resolved",
+    "unresolvedBody": "Where a conflict is left undecided, {{name}} keeps the version both sides started from. Apply and mark it resolved anyway?",
+    "applyAnyway": "Apply anyway",
+    "applied": "{{name}} merged and staged",
+    "resolved": "Conflict in {{name}} resolved",
+    "discardTitle": "Discard your merge of {{name}}?",
+    "discardBody": "What you changed in the merge editor is lost.",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteBody": "The file is deleted and its deletion staged.",
+    "take": {
+      "ours": "Take yours",
+      "theirs": "Take theirs",
+      "delete": "Delete the file"
+    },
+    "keepYours": "Keep yours",
+    "keepTheirs": "Keep theirs",
+    "choice": {
+      "deletedByUs": "You deleted this file; {{theirs}} changed it",
+      "deletedByThem": "{{theirs}} deleted this file; you changed it",
+      "addedByUs": "Only your side has this file",
+      "addedByThem": "Only {{theirs}} has this file",
+      "bothDeleted": "Both sides deleted this file",
+      "binary": "This file isn't text on both sides",
+      "binaryBody": "Keep one side's version as a whole."
+    },
+    "open": "Resolve in Merge Editor",
+    "markResolved": "Mark Resolved"
+  },
   "git": {
     "changes": "Changes",
     "shortcut": "Show changes (source control)",

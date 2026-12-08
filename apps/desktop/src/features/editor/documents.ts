@@ -51,6 +51,8 @@ const models = new Map<string, MonacoEditor.ITextModel>();
 const savedVersion = new Map<string, number>();
 const listeners = new Map<string, IDisposable>();
 const loads = new Map<string, Promise<void>>();
+/** Documents that are not files, hooked up with `hookDoc`. */
+const docHooks = new Map<string, DocHooks>();
 let untitledCount = 0;
 
 /** The Monaco model of a text document, if it is loaded. */
@@ -100,6 +102,7 @@ function freshDoc(id: string, ref: FileRef | null, name: string, viewer: ViewerK
     name,
     viewer,
     diff: null,
+    merge: null,
     language: languageFor(name),
     state: 'loading',
     error: null,
@@ -725,6 +728,8 @@ export function onSavedAs(listener: (from: string, to: string) => void): () => v
 
 /** Saves a document. Resolves `true` once it is saved. */
 export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boolean> {
+  const own = docHooks.get(id)?.save;
+  if (own) return own();
   const doc = useEditor.getState().docs[id];
   const encode = binaryEncoders.get(id);
   if (doc && encode && !doc.saving) return saveBinary(doc, encode, opts);
@@ -934,7 +939,24 @@ export function sameStamp(a: string, b: string): boolean {
 
 // --- Closing ----------------------------------------------------------------------------------
 
+/**
+ * What a document that is not a file does in place of saving and closing: a merge applies its
+ * result when it is saved, and lets go of its editors' models when it closes.
+ */
+export interface DocHooks {
+  save?: () => Promise<boolean>;
+  dispose?: () => void;
+}
+
+/** Hooks document `id` up (see `DocHooks`), until it closes. */
+export function hookDoc(id: string, hooks: DocHooks): void {
+  docHooks.set(id, hooks);
+}
+
 function disposeModel(id: string): void {
+  const hooks = docHooks.get(id);
+  docHooks.delete(id);
+  hooks?.dispose?.();
   docConfigs.delete(id);
   dropVirtualFile(id);
   listeners.get(id)?.dispose();
@@ -1057,7 +1079,7 @@ export function forgetClosedFiles(): void {
 
 /** Forgets all models (vault lock). */
 export function disposeAll(): void {
-  for (const id of [...models.keys()]) disposeModel(id);
+  for (const id of new Set([...models.keys(), ...docHooks.keys()])) disposeModel(id);
   dropAllVirtualFiles();
   loads.clear();
 }
