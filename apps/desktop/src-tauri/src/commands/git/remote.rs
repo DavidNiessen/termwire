@@ -1711,6 +1711,11 @@ mod tests {
     }
 
     struct Remote {
+        /// Holds the folders until the test ends; only Unix tests write beside them.
+        #[cfg_attr(
+            not(unix),
+            expect(dead_code, reason = "kept for its drop: the folders go with it")
+        )]
         tmp: tempfile::TempDir,
         git: PathBuf,
         bare: PathBuf,

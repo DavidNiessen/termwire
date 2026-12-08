@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager as _};
+use tauri::AppHandle;
 use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWrite};
 use tokio::io::{AsyncWriteExt as _, BufReader};
 use tokio::sync::{mpsc, oneshot};
@@ -195,6 +195,7 @@ fn random_token() -> CmdResult<String> {
 #[cfg(unix)]
 fn listen(app: &AppHandle, ops: Ops) -> io::Result<String> {
     use std::os::unix::fs::PermissionsExt as _;
+    use tauri::Manager as _;
     let data_dir = app.path().app_data_dir().map_err(io::Error::other)?;
     std::fs::create_dir_all(&data_dir)?;
     let path = endpoint::named_socket_path(&data_dir, "askpass", "askpass.sock");
