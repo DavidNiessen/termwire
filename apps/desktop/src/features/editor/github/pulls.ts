@@ -156,18 +156,6 @@ export function pullTarget(gh: RepoOnGitHub, number: number, repo: Repo | null):
   };
 }
 
-/** Whether `p` is the pull request of the branch checked out in `repo`. */
-export function isCurrentPull(p: PullSummary, repo: Repo, gh: RepoOnGitHub): boolean {
-  const s = repo.status;
-  const prefix = `${gh.remote}/`;
-  if (!s.branch || !s.upstream?.startsWith(prefix)) return false;
-  return (
-    p.headRef === s.upstream.slice(prefix.length) &&
-    p.headOwner === gh.repo.owner &&
-    p.headRepo === gh.repo.name
-  );
-}
-
 /** What a pull request's icon and colour say. */
 export type PullLook = 'open' | 'draft' | 'merged' | 'closed';
 

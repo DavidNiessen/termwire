@@ -354,6 +354,8 @@ Clicking one opens it in a tab:
 - **Checks** of the latest commit, failed ones first. Clicking one opens its log.
 - **Files** it changes. Clicking one compares it with the commit the branch started from, as GitHub does. Files are read from your repository when it has the commits, and from GitHub when it does not.
 
+**Check Out** (in the tab, or on a pull request's menu in the list) fetches the pull request from the repository's GitHub remote and switches to it; when you have uncommitted changes, it asks first, as switching branches does. An open pull request from a branch of the same repository is checked out as that branch, following it on the remote, so you can push to it. Others, such as those from forks, become a local branch `pr/<number>`. Once checked out, the button reads **Update**: it fetches the pull request again and moves the branch to its latest commit, unless the branch has commits of its own (then it says so and leaves it alone).
+
 Pull requests are read through the GitHub CLI on this device, also for repositories on servers. If it is missing or not logged in to the repository's host, the group and the tab say so. **Log In in Terminal** runs `gh auth login` for that host. Run it, then click **Check Again**.
 
 ### How git runs

@@ -536,6 +536,12 @@ export const commands = {
 	 */
 	gitFetch: (source: FsSource, root: string, remote: string | null, interactive: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch", { source, root, remote, interactive, op, events }, options),
 	/**
+	 *  Fetches pull request `number` from `remote` into the repository at `root`, as operation
+	 *  `op`: its head as `<remote>/pull/<number>`, and with `head` (its branch, when it is in the
+	 *  remote's repository) that branch as `<remote>/<head>`.
+	 */
+	gitFetchPull: (source: FsSource, root: string, remote: string, number: number, head: string | null, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch_pull", { source, root, remote, number, head, op, events }, options),
+	/**
 	 *  Pulls the current branch's upstream into the repository at `root` (see [`GitPullMode`]),
 	 *  as operation `op`. Local changes in the way fail with code `conflict`; with `autostash` they
 	 *  are stashed first and put back after.
@@ -578,6 +584,11 @@ export const commands = {
 	 *  stashed first and put back after. Stops on conflicts (see the result).
 	 */
 	gitMerge: (source: FsSource, root: string, target: string, autostash: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_merge", { source, root, target, autostash }, options),
+	/**
+	 *  Fast-forwards the current branch of the repository at `root` to `target` (see
+	 *  [`fast_forward`]).
+	 */
+	gitFastForward: (source: FsSource, root: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<GitFastForward>("git_fast_forward", { source, root, target }, options),
 	/**
 	 *  Rebases the current branch of the repository at `root` onto `target`, as [`git_merge`]
 	 *  merges.
@@ -1887,6 +1898,13 @@ export type GitConflictFile_Serialize = {
 	/**  Theirs, named: a branch, or a commit and its subject (`a1b2c3d Fix the parser`). */
 	theirsName: string | null,
 };
+
+/**  What a fast-forward did. */
+export type GitFastForward = 
+/**  The branch already had everything. */
+"upToDate" | "forwarded" | 
+/**  Both have commits of their own: nothing changed. */
+"diverged";
 
 /**  A changed file of a repository. */
 export type GitFile = GitFile_Serialize | GitFile_Deserialize;

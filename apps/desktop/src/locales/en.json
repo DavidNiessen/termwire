@@ -2362,6 +2362,17 @@
     "paletteOpenFile": "GitHub: Open File",
     "paletteCopyLink": "GitHub: Copy Link to File",
     "ghost": "ghost",
+    "checkout": {
+      "button": "Check Out",
+      "update": "Update",
+      "hint": "Check out this pull request's branch in your repository",
+      "updateHint": "Fetch the pull request's latest commits into your branch",
+      "noRepo": "Open this pull request from a repository's source control view to check it out",
+      "noRemote": "This repository has no remote that is {{repo}}",
+      "updated": "{{branch}} is up to date with the pull request",
+      "upToDate": "{{branch}} already has the pull request's latest commits",
+      "diverged": "{{branch}} has commits of its own, so it was not updated: pull or merge it yourself"
+    },
     "pulls": {
       "group": "Pull Requests",
       "refresh": "Refresh Pull Requests",

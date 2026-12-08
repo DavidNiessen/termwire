@@ -130,6 +130,24 @@ function upstreamRemote(repo: Repo): string | null {
   return slash > 0 ? up.slice(0, slash) : null;
 }
 
+/**
+ * Fetches pull request `number` from `remote` (`<remote>/pull/<number>`), and its branch `head`
+ * when it is in the remote's repository (`<remote>/<head>`).
+ */
+export async function fetchPull(
+  repo: Repo,
+  remote: string,
+  number: number,
+  head: string | null,
+): Promise<boolean> {
+  const o = await withOp(repo, 'fetch', (run) =>
+    run((op, events) =>
+      commands.gitFetchPull(repo.source, repo.status.root, remote, number, head, op, events),
+    ),
+  );
+  return settled(o, 'fetch');
+}
+
 /** Fetches every remote of the repository (`all`) or the current branch's remote. */
 export async function fetchRepo(repo: Repo, all = false): Promise<boolean> {
   const remote = all ? null : upstreamRemote(repo);

@@ -4,6 +4,7 @@
  * (description, comments and reviews, and whether it can be merged), its commits, its checks
  * and the files it changes. A changed file opens as a comparison. Read through the GitHub CLI.
  */
+import { useQuery } from '@tanstack/react-query';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
@@ -14,6 +15,7 @@ import {
   CircleSlash,
   CircleX,
   FileDiff,
+  GitBranch,
   GitCommitHorizontal,
   Link,
   ListChecks,
@@ -21,14 +23,24 @@ import {
   RefreshCw,
   SquareArrowOutUpRight,
 } from 'lucide-react';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Spinner, Tooltip } from '@/components/ui/controls';
+import { useEdgeFade } from '@/components/ui/edgeFade';
 import { cn } from '@/lib/cn';
 import {
+  commands,
   errorMessage,
   type CheckState,
   type FileChange,
@@ -44,6 +56,9 @@ import { queryClient } from '@/lib/queries';
 import { EntryIcon } from '../../files/fileIcons';
 import { relativeTime, shortHash } from '../git/format';
 import { GitLetter } from '../git/GitLetter';
+import { useGitBusy } from '../git/ops';
+import { remotesKey, repoFor, useGit } from '../git/status';
+import { checkoutPull, isCheckedOut, remoteOf } from '../github/checkout';
 import { GitHubGate } from '../github/GitHubGate';
 import { GitHubMarkdown } from '../github/GitHubMarkdown';
 import { GitHubMark } from '../github/GitHubMark';
@@ -94,6 +109,7 @@ function PullView({
     sections.set(docId, s);
     setSection(s);
   };
+  const ids = useId();
   const refresh = () => {
     setNow(Date.now());
     void queryClient.invalidateQueries({ queryKey: pullKey(target.repo, target.number) });
@@ -114,14 +130,21 @@ function PullView({
         ) : (
           <>
             <Header
+              target={target}
               d={d}
               refreshing={pull.isFetching}
               onRefresh={refresh}
               section={section}
               onSection={choose}
+              ids={ids}
               now={now}
             />
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div
+              className="min-h-0 flex-1 overflow-y-auto"
+              role="tabpanel"
+              id={`${ids}-panel`}
+              aria-labelledby={`${ids}-${section}`}
+            >
               <div className="mx-auto w-full max-w-[1080px] px-5 py-4 @max-[40rem]:px-3">
                 {section === 'conversation' ? (
                   <Conversation d={d} target={target} now={now} />
@@ -142,18 +165,23 @@ function PullView({
 }
 
 function Header({
+  target,
   d,
   refreshing,
   onRefresh,
   section,
   onSection,
+  ids,
   now,
 }: {
+  target: PullTarget;
   d: PullDetail;
   refreshing: boolean;
   onRefresh: () => void;
   section: Section;
   onSection: (s: Section) => void;
+  /** Where the ids of the tabs and their panel start. */
+  ids: string;
   now: number;
 }) {
   const { t, i18n } = useTranslation();
@@ -161,7 +189,7 @@ function Header({
   const look = pullLook(p);
   const author = p.author ?? t('github.ghost');
   const head = p.crossRepository && p.headOwner ? `${p.headOwner}:${p.headRef}` : p.headRef;
-  const tabs: { id: Section; label: string; icon: ReactNode; count?: number }[] = [
+  const tabs: SectionTab[] = [
     { id: 'conversation', label: t('github.pr.conversation'), icon: <MessageSquare /> },
     {
       id: 'commits',
@@ -175,11 +203,12 @@ function Header({
   return (
     <header className="border-border shrink-0 border-b px-5 pt-4 @max-[40rem]:px-3 @max-[40rem]:pt-3">
       <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-2">
-        <div className="flex items-start gap-3">
+        {/* Narrow, the actions go under the title rather than squeeze it. */}
+        <div className="flex items-start gap-3 @max-[40rem]:flex-col @max-[40rem]:gap-2">
           <h1 className="text-text min-w-0 flex-1 text-[19px] leading-snug font-bold break-words @max-[40rem]:text-[16px]">
             {p.title} <span className="text-subtle font-normal">#{p.number}</span>
           </h1>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1 @max-[40rem]:-ml-1.5">
             <Tooltip content={t('github.pr.refresh')}>
               <Button
                 size="icon-sm"
@@ -205,6 +234,7 @@ function Header({
                 <Link className="size-3.5" />
               </Button>
             </Tooltip>
+            <CheckoutButton target={target} d={d} />
             <Button
               size="sm"
               variant="secondary"
@@ -248,38 +278,139 @@ function Header({
             })}
           </span>
         </div>
-        <div
-          aria-label={t('github.pr.sections')}
-          className="-mb-px flex [scrollbar-width:none] gap-1 overflow-x-auto"
-          role="tablist"
-        >
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={section === tab.id}
-              data-github-section={tab.id}
-              onClick={() => onSection(tab.id)}
-              className={cn(
-                'flex h-9 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-[13px] font-semibold transition-colors [&>svg]:size-3.5',
-                section === tab.id
-                  ? 'border-accent text-text'
-                  : 'text-muted hover:text-text border-transparent',
-              )}
-            >
-              {tab.icon}
-              {tab.label}
-              {tab.count === undefined ? null : (
-                <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-bold tabular-nums">
-                  {tab.count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        <SectionTabs tabs={tabs} section={section} onSection={onSection} ids={ids} />
       </div>
     </header>
+  );
+}
+
+interface SectionTab {
+  id: Section;
+  label: string;
+  icon: ReactNode;
+  count?: number;
+}
+
+/**
+ * The sections of a pull request as tabs: a strip that scrolls sideways when the pane is
+ * narrow, its ends fading out while there is more, with the arrow keys, Home and End moving
+ * between them.
+ */
+function SectionTabs({
+  tabs,
+  section,
+  onSection,
+  ids,
+}: {
+  tabs: SectionTab[];
+  section: Section;
+  onSection: (s: Section) => void;
+  ids: string;
+}) {
+  const { t } = useTranslation();
+  const strip = useRef<HTMLDivElement>(null);
+  const fade = useEdgeFade(strip);
+  // The chosen tab in view, also when chosen with the keyboard past the end of the strip.
+  useEffect(() => {
+    strip.current
+      ?.querySelector(`[data-github-section="${section}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [section]);
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const at = tabs.findIndex((tab) => tab.id === section);
+    const rtl = strip.current ? getComputedStyle(strip.current).direction === 'rtl' : false;
+    const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[e.key];
+    const to =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? tabs.length - 1
+          : step === undefined
+            ? null
+            : (at + step + tabs.length) % tabs.length;
+    if (to === null) return;
+    e.preventDefault();
+    const id = tabs[to].id;
+    onSection(id);
+    strip.current?.querySelector<HTMLElement>(`[data-github-section="${id}"]`)?.focus();
+  };
+  return (
+    <div
+      ref={strip}
+      aria-label={t('github.pr.sections')}
+      className="-mb-px flex [scrollbar-width:none] gap-1 overflow-x-auto"
+      role="tablist"
+      style={fade}
+    >
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          id={`${ids}-${tab.id}`}
+          aria-selected={section === tab.id}
+          aria-controls={`${ids}-panel`}
+          tabIndex={section === tab.id ? 0 : -1}
+          data-github-section={tab.id}
+          onClick={() => onSection(tab.id)}
+          onKeyDown={onKeyDown}
+          className={cn(
+            'flex h-9 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-[13px] font-semibold transition-colors @max-[30rem]:px-1.5 [&>svg]:size-3.5 @max-[30rem]:[&>svg]:hidden',
+            section === tab.id
+              ? 'border-accent text-text'
+              : 'text-muted hover:text-text border-transparent',
+          )}
+        >
+          {tab.icon}
+          {tab.label}
+          {tab.count === undefined ? null : (
+            <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-bold tabular-nums">
+              {tab.count}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Checks the pull request out in the repository the tab was opened from; once it is, brings
+ * it up to date instead.
+ */
+function CheckoutButton({ target, d }: { target: PullTarget; d: PullDetail }) {
+  const { t } = useTranslation();
+  const local = target.local;
+  const repo = useGit((s) => (local ? repoFor(local.source, local.root, s.repos) : null));
+  const busy = useGitBusy((s) => (repo ? Boolean(s.busy[repo.key]) : false));
+  const remotes = useQuery({
+    queryKey: repo ? remotesKey(repo.key) : ['gitRemotes', 'none'],
+    queryFn: () => (repo ? commands.gitRemotes(repo.source, repo.status.root) : []),
+    enabled: Boolean(repo),
+    staleTime: 60_000,
+  });
+  const [running, setRunning] = useState(false);
+  if (!local) return null;
+  const remote = remotes.data ? remoteOf(remotes.data, target.repo) : null;
+  const out = repo ? isCheckedOut(repo.status, d.pull, target.repo, remote) : false;
+  const label = out ? t('github.checkout.update') : t('github.checkout.button');
+  return (
+    <Tooltip content={out ? t('github.checkout.updateHint') : t('github.checkout.hint')}>
+      <Button
+        size="sm"
+        variant={out ? 'secondary' : 'accent'}
+        data-github-checkout={out ? 'update' : 'checkout'}
+        disabled={busy || running}
+        loading={running}
+        onClick={() => {
+          setRunning(true);
+          void checkoutPull(target, d.pull).finally(() => setRunning(false));
+        }}
+      >
+        {out ? <RefreshCw className="size-3.5" /> : <GitBranch className="size-3.5" />}
+        {label}
+      </Button>
+    </Tooltip>
   );
 }
 

@@ -971,7 +971,15 @@ test.describe('git', () => {
     await expect
       .poll(async () => (await opened()).at(-1) ?? '')
       .toBe(`https://github.com/you/site/commit/${'d'.repeat(40)}`);
-    await view.getByRole('tab', { name: /Checks/ }).click();
+    // The arrow keys move between the sections.
+    await view.getByRole('tab', { name: /Commits/ }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(view.getByRole('tab', { name: /Checks/ })).toBeFocused();
+    await expect(view.getByRole('tab', { name: /Checks/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(view.getByRole('tabpanel')).toHaveAccessibleName(/Checks/);
     await expect(view.locator('[data-github-check]')).toHaveCount(3);
     await expect(view.locator('[data-github-check="preview"]')).toHaveAttribute(
       'data-state',
@@ -992,6 +1000,38 @@ test.describe('git', () => {
     await expect(page.locator('[data-sonner-toast]')).toContainText(
       'logo.png is not text and cannot be compared here',
     );
+  });
+
+  test('checks pull requests out from their branch or from a fork', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    await group
+      .locator('[data-github-pull="12"]')
+      .getByRole('button', { name: /Add a dark mode/ })
+      .click();
+    const view = page.locator('[data-github-pull-view="12"]');
+
+    // From a branch of the repository: that branch, tracking it (app.ts has local changes).
+    await view.locator('[data-github-checkout="checkout"]').click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await ask.getByRole('button', { name: 'Stash and Switch' }).click();
+    await expect(panel(page).locator('[data-git-branch="feature/dark-mode"]')).toBeVisible();
+    await expect(group.locator('[data-github-pull="12"]')).toHaveAttribute('data-current', 'true');
+    await view.locator('[data-github-checkout="update"]').click();
+    await expect(
+      page.locator('[data-sonner-toast]', {
+        hasText: "feature/dark-mode already has the pull request's latest commits",
+      }),
+    ).toBeVisible();
+
+    // From a fork: pr/7, from the pull request's head.
+    await group.locator('[data-github-pull="7"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Check Out' }).click();
+    await expect(panel(page).locator('[data-git-branch="pr/7"]')).toBeVisible();
+    await expect(group.locator('[data-github-pull="7"]')).toHaveAttribute('data-current', 'true');
   });
 
   test('says what the GitHub CLI needs for pull requests', async ({ page }) => {

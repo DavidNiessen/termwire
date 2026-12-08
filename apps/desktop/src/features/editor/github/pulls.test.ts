@@ -3,12 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { GitHubStatus, PullSummary } from '@/lib/ipc';
 
-import type { Repo } from '../git/status';
 import { accessOf, loginCommand } from './GitHubGate';
 import { resolveLink } from './GitHubMarkdown';
-import { checksLook, epochOf, isCurrentPull, pullDocId, pullLook } from './pulls';
+import { checksLook, epochOf, pullDocId, pullLook } from './pulls';
 
-const gh = { remote: 'origin', repo: { host: 'github.com', owner: 'you', name: 'site' } };
+const gh = { host: 'github.com', owner: 'you', name: 'site' };
 
 function pull(more: Partial<PullSummary> = {}): PullSummary {
   return {
@@ -33,12 +32,9 @@ function pull(more: Partial<PullSummary> = {}): PullSummary {
   };
 }
 
-const repo = (branch: string | null, upstream: string | null) =>
-  ({ status: { branch, upstream } }) as unknown as Repo;
-
 describe('pull requests', () => {
   it('names documents and reads times', () => {
-    expect(pullDocId(gh.repo, 12)).toBe('pull:github.com/you/site#12');
+    expect(pullDocId(gh, 12)).toBe('pull:github.com/you/site#12');
     expect(epochOf('1970-01-01T00:01:00Z')).toBe(60);
   });
 
@@ -51,16 +47,6 @@ describe('pull requests', () => {
     expect(checksLook('skipped')).toBe('success');
     expect(checksLook('cancelled')).toBe('failure');
     expect(checksLook('pending')).toBe('pending');
-  });
-
-  it('finds the pull request of the checked-out branch', () => {
-    expect(isCurrentPull(pull(), repo('dark', 'origin/feature/dark-mode'), gh)).toBe(true);
-    // Not pushed, pushed elsewhere, or a same-named branch of a fork.
-    expect(isCurrentPull(pull(), repo('feature/dark-mode', null), gh)).toBe(false);
-    expect(isCurrentPull(pull(), repo('x', 'fork/feature/dark-mode'), gh)).toBe(false);
-    expect(
-      isCurrentPull(pull({ headOwner: 'ana' }), repo('x', 'origin/feature/dark-mode'), gh),
-    ).toBe(false);
   });
 });
 

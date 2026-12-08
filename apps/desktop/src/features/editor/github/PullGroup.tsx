@@ -9,6 +9,7 @@ import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import {
   Check,
   ChevronDown,
+  GitBranch,
   Link,
   RefreshCw,
   Search,
@@ -27,20 +28,12 @@ import { errorMessage, type PullFilter, type PullSummary } from '@/lib/ipc';
 import { Group, RowAction, useRowOpen } from '../git/ChangeTree';
 import { relativeTime } from '../git/format';
 import type { Repo } from '../git/status';
+import { checkoutPull, isCheckedOut } from './checkout';
 import { accessOf, GitHubGate } from './GitHubGate';
 import { useGitHubOf, useGitHubStatus, type RepoOnGitHub } from './github';
 import { GitHubMark } from './GitHubMark';
 import { ChecksIcon, PullIcon } from './pullIcons';
-import {
-  epochOf,
-  isCurrentPull,
-  openPull,
-  pullLook,
-  pullsKey,
-  pullTarget,
-  refreshPulls,
-  usePulls,
-} from './pulls';
+import { epochOf, openPull, pullLook, pullsKey, pullTarget, refreshPulls, usePulls } from './pulls';
 import { repoUrl } from './remote';
 
 const FILTERS: readonly PullFilter[] = ['open', 'mine', 'review', 'closed'];
@@ -217,12 +210,17 @@ function PullRow({
 }) {
   const { t, i18n } = useTranslation();
   const look = pullLook(p);
-  const current = isCurrentPull(p, repo, gh);
+  const current = isCheckedOut(repo.status, p, gh.repo, gh.remote);
   const age = relativeTime(epochOf(p.updatedAt), now, i18n.language);
   const author = p.author ?? t('github.ghost');
   const open = () => openPull(near, pullTarget(gh, p.number, repo), p.title);
   const items: MenuItemDef[] = [
     { label: t('github.pulls.open'), onSelect: open },
+    {
+      label: current ? t('github.checkout.update') : t('github.checkout.button'),
+      icon: <GitBranch />,
+      onSelect: () => void checkoutPull(pullTarget(gh, p.number, repo), p),
+    },
     {
       label: t('github.openOnGitHub'),
       icon: <GitHubMark />,

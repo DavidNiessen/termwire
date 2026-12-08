@@ -279,6 +279,56 @@ pub(crate) async fn merge(
     merge_outcome(r, root, "merge", before, &out).await
 }
 
+/// What a fast-forward did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GitFastForward {
+    /// The branch already had everything.
+    UpToDate,
+    Forwarded,
+    /// Both have commits of their own: nothing changed.
+    Diverged,
+}
+
+/// Whether git refused a fast-forward because the branches diverged.
+fn not_fast_forward(said: &str) -> bool {
+    said.contains("Not possible to fast-forward") || said.contains("Diverging branches")
+}
+
+/// Moves the current branch of the repository at `root` forward to `target` when it is behind
+/// it, and only then (`git merge --ff-only`): never a merge commit.
+pub(crate) async fn fast_forward(
+    r: &Runner,
+    root: &str,
+    target: &str,
+) -> CmdResult<GitFastForward> {
+    check_target(target)?;
+    current_branch(r, root).await?.ok_or_else(no_branch)?;
+    let extra = merge_overrides(r, root, target).await?;
+    let before = rev(r, root, "HEAD").await?;
+    let name = merge_name(r, root, target).await?;
+    let args = ["-C", root, "merge", "--ff-only", "--no-edit", "--", &name];
+    let out = r.run(&extra, &args, MAX_SMALL_OUTPUT, None, true).await?;
+    if out.ok() {
+        return Ok(if rev(r, root, "HEAD").await? == before {
+            GitFastForward::UpToDate
+        } else {
+            GitFastForward::Forwarded
+        });
+    }
+    let said = format!("{}\n{}", text(&out.stdout), text(&out.stderr));
+    if not_fast_forward(&said) {
+        return Ok(GitFastForward::Diverged);
+    }
+    if blocked_by_changes(&said) {
+        return Err(CmdError::new(
+            ErrorCode::Conflict,
+            "your local changes would be overwritten",
+        ));
+    }
+    Err(git_error("merge", &out))
+}
+
 /// Rebases the current branch of the repository at `root` onto `target` (`git rebase`). With
 /// `autostash`, local changes are stashed first and put back after.
 pub(crate) async fn rebase(
@@ -485,6 +535,21 @@ pub async fn git_merge(
     check_path(&root)?;
     let r = need_runner(&app, &source, &root).await?;
     merge(&r, &root, &target, autostash).await
+}
+
+/// Fast-forwards the current branch of the repository at `root` to `target` (see
+/// [`fast_forward`]).
+#[tauri::command]
+#[specta::specta]
+pub async fn git_fast_forward(
+    app: tauri::AppHandle,
+    source: FsSource,
+    root: String,
+    target: String,
+) -> CmdResult<GitFastForward> {
+    check_path(&root)?;
+    let r = need_runner(&app, &source, &root).await?;
+    fast_forward(&r, &root, &target).await
 }
 
 /// Rebases the current branch of the repository at `root` onto `target`, as [`git_merge`]

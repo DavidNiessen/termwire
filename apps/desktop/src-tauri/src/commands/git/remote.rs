@@ -980,6 +980,53 @@ async fn fetch(r: &Runner, root: &str, remote: Option<&str>, op: &mut NetOp) -> 
     Ok(())
 }
 
+/// The refspecs that fetch pull request `number` from `remote`: its head (GitHub keeps every
+/// pull request's commits under `refs/pull/<n>/head`, forks' too) as
+/// `refs/remotes/<remote>/pull/<n>`, and with `head`, its branch in the same repository as the
+/// remote-tracking branch it is.
+pub(crate) fn pull_refspecs(
+    remote: &str,
+    number: u32,
+    head: Option<&str>,
+) -> CmdResult<Vec<String>> {
+    if number == 0 {
+        return Err(CmdError::invalid("not a pull request number"));
+    }
+    let tracking = format!("{remote}/pull/{number}");
+    check_branch_name(&tracking)?;
+    let mut specs = vec![format!("+refs/pull/{number}/head:refs/remotes/{tracking}")];
+    if let Some(h) = head {
+        check_branch_name(h)?;
+        check_branch_name(&format!("{remote}/{h}"))?;
+        specs.push(format!("+refs/heads/{h}:refs/remotes/{remote}/{h}"));
+    }
+    Ok(specs)
+}
+
+/// Fetches pull request `number` (and its branch `head`, see [`pull_refspecs`]) from `remote`
+/// into the repository at `root`.
+async fn fetch_pull(
+    r: &Runner,
+    root: &str,
+    remote: &str,
+    number: u32,
+    head: Option<&str>,
+    op: &mut NetOp,
+) -> CmdResult<()> {
+    need_remote(r, root, remote).await?;
+    let specs = pull_refspecs(remote, number, head)?;
+    let extra = network_config(r, root).await?;
+    let mut args = vec!["-C", root, "fetch", "--progress", "--no-tags"];
+    args.extend(pack_program(r, false));
+    args.extend(["--", remote]);
+    args.extend(specs.iter().map(String::as_str));
+    let out = r.network(op, &extra, &args).await?;
+    if !out.ok() {
+        return Err(git_error("fetch", &out));
+    }
+    Ok(())
+}
+
 /// Whether git refused to merge or rebase because of local changes.
 pub(crate) fn blocked_by_changes(stderr: &str) -> bool {
     would_overwrite(stderr)
@@ -1313,6 +1360,28 @@ pub async fn git_fetch(
     let r = need_runner(&app, &source, &root).await?;
     let mut op = NetOp::start(&app, &op, &root, events, interactive)?;
     fetch(&r, &root, remote.as_deref(), &mut op).await
+}
+
+/// Fetches pull request `number` from `remote` into the repository at `root`, as operation
+/// `op`: its head as `<remote>/pull/<number>`, and with `head` (its branch, when it is in the
+/// remote's repository) that branch as `<remote>/<head>`.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::too_many_arguments)]
+pub async fn git_fetch_pull(
+    app: tauri::AppHandle,
+    source: FsSource,
+    root: String,
+    remote: String,
+    number: u32,
+    head: Option<String>,
+    op: String,
+    events: Channel<GitNetEvent>,
+) -> CmdResult<()> {
+    check_path(&root)?;
+    let r = need_runner(&app, &source, &root).await?;
+    let mut op = NetOp::start(&app, &op, &root, events, true)?;
+    fetch_pull(&r, &root, &remote, number, head.as_deref(), &mut op).await
 }
 
 /// Pulls the current branch's upstream into the repository at `root` (see [`GitPullMode`]),
@@ -1886,6 +1955,102 @@ mod tests {
             .output()
             .expect("git");
         assert!(remote.status.success(), "the remote has the branch");
+    }
+
+    #[test]
+    fn builds_the_refspecs_of_a_pull_request() {
+        assert_eq!(
+            pull_refspecs("origin", 7, Some("feature/x")).expect("specs"),
+            vec![
+                "+refs/pull/7/head:refs/remotes/origin/pull/7".to_owned(),
+                "+refs/heads/feature/x:refs/remotes/origin/feature/x".to_owned(),
+            ]
+        );
+        assert_eq!(pull_refspecs("up", 3, None).expect("specs").len(), 1);
+        assert!(pull_refspecs("origin", 0, None).is_err());
+        assert!(pull_refspecs("or:igin", 7, None).is_err());
+        assert!(pull_refspecs("origin", 7, Some("a b")).is_err());
+        assert!(pull_refspecs("origin", 7, Some("x:refs/heads/main")).is_err());
+    }
+
+    #[tokio::test]
+    async fn checks_out_and_follows_a_pull_request() {
+        use super::super::branch::{GitFastForward, fast_forward};
+        let Some(git) = find_git() else {
+            return;
+        };
+        let t = Remote::new(git.clone());
+        let r = t.runner();
+        let b = s(&t.b);
+        let (mut op, _stop, _) = detached();
+        // A pull request from branch `feature` of a: GitHub keeps it as refs/pull/7/head.
+        let publish = |t: &Remote| {
+            setup(&t.git, &t.a, &["push", "-q", "-f", "origin", "feature"]);
+            setup(
+                &t.git,
+                &t.a,
+                &["push", "-q", "-f", "origin", "feature:refs/pull/7/head"],
+            );
+        };
+        setup(&git, &t.a, &["switch", "-q", "-c", "feature"]);
+        t.commit(&t.a, "f.txt", "one\ntwo\nthree\nfour\n", "four");
+        publish(&t);
+
+        fetch_pull(&r, &b, "origin", 7, Some("feature"), &mut op)
+            .await
+            .expect("fetch");
+        let head = rev(&r, &b, "refs/remotes/origin/pull/7")
+            .await
+            .expect("rev");
+        assert!(head.is_some());
+        assert_eq!(
+            head,
+            rev(&r, &b, "refs/remotes/origin/feature")
+                .await
+                .expect("rev")
+        );
+        super::super::switch_branch(&r, &b, "pr/7", Some("refs/remotes/origin/pull/7"), false)
+            .await
+            .expect("switch");
+        assert_eq!(
+            std::fs::read_to_string(t.b.join("f.txt")).expect("read"),
+            "one\ntwo\nthree\nfour\n"
+        );
+
+        // New commits on the pull request: fetched again, the branch moves forward.
+        t.commit(&t.a, "f.txt", "one\ntwo\nthree\nfour\nfive\n", "five");
+        publish(&t);
+        fetch_pull(&r, &b, "origin", 7, None, &mut op)
+            .await
+            .expect("fetch");
+        let target = "refs/remotes/origin/pull/7";
+        assert_eq!(
+            fast_forward(&r, &b, target).await.expect("ff"),
+            GitFastForward::Forwarded
+        );
+        assert_eq!(
+            fast_forward(&r, &b, target).await.expect("ff"),
+            GitFastForward::UpToDate
+        );
+
+        // Commits of its own here: left as it is.
+        t.commit(&t.b, "g.txt", "mine\n", "mine");
+        t.commit(&t.a, "f.txt", "six\n", "six");
+        publish(&t);
+        fetch_pull(&r, &b, "origin", 7, None, &mut op)
+            .await
+            .expect("fetch");
+        assert_eq!(
+            fast_forward(&r, &b, target).await.expect("ff"),
+            GitFastForward::Diverged
+        );
+        assert!(t.b.join("g.txt").exists());
+
+        // A pull request GitHub does not have.
+        let e = fetch_pull(&r, &b, "origin", 99, None, &mut op)
+            .await
+            .expect_err("missing");
+        assert!(!e.message.is_empty());
     }
 
     #[tokio::test]

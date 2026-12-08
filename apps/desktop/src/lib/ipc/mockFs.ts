@@ -1782,6 +1782,42 @@ const gitHandlers: Record<string, Handler> = {
       truncated: false,
     };
   },
+  // A pull request of you/site: `<remote>/pull/<n>` (and its branch `<remote>/<head>`).
+  git_fetch_pull: async (a) => {
+    checkRepo(a);
+    const remote = a.remote as string;
+    if (!mockRemotes.some((r) => r.name === remote))
+      throw fail('notFound', `there is no remote “${remote}”`);
+    await netProgress(a, ['Receiving objects']);
+    const n = a.number as number;
+    const headRef = a.head as string | null;
+    const branch = (name: string) => mockBranches.find((b) => b.refname === name);
+    const ownBranch = headRef ? branch(`refs/remotes/${remote}/${headRef}`) : undefined;
+    const tree =
+      n === 7
+        ? withText('deps.txt', () => 'vite 6.0.2\n')
+        : (ownBranch?.tree ?? (n === 12 ? darkMode : new Map(head)));
+    const put = (refname: string) => {
+      const b = branch(refname);
+      if (b) b.tree = new Map(tree);
+      else mockBranches.push({ refname, upstream: null, ahead: null, time: nowSec, tree });
+    };
+    put(`refs/remotes/${remote}/pull/${String(n)}`);
+    if (headRef) put(`refs/remotes/${remote}/${headRef}`);
+    return null;
+  },
+  git_fast_forward: (a) => {
+    checkRepo(a);
+    const cur = currentBranch();
+    const target = mockBranches.find((b) => b.refname === a.target);
+    if (!cur) throw fail('invalid', 'HEAD is detached: switch to a branch first');
+    if (!target) throw fail('notFound', `there is no branch “${String(a.target)}”`);
+    if (sameMap(cur.tree, target.tree)) return 'upToDate';
+    if ((cur.ahead ?? 0) > 0) return 'diverged';
+    checkout(target, currentRef);
+    cur.tree = new Map(target.tree);
+    return 'forwarded';
+  },
   git_switch: (a) => {
     checkRepo(a);
     const name = a.branch as string;

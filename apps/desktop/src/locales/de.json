@@ -2362,6 +2362,17 @@
     "paletteOpenFile": "GitHub: Datei öffnen",
     "paletteCopyLink": "GitHub: Link zur Datei kopieren",
     "ghost": "ghost",
+    "checkout": {
+      "button": "Auschecken",
+      "update": "Aktualisieren",
+      "hint": "Den Branch dieses Pull Requests in deinem Repository auschecken",
+      "updateHint": "Die neuesten Commits des Pull Requests in deinen Branch holen",
+      "noRepo": "Öffne diesen Pull Request aus der Quellcodeverwaltung eines Repositorys, um ihn auszuchecken",
+      "noRemote": "Dieses Repository hat kein Remote für {{repo}}",
+      "updated": "{{branch}} ist auf dem Stand des Pull Requests",
+      "upToDate": "{{branch}} hat die neuesten Commits des Pull Requests schon",
+      "diverged": "{{branch}} hat eigene Commits und wurde deshalb nicht aktualisiert: pulle oder merge ihn selbst"
+    },
     "pulls": {
       "group": "Pull Requests",
       "refresh": "Pull Requests aktualisieren",
