@@ -4,10 +4,10 @@
  * and the git views): a coloured icon per file type and well-known folder, from a vendored
  * subset of the Material Icon Theme (MIT, see REUSE.toml); `fileIconMap.ts` picks the icon.
  * Each SVG is its own asset, loaded the first time it is shown; unknown files and plain folders
- * get a monochrome icon in the theme's colour.
+ * get a monochrome icon in the theme's colour, and so does an icon that fails to load.
  */
 import { FileSymlink } from 'lucide-react';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -88,6 +88,8 @@ export function EntryIcon({
   className?: string;
 }) {
   const light = useLightTheme();
+  // The URL of an icon that failed to load (the generic icon shows instead).
+  const [failed, setFailed] = useState<string | null>(null);
   if (kind === 'symlink')
     return (
       <FileSymlink
@@ -98,7 +100,7 @@ export function EntryIcon({
     );
   const id = kind === 'dir' ? folderIconId(name, open) : fileIconId(path ?? name);
   const url = iconUrl(id, light);
-  if (!url) {
+  if (!url || url === failed) {
     const generic =
       kind === 'dir' ? (open ? `${GENERIC_FOLDER}-open` : GENERIC_FOLDER) : GENERIC_FILE;
     return (
@@ -121,6 +123,7 @@ export function EntryIcon({
       draggable={false}
       decoding="async"
       data-file-icon={id}
+      onError={() => setFailed(url)}
       className={cn('size-4 shrink-0 select-none', className)}
     />
   );

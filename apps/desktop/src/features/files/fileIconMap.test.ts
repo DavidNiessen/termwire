@@ -78,6 +78,20 @@ describe('fileIconId', () => {
       'report.ipynb': 'jupyter',
       'fix.patch': 'diff',
       'notes.txt': 'document',
+      'Build.kts': 'kotlin',
+      'module.iml': 'xml',
+      'Layout.fxml': 'xml',
+      'index.jsp': 'java',
+      'view.pug': 'pug',
+      'config.hjson': 'hjson',
+      'messages.po': 'i18n',
+      'login.feature': 'cucumber',
+      'solver.f90': 'fortran',
+      'init.el': 'lisp',
+      'player.gd': 'godot',
+      'main.tofu': 'opentofu',
+      'photo.jxl': 'image',
+      'Classes.dex': 'android',
     };
     for (const [name, id] of Object.entries(cases)) expect(fileIconId(name), name).toBe(id);
   });
@@ -122,6 +136,14 @@ describe('fileIconId', () => {
     expect(fileIconId('id_ed25519')).toBe('key');
     expect(fileIconId('id_ed25519.pub')).toBe('key');
     expect(fileIconId('.bashrc')).toBe('console');
+    expect(fileIconId('pom.xml')).toBe('maven');
+    expect(fileIconId('mvnw')).toBe('maven');
+    expect(fileIconId('gradlew.bat')).toBe('gradle');
+    expect(fileIconId('settings.gradle.kts')).toBe('gradle');
+    expect(fileIconId('AndroidManifest.xml')).toBe('android');
+    expect(fileIconId('Jenkinsfile')).toBe('jenkins');
+    expect(fileIconId('Chart.yaml')).toBe('helm');
+    expect(fileIconId('Caddyfile')).toBe('caddy');
   });
 
   it('matches names and extensions case-insensitively', () => {
@@ -210,5 +232,25 @@ describe('icon variants', () => {
     // …and vendors no SVG it cannot return.
     const unused = [...files].filter((id) => !allIconIds().includes(id));
     expect(unused).toEqual([]);
+  });
+
+  it('vendors only SVGs whose gradients and other references resolve', () => {
+    // An SVG that paints with `url(#a)` but lost the element with `id="a"` (an optimizer that
+    // drops `<defs>`) loads without an error and draws nothing.
+    const svgs = import.meta.glob<string>('../../assets/file-icons/*.svg', {
+      eager: true,
+      query: '?raw',
+      import: 'default',
+    });
+    const broken: string[] = [];
+    for (const [path, svg] of Object.entries(svgs)) {
+      const ids = new Set([...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+      const refs = [
+        ...[...svg.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]),
+        ...[...svg.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]),
+      ];
+      for (const ref of refs) if (!ids.has(ref)) broken.push(`${path}: #${String(ref)}`);
+    }
+    expect(broken).toEqual([]);
   });
 });
