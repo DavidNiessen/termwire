@@ -210,6 +210,7 @@ import {
   stepGrapheme,
   type LineSelection,
 } from './keys';
+import { onTyped } from './deadKeys';
 import { heldOptionKeys, optionIsMeta } from './optionKey';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 import { requestClose, splitPane } from './tabActions';
@@ -1048,7 +1049,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // not a notification (bell.ts). Noted before the key goes to the shell (below), which can
     // answer right away.
     const editBell = new EditBellFilter();
-    term.onData((data) => {
+    onTyped(term, (data) => {
       const atPrompt = term.buffer.active.type === 'normal' && ac.phase() !== 'running';
       editBell.noteKey(data, atPrompt, Date.now());
     });
@@ -1805,7 +1806,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // The command edited at the prompt is drawn again where the terminal put its prompt.
     term.onResize(() => promptEditor.refresh());
 
-    term.onData((data) => {
+    onTyped(term, (data) => {
       lastTypedRef.current = Date.now();
       // Typing keeps where block rendering is scrolled to: the prompt stays in view at the
       // bottom.

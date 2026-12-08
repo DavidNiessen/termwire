@@ -96,6 +96,8 @@ On macOS, <kbd>⌥ Option</kbd> both types characters (many keyboard layouts kee
 
 Whatever you choose, <kbd>⌥</kbd>+<kbd>←</kbd> / <kbd>⌥</kbd>+<kbd>→</kbd> move by word and <kbd>⌥</kbd>+<kbd>⌫</kbd> deletes a word, as in Terminal.app.
 
+Accents typed with a dead key work as in any text field: <kbd>⌥</kbd>+<kbd>N</kbd> and then <kbd>N</kbd> types `ñ`, and followed by a key it does not combine with, both come out (<kbd>⌥</kbd>+<kbd>N</kbd>, <kbd>⇧</kbd>+<kbd>7</kbd> is `~/` on a German keyboard; <kbd>Space</kbd> types the accent alone).
+
 On Windows and Linux, **Text-editor shortcuts** (on by default, in **Settings → Terminal**) make the command at the prompt edit like a text field:
 
 | Key                                                                                                    | Action                                                           |

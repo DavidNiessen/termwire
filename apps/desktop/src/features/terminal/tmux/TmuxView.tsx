@@ -11,6 +11,8 @@ import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
 
+import { onTyped } from '../deadKeys';
+
 import type { TmuxClient, TmuxWindow } from './client';
 import type { LayoutPane } from './protocol';
 
@@ -58,7 +60,7 @@ function Pane({
     term.open(el);
     termRef.current = term;
     const detach = client.attachPane(pane.pane, (data) => term.write(data));
-    const input = term.onData((d) => client.sendKeys(pane.pane, d));
+    const input = onTyped(term, (d) => client.sendKeys(pane.pane, d));
     const binary = term.onBinary((d) => client.sendKeys(pane.pane, d));
     const onFocus = () => client.selectPane(pane.pane);
     term.textarea?.addEventListener('focus', onFocus);
