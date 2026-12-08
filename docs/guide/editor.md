@@ -63,7 +63,7 @@ At the right of the header, the pane's menu (**⋮**) has:
 - **Split right** / **Split down** (the same file in a second editor pane, <kbd>Mod</kbd>+<kbd>\\</kbd>), and **Split right with terminal** / **Split down with terminal**.
 - **Maximize pane** / **Restore panes** and **Move to new tab**, in a split.
 - **Copy path**, **Copy relative path** (to the pane's folder), **Reveal in project explorer** (opens the explorer on the file), and **Show in file explorer**.
-- **Compare with saved file**, **Compare with clipboard**, **Compare with file…**, **File History**, and the other ways to show the file (**Open as text**, **Follow as log**, the fitting [viewer](/guide/viewers)).
+- **Compare with saved file**, **Compare with clipboard**, **Compare with file…**, **Compare with HEAD** (for a file with git changes), **File History**, and the other ways to show the file (**Open as text**, **Follow as log**, the fitting [viewer](/guide/viewers)).
 
 and then **×**, which closes the pane, asking about unsaved files first. As with every pane, the split, maximize and menu buttons show when you hover the header; drag the header to move the pane elsewhere in the tab or onto the tab bar, and double-click it to maximize the pane.
 
@@ -129,32 +129,42 @@ To turn one on, open a file of that language and click **Enable** _Language_ **s
 
 Termwire knows these servers. Most of them it can install for you, into its own folder; the others come with a toolchain you install yourself, and Termwire finds them on your `PATH`:
 
-| Language               | Server (command)                                         | Installed by                             |
-| ---------------------- | -------------------------------------------------------- | ---------------------------------------- |
-| Rust                   | rust-analyzer (`rust-analyzer`)                          | Termwire, or yours                       |
-| TypeScript, JavaScript | typescript-language-server (`--stdio`) with TypeScript   | Termwire (on its Node.js), or yours      |
-| Python                 | Pyright (`pyright-langserver --stdio`)                   | Termwire (on its Node.js), or yours      |
-| Python                 | python-lsp-server (`pylsp`)                              | you (needs Python)                       |
-| Go                     | gopls (`gopls`)                                          | you (needs Go)                           |
-| C, C++, Objective-C    | clangd (`clangd`)                                        | Termwire (not on Linux on Arm), or yours |
-| Shell                  | bash-language-server (`start`)                           | Termwire (on its Node.js), or yours      |
-| YAML                   | yaml-language-server (`--stdio`)                         | Termwire (on its Node.js), or yours      |
-| Lua                    | lua-language-server                                      | Termwire, or yours                       |
-| Markdown               | Marksman (`marksman server`)                             | Termwire, or yours                       |
-| TOML                   | Taplo (`taplo lsp stdio`)                                | Termwire, or yours                       |
-| PHP                    | Intelephense (`--stdio`)                                 | Termwire (on its Node.js), or yours      |
-| Terraform              | terraform-ls (`serve`)                                   | Termwire, or yours                       |
-| Dockerfile             | dockerfile-language-server (`docker-langserver --stdio`) | Termwire (on its Node.js), or yours      |
-| Java, Kotlin           | jdtls, kotlin-language-server                            | you (needs Java)                         |
-| C#                     | csharp-ls                                                | you (needs .NET)                         |
-| Ruby                   | Ruby LSP (`ruby-lsp`)                                    | you (needs Ruby)                         |
-| Zig                    | zls                                                      | you (needs Zig)                          |
+| Language               | Server (command)                                             | Installed by                             |
+| ---------------------- | ------------------------------------------------------------ | ---------------------------------------- |
+| Rust                   | rust-analyzer (`rust-analyzer`)                              | Termwire, or yours                       |
+| TypeScript, JavaScript | typescript-language-server (`--stdio`) with TypeScript       | Termwire (on its Node.js), or yours      |
+| Python                 | Pyright (`pyright-langserver --stdio`)                       | Termwire (on its Node.js), or yours      |
+| Python                 | python-lsp-server (`pylsp`)                                  | you (needs Python)                       |
+| Go                     | gopls (`gopls`)                                              | you (needs Go)                           |
+| C, C++, Objective-C    | clangd (`clangd`)                                            | Termwire (not on Linux on Arm), or yours |
+| Shell                  | bash-language-server (`start`)                               | Termwire (on its Node.js), or yours      |
+| YAML                   | yaml-language-server (`--stdio`)                             | Termwire (on its Node.js), or yours      |
+| Lua                    | lua-language-server                                          | Termwire, or yours                       |
+| Markdown               | Marksman (`marksman server`)                                 | Termwire, or yours                       |
+| TOML                   | Taplo (`taplo lsp stdio`)                                    | Termwire, or yours                       |
+| PHP                    | Intelephense (`--stdio`)                                     | Termwire (on its Node.js), or yours      |
+| Terraform              | terraform-ls (`serve`)                                       | Termwire, or yours                       |
+| Dockerfile             | dockerfile-language-server (`docker-langserver --stdio`)     | Termwire (on its Node.js), or yours      |
+| Java                   | jdtls                                                        | you (needs Java)                         |
+| Kotlin                 | Kotlin LSP (`kotlin-lsp --stdio`), or kotlin-language-server | you (needs Java)                         |
+| C#                     | csharp-ls                                                    | you (needs .NET)                         |
+| Ruby                   | Ruby LSP (`ruby-lsp`)                                        | you (needs Ruby)                         |
+| Zig                    | zls                                                          | you (needs Zig)                          |
 
 A server starts for the project around a file: the closest folder with a marker such as `Cargo.toml`, `package.json`, `go.mod` or `pyproject.toml`. Language servers can run code from the project (build scripts, plugins), so the first time one could start in a folder, Termwire asks; after you **Trust and start**, it starts by itself in that folder and its subfolders. A server without open files stops after a minute.
 
 The editor pane's status line shows the server of the current file and what it is doing; click it to **Restart**, **Stop** or **Show log**. **Settings → Editor → Language servers** shows where each server comes from, installs, updates and removes Termwire's copies, turns servers on and off, changes their commands, adds servers of your own (any program that speaks LSP over standard input and output) and lists the trusted folders. These settings stay on the device and are never synced, because they name programs on this computer. Termwire only starts commands from this list, never one sent by the UI.
 
 Language servers work on files on this device. Files on servers get the editor's built-in language features.
+
+### Find usages and rename
+
+With a language server, Termwire finds and renames symbols across the whole project, as IntelliJ does:
+
+- **Find Usages** (<kbd>Alt</kbd>+<kbd>F7</kbd>, the editor's context menu or the command palette) lists every place the variable, function or class at the cursor is used in the project explorer's **Usages** view: its declaration apart, the others grouped by file with each line shown and the symbol marked. Click one to go there; **↻** searches again after you edit.
+- **Rename** (<kbd>F2</kbd>) asks for the new name and renames the symbol everywhere at once: in files that are open (they change in the editor, unsaved, one undo step each), in files that are not (they are changed and saved), and files the server renames along with it. The notification that follows has an **Undo** that puts every file back, except files changed since. **Preview** shows every change in the **Usages** view first, by file: leave out single changes or whole files with their check boxes, then **Do Refactor** (or **Cancel**).
+
+Without a language server for the file, the editor's own features do what they can: a peek of the references in the file, and a rename within the file.
 
 ### Enabling language support
 
@@ -176,7 +186,11 @@ Everything lives in Termwire's data folder, under `lsp/` (`lsp/<server>/<version
 
 ### Your own installation
 
-A server installed by Termwire is started first. Otherwise Termwire looks for the server's command on the `PATH` it started with; if you changed a server's command in **Settings → Editor → Language servers** (the pencil), that command is always used. The settings show which one runs: **Installed by Termwire**, **On PATH** or **Your command**.
+A server installed by Termwire is started first. Otherwise Termwire looks for the server's command where your shell would: on the `PATH` of your login shell, then on the `PATH` Termwire started with, then in the usual install folders (Homebrew's `/opt/homebrew/bin` and `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin`, `~/go/bin`, `~/.dotnet/tools`, the shims of asdf, mise, pyenv and rbenv, SDKMAN's Java and Kotlin). If you changed a server's command in **Settings → Editor → Language servers** (the pencil), that command is always used. The settings show which one runs: **Installed by Termwire**, **On PATH** or **Your command**. For Kotlin, JetBrains' `kotlin-lsp` is used, or the older `kotlin-language-server` when only that one is installed.
+
+A server you installed starts with the environment of your login shell, as in a terminal: its `PATH`, `JAVA_HOME` and the other variables your shell's start-up files set, so it finds its runtime (`java`, `node`, `go`) even when Termwire was started from the Dock or a launcher. To read it, Termwire starts your shell once a minute at most, as a login and interactive shell, with `TERMWIRE_RESOLVING_ENVIRONMENT=1` set (skip slow parts of your start-up files when it is) and no input, and gives it 5 seconds; not on Windows, where apps get your environment anyway.
+
+Java and Kotlin servers start at the root of the build a file belongs to: the folder with `settings.gradle(.kts)` of a Gradle build, or the outermost `pom.xml` of a Maven build, rather than the module's own folder.
 
 For servers Termwire does not install, the status line shows **Language support is not enabled · Needs** _toolchain_ (for example **Needs Go**). Click it, or **Use your own** in the settings, for:
 
@@ -190,12 +204,13 @@ Termwire also looks for the server again when the window gets the focus back, an
 
 ## Git
 
-When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes and switch branches. Merging, pulling and pushing stay in the terminal.
+When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes, switch, merge, rebase, rename and delete branches, resolve conflicts, stash changes, tag commits, fetch, pull, push and publish them, and clone repositories.
 
 - **Project explorer and file tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
 - **Gutter**: bars next to lines added (green) or changed (blue), and a triangle where lines were deleted, compared with the file's **staged version** (the index, which is the last commit unless you staged changes): what `git diff` shows. The marks follow your typing and update after saving.
 - **Source control** view of the project explorer (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> in the editor, or its branch icon, which counts the changed files): the branch (or the commit, when `HEAD` is detached) with the commits to pull (↓) and to push (↑) when it has an upstream, and the changed files, as **Staged Changes** and **Changes**. Click a file to compare, beside the terminal like any file you open: a change that is not staged compares the staged version (left) with the file (right, which you can edit); a staged change compares the last commit with the staged version. Untracked files open as they are, and deleted files show their last version, read-only. The refresh button reads the status again. Click the branch to [switch branches](#switching-branches).
 - **Inline blame**: after the end of the line the cursor is on, faded: who last changed it, how long ago and the start of the commit's first line (“Ada Lovelace, 3 days ago • Fix the parser”), as GitLens does. It is a note, not text in the file: the cursor stays before it. Lines you changed and did not commit yet say so. While a file has unsaved changes, lines you edited show nothing and the others keep their blame. Turn it off in **Settings → Editor → Inline blame**.
+- **Compare with HEAD**: for a changed file, compares its version in the last commit (left) with the file as it is now (right, which you can edit, unsaved changes included): all its changes at once, staged or not, as IntelliJ's "Compare with the same repository version" does. A renamed file is compared with the last commit's version under its old name. It is in the file's context menu in the project explorer, the editor's context menu and **⋮** menu, the command palette, and the context menu of a file in the **Source control** view (which also has **Show Changes**, **Open**, stage, unstage and discard). New, untracked and deleted files have nothing to compare with, so it is not offered for them.
 - **File history**: **File History** in the command palette or the editor's context menu lists the commits that changed the current file, newest first (following renames), with author and age. Pick one to compare that version (left) with the file as it is now (right, which you can edit).
 
 ### Staging, discarding and committing
@@ -207,13 +222,13 @@ Hover a file in the source control view for its buttons: **Stage Changes** (+) a
 
 Every action reads the status again when it is done; errors (such as a missing `user.name`) show as a notification.
 
-::: warning Hooks do not run
-No `pre-commit`, `commit-msg`, `post-commit` or any other hook runs, so checks your hooks would do (linters, commit message rules) are skipped. A repository that sets up hooks in its configuration (`hook.*`, newer git) is refused instead. Commit in a terminal when you want your hooks.
+::: warning Hooks run only in trusted folders
+Outside [trusted folders](#trusted-folders), no `pre-commit`, `commit-msg`, `post-commit` or any other hook runs, so checks your hooks would do (linters, commit message rules) are skipped, and a repository that sets up hooks in its configuration (`hook.*`, newer git) is refused instead. The source control view says so when the repository has hooks, with **Trust folder**. Trust the folder, or commit in a terminal, when you want your hooks.
 :::
 
-**Signed commits**: when you sign commits (`commit.gpgSign`, with GPG, SSH or X.509 keys), commits made here are signed too, but only with the signing programs from your own (`~/.gitconfig`) or the system's git configuration, never ones the repository sets. Termwire cannot ask for a passphrase: the key has to be unlocked in its agent (`gpg-agent`, `ssh-agent`, or a pinentry window that the agent opens itself). If signing fails, nothing is committed and the notification says why.
+**Signed commits**: when you sign commits (`commit.gpgSign`, with GPG, SSH or X.509 keys), commits made here are signed too, but only with the signing programs from your own (`~/.gitconfig`) or the system's git configuration, never ones the repository sets (in a trusted folder, the repository's settings apply as in a terminal). Termwire cannot ask for a passphrase: the key has to be unlocked in its agent (`gpg-agent`, `ssh-agent`, or a pinentry window that the agent opens itself). If signing fails, nothing is committed and the notification says why.
 
-**Filters**: staging or discarding a file that uses a git filter (such as Git LFS) is refused, because Termwire does not run filters and git would store or write the wrong content; use a terminal for those files.
+**Filters**: outside trusted folders, staging or discarding a file that uses a git filter (such as Git LFS) is refused, because Termwire does not run filters there and git would store or write the wrong content; trust the folder, or use a terminal for those files. In a trusted folder, filters run as in a terminal.
 
 ### Switching branches
 
@@ -222,15 +237,101 @@ Click the branch at the top of the source control view to open the branch picker
 - **A remote branch** (`origin/feature`) is checked out as a local branch of the same name (`feature`) that tracks it; when that local branch exists already, Termwire switches to it.
 - **Create New Branch…** creates a branch at the current commit and switches to it; what you typed in the filter becomes its name. **Create New Branch From…** first asks for the branch to start from (local or remote). Names git does not allow (spaces, `..`, `~^:?*[\`, a leading `-`…) or that a branch already has are refused as you type.
 
-Switching never forces anything. When you have changes that the other branch would overwrite, git refuses, and Termwire lists the files and offers **Stash and Switch**: your changes, untracked files included (never ignored ones), go into a git stash named “Termwire: before switching to …”, then the branch is switched. They stay in the stash until you restore them, on this branch or another, with `git stash pop` in a terminal. **Cancel** changes nothing. Changes that the other branch does not touch simply come along, as with `git switch`.
+Switching never forces anything. When you have changes that the other branch would overwrite, git refuses, and Termwire lists the files and offers **Stash and Switch**: your changes, untracked files included (never ignored ones), go into a git stash named “Termwire: before switching to …”, then the branch is switched. They stay in the stash until you restore them, on this branch or another, from [Stashes](#stashes). **Cancel** changes nothing. Changes that the other branch does not touch simply come along, as with `git switch`.
 
-After switching, the status is read again, and open files show the other branch's text: files without unsaved edits reload, files with unsaved edits are marked as changed on disk. Hooks (`post-checkout`) do not run, submodules are not updated, and with git filters (such as Git LFS) a switch that would write filtered files is refused. Switching needs git 2.23 or newer.
+After switching, the status is read again, and open files show the other branch's text: files without unsaved edits reload, files with unsaved edits are marked as changed on disk. Submodules are not updated. Outside trusted folders, hooks (`post-checkout`) do not run, and with git filters (such as Git LFS) a switch that would write filtered files is refused. Switching needs git 2.23 or newer.
+
+### Merging and rebasing
+
+**Merge Branch…** and **Rebase Branch…** (in the **⋯** menu of the source control view, and in the command palette as **Git: Merge Branch…** and **Git: Rebase Branch…**) open the branch picker to choose the other branch: a merge brings its commits into the current branch (`git merge`, with git's usual message, “Merge branch 'feature'”), a rebase replays the current branch's commits on top of it (`git rebase`). The [branch actions](#branch-actions) have both too. Your git settings apply (`merge.ff`, `merge.conflictStyle`…). Outside [trusted folders](#trusted-folders), hooks do not run, as for committing, and a repository with merge drivers of its own is refused.
+
+When your local changes are in the way, git refuses and Termwire offers **Stash and Go On**: git stashes them, merges or rebases, and puts them back when it is done (`--autostash`; if they no longer apply cleanly, they stay in the stash).
+
+When git stops on conflicts, the notification lists the files, and the source control view shows what is going on, as VS Code does:
+
+- a banner, “Merging.” or “Rebasing main, commit 2 of 5.”, with how many conflicts are left, and **Abort**, plus **Skip** (drop the commit) and **Continue** for a rebase, cherry-pick or revert;
+- the files with conflicts under **Merge Changes**, marked **C**. Click one to compare, or open it and edit out git's `<<<<<<<`, `=======` and `>>>>>>>` markers. Staging a file (+, or **Stage All Resolved** on the group) marks it as resolved; when it still has markers, Termwire asks first.
+
+When nothing is left, commit the merge with **Commit Merge** (the message is git's, which you can change), or **Continue** the rebase: Termwire takes git's message for each commit and never opens an editor. **Abort** asks first, then puts the branch and your files back to how they were before. A merge, rebase, cherry-pick or revert you started in a terminal shows the same way, and while one is going on the command palette has **Git: Abort …** (and **Git: Continue …**, except for a merge, which you finish by committing).
+
+### Branch actions
+
+In the branch picker, the **⋯** button of a branch (or <kbd>→</kbd> on the selected one) opens its actions: **Switch to**, **New Branch From…**, **Merge into** the current branch, **Rebase** the current branch **onto** it, **Tag…** its last commit ([tags](#tags)), **Rename…** and **Delete…**; for a remote branch, **Delete on Remote…**.
+
+- **Rename…** checks the new name as you type, as for a new branch; the branch keeps its upstream.
+- **Delete…** asks first and is offered for every branch but the current one. A branch with commits that no other branch or its upstream has asks again before it goes (`git branch -D`), since those commits are hard to get back.
+- **Delete on Remote…** deletes the branch on the server, for everyone (`git push origin --delete`), with your [passwords and keys](#pull-push-and-sync); local branches that track it keep their commits.
+
+### Stashes
+
+A stash puts your changes away and takes the files back to the last commit, to pick them up later, on this branch or another.
+
+- **Stash Changes…** and **Stash Including Untracked…** (in the **⋯** menu of the source control view, and in the command palette as **Git: Stash Changes…** and **Git: Stash Including Untracked…**) ask for a message, which you can leave empty for git's (“Work in progress on 1a2b3c4 …”). The first leaves untracked files where they are; neither touches ignored files.
+- **Stashes**, below the changes, lists them newest first, with the branch each was made on and its age; it is closed at first and stays as you leave it. Open a stash to list its files, and click a file to compare it as it was stashed (right) with the version it was changed from (left); both sides are read-only.
+- Hover a stash for **Pop Stash** (apply it, then drop it), **Apply Stash** (keep it) and **Drop Stash…**, which asks first; the group header has **Drop All Stashes…**. Its context menu has the same. **Pop Latest Stash** (in the **⋯** menu and the command palette) pops the newest.
+- When your local changes touch the stash's files, git refuses and nothing changes: commit or stash them first. When the stash conflicts with what was committed since, its files show under **Merge Changes**: [resolve them](#merging-and-rebasing) and stage them. A popped stash is then kept, so drop it once you are done.
+
+Termwire checks that a stash is still the one you see before it acts on it, so one made or dropped in a terminal meanwhile is never taken for another. Outside [trusted folders](#trusted-folders), applying a stash that would write files using a git filter (such as Git LFS) is refused, as for switching branches.
+
+### Tags
+
+**Tags**, below the stashes in the source control view, lists the repository's tags, the most recently made first, with their message, commit and age; like **Stashes**, it is closed at first.
+
+- **Create Tag…** (the **+** of the group, the **⋯** menu, the command palette as **Git: Create Tag…**, or **Tag…** in a branch's [actions](#branch-actions)) asks for the name, checked as you type, and an optional message. With a message, the tag is annotated (it has its own author and date, and is signed when you sign tags with `tag.gpgSign`); without, it is lightweight. It points at the current commit, or at the branch's last commit. The notification offers **Push**.
+- Hover a tag for **Push Tag…** and **Delete Tag…**; its context menu also has **Copy Name** and **Delete on Remote…**. **Push All Tags…** (the group's button, the **⋯** menu, or **Git: Push All Tags**) pushes every tag. With several remotes, Termwire asks which one.
+- Deleting a tag here leaves the remotes' alone, and deleting it on a remote leaves yours; both ask first. A remote that has a tag of the same name at another commit refuses the push.
+
+### Commit graph
+
+**Graph**, below the tags in the source control view, shows the history as a graph, the newest commit first: each commit with its message, author and age, the lines that join it to its parents, and the branches and tags that point at it (the current branch is highlighted). It is closed at first; **Git: Show Commit Graph** in the command palette opens it.
+
+- It shows the current branch and its upstream, so you see what there is to pull or push. Its button shows **all branches**, remote branches and tags instead, and back. 100 commits are read at a time; **Load more commits** reads the next ones.
+- Click a commit to open it: its whole message, who wrote it and when (and who committed it and when, if that was someone else), its parents, and the files it changed. Click a file to compare it with its version before the commit.
+- A commit's context menu has **Copy Commit Hash**, **Copy Commit Message**, **Create Branch Here…** (the new branch starts at the commit and you switch to it; local changes in the way can be stashed first) and **Create Tag Here…**.
+
+The graph follows the repository: it is read again when you commit, switch branches, pull or push.
+
+### Pull, push and sync
+
+When the branch has an upstream, the source control view shows **Sync Changes** with the commits to pull (↓) and to push (↑): it pulls, then pushes your commits, as VS Code does. A branch without an upstream shows **Publish Branch** instead: it is pushed to the remote under the same name and tracks it from then on (with several remotes, Termwire asks which one; with none, it asks for one to add). The **⋯** menu of the view, and the command palette (**Git: Pull**, **Git: Push**…), have every action:
+
+- **Pull** brings in the upstream's commits as `git pull` would, following your `pull.rebase` and `pull.ff` settings; **Pull (Rebase)** and **Pull (Merge)** choose. When your local changes are in the way, Termwire offers **Stash and Pull**: they are stashed, the pull runs, and they are put back (if they no longer apply cleanly, they stay in the [stash](#stashes)). When the pull stops on conflicts, the notification lists the files; [resolve them](#merging-and-rebasing) in the source control view.
+- **Push** pushes the branch as `git push` would. When the remote has commits you do not have, the push is refused and the notification offers **Pull**. **Force Push…** asks first and uses `--force-with-lease`: it is refused when the remote changed since you last fetched.
+- **Fetch** gets the upstream's remote, **Fetch From All Remotes** every remote. With **Settings → Editor → Fetch in the background**, the repositories you have open are fetched every 3 minutes, so the view shows what there is to pull; background fetches never ask for passwords.
+- **Add Remote…** and **Remove Remote…** change the repository's remotes (`https://…`, `ssh://…`, `git@host:path` or a folder).
+
+While git talks to the remote, the view shows what it is doing (**Receiving objects 45%**) and **×** stops it; open files show the pulled changes afterwards.
+
+**Passwords and keys**: git uses your own setup, as in your terminal: your SSH agent and keys, your credential helpers (the macOS Keychain, Git Credential Manager, `gh auth`…), proxies and certificates from your shell. When git or ssh has to ask (a password, a key passphrase, an unknown host key, touching a security key), the question comes up in Termwire, marked as git's: your answer goes only to that git, and a credential helper may store it as usual. On servers, git uses the server's own credentials and never asks; where it would have to, the action fails.
+
+### Cloning a repository
+
+**Clone Repository…** (in the command palette as **Git: Clone Repository…**, in the Source control view of a folder that is not in a repository, in its **⋯** menu, and as **Clone Repository Here…** in the context menu of a folder in the project explorer) asks for:
+
+- the repository's **URL**: `https://…`, `ssh://…`, `git@github.com:owner/repository.git`, or a folder with a repository;
+- the folder to **clone into**: the folder you started from, else the one you cloned into last, else your home folder; on a server, a folder there (git runs on the server, with its credentials);
+- the new **folder's name**, which follows the URL (`repository` for `…/repository.git`) until you change it;
+- on this device, whether to **trust the new folder**: its git hooks and filters (such as Git LFS) and its language servers run, as for a [trusted folder](#trusted-folders). Not needed in a folder that is trusted already.
+
+The dialog shows git's progress, and **Stop** stops it (git removes what it had cloned). Passwords and keys work as for [pulling and pushing](#pull-push-and-sync). The new folder then opens in the project explorer.
+
+A repository whose files use git filters (Git LFS and the like) needs them to write those files: without them git writes small placeholders instead. When the new folder is not trusted, Termwire writes no files and says which use a filter; **Trust and Write Files** trusts the folder and writes them, with the filters running (Git LFS downloads its files). With **Not Now** the repository is there without its files, which show as deleted; once you trust the folder, discarding those deletions writes them.
 
 ### How git runs
 
-The status is read when an editor pane or the source control view shows, when the window gets focus, after a save, and every few seconds while they are visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, switching branches, blame and history work on servers the same way.
+The status is read when an editor pane or the source control view shows, when the window gets focus, after a save, and every few seconds while they are visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, switching, merging and rebasing branches, stashes, blame and history work on servers the same way.
 
-Git runs without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, signature checks, no automatic maintenance after a commit, no network access (not even the on-demand downloads of a partial clone), no prompts, no editor and no pager. File names are passed as they are (a `*` in a name is not a pattern), and a commit message goes to git on its input, never on its command line. Reading the status never takes the repository's lock; only staging, discarding, committing, stashing and switching branches write to it. Branch names are checked before they reach git, never read as options. In repositories that rely on a clean filter, files may therefore show as modified. On this device, Termwire looks for `git` on your `PATH` (and in the usual install locations); on macOS it does not use the `/usr/bin/git` stub until the developer tools are installed.
+Outside trusted folders, git runs without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, signature checks, no automatic maintenance after a commit, no network access except for the actions above (not even the on-demand downloads of a partial clone), no prompts, no editor and no pager. File names are passed as they are (a `*` in a name is not a pattern), and a commit message goes to git on its input, never on its command line. Reading the status never takes the repository's lock; only the actions above (staging, committing, switching branches, merging, stashing…) write to it. Branch names are checked before they reach git, never read as options. In repositories that rely on a clean filter, files may therefore show as modified.
+
+### Trusted folders
+
+A repository's hooks and filters are code from the project, as a language server's build scripts are, so they share one list of **trusted folders** on this device (**Settings → Editor → Language servers**, never synced). In a trusted folder and its subfolders, git runs as in your terminal: hooks (`pre-commit`, `commit-msg`, `post-checkout`…), filters such as Git LFS, and the repository's signing settings, with the environment of your login shell (so hooks find `node`, `npx` and the like) and longer time limits (10 minutes for a commit). When a commit fails because of a hook, the notification shows what the hook printed. File system monitors, diff drivers, text conversions, prompts, editors and network access stay off everywhere.
+
+Talking to remotes follows the same line. Outside trusted folders (and on servers), the programs git starts to reach a remote come from your own and the system's git configuration, never the repository's: the ssh command, credential helpers and the programs that transfer the data. A repository that names a remote helper or merge drivers of its own is refused, submodules are not fetched or pushed, and pushing is refused when the repository has a `pre-push` hook that would not run (Git LFS uploads its files there). The transports are https, http, ssh and repositories on disk; `git://` only in trusted folders, and never `ext::`.
+
+When a repository has hooks (in `.git/hooks`, a `core.hooksPath` such as husky's, or `hook.*` configuration) or filters that do not run, the source control view says which, with **Trust folder**; it asks first. On servers, a repository's hooks and filters never run.
+
+On this device, Termwire looks for `git` on your `PATH` (and in the usual install locations); on macOS it does not use the `/usr/bin/git` stub until the developer tools are installed.
 
 ## Markdown
 

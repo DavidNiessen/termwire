@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Pure helpers of the branch picker: whether a new branch name is one git accepts (the rules of
- * `git check-ref-format --branch`; the core checks again) and what a branch switch does.
+ * Pure helpers of the branch picker: whether a new branch (or tag) name is one git accepts (the
+ * rules of `git check-ref-format --branch`; the core checks again) and what a branch switch does.
  */
 import type { GitBranch } from '@/lib/ipc';
 
-/** Why `name` cannot name a new branch (an i18n key under `git.`), or `null` when it can. */
-export function branchNameProblem(name: string, existing: GitBranch[]): string | null {
-  if (name === '') return 'branchNameEmpty';
-  const bad =
+/**
+ * Whether git refuses `name` as the name of a branch or tag: the rules of
+ * `git check-ref-format` (the core checks again), and never an option or `HEAD`.
+ */
+export function refNameInvalid(name: string): boolean {
+  return (
     name.length > 255 ||
     name.startsWith('-') ||
     name === '@' ||
@@ -22,8 +24,14 @@ export function branchNameProblem(name: string, existing: GitBranch[]): string |
     // Control characters, spaces and the characters git reserves for revision expressions.
     // eslint-disable-next-line no-control-regex
     /[\u0000- \u007f~^:?*[\\]/.test(name) ||
-    name.split('/').some((c) => c.startsWith('.') || c.endsWith('.lock'));
-  if (bad) return 'branchNameInvalid';
+    name.split('/').some((c) => c.startsWith('.') || c.endsWith('.lock'))
+  );
+}
+
+/** Why `name` cannot name a new branch (an i18n key under `git.`), or `null` when it can. */
+export function branchNameProblem(name: string, existing: GitBranch[]): string | null {
+  if (name === '') return 'branchNameEmpty';
+  if (refNameInvalid(name)) return 'branchNameInvalid';
   if (existing.some((b) => !b.remote && b.name === name)) return 'branchNameTaken';
   return null;
 }

@@ -23,7 +23,7 @@ mod listener;
 pub mod proxy;
 pub mod tools;
 #[cfg(windows)]
-mod win_security;
+pub(crate) mod win_security;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The project explorer beside terminals and editors: whether it is open, its width
- * and view (files, source control, problems, outline), what its search field (above the files)
+ * and view (files, source control, problems, outline, usages), what its search field (above the files)
  * holds, a folder it was pointed at (`tw files DIR`, going up) instead of the terminal's working
  * directory, and a file to reveal.
  */
@@ -11,9 +11,9 @@ import { persist } from 'zustand/middleware';
 import type { FsSource } from '@/lib/ipc';
 import type { FileRef } from '@/stores/app';
 
-export type ExplorerView = 'files' | 'git' | 'problems' | 'outline';
+export type ExplorerView = 'files' | 'git' | 'problems' | 'outline' | 'usages';
 
-export const EXPLORER_VIEWS: ExplorerView[] = ['files', 'git', 'problems', 'outline'];
+export const EXPLORER_VIEWS: ExplorerView[] = ['files', 'git', 'problems', 'outline', 'usages'];
 
 export const EXPLORER_MIN_WIDTH = 200;
 export const EXPLORER_MAX_WIDTH = 600;

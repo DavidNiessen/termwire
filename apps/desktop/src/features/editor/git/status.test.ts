@@ -17,6 +17,7 @@ function status(root: string, files: GitStatus['files']): GitStatus {
     behind: null,
     files,
     truncated: false,
+    operation: null,
   };
 }
 

@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 
 import { commands, type FsSource, type GitChange, type GitFile, type GitStatus } from '@/lib/ipc';
+import { queryClient } from '@/lib/queries';
 
 import { sourceKey } from '../store';
 
@@ -252,6 +253,41 @@ export function repoOfFolder(
   const k = s.folders[folderKey(source, dir)];
   if (k === undefined) return undefined;
   return k === null ? null : (s.repos[k] ?? null);
+}
+
+/** The query key of the branches of the repository with key `repoKey`. */
+export function branchesKey(repoKey: string): string[] {
+  return ['gitBranches', repoKey];
+}
+
+/** The query key of the stashes of the repository with key `repoKey`. */
+export function stashesKey(repoKey: string): string[] {
+  return ['gitStashes', repoKey];
+}
+
+/** The query key of the tags of the repository with key `repoKey`. */
+export function tagsKey(repoKey: string): string[] {
+  return ['gitTags', repoKey];
+}
+
+/** The query key of the history (the commit graph) of the repository with key `repoKey`. */
+export function historyKey(repoKey: string): string[] {
+  return ['gitLog', repoKey];
+}
+
+/**
+ * Reads `repo` again after a git command of the app ran in it: its status, branches, stashes,
+ * tags and history (which commands change without moving HEAD, such as renaming, fetching or
+ * stashing).
+ */
+export async function refreshAfterGit(repo: Repo): Promise<void> {
+  await Promise.all([
+    refreshGit(repo.source, repo.status.root, { force: true }),
+    queryClient.invalidateQueries({ queryKey: branchesKey(repo.key) }),
+    queryClient.invalidateQueries({ queryKey: stashesKey(repo.key) }),
+    queryClient.invalidateQueries({ queryKey: tagsKey(repo.key) }),
+    queryClient.invalidateQueries({ queryKey: historyKey(repo.key) }),
+  ]);
 }
 
 /** Refreshes every known repository of `source` that contains `path` (after a save). */

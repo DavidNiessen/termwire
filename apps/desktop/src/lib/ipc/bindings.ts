@@ -361,6 +361,14 @@ export const commands = {
 	/**  Deletes a file or (recursively, never following symlinks) a directory. */
 	fsRemove: (source: FsSource, path: string, recursive: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_remove", { source, path, recursive }, options),
 	/**
+	 *  Watches folders on this device for the UI: `owner` (a file tree of the window) wants `dirs`
+	 *  watched, not their subfolders (none: nothing any more). Changes come as the
+	 *  `fs://changed` event, with the paths of the folders as given here.
+	 */
+	fsWatch: (owner: string, dirs: string[], options?: InvokeOptions) => __TAURI_INVOKE<void>("fs_watch", { owner, dirs }, options),
+	/**  Stops the watching the window asked for before (it was loaded again). */
+	fsWatchReset: (options?: InvokeOptions) => __TAURI_INVOKE<void>("fs_watch_reset", undefined, options),
+	/**
 	 *  Opens a file in the default local application. Remote files are downloaded to a private
 	 *  temp folder and watched; when they change an `sftp://edited` event offers to upload them.
 	 *  Remote files that are not text, source or config files open in a plain text editor
@@ -487,10 +495,15 @@ export const commands = {
 	gitDiscard: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_discard", { source, root, paths }, options),
 	/**
 	 *  Commits what is staged in the repository at `root` with `message`, or amends the last
-	 *  commit (`amend`; an empty message keeps its message). No hooks run. Returns the new
-	 *  commit's abbreviated hash.
+	 *  commit (`amend`; an empty message keeps its message). Hooks run only in trusted folders.
+	 *  Returns the new commit's abbreviated hash.
 	 */
 	gitCommit: (source: FsSource, root: string, message: string, amend: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { source, root, message, amend }, options),
+	/**
+	 *  The hooks and filter drivers of the repository at `root`, and whether they run there (its
+	 *  folder is trusted).
+	 */
+	gitRepoCode: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitRepoCode>("git_repo_code", { source, root }, options),
 	/**
 	 *  The local and remote-tracking branches of the repository at `root` (at most 2000, most
 	 *  recently committed to first), with the upstream of each local branch and how far apart they
@@ -505,10 +518,120 @@ export const commands = {
 	 */
 	gitSwitch: (source: FsSource, root: string, branch: string, start: string | null, track: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_switch", { source, root, branch, start, track }, options),
 	/**
-	 *  Stashes the local changes of the repository at `root`, untracked files included, with
-	 *  `message`. Returns the stash's abbreviated commit hash; `None` when nothing was stashed.
+	 *  Stashes the local changes of the repository at `root` with `message` (git's when empty),
+	 *  with `untracked` also untracked files. Returns the stash's abbreviated commit hash; `None`
+	 *  when nothing was stashed.
 	 */
-	gitStashPush: (source: FsSource, root: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_stash_push", { source, root, message }, options),
+	gitStashPush: (source: FsSource, root: string, message: string, untracked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_stash_push", { source, root, message, untracked }, options),
+	/**  The remotes of the repository at `root`. */
+	gitRemotes: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitRemote_Serialize[]>("git_remotes", { source, root }, options),
+	/**  Adds remote `name` with `url` to the repository at `root`. */
+	gitRemoteAdd: (source: FsSource, root: string, name: string, url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_add", { source, root, name, url }, options),
+	/**  Removes remote `name` (and its remote-tracking branches) from the repository at `root`. */
+	gitRemoteRemove: (source: FsSource, root: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_remove", { source, root, name }, options),
+	/**
+	 *  Fetches `remote` (every remote with `None`) into the repository at `root`, as operation `op`
+	 *  (to stop it with [`git_stop`]), with its progress on `events`. Unless `interactive`, git
+	 *  fails where it would ask for a password (background fetches).
+	 */
+	gitFetch: (source: FsSource, root: string, remote: string | null, interactive: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch", { source, root, remote, interactive, op, events }, options),
+	/**
+	 *  Pulls the current branch's upstream into the repository at `root` (see [`GitPullMode`]),
+	 *  as operation `op`. Local changes in the way fail with code `conflict`; with `autostash` they
+	 *  are stashed first and put back after.
+	 */
+	gitPull: (source: FsSource, root: string, mode: GitPullMode, autostash: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPullResult>("git_pull", { source, root, mode, autostash, op, events }, options),
+	/**
+	 *  Pushes the current branch of the repository at `root` to its upstream, as operation `op`;
+	 *  with `force`, with `--force-with-lease`. A refusal by the remote is a result, not an error.
+	 */
+	gitPush: (source: FsSource, root: string, force: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_push", { source, root, force, op, events }, options),
+	/**
+	 *  Pushes the current branch of the repository at `root` to `remote` under the same name and
+	 *  makes it the branch's upstream, as operation `op`.
+	 */
+	gitPublish: (source: FsSource, root: string, remote: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_publish", { source, root, remote, op, events }, options),
+	/**
+	 *  Stops network operation `op` (it fails with code `cancelled`); nothing when it is not
+	 *  running.
+	 */
+	gitStop: (op: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("git_stop", { op }, options),
+	/**
+	 *  Deletes the branch that remote-tracking branch `refname` (`refs/remotes/origin/x`) of the
+	 *  repository at `root` follows, on its remote (`git push <remote> --delete`), as operation
+	 *  `op`.
+	 */
+	gitRemoteBranchDelete: (source: FsSource, root: string, refname: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_remote_branch_delete", { source, root, refname, op, events }, options),
+	/**
+	 *  Clones the repository at `url` into a new folder `name` in folder `parent` on `source`, as
+	 *  operation `op` (see the module documentation).
+	 */
+	gitClone: (source: FsSource, url: string, parent: string, name: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitCloneResult_Serialize>("git_clone", { source, url, parent, name, op, events }, options),
+	/**
+	 *  Writes the files of the clone at `root` that [`git_clone`] left without them (its folder
+	 *  was not trusted), once the folder is trusted, as operation `op`.
+	 */
+	gitCloneCheckout: (source: FsSource, root: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_clone_checkout", { source, root, op, events }, options),
+	/**
+	 *  Merges branch (or other revision) `target` into the current branch of the repository at
+	 *  `root`. Local changes in the way fail with code `conflict`; with `autostash` they are
+	 *  stashed first and put back after. Stops on conflicts (see the result).
+	 */
+	gitMerge: (source: FsSource, root: string, target: string, autostash: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_merge", { source, root, target, autostash }, options),
+	/**
+	 *  Rebases the current branch of the repository at `root` onto `target`, as [`git_merge`]
+	 *  merges.
+	 */
+	gitRebase: (source: FsSource, root: string, target: string, autostash: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_rebase", { source, root, target, autostash }, options),
+	/**
+	 *  Continues, skips or aborts the merge, rebase, cherry-pick or revert in progress in the
+	 *  repository at `root`.
+	 */
+	gitOperationStep: (source: FsSource, root: string, step: GitOperationStep, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_operation_step", { source, root, step }, options),
+	/**  Renames local branch `from` of the repository at `root` to `to`. */
+	gitBranchRename: (source: FsSource, root: string, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_branch_rename", { source, root, from, to }, options),
+	/**  Deletes local branch `name` of the repository at `root` (unmerged ones only with `force`). */
+	gitBranchDelete: (source: FsSource, root: string, name: string, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_branch_delete", { source, root, name, force }, options),
+	/**  The stashes of the repository at `root`, newest first. */
+	gitStashes: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStashes_Serialize>("git_stashes", { source, root }, options),
+	/**
+	 *  The files stash `commit` of the repository at `root` changes, and the commits their texts
+	 *  are in (to compare with [`super::git_original_at`]).
+	 */
+	gitStashShow: (source: FsSource, root: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStashDetail_Serialize>("git_stash_show", { source, root, commit }, options),
+	/**
+	 *  Applies stash `index` (which must still be `commit`) to the repository at `root`; with
+	 *  `pop`, drops it afterwards unless it had conflicts. Local changes in the way fail with code
+	 *  `conflict`.
+	 */
+	gitStashApply: (source: FsSource, root: string, index: number, commit: string, pop: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitStashApplied>("git_stash_apply", { source, root, index, commit, pop }, options),
+	/**  Drops stash `index` (which must still be `commit`) of the repository at `root`. */
+	gitStashDrop: (source: FsSource, root: string, index: number, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stash_drop", { source, root, index, commit }, options),
+	/**  Drops every stash of the repository at `root` (whose newest must still be `newest`). */
+	gitStashClear: (source: FsSource, root: string, newest: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stash_clear", { source, root, newest }, options),
+	/**  The tags of the repository at `root`, the most recently made first. */
+	gitTags: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitTags_Serialize>("git_tags", { source, root }, options),
+	/**
+	 *  Creates tag `name` at `target` (`HEAD`, a commit's hash or a branch's full name) in the
+	 *  repository at `root`: annotated with `message` when there is one, else lightweight.
+	 */
+	gitTagCreate: (source: FsSource, root: string, name: string, target: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_create", { source, root, name, target, message }, options),
+	/**  Deletes tag `name` of the repository at `root` (not on its remotes). */
+	gitTagDelete: (source: FsSource, root: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_delete", { source, root, name }, options),
+	/**
+	 *  Pushes tag `name` (every tag when `None`) of the repository at `root` to `remote`, as
+	 *  operation `op`.
+	 */
+	gitTagPush: (source: FsSource, root: string, remote: string, name: string | null, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_push", { source, root, remote, name, op, events }, options),
+	/**  Deletes tag `name` on `remote` of the repository at `root`, as operation `op`. */
+	gitTagDeleteRemote: (source: FsSource, root: string, remote: string, name: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_delete_remote", { source, root, remote, name, op, events }, options),
+	/**  A page of the history of the repository at `root` (see [`log`]). */
+	gitLog: (source: FsSource, root: string, all: boolean, skip: number, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<GitLog>("git_log", { source, root, all, skip, limit }, options),
+	/**
+	 *  Commit `commit` of the repository at `root`: its message, who made it and the files it
+	 *  changed.
+	 */
+	gitCommitShow: (source: FsSource, root: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCommitDetail_Serialize>("git_commit_show", { source, root, commit }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -1560,6 +1683,118 @@ export type GitBranches_Serialize = {
 /**  What happened to a file, in the index (staged) or in the working tree. */
 export type GitChange = "modified" | "typeChanged" | "added" | "deleted" | "renamed" | "copied" | "untracked" | "conflicted";
 
+/**  What a clone did. */
+export type GitCloneResult = GitCloneResult_Serialize | GitCloneResult_Deserialize;
+
+/**  What a clone did. */
+export type GitCloneResult_Deserialize = {
+	/**  The new repository's folder. */
+	root: string,
+	/**
+	 *  The files were written. `false`: some use a filter driver (such as Git LFS) that runs
+	 *  only in trusted folders, and none were written (see [`git_clone_checkout`]).
+	 */
+	checkedOut: boolean,
+	/**
+	 *  How many files use such a filter (`None`: it could not be told which; see
+	 *  [`filtered_files`]).
+	 */
+	filtered?: number | null,
+	/**  Some of them, to name. */
+	filteredPaths: string[],
+};
+
+/**  What a clone did. */
+export type GitCloneResult_Serialize = {
+	/**  The new repository's folder. */
+	root: string,
+	/**
+	 *  The files were written. `false`: some use a filter driver (such as Git LFS) that runs
+	 *  only in trusted folders, and none were written (see [`git_clone_checkout`]).
+	 */
+	checkedOut: boolean,
+	/**
+	 *  How many files use such a filter (`None`: it could not be told which; see
+	 *  [`filtered_files`]).
+	 */
+	filtered: number | null,
+	/**  Some of them, to name. */
+	filteredPaths: string[],
+};
+
+/**  A commit of the history. */
+export type GitCommit = {
+	/**  Its full hash. */
+	commit: string,
+	/**  Its parents' full hashes (none for a first commit, several for a merge). */
+	parents: string[],
+	author: string,
+	email: string,
+	/**  When the author made it (seconds since 1970). */
+	time: number,
+	/**  The first line of its message. */
+	subject: string,
+	refs: GitRef[],
+};
+
+/**  One commit, all of it. */
+export type GitCommitDetail = GitCommitDetail_Serialize | GitCommitDetail_Deserialize;
+
+/**  One commit, all of it. */
+export type GitCommitDetail_Deserialize = {
+	commit: string,
+	parents: string[],
+	author: string,
+	email: string,
+	time: number,
+	/**  Who committed it, when it is not the author. */
+	committer?: string | null,
+	committerEmail?: string | null,
+	commitTime: number,
+	/**  The whole message. */
+	message: string,
+	files: GitCommitFile_Deserialize[],
+	truncated: boolean,
+};
+
+/**  One commit, all of it. */
+export type GitCommitDetail_Serialize = {
+	commit: string,
+	parents: string[],
+	author: string,
+	email: string,
+	time: number,
+	/**  Who committed it, when it is not the author. */
+	committer: string | null,
+	committerEmail: string | null,
+	commitTime: number,
+	/**  The whole message. */
+	message: string,
+	files: GitCommitFile_Serialize[],
+	truncated: boolean,
+};
+
+/**  A file a commit changed (against its first parent). */
+export type GitCommitFile = GitCommitFile_Serialize | GitCommitFile_Deserialize;
+
+/**  A file a commit changed (against its first parent). */
+export type GitCommitFile_Deserialize = {
+	/**  Relative to the repository root, with `/` separators. */
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	origPath?: string | null,
+	change: GitChange,
+};
+
+/**  A file a commit changed (against its first parent). */
+export type GitCommitFile_Serialize = {
+	/**  Relative to the repository root, with `/` separators. */
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	origPath: string | null,
+	change: GitChange,
+};
+
 /**  A changed file of a repository. */
 export type GitFile = GitFile_Serialize | GitFile_Deserialize;
 
@@ -1587,6 +1822,13 @@ export type GitFile_Serialize = {
 	unstaged: GitChange | null,
 };
 
+/**  A page of the history. */
+export type GitLog = {
+	commits: GitCommit[],
+	/**  There are older commits. */
+	more: boolean,
+};
+
 /**  A commit of a file's history ([`git_log_file`]). */
 export type GitLogEntry = {
 	/**  The full commit hash. */
@@ -1603,12 +1845,277 @@ export type GitLogEntry = {
 	path: string,
 };
 
+/**  How a merge, rebase or continue ended. */
+export type GitMergeResult = {
+	/**  `HEAD` moved (`false`: already up to date). */
+	updated: boolean,
+	/**  Files with conflicts: it stopped there (see [`super::GitStatus::operation`]). */
+	conflicts: string[],
+	/**  It stopped without conflicts (a rebase step that stops to edit a commit). */
+	stopped: boolean,
+};
+
+/**  What a network operation reports while it runs. */
+export type GitNetEvent = GitNetEvent_Serialize | GitNetEvent_Deserialize;
+
+/**  What a network operation reports while it runs. */
+export type GitNetEvent_Deserialize = 
+/**  git's progress: the phase as git names it (`Receiving objects`) and how far it is. */
+{ type: "progress"; phase: string; percent?: number | null } | 
+/**  ssh tells the user something while it waits (touch your security key); `None`: over. */
+{ type: "notice"; text?: string | null };
+
+/**  What a network operation reports while it runs. */
+export type GitNetEvent_Serialize = 
+/**  git's progress: the phase as git names it (`Receiving objects`) and how far it is. */
+{ type: "progress"; phase: string; percent: number | null } | 
+/**  ssh tells the user something while it waits (touch your security key); `None`: over. */
+{ type: "notice"; text: string | null };
+
+/**  The operation in progress in a repository ([`super::GitStatus::operation`]). */
+export type GitOperation = GitOperation_Serialize | GitOperation_Deserialize;
+
+/**
+ *  What is in progress in a repository: a merge, rebase, cherry-pick or revert that stopped
+ *  (on conflicts, or to edit).
+ */
+export type GitOperationKind = "merge" | "rebase" | "cherryPick" | "revert";
+
+/**  What to do with the operation in progress. */
+export type GitOperationStep = 
+/**
+ *  Goes on, once the conflicts are resolved and staged (a merge commits, with git's
+ *  message).
+ */
+"continue" | 
+/**  A rebase, cherry-pick or revert: leaves out the commit it stopped at. */
+"skip" | 
+/**  Puts everything back as it was before the operation started. */
+"abort";
+
+/**  The operation in progress in a repository ([`super::GitStatus::operation`]). */
+export type GitOperation_Deserialize = {
+	kind: GitOperationKind,
+	/**
+	 *  The message git proposes for the commit it makes when continuing (a merge's
+	 *  “Merge branch 'x'”, with the conflicts listed), if any.
+	 */
+	message?: string | null,
+	/**  A rebase: the commit it is at (from 1) and how many it applies. */
+	step?: number | null,
+	total?: number | null,
+	/**  A rebase: the branch being rebased (`None`: a detached `HEAD`). */
+	branch?: string | null,
+};
+
+/**  The operation in progress in a repository ([`super::GitStatus::operation`]). */
+export type GitOperation_Serialize = {
+	kind: GitOperationKind,
+	/**
+	 *  The message git proposes for the commit it makes when continuing (a merge's
+	 *  “Merge branch 'x'”, with the conflicts listed), if any.
+	 */
+	message: string | null,
+	/**  A rebase: the commit it is at (from 1) and how many it applies. */
+	step: number | null,
+	total: number | null,
+	/**  A rebase: the branch being rebased (`None`: a detached `HEAD`). */
+	branch: string | null,
+};
+
+/**  How to bring in the upstream's commits. */
+export type GitPullMode = 
+/**
+ *  As the repository's configuration says (`pull.rebase`, `branch.<name>.rebase`,
+ *  `pull.ff`), like `git pull`.
+ */
+"default" | "merge" | "rebase";
+
+/**  What a pull did. */
+export type GitPullResult = {
+	/**  The branch moved. */
+	updated: boolean,
+	/**  Files with conflicts: the merge or rebase stopped and waits for them. */
+	conflicts: string[],
+	/**  The pull rebased (else it merged), for what to do about conflicts. */
+	rebased: boolean,
+	/**
+	 *  The local changes that were stashed for the pull did not apply cleanly afterwards:
+	 *  they are kept in the stash.
+	 */
+	stashKept: boolean,
+};
+
+/**  Why a push was refused by the remote. */
+export type GitPushRejection = 
+/**  The remote has commits the branch does not: pull first. */
+"behind" | 
+/**  A force push found the remote changed since the last fetch. */
+"stale";
+
+/**  What a push did. */
+export type GitPushResult = GitPushResult_Serialize | GitPushResult_Deserialize;
+
+/**  What a push did. */
+export type GitPushResult_Deserialize = {
+	/**  The remote refused (nothing was pushed for that branch). */
+	rejected?: GitPushRejection | null,
+};
+
+/**  What a push did. */
+export type GitPushResult_Serialize = {
+	/**  The remote refused (nothing was pushed for that branch). */
+	rejected: GitPushRejection | null,
+};
+
+/**  A branch or tag that points at a commit. */
+export type GitRef = {
+	/**  Its short name (`main`, `origin/main`, `v1.0`; `HEAD`). */
+	name: string,
+	kind: GitRefKind,
+	/**  The branch `HEAD` is on. */
+	current: boolean,
+};
+
+/**  What kind of ref points at a commit. */
+export type GitRefKind = 
+/**  A detached `HEAD`. */
+"head" | "branch" | "remote" | "tag";
+
+/**  A remote of a repository. */
+export type GitRemote = GitRemote_Serialize | GitRemote_Deserialize;
+
+/**  A remote of a repository. */
+export type GitRemote_Deserialize = {
+	name: string,
+	/**  Where it fetches from. */
+	url?: string | null,
+	/**  Where it pushes to, when that is set apart (`remote.<name>.pushurl`). */
+	pushUrl?: string | null,
+};
+
+/**  A remote of a repository. */
+export type GitRemote_Serialize = {
+	name: string,
+	/**  Where it fetches from. */
+	url: string | null,
+	/**  Where it pushes to, when that is set apart (`remote.<name>.pushurl`). */
+	pushUrl: string | null,
+};
+
+/**
+ *  The code of its own a repository would run: its hooks and filter drivers, and whether it
+ *  may (its folder is trusted).
+ */
+export type GitRepoCode = {
+	/**  The folder is trusted: hooks and filters run. */
+	trusted: boolean,
+	/**  The folder could be trusted (it is on this device). */
+	canTrust: boolean,
+	/**  Hooks that are set up (`pre-commit`…; `hook.*` configuration as `config`), sorted. */
+	hooks: string[],
+	/**  Filter drivers configured (`lfs`…). */
+	filters: string[],
+};
+
 /**  Which version of a file [`git_original`] returns. */
 export type GitRev = 
 /**  The last commit. */
 "head" | 
 /**  The index (what is staged; the same as `HEAD` for files without staged changes). */
 "index";
+
+/**  A stash of a repository, newest first. */
+export type GitStash = GitStash_Serialize | GitStash_Deserialize;
+
+/**  How applying a stash ended. */
+export type GitStashApplied = {
+	/**  Files with conflicts: resolve them and stage them. A popped stash is then kept. */
+	conflicts: string[],
+	/**  The stash was dropped (popped without conflicts). */
+	dropped: boolean,
+};
+
+/**  What a stash holds: its files, and the commits their texts are in. */
+export type GitStashDetail = GitStashDetail_Serialize | GitStashDetail_Deserialize;
+
+/**  What a stash holds: its files, and the commits their texts are in. */
+export type GitStashDetail_Deserialize = {
+	/**  The commit the changes were made on (the left side of a comparison). */
+	base: string,
+	/**  The commit with the untracked files, if it took any. */
+	untracked?: string | null,
+	files: GitStashFile[],
+	truncated: boolean,
+};
+
+/**  What a stash holds: its files, and the commits their texts are in. */
+export type GitStashDetail_Serialize = {
+	/**  The commit the changes were made on (the left side of a comparison). */
+	base: string,
+	/**  The commit with the untracked files, if it took any. */
+	untracked: string | null,
+	files: GitStashFile[],
+	truncated: boolean,
+};
+
+/**  A file a stash changes. */
+export type GitStashFile = {
+	/**  Relative to the repository root, with `/` separators. */
+	path: string,
+	change: GitChange,
+	/**  An untracked file the stash took along (its text is in [`GitStashDetail::untracked`]). */
+	untracked: boolean,
+};
+
+/**  A stash of a repository, newest first. */
+export type GitStash_Deserialize = {
+	/**  Its position: `stash@{index}`. */
+	index: number,
+	/**  Its commit (full hash): what the commands check the position against. */
+	commit: string,
+	/**  When it was made (seconds since 1970). */
+	time: number,
+	/**  The branch it was made on (`None`: a detached `HEAD`). */
+	branch?: string | null,
+	/**  Its message: the one given, or git's (“1a2b3c4 the last commit's subject”). */
+	message: string,
+	/**  Git made the message (`git stash` without one). */
+	wip: boolean,
+};
+
+/**  A stash of a repository, newest first. */
+export type GitStash_Serialize = {
+	/**  Its position: `stash@{index}`. */
+	index: number,
+	/**  Its commit (full hash): what the commands check the position against. */
+	commit: string,
+	/**  When it was made (seconds since 1970). */
+	time: number,
+	/**  The branch it was made on (`None`: a detached `HEAD`). */
+	branch: string | null,
+	/**  Its message: the one given, or git's (“1a2b3c4 the last commit's subject”). */
+	message: string,
+	/**  Git made the message (`git stash` without one). */
+	wip: boolean,
+};
+
+/**  The stashes of a repository. */
+export type GitStashes = GitStashes_Serialize | GitStashes_Deserialize;
+
+/**  The stashes of a repository. */
+export type GitStashes_Deserialize = {
+	stashes: GitStash_Deserialize[],
+	/**  There were more than [`MAX_STASHES`]. */
+	truncated: boolean,
+};
+
+/**  The stashes of a repository. */
+export type GitStashes_Serialize = {
+	stashes: GitStash_Serialize[],
+	/**  There were more than [`MAX_STASHES`]. */
+	truncated: boolean,
+};
 
 /**  The state of the repository a folder is in. */
 export type GitStatus = GitStatus_Serialize | GitStatus_Deserialize;
@@ -1628,6 +2135,8 @@ export type GitStatus_Deserialize = {
 	files: GitFile_Deserialize[],
 	/**  More files changed than are listed. */
 	truncated: boolean,
+	/**  A merge, rebase, cherry-pick or revert that is in progress (stopped on conflicts). */
+	operation?: GitOperation_Deserialize | null,
 };
 
 /**  The state of the repository a folder is in. */
@@ -1644,6 +2153,62 @@ export type GitStatus_Serialize = {
 	behind: number | null,
 	files: GitFile_Serialize[],
 	/**  More files changed than are listed. */
+	truncated: boolean,
+	/**  A merge, rebase, cherry-pick or revert that is in progress (stopped on conflicts). */
+	operation: GitOperation_Serialize | null,
+};
+
+/**  A tag of a repository. */
+export type GitTag = GitTag_Serialize | GitTag_Deserialize;
+
+/**  A tag of a repository. */
+export type GitTag_Deserialize = {
+	/**  Its name (`v1.2.0`), without `refs/tags/`. */
+	name: string,
+	/**  The commit it points at (full hash; for an annotated tag, the commit it was made for). */
+	commit: string,
+	/**  An annotated tag (with a message, a tagger and a date of its own). */
+	annotated: boolean,
+	/**  An annotated tag's message (its first paragraph). */
+	message?: string | null,
+	/**
+	 *  When it was made (the tagger's date; for a lightweight tag, its commit's), seconds since
+	 *  1970.
+	 */
+	time: number,
+};
+
+/**  A tag of a repository. */
+export type GitTag_Serialize = {
+	/**  Its name (`v1.2.0`), without `refs/tags/`. */
+	name: string,
+	/**  The commit it points at (full hash; for an annotated tag, the commit it was made for). */
+	commit: string,
+	/**  An annotated tag (with a message, a tagger and a date of its own). */
+	annotated: boolean,
+	/**  An annotated tag's message (its first paragraph). */
+	message: string | null,
+	/**
+	 *  When it was made (the tagger's date; for a lightweight tag, its commit's), seconds since
+	 *  1970.
+	 */
+	time: number,
+};
+
+/**  The tags of a repository, the most recently made first. */
+export type GitTags = GitTags_Serialize | GitTags_Deserialize;
+
+/**  The tags of a repository, the most recently made first. */
+export type GitTags_Deserialize = {
+	tags: GitTag_Deserialize[],
+	/**  There were more than [`MAX_TAGS`]. */
+	truncated: boolean,
+};
+
+/**  The tags of a repository, the most recently made first. */
+export type GitTags_Serialize = {
+	tags: GitTag_Serialize[],
+	/**  There were more than [`MAX_TAGS`]. */
 	truncated: boolean,
 };
 
@@ -2754,7 +3319,12 @@ export type PromptOrigin =
 /**  Termwire itself (password, key passphrase, security key PIN, agent confirmation). */
 "local" | 
 /**  The server (keyboard-interactive): shown as the server's text, never as Termwire's. */
-"server";
+"server" | 
+/**
+ *  A program Termwire runs (git or ssh asking for a password, a passphrase or whether
+ *  to trust a host key): shown as that program's text, never as Termwire's.
+ */
+"program";
 
 /**  The user's answer to a prompt. */
 export type PromptResponse = PromptResponse_Serialize | PromptResponse_Deserialize;

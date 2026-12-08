@@ -35,6 +35,16 @@ interface TextOptions {
   confirm?: string;
   /** Whether an empty answer may be confirmed (default: no). */
   allowEmpty?: boolean;
+  /** Label of a second way to confirm (left of the confirming button), e.g. "Preview". */
+  alternative?: string;
+  /** Checks the text as it is typed: a problem to show, which also blocks confirming. */
+  validate?: (value: string) => string | null;
+}
+
+/** An answer of [`askTextOr`]: the text, and whether the alternative button gave it. */
+export interface TextAnswer {
+  value: string;
+  alternative: boolean;
 }
 
 interface ChoiceOptions {
@@ -48,7 +58,7 @@ interface ChoiceOptions {
 
 type Request =
   | { kind: 'confirm'; id: number; opts: ConfirmOptions; resolve: (ok: boolean) => void }
-  | { kind: 'text'; id: number; opts: TextOptions; resolve: (value: string | null) => void }
+  | { kind: 'text'; id: number; opts: TextOptions; resolve: (value: TextAnswer | null) => void }
   | { kind: 'choice'; id: number; opts: ChoiceOptions; resolve: (value: string | null) => void };
 
 let nextId = 1;
@@ -79,17 +89,32 @@ export function askChoice(opts: ChoiceOptions): Promise<string | null> {
 }
 
 /** Asks for a line of text; resolves `null` when cancelled. */
-export function askText(opts: TextOptions): Promise<string | null> {
+export async function askText(opts: TextOptions): Promise<string | null> {
+  return (await askTextOr(opts))?.value ?? null;
+}
+
+/**
+ * Asks for a line of text, with a second way to confirm it (`opts.alternative`); resolves
+ * `null` when cancelled.
+ */
+export function askTextOr(opts: TextOptions): Promise<TextAnswer | null> {
   return new Promise((resolve) => {
     cancelPending();
     useAsk.setState({ req: { kind: 'text', id: nextId++, opts, resolve } });
   });
 }
 
-function TextDialog({ opts, done }: { opts: TextOptions; done: (value: string | null) => void }) {
+function TextDialog({
+  opts,
+  done,
+}: {
+  opts: TextOptions;
+  done: (value: TextAnswer | null) => void;
+}) {
   const { t } = useTranslation();
   const [value, setValue] = useState(opts.initial ?? '');
-  const ok = (opts.allowEmpty ?? false) || value.trim().length > 0;
+  const problem = value ? (opts.validate?.(value) ?? null) : null;
+  const ok = problem === null && ((opts.allowEmpty ?? false) || value.trim().length > 0);
   return (
     <Dialog
       open
@@ -101,7 +126,20 @@ function TextDialog({ opts, done }: { opts: TextOptions; done: (value: string | 
           <Button variant="ghost" onClick={() => done(null)}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" disabled={!ok} onClick={() => done(value)}>
+          {opts.alternative ? (
+            <Button
+              variant="secondary"
+              disabled={!ok}
+              onClick={() => done({ value, alternative: true })}
+            >
+              {opts.alternative}
+            </Button>
+          ) : null}
+          <Button
+            variant="primary"
+            disabled={!ok}
+            onClick={() => done({ value, alternative: false })}
+          >
             {opts.confirm ?? t('common.ok')}
           </Button>
         </>
@@ -110,15 +148,16 @@ function TextDialog({ opts, done }: { opts: TextOptions; done: (value: string | 
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (ok) done(value);
+          if (ok) done({ value, alternative: false });
         }}
       >
-        <Field label={opts.label}>
+        <Field label={opts.label} error={problem ?? undefined}>
           {(id) => (
             <Input
               id={id}
               autoFocus
               value={value}
+              aria-invalid={problem !== null}
               placeholder={opts.placeholder}
               onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => setValue(e.target.value)}

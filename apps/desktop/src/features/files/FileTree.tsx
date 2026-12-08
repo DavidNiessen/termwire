@@ -9,6 +9,7 @@ import { ChevronRight } from 'lucide-react';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,21 +27,47 @@ import { commands, errorMessage, type FileEntry, type FsSource } from '@/lib/ipc
 import { useEditorSettings } from '../editor/settings';
 import { sourceKey } from '../editor/store';
 import { EntryIcon } from './fileIcons';
+import { listingKey, REMOTE_REFRESH, useFolderWatch } from './listing';
 
 const ROW = 26;
 const OVERSCAN = 12;
 const DRAG_THRESHOLD = 5;
+/**
+ * Layout of a row around its name (see the row): its indent per level, and the room before the
+ * name (margin `inset-x-1`, left padding, chevron, gap, icon, gap) and after it (gap, git
+ * letter, right padding and margin).
+ */
+const INDENT = 14;
+const BEFORE_NAME = 4 + 8 + 16 + 6 + 16 + 6;
+const AFTER_NAME = 6 + 12 + 8 + 4;
+
+/**
+ * The width of the widest of `rows` in `host`'s font, measured by the webview's layout (the
+ * names inherit the tree's font, weight and font features). One layout pass for every row: a
+ * hidden box of max-content width, with one line per row, is as wide as its widest line.
+ */
+function widestRow(host: HTMLElement, rows: readonly Row[]): number {
+  const box = document.createElement('div');
+  box.setAttribute('aria-hidden', 'true');
+  box.style.cssText =
+    'position:absolute;top:0;left:0;width:max-content;height:0;overflow:hidden;visibility:hidden;white-space:pre;font-size:13px;pointer-events:none';
+  for (const r of rows) {
+    const line = document.createElement('div');
+    line.style.paddingLeft = `${String(r.depth * INDENT)}px`;
+    line.textContent = r.entry.name;
+    box.append(line);
+  }
+  host.append(box);
+  const width = box.getBoundingClientRect().width;
+  box.remove();
+  return Math.ceil(BEFORE_NAME + width + AFTER_NAME);
+}
 
 /** Expanded folders per tree (kept while the tree is hidden or remounted). */
 const useExpanded = create<{ byTree: Record<string, string[]> }>()(() => ({ byTree: {} }));
 
 function setExpanded(treeId: string, fn: (open: string[]) => string[]): void {
   useExpanded.setState((s) => ({ byTree: { ...s.byTree, [treeId]: fn(s.byTree[treeId] ?? []) } }));
-}
-
-/** The query key of a folder listing (shared by every tree). */
-export function listingKey(source: FsSource, path: string) {
-  return ['fs', sourceKey(source), path] as const;
 }
 
 /** Collapses every folder of tree `treeId`. */
@@ -146,14 +173,21 @@ export function FileTree({
   const dragRef = useRef<typeof drag>(null);
 
   const dirs = useMemo(() => [root, ...[...open].filter((d) => isUnder(root, d))], [root, open]);
+  const local = source.type === 'local';
   const listings = useQueries({
     queries: dirs.map((d) => ({
       queryKey: listingKey(source, d),
       queryFn: () => commands.fsList(source, d),
       staleTime: 5_000,
       retry: false,
+      // Folders here are watched (below); those on servers are read again now and then. A
+      // folder shown again (expanded again, the tree opened again) was not watched meanwhile.
+      refetchInterval: local ? false : REMOTE_REFRESH,
+      refetchOnWindowFocus: true,
+      refetchOnMount: 'always' as const,
     })),
   });
+  useFolderWatch(source, dirs);
   const byDir = useMemo(() => {
     const m = new Map<string, { entries: FileEntry[] | null; loading: boolean; error: unknown }>();
     dirs.forEach((d, i) => {
@@ -187,6 +221,35 @@ export function FileTree({
     return out;
   }, [byDir, root, open, showHidden]);
   const rootState = byDir.get(root);
+  // The content is as wide as the widest row: all of them, not only the rendered ones (the
+  // width must not change while scrolling up and down). Set on the element, measured again
+  // when the rows change, the theme changes its tokens (fonts) or web fonts finish loading.
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const host = list.current;
+    const box = content.current;
+    if (!host || !box) return;
+    const size = () => {
+      box.style.width = `${String(widestRow(host, rows))}px`;
+    };
+    size();
+    const mo = new MutationObserver(size);
+    mo.observe(document.documentElement, { attributeFilter: ['style', 'class', 'data-theme'] });
+    // Not every environment has the font loading API (jsdom).
+    const fonts = 'fonts' in document ? document.fonts : null;
+    fonts?.addEventListener('loadingdone', size);
+    return () => {
+      mo.disconnect();
+      fonts?.removeEventListener('loadingdone', size);
+    };
+  }, [rows]);
+
+  /** Scrolls sideways so that row `r`'s start (its chevron and icon) is in view. */
+  const revealStart = (el: HTMLElement, r: Row) => {
+    const start = r.depth * INDENT;
+    if (start < el.scrollLeft || start + BEFORE_NAME > el.scrollLeft + el.clientWidth)
+      el.scrollLeft = Math.max(0, start - INDENT);
+  };
 
   // Reveal: expand the folders above the path.
   useEffect(() => {
@@ -207,10 +270,12 @@ export function FileTree({
     if (!selected) return;
     const i = rows.findIndex((r) => r.entry.path === selected);
     const el = list.current;
-    if (i < 0 || !el) return;
+    const r = rows[i];
+    if (!r || !el) return;
     const top = i * ROW;
     if (top < el.scrollTop || top + ROW > el.scrollTop + el.clientHeight)
       el.scrollTop = Math.max(0, top - el.clientHeight / 2);
+    revealStart(el, r);
     // Only when the selection changes, not on every listing refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
@@ -255,6 +320,7 @@ export function FileTree({
       if (top < el.scrollTop) el.scrollTop = top;
       else if (top + ROW > el.scrollTop + el.clientHeight)
         el.scrollTop = top + ROW - el.clientHeight;
+      revealStart(el, r);
     }
   };
 
@@ -396,7 +462,14 @@ export function FileTree({
       ) : rows.length === 0 ? (
         <p className="text-subtle px-3 py-2 text-[12.5px]">{t('files.empty')}</p>
       ) : null}
-      <div style={{ height: rows.length * ROW }} className="relative">
+      {/* As wide as the widest row (at least the panel): the rows span it, so a row's
+          highlight reaches across, and the tree scrolls sideways when it is wider. */}
+      <div
+        ref={content}
+        style={{ height: rows.length * ROW, minWidth: '100%' }}
+        className="relative"
+        data-tree-content=""
+      >
         {rows.slice(first, last).map((r, k) => {
           const i = first + k;
           const e = r.entry;

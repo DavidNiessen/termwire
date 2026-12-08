@@ -58,6 +58,7 @@ import { useApp, type ExplorerTab } from '@/stores/app';
 import { openInEditor } from '../editor/open';
 import { useEditorSettings } from '../editor/settings';
 import { EntryIcon } from '../files/fileIcons';
+import { REMOTE_REFRESH, useFolderWatch } from '../files/listing';
 import { requestClose, splitPane } from '../terminal/tabActions';
 
 import {
@@ -163,11 +164,19 @@ export function formatSize(n: number | null): string {
 
 /** The listing of the folder file explorer `paneId` shows. */
 function useListing(paneId: string, source: PaneSource) {
-  return useQuery({
+  const listing = useQuery({
     queryKey: ['sftp', paneId, placeKey(source), source.path],
     queryFn: () => commands.fsList(toFsSource(source), source.path),
     retry: false,
+    // A folder on this device is watched (below); one on a server is read again now and then.
+    refetchInterval: source.kind === 'local' ? false : REMOTE_REFRESH,
+    refetchOnWindowFocus: true,
+    refetchOnMount: 'always',
   });
+  const shown = listing.data?.path;
+  const { refetch } = listing;
+  useFolderWatch(toFsSource(source), shown ? [shown] : [], () => void refetch());
+  return listing;
 }
 
 /** The highlighted drop target, as a stable string-backed object. */

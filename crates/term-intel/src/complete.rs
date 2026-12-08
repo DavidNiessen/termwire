@@ -2243,6 +2243,39 @@ mod tests {
     }
 
     #[test]
+    fn aws_sso_login_completes_its_options_and_profiles() {
+        let comp = Completer::new();
+        let at_end = |line: &str| comp.complete(line, line.len(), NOW);
+        // Its own options and the ones of `aws`.
+        let c = at_end("aws sso login ");
+        let l = labels(&c);
+        for want in [
+            "--sso-session",
+            "--use-device-code",
+            "--no-browser",
+            "--profile",
+        ] {
+            assert!(l.iter().any(|x| x.contains(want)), "{want} in {l:?}");
+        }
+        let c = at_end("aws sso login --us");
+        assert_eq!(labels(&c).first().copied(), Some("--use-device-code"));
+        // Their values come from the AWS configuration files.
+        assert_eq!(
+            at_end("aws sso login --profile ").expected,
+            Some(ArgKind::Profile)
+        );
+        assert_eq!(at_end("aws --profile ").expected, Some(ArgKind::Profile));
+        assert_eq!(
+            at_end("aws sso login --sso-session ").expected,
+            Some(ArgKind::Session)
+        );
+        assert_eq!(
+            at_end("aws s3 ls --profile=").expected,
+            Some(ArgKind::Profile)
+        );
+    }
+
+    #[test]
     fn imported_specs_complete_quickly() {
         let comp = Completer::new();
         // Parse the specs before timing.

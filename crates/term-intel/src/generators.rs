@@ -12,6 +12,7 @@
 
 use crate::spec::ArgKind;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Most values a generator returns.
 pub const MAX_VALUES: usize = 2000;
@@ -129,9 +130,23 @@ pub fn sources_for(kind: ArgKind, path: &[String]) -> Vec<Source> {
             "ng" | "nx" => vec![project("angular.json"), project("workspace.json")],
             _ => Vec::new(),
         },
+        // Profiles and SSO sessions of the AWS CLI's shared configuration files.
+        ArgKind::Profile | ArgKind::Session if root == "aws" => vec![
+            Source::HomeFile {
+                path: AWS_CONFIG.into(),
+            },
+            Source::HomeFile {
+                path: AWS_CREDENTIALS.into(),
+            },
+        ],
         _ => Vec::new(),
     }
 }
+
+/// The AWS CLI's shared configuration file, in the home directory.
+pub const AWS_CONFIG: &str = ".aws/config";
+/// The AWS CLI's shared credentials file, in the home directory.
+pub const AWS_CREDENTIALS: &str = ".aws/credentials";
 
 fn home_dir(path: &str) -> Source {
     Source::HomeDir {
@@ -601,6 +616,78 @@ pub fn ssh_config_hosts(config: &str) -> Vec<Value> {
     dedup(out)
 }
 
+/// Names from an AWS CLI configuration file (`~/.aws/config`, or `~/.aws/credentials` when
+/// `credentials`): profiles for [`ArgKind::Profile`] (`[default]`, `[profile NAME]`, and in the
+/// credentials file `[NAME]`), SSO sessions for [`ArgKind::Session`] (`[sso-session NAME]`).
+/// A profile's description says what it signs in to: its SSO account and role, the role it
+/// assumes, or its region.
+#[must_use]
+pub fn aws_config_names(text: &str, credentials: bool, kind: ArgKind) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    // The value being described, and what is known about it so far.
+    let mut current: Option<usize> = None;
+    let mut details: HashMap<&str, String> = HashMap::new();
+    let describe = |out: &mut Vec<Value>, current: Option<usize>, d: &HashMap<&str, String>| {
+        let Some(v) = current.and_then(|i| out.get_mut(i)) else {
+            return;
+        };
+        let get = |k: &str| d.get(k).map(String::as_str).filter(|s| !s.is_empty());
+        v.description = match (get("sso_account_id"), get("sso_role_name")) {
+            (Some(account), Some(role)) => Some(format!("SSO {account} · {role}")),
+            (Some(account), None) => Some(format!("SSO {account}")),
+            _ => get("role_arn")
+                .map(|r| format!("assumes {}", r.rsplit('/').next().unwrap_or(r)))
+                .or_else(|| get("sso_start_url").map(str::to_owned))
+                .or_else(|| get("region").map(str::to_owned)),
+        };
+    };
+    for line in text.lines().take(50_000) {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with(['#', ';']) {
+            continue;
+        }
+        if let Some(section) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            describe(&mut out, current, &details);
+            details.clear();
+            current = None;
+            let section = section.trim();
+            // In the credentials file every section is a profile; in the config file only
+            // `[default]` and `[profile …]` are.
+            let name = if credentials || section == "default" {
+                (kind == ArgKind::Profile).then_some(section)
+            } else if let Some(n) = section.strip_prefix("profile ") {
+                (kind == ArgKind::Profile).then_some(n)
+            } else if let Some(n) = section.strip_prefix("sso-session ") {
+                (kind == ArgKind::Session).then_some(n)
+            } else {
+                // `[services …]` and other sections.
+                None
+            };
+            let name = name.map(str::trim).filter(|n| {
+                !n.is_empty() && !n.chars().any(|c| c.is_whitespace() || c.is_control())
+            });
+            if let Some(n) = name {
+                current = Some(out.len());
+                out.push(Value::new(n, None));
+            }
+            continue;
+        }
+        if current.is_some()
+            && let Some((k, v)) = line.split_once('=')
+        {
+            let k = k.trim();
+            if matches!(
+                k,
+                "sso_account_id" | "sso_role_name" | "role_arn" | "region" | "sso_start_url"
+            ) {
+                details.insert(k, v.trim().to_owned());
+            }
+        }
+    }
+    describe(&mut out, current, &details);
+    dedup(out)
+}
+
 /// Host names from `known_hosts` (hashed entries cannot be read and are skipped).
 #[must_use]
 pub fn known_hosts_names(known_hosts: &str) -> Vec<Value> {
@@ -930,6 +1017,72 @@ mod tests {
 
     fn names(v: &[Value]) -> Vec<&str> {
         v.iter().map(|v| v.value.as_str()).collect()
+    }
+
+    #[test]
+    fn aws_profiles_and_sso_sessions() {
+        let config = "\
+[default]
+region = eu-central-1
+
+[profile prod]
+sso_session = corp
+sso_account_id = 123456789012
+sso_role_name = AdministratorAccess
+region = eu-west-1
+
+# a comment
+[profile ci]
+role_arn = arn:aws:iam::123456789012:role/deploy
+source_profile = default
+
+[sso-session corp]
+sso_start_url = https://corp.awsapps.com/start
+sso_region = eu-central-1
+
+[services local]
+s3 =
+  endpoint_url = http://localhost:4566
+
+[profile has space]
+";
+        let p = aws_config_names(config, false, ArgKind::Profile);
+        assert_eq!(names(&p), ["default", "prod", "ci"]);
+        assert_eq!(p[0].description.as_deref(), Some("eu-central-1"));
+        assert_eq!(
+            p[1].description.as_deref(),
+            Some("SSO 123456789012 · AdministratorAccess")
+        );
+        assert_eq!(p[2].description.as_deref(), Some("assumes deploy"));
+        let s = aws_config_names(config, false, ArgKind::Session);
+        assert_eq!(names(&s), ["corp"]);
+        assert_eq!(
+            s[0].description.as_deref(),
+            Some("https://corp.awsapps.com/start")
+        );
+        // The credentials file names profiles without the `profile ` prefix, and has no
+        // SSO sessions.
+        let creds = "[default]\naws_access_key_id = AKIA…\n[legacy]\naws_access_key_id = AKIA…\n";
+        assert_eq!(
+            names(&aws_config_names(creds, true, ArgKind::Profile)),
+            ["default", "legacy"]
+        );
+        assert!(aws_config_names(creds, true, ArgKind::Session).is_empty());
+        assert_eq!(
+            sources_for(
+                ArgKind::Profile,
+                &["aws".into(), "sso".into(), "login".into()]
+            ),
+            [
+                Source::HomeFile {
+                    path: AWS_CONFIG.into()
+                },
+                Source::HomeFile {
+                    path: AWS_CREDENTIALS.into()
+                }
+            ]
+        );
+        assert!(sources_for(ArgKind::Session, &["tmux".into()]).is_empty());
     }
 
     #[test]

@@ -54,7 +54,14 @@ import {
   mockFillPassword,
   mockTermComplete,
 } from './mockShell';
-import { fsHandlers, installMockFs } from './mockFs';
+import {
+  fsHandlers,
+  installMockFs,
+  mockClone,
+  mockCloneCheckout,
+  mockPromptRespond,
+  mockRepoCode,
+} from './mockFs';
 import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
 import { logHandlers } from './mockLogs';
 import { lspHandlers } from './mockLsp';
@@ -726,6 +733,11 @@ async function playRun(run: RunbookRun, rb: Runbook, values: Record<string, stri
 /** Commands removed from the mock history (`history_remove`). */
 const removedHistory = new Set<string>();
 
+/** The trusted folders (the language servers' settings). */
+function trustedFolders(): string[] {
+  return (db.settings.get('editor-lsp') as { trusted?: string[] } | undefined)?.trusted ?? [];
+}
+
 const handlers: Record<string, Handler> = {
   ...fsHandlers,
   ...logHandlers(emit),
@@ -1146,7 +1158,10 @@ const handlers: Record<string, Handler> = {
     { family: 'JetBrains Mono', monospace: true },
     { family: 'Noto Serif', monospace: false },
   ],
-  prompt_respond: () => null,
+  prompt_respond: (a) => {
+    mockPromptRespond(a.promptId as string, a.response);
+    return null;
+  },
   forward_status: () => [],
   sync_list_targets: () => [...db.syncTargets.values()],
   sync_add_target: (a) => {
@@ -1360,6 +1375,9 @@ const handlers: Record<string, Handler> = {
   get_settings: (a) => db.settings.get(a.name as string) ?? null,
   // Language servers: see mockLsp.ts.
   ...lspHandlers(() => db.settings.get('editor-lsp') ?? {}),
+  git_repo_code: (a) => mockRepoCode(a, trustedFolders()),
+  git_clone: (a) => mockClone(a, trustedFolders()),
+  git_clone_checkout: (a) => mockCloneCheckout(a, trustedFolders()),
   save_settings: (a) => {
     db.settings.set(a.name as string, a.value);
     emit('settings');

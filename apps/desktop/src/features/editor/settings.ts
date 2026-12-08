@@ -72,6 +72,11 @@ export interface EditorSettings {
   /** Who last changed the cursor's line, faded after its end (files in a repository). */
   inlineBlame: boolean;
   /**
+   * Fetch the repositories that are open in the background every few minutes (never asking
+   * for passwords).
+   */
+  autoFetch: boolean;
+  /**
    * Hidden files (dot files, and on Windows files with the hidden attribute) in the project
    * explorer and file explorer tabs.
    */
@@ -113,6 +118,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   keymap: 'default',
   emmet: true,
   inlineBlame: true,
+  autoFetch: false,
   showHidden: true,
 };
 

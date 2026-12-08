@@ -132,6 +132,7 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
           t('settings.editor.inlineBlame'),
           t('settings.editor.inlineBlameHint'),
         )}
+        {toggle('autoFetch', t('settings.editor.autoFetch'), t('settings.editor.autoFetchHint'))}
         {toggle('smoothScrolling', t('settings.editor.smoothScrolling'))}
       </Card>
       <Card title={t('settings.editor.editing')}>

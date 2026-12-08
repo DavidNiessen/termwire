@@ -79,8 +79,8 @@ const INSTALL: Record<string, InstallInfo> = {
     url: 'https://shopify.github.io/ruby-lsp/',
   },
   kotlin: {
-    command: { macos: 'brew install kotlin-language-server' },
-    url: 'https://github.com/fwcd/kotlin-language-server',
+    command: { macos: 'brew install JetBrains/utils/kotlin-lsp' },
+    url: 'https://github.com/Kotlin/kotlin-lsp',
   },
   terraform: {
     command: { macos: 'brew install hashicorp/tap/terraform-ls' },

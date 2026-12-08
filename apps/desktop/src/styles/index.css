@@ -150,6 +150,17 @@
 /* Derived from the theme. */
 :root {
   --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+  /*
+   * The lanes of the commit graph (git): the theme's own colours and blends of them, so they
+   * read on its background and suit it. The first is the accent, as the current branch is.
+   */
+  --graph-1: var(--accent);
+  --graph-2: var(--info);
+  --graph-3: var(--success);
+  --graph-4: var(--warning);
+  --graph-5: color-mix(in oklab, var(--accent) 50%, var(--danger));
+  --graph-6: color-mix(in oklab, var(--info) 50%, var(--success));
+  --graph-7: color-mix(in oklab, var(--warning) 45%, var(--danger));
   --glow-a: rgb(var(--glow-1) / var(--glow-strength));
   --glow-b: rgb(var(--glow-2) / calc(var(--glow-strength) * 0.6));
 }

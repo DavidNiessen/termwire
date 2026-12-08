@@ -32,6 +32,7 @@
 import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import type { Block, BlockTracker } from '../blocks';
+import { onTyped } from '../deadKeys';
 import { overlayLines, type BoxCell } from '../inputBox';
 import { isPasswordPrompt } from '../passwordPrompt';
 import type { PromptContext } from '../promptContext';
@@ -1097,7 +1098,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
 
   // Enter at the prompt: the live part stays as it is for a moment (see `starting`).
   disposables.push(
-    term.onData((data) => {
+    onTyped(term, (data) => {
       // Not Alt+Enter (a new line in the command) or a key sequence with a CR in it.
       if (!data.endsWith('\r') || data.includes('\x1b')) return;
       const at = deps.tracker.blocks().at(-1);

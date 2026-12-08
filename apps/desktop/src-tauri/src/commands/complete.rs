@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use term_intel::{Completer, Completion, PathEntry, SuggestionKind};
 
 use crate::commands::discover;
@@ -47,7 +47,13 @@ struct Discovered {
     commands: Option<Arc<Vec<term_intel::KnownCommand>>>,
     /// A listing is running.
     pending: bool,
+    /// A folder on `PATH` changed since: list again at the next request.
+    stale: bool,
 }
+
+/// The event terminals get when the commands of a machine changed (they reload the commands
+/// they highlight as known).
+pub const COMMANDS_CHANGED_EVENT: &str = "term://commands-changed";
 
 struct Entry {
     completer: Completer,
@@ -71,6 +77,66 @@ pub struct CompletionState {
     discovered: Mutex<HashMap<String, Discovered>>,
     /// Recently generated argument values, by machine, directory and kind.
     values: Mutex<HashMap<String, (Instant, Values)>>,
+}
+
+/// Lists the commands of machine `key` in the background. Terminals hear when they changed;
+/// on this device, the folders they were found in are watched, so that a script put there
+/// (or made executable) is known at once.
+fn discover_commands(
+    key: String,
+    fs: Arc<dyn sftp_engine::FileSystem>,
+    local: bool,
+    app: AppHandle,
+) {
+    tauri::async_runtime::spawn(async move {
+        let found = discover::commands(fs.clone(), local).await;
+        let state = app.state::<CompletionState>();
+        let (changed, dirs) = {
+            let mut map = state.discovered.lock();
+            let before = map.get(&key).and_then(|d| d.commands.clone());
+            // Keep the last good listing when this one failed.
+            let (commands, dirs) = match found {
+                Some(f) => (Some(Arc::new(f.commands)), Some(f.dirs)),
+                None => (before.clone(), None),
+            };
+            let changed = match (&before, &commands) {
+                (Some(a), Some(b)) => !same_names(a, b),
+                _ => false,
+            };
+            map.insert(
+                key.clone(),
+                Discovered {
+                    at: Instant::now(),
+                    commands,
+                    pending: false,
+                    stale: false,
+                },
+            );
+            (changed, dirs)
+        };
+        if changed {
+            let _ = app.emit(COMMANDS_CHANGED_EVENT, ());
+        }
+        if local && let Some(dirs) = dirs {
+            let hook_app = app.clone();
+            let hook: crate::fs_watch::Hook = Arc::new(move |_| {
+                let state = hook_app.state::<CompletionState>();
+                if let Some(d) = state.discovered.lock().get_mut(&key) {
+                    d.stale = true;
+                }
+                // List them again now, rather than at the next completion.
+                let _ = state.commands(&key, &fs, true, &hook_app);
+            });
+            let dirs = dirs.into_iter().map(std::path::PathBuf::from).collect();
+            app.state::<crate::fs_watch::FsWatch>()
+                .set(&app, "commands:local", dirs, Some(hook));
+        }
+    });
+}
+
+/// Whether two listings have the same commands.
+fn same_names(a: &[term_intel::KnownCommand], b: &[term_intel::KnownCommand]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.name == y.name)
 }
 
 fn key(host_id: Option<core_model::HostId>) -> String {
@@ -138,7 +204,8 @@ impl CompletionState {
     }
 
     /// The commands found on the machine `key`, starting a listing in the background when
-    /// there is none yet (the first requests then go without).
+    /// there is none yet (the first requests then go without), when it is old or when a folder
+    /// it was found in changed.
     fn commands(
         &self,
         key: &str,
@@ -149,7 +216,7 @@ impl CompletionState {
         let mut map = self.discovered.lock();
         if let Some(d) = map.get(key) {
             let fresh = match &d.commands {
-                Some(_) => d.at.elapsed() < COMMANDS_MAX_AGE,
+                Some(_) => !d.stale && d.at.elapsed() < COMMANDS_MAX_AGE,
                 None => d.at.elapsed() < COMMANDS_RETRY,
             };
             if d.pending || fresh {
@@ -163,28 +230,11 @@ impl CompletionState {
                 at: Instant::now(),
                 commands: stale.clone(),
                 pending: true,
+                stale: false,
             },
         );
         drop(map);
-        let (fs, key, app) = (fs.clone(), key.to_owned(), app.clone());
-        tauri::async_runtime::spawn(async move {
-            let found = discover::commands(fs, local).await;
-            let state = app.state::<CompletionState>();
-            let mut map = state.discovered.lock();
-            // Keep the last good listing when this one failed.
-            let commands = match found {
-                Some(f) => Some(Arc::new(f)),
-                None => map.get(&key).and_then(|d| d.commands.clone()),
-            };
-            map.insert(
-                key,
-                Discovered {
-                    at: Instant::now(),
-                    commands,
-                    pending: false,
-                },
-            );
-        });
+        discover_commands(key.to_owned(), fs.clone(), local, app.clone());
         stale
     }
 

@@ -51,7 +51,14 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import i18n from '@/lib/i18n';
-import { commands, errorMessage, isTauri, type PathSource, type SessionEvent } from '@/lib/ipc';
+import {
+  commands,
+  errorMessage,
+  isTauri,
+  onCommandsChanged,
+  type PathSource,
+  type SessionEvent,
+} from '@/lib/ipc';
 import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
 import { formatShortcut, isApple, useBreakpoint, usePlatform } from '@/lib/platform';
 import { useFontsLoaded, useTerminalFont } from '@/features/appearance/fonts';
@@ -203,6 +210,8 @@ import {
   stepGrapheme,
   type LineSelection,
 } from './keys';
+import { onTyped } from './deadKeys';
+import { heldOptionKeys, optionIsMeta } from './optionKey';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 import { requestClose, splitPane } from './tabActions';
 import { handleOpenReport, listingFor, openFromTerminal, registerFileLinks } from './fileLinks';
@@ -791,7 +800,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       cursorInactiveStyle: 'none',
       scrollback: settingsRef.current.scrollback,
       drawBoldTextInBrightColors: settingsRef.current.brightBold,
-      macOptionIsMeta: settingsRef.current.optionAsMeta,
+      // Decided for each key as it is pressed (see the key handler below).
+      macOptionIsMeta: settingsRef.current.optionKey === 'meta',
       screenReaderMode: settingsRef.current.screenReader,
       rightClickSelectsWord: false,
       overviewRuler: { width: 8 },
@@ -991,6 +1001,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     /** Keys that waited, handled now. */
     const replayed = new WeakSet<KeyboardEvent>();
     const keyboard = keyPlatform();
+    // Starts following which Option key is down, before one is (see `optionKey.ts`).
+    if (keyboard.mac) heldOptionKeys();
     // Sends input to the session, or to every terminal of the split when broadcasting.
     const send = (data: string) => keyOrder.inOrder(() => sendNow(data));
     const sendNow = (data: string) => {
@@ -1037,7 +1049,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // not a notification (bell.ts). Noted before the key goes to the shell (below), which can
     // answer right away.
     const editBell = new EditBellFilter();
-    term.onData((data) => {
+    onTyped(term, (data) => {
       const atPrompt = term.buffer.active.type === 'normal' && ac.phase() !== 'running';
       editBell.noteKey(data, atPrompt, Date.now());
     });
@@ -1794,7 +1806,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // The command edited at the prompt is drawn again where the terminal put its prompt.
     term.onResize(() => promptEditor.refresh());
 
-    term.onData((data) => {
+    onTyped(term, (data) => {
       lastTypedRef.current = Date.now();
       // Typing keeps where block rendering is scrolled to: the prompt stays in view at the
       // bottom.
@@ -2050,7 +2062,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // After the keys: clearing it drops the line editor's selection too.
       term.clearSelection();
     };
+    /** Whether Option is Meta for a key, decided when it went down (a key that waits keeps it). */
+    const optionMeta = new WeakMap<KeyboardEvent, boolean>();
     term.attachCustomKeyEventHandler((e) => {
+      // Option on a Mac: Meta, or the character the keyboard layout puts on it (`|` on Option+7
+      // in German), for each key by Settings → Terminal → Option key. xterm.js reads it from
+      // its option while it handles this key and the input that follows.
+      if (keyboard.mac && e.type === 'keydown' && e.altKey && !MODIFIER_KEYS.has(e.key)) {
+        let meta = optionMeta.get(e);
+        if (meta === undefined) {
+          meta = optionIsMeta(e, settingsRef.current.optionKey, heldOptionKeys());
+          optionMeta.set(e, meta);
+        }
+        if (term.options.macOptionIsMeta !== meta) term.options.macOptionIsMeta = meta;
+      }
       // Hint mode or copy mode: every key is theirs.
       const modal = modalKeysRef.current;
       if (modal) {
@@ -2721,6 +2746,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   useEffect(() => {
     loadKnownRef.current = loadKnownCommands;
   }, [loadKnownCommands]);
+  // A script put in a folder on `PATH` (or made executable there) is known at once.
+  useEffect(() => {
+    let gone = false;
+    let unlisten: (() => void) | null = null;
+    void onCommandsChanged(() => {
+      if (knownRef.current) void loadKnownRef.current();
+    })
+      .then((u) => {
+        if (gone) u();
+        else unlisten = u;
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
+  }, []);
 
   const refreshContext = async (last?: TermContextView['last']) => {
     const cwd = acRef.current?.cwd() ?? null;

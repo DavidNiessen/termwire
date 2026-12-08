@@ -32,6 +32,7 @@ import {
   RefreshCw,
   SquareTerminal,
   TextCursorInput,
+  TextSearch,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -53,6 +54,8 @@ import { openInEditor } from '../editor/open';
 import { holds } from '../editor/openTarget';
 import { OutlinePanel } from '../editor/OutlinePanel';
 import { ProblemsPanel } from '../editor/ProblemsPanel';
+import { UsagesPanel } from '../editor/refactor/UsagesPanel';
+import { useUsages } from '../editor/refactor/usages';
 import { quotePath, windowsShell } from '../editor/run';
 import { sourceKey, useEditor } from '../editor/store';
 import { copyText, createFile, createFolder, revealInFileExplorer } from '../files/actions';
@@ -511,6 +514,8 @@ export function ProjectExplorer({ className }: { className?: string }) {
   const focusNonce = useExplorer((s) => s.focusNonce);
   const { root, cwd, source } = useRoot(term, editor);
   const badges = useBadges(root);
+  // The usages view's tab shows once there is something in it (as IntelliJ's Find window).
+  const usagesShown = useUsages((s) => s.result !== null || s.busy !== null);
   const panel = useRef<HTMLElement>(null);
   const backTo = term?.id ?? editor?.id ?? null;
   const near = backTo ?? undefined;
@@ -597,6 +602,7 @@ export function ProjectExplorer({ className }: { className?: string }) {
   let body: ReactNode;
   if (view === 'problems') body = <ProblemsPanel near={near} />;
   else if (view === 'outline') body = <OutlinePanel paneId={editor?.id ?? null} />;
+  else if (view === 'usages') body = <UsagesPanel />;
   else if (!term && !editor) body = hint(t('explorer.noTerminal'));
   else if (!source) body = hint(t('explorer.notReachable'));
   else if (!root) body = null;
@@ -641,6 +647,14 @@ export function ProjectExplorer({ className }: { className?: string }) {
           shortcut="problems"
         />
         <ViewTab view="outline" label={t('explorer.outline')} icon={<ListTree />} />
+        {usagesShown || view === 'usages' ? (
+          <ViewTab
+            view="usages"
+            label={t('refactor.usages')}
+            icon={<TextSearch />}
+            shortcut="findUsages"
+          />
+        ) : null}
         <span className="flex-1" />
         <IconButton
           label={t('explorer.close')}

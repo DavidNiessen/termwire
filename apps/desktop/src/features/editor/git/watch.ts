@@ -3,6 +3,7 @@
  * When git status is read: for a folder (an editor pane's, the project explorer's) and the
  * folders of the files shown, when they show, when the window gets focus, after a save, and
  * every few seconds while they are visible and the window has focus (less often on hosts).
+ * Their repositories are also fetched in the background then, when that is on.
  */
 import { useEffect } from 'react';
 
@@ -14,6 +15,7 @@ import { docOfUri, onDocSaved } from '../documents';
 import { openDocIds, sourceKey, useEditor } from '../store';
 import { pruneBlame } from './blame';
 import { pruneGutters } from './gutter';
+import { autoFetch } from './remoteOps';
 import { knownNotRepo, refreshGit, refreshRepoOf, repoFor } from './status';
 
 /** How often status is read while it is visible (milliseconds). */
@@ -77,6 +79,8 @@ export function useGitWatch(root: FileRef | null, docIds: string[], active: bool
         void refreshGit(t.source, t.dir, {
           minInterval: poll ? (local ? POLL_LOCAL : POLL_REMOTE) - 200 : 500,
         });
+        // Fetches in the background when that is on (every few minutes at most).
+        autoFetch(t.source, t.dir);
       }
     };
     run(false);

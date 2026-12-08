@@ -16,9 +16,11 @@
 )]
 
 pub mod agent;
+pub mod askpass;
 mod commands;
 mod confirm;
 mod error;
+mod fs_watch;
 mod keystore;
 mod launch;
 mod lsp;
@@ -30,10 +32,12 @@ mod prefs;
 #[cfg(desktop)]
 mod screen_lock;
 mod sessions;
+mod shell_env;
 #[cfg(desktop)]
 mod sleep;
 mod state;
 mod sync_git;
+mod trust;
 mod unlock;
 
 use commands::{
@@ -158,6 +162,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             files::fs_move,
             files::fs_chmod,
             files::fs_remove,
+            files::fs_watch,
+            files::fs_watch_reset,
             files::fs_edit,
             files::fs_download,
             files::transfer_start,
@@ -195,9 +201,38 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             git::git_unstage,
             git::git_discard,
             git::git_commit,
+            git::git_repo_code,
             git::git_branches,
             git::git_switch,
             git::git_stash_push,
+            git::remote::git_remotes,
+            git::remote::git_remote_add,
+            git::remote::git_remote_remove,
+            git::remote::git_fetch,
+            git::remote::git_pull,
+            git::remote::git_push,
+            git::remote::git_publish,
+            git::remote::git_stop,
+            git::remote::git_remote_branch_delete,
+            git::clone::git_clone,
+            git::clone::git_clone_checkout,
+            git::branch::git_merge,
+            git::branch::git_rebase,
+            git::branch::git_operation_step,
+            git::branch::git_branch_rename,
+            git::branch::git_branch_delete,
+            git::stash::git_stashes,
+            git::stash::git_stash_show,
+            git::stash::git_stash_apply,
+            git::stash::git_stash_drop,
+            git::stash::git_stash_clear,
+            git::tags::git_tags,
+            git::tags::git_tag_create,
+            git::tags::git_tag_delete,
+            git::tags::git_tag_push,
+            git::tags::git_tag_delete_remote,
+            git::history::git_log,
+            git::history::git_commit_show,
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,
@@ -350,6 +385,8 @@ pub fn run() {
         app.manage(AppState::new(data_dir.clone()));
         app.manage(sessions::SessionManager::default());
         app.manage(net::PromptBroker::default());
+        app.manage(askpass::Askpass::default());
+        app.manage(git::remote::GitOps::default());
         app.manage(net::ConnectionPool::default());
         app.manage(forwarding::ForwardManager::default());
         app.manage(files::FilesState::new());
@@ -357,6 +394,7 @@ pub fn run() {
         app.manage(archive::ArchiveState::default());
         app.manage(media::MediaState::default());
         app.manage(lsp::LspState::default());
+        app.manage(fs_watch::FsWatch::default());
         app.manage(lsp::LspInstalls::new(&app.path().app_data_dir()?));
         app.manage(search::SearchState::default());
         app.manage(complete::CompletionState::default());

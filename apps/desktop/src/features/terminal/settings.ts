@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { OptionKey } from './optionKey';
 import { DEFAULT_CHIPS, type ChipId } from './promptContext';
 import type { TriggerRule } from './triggers';
 
@@ -21,7 +22,8 @@ export interface TerminalSettings {
   brightBold: boolean;
   copyOnSelect: boolean;
   rightClickPaste: boolean;
-  optionAsMeta: boolean;
+  /** What Option does on a Mac: types the layout's characters or is Meta (see `optionKey.ts`). */
+  optionKey: OptionKey;
   /**
    * Windows and Linux: Ctrl+A selects everything, Ctrl+Backspace / Ctrl+Delete delete a word
    * and Ctrl+←/→ move by word, as in a text field.
@@ -126,7 +128,7 @@ export interface HighlightRule {
 }
 
 /** The version of the terminal settings document this build writes. */
-export const TERMINAL_SETTINGS_VERSION = 4;
+export const TERMINAL_SETTINGS_VERSION = 5;
 
 export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   version: TERMINAL_SETTINGS_VERSION,
@@ -141,7 +143,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   brightBold: true,
   copyOnSelect: false,
   rightClickPaste: false,
-  optionAsMeta: true,
+  optionKey: 'auto',
   editorShortcuts: true,
   highlightKeywords: true,
   autoReconnect: true,
@@ -201,6 +203,13 @@ export function migrateTerminalSettings(
   if (version < 4) {
     if (next.theme === 'pulse') next.theme = null;
     if (next.fontFamily === 'JetBrains Mono') next.fontFamily = null;
+  }
+  // Version 5: "Option as Meta" (on by default, so stored as on by everyone who kept it)
+  // became a choice whose default types the layout's characters (`|` on Option+7) and is Meta
+  // for the rest. Turned off, it was a choice: Option types characters.
+  if (version < 5 && 'optionAsMeta' in next) {
+    next.optionKey = next.optionAsMeta === false ? 'characters' : 'auto';
+    delete next.optionAsMeta;
   }
   return next;
 }

@@ -89,6 +89,30 @@ export type GitLogEntry = B.GitLogEntry;
 export type GitRev = B.GitRev;
 export type GitBranch = B.GitBranch_Serialize;
 export type GitBranches = B.GitBranches_Serialize;
+export type GitRemote = B.GitRemote_Serialize;
+export type GitNetEvent = B.GitNetEvent_Deserialize;
+export type GitPullMode = B.GitPullMode;
+export type GitPullResult = B.GitPullResult;
+export type GitPushResult = B.GitPushResult_Serialize;
+export type GitCloneResult = B.GitCloneResult_Serialize;
+export type GitMergeResult = B.GitMergeResult;
+export type GitOperation = B.GitOperation_Serialize;
+export type GitOperationKind = B.GitOperationKind;
+export type GitOperationStep = B.GitOperationStep;
+export type GitCommit = B.GitCommit;
+export type GitCommitDetail = B.GitCommitDetail_Serialize;
+export type GitCommitFile = B.GitCommitFile_Serialize;
+export type GitLog = B.GitLog;
+export type GitRef = B.GitRef;
+export type GitRefKind = B.GitRefKind;
+export type GitStash = B.GitStash_Serialize;
+export type GitStashApplied = B.GitStashApplied;
+export type GitStashDetail = B.GitStashDetail_Serialize;
+export type GitStashFile = B.GitStashFile;
+export type GitStashes = B.GitStashes_Serialize;
+export type GitTag = B.GitTag_Serialize;
+export type GitTags = B.GitTags_Serialize;
+export type GitPushRejection = B.GitPushRejection;
 export type TextFile = B.TextFile_Serialize;
 export type SaveMode = B.SaveMode;
 export type SaveRequest = B.SaveRequest_Deserialize;
@@ -180,6 +204,25 @@ export const RUNBOOK_RUN = 'runbook://run';
 export async function onRunbookRun(cb: (run: RunbookRun) => void): Promise<UnlistenFn> {
   return listen<RunbookRunEvent>(RUNBOOK_RUN, (event) => {
     cb(event.payload.run);
+  });
+}
+
+/** Folders on this device whose entries changed (paths as given to `fsWatch`). */
+export const FS_CHANGED = 'fs://changed';
+
+/** Subscribes to changes in the folders watched with `commands.fsWatch`. */
+export async function onFsChanged(cb: (dirs: string[]) => void): Promise<UnlistenFn> {
+  return listen<string[]>(FS_CHANGED, (event) => {
+    cb(event.payload);
+  });
+}
+
+/** The commands a machine has changed (a script was put in a folder on `PATH`). */
+export const COMMANDS_CHANGED = 'term://commands-changed';
+
+export async function onCommandsChanged(cb: () => void): Promise<UnlistenFn> {
+  return listen(COMMANDS_CHANGED, () => {
+    cb();
   });
 }
 

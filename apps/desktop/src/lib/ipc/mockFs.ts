@@ -3,7 +3,8 @@
  * In-memory file systems for the browser mock: one for "this device" and one per host, with
  * listing, mkdir, rename, move, delete, chmod and a transfer queue that copies between them.
  * `window.__mockOsDrop(paths, x, y)` simulates files dropped from the OS at a viewport point;
- * `window.__mockTouch(source, path, text)` changes a file as another program would.
+ * `window.__mockTouch(source, path, text)` changes a file as another program would;
+ * `window.__mockMakeDir(source, path, parents)` makes a folder as another program would.
  */
 import { emit } from '@tauri-apps/api/event';
 
@@ -497,6 +498,15 @@ function gitFiles() {
     ...subtree(localFs, REPO).filter((p) => localFs.nodes.get(p)?.kind === 'file'),
   ]);
   for (const p of [...paths].sort()) {
+    if (mockOp?.conflicts.has(p)) {
+      files.push({
+        path: p.slice(REPO.length + 1),
+        origPath: null,
+        staged: null,
+        unstaged: 'conflicted' as Change,
+      });
+      continue;
+    }
     const h = head.get(p);
     const i = staged.get(p);
     const w = textOf(p);
@@ -704,7 +714,768 @@ function checkout(target: MockBranch, refname: string): void {
   currentRef = refname;
 }
 
+/**
+ * `git_repo_code` for the mock repository: it has hooks (husky-like) and no filters; they run
+ * once its folder is in `trusted` (the language servers' settings).
+ */
+export function mockRepoCode(a: Record<string, unknown>, trusted: readonly string[]) {
+  const local = (a.source as Source).type === 'local';
+  const root = norm(a.root as string);
+  const isTrusted = local && trusted.some((t) => inside(norm(t), root));
+  return {
+    trusted: isTrusted,
+    canTrust: local,
+    hooks: root === REPO ? ['commit-msg', 'pre-commit'] : [],
+    filters: [],
+  };
+}
+
+// --- Cloning ---------------------------------------------------------------------------------
+
+/** The files of a cloned repository; those of a URL with `lfs` use a git filter. */
+function clonedFiles(url: string): { files: Record<string, string>; filtered: string[] } {
+  const files: Record<string, string> = {
+    'README.md': '# Tools\n\nScripts for the team.\n',
+    'src/main.ts': 'export const answer = 42;\n',
+  };
+  const filtered = url.includes('lfs') ? ['assets/logo.psd', 'assets/intro.mp4'] : [];
+  for (const f of filtered) files[f] = `binary ${f}\n`;
+  return { files, filtered };
+}
+
+/** Clones of URLs with `lfs` that wait for their folder to be trusted, by folder. */
+const unwritten = new Map<string, Record<string, string>>();
+
+function writeClone(fs: MemFs, root: string, files: Record<string, string>): void {
+  for (const [rel, text] of Object.entries(files)) {
+    const p = join(root, rel);
+    mkdirs(fs, parent(p) ?? root);
+    const content = encoder.encode(text);
+    fs.nodes.set(p, {
+      kind: 'file',
+      size: content.length,
+      modified: Date.now(),
+      mode: 0o644,
+      content,
+    });
+  }
+}
+
+/**
+ * `git_clone`: a URL with `missing` is not found; one with `lfs` has filtered files, written
+ * only in a folder in `trusted`.
+ */
+export async function mockClone(a: Record<string, unknown>, trusted: readonly string[]) {
+  const source = a.source as Source;
+  const fs = fsOf(source);
+  const url = (a.url as string).trim();
+  const at = norm(a.parent as string);
+  const name = a.name as string;
+  if (fs.nodes.get(at)?.kind !== 'dir') throw fail('notFound', `there is no folder ${at}`);
+  const root = join(at, name);
+  if (fs.nodes.has(root)) throw fail('conflict', `there is already a folder named “${name}” here`);
+  await netProgress(a, ['Receiving objects', 'Resolving deltas']);
+  if (url.includes('missing'))
+    throw fail(
+      'internal',
+      `git clone: remote: Repository not found.\nfatal: repository '${url}' not found`,
+    );
+  mkdirs(fs, root);
+  const { files, filtered } = clonedFiles(url);
+  const isTrusted = source.type === 'local' && trusted.some((t) => inside(norm(t), root));
+  if (filtered.length && !isTrusted) {
+    unwritten.set(root, files);
+    return { root, checkedOut: false, filtered: filtered.length, filteredPaths: filtered };
+  }
+  writeClone(fs, root, files);
+  return { root, checkedOut: true, filtered: 0, filteredPaths: [] };
+}
+
+/** `git_clone_checkout`: writes a clone's files once its folder is trusted. */
+export async function mockCloneCheckout(a: Record<string, unknown>, trusted: readonly string[]) {
+  const source = a.source as Source;
+  const root = norm(a.root as string);
+  if (!(source.type === 'local' && trusted.some((t) => inside(norm(t), root))))
+    throw fail('unsupported', 'the folder is not trusted: its git filters do not run');
+  const files = unwritten.get(root);
+  if (!files) return null;
+  await netProgress(a, ['Downloading LFS objects']);
+  writeClone(fsOf(source), root, files);
+  unwritten.delete(root);
+  return null;
+}
+
+// --- Remotes: `origin` has a commit on main that was not fetched yet --------------------------
+
+interface MockRemote {
+  name: string;
+  url: string;
+}
+const mockRemotes: MockRemote[] = [{ name: 'origin', url: 'https://github.com/you/site.git' }];
+/** origin/main's commit that main lacks: on the remote, fetched, or pulled. */
+let incoming: 'remote' | 'fetched' | 'pulled' = 'remote';
+/** Whether git asked for (and got) the GitHub credentials once. */
+let signedIn = false;
+/** Operations stopped with `git_stop`. */
+const stoppedOps = new Set<string>();
+const promptWaiters = new Map<string, (response: unknown) => void>();
+let promptSeq = 0;
+
+/** `prompt_respond`: answers a question the mock's git asked. */
+export function mockPromptRespond(id: string, response: unknown): void {
+  promptWaiters.get(id)?.(response);
+  promptWaiters.delete(id);
+}
+
+function behindOf(b: MockBranch): number | null {
+  if (!b.upstream) return null;
+  return b.refname === 'refs/heads/main' && incoming === 'fetched' ? 1 : 0;
+}
+
+interface NetChannel {
+  onmessage: (e: unknown) => void;
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Sends `phases` as git's progress, slowly enough to be seen (and stopped). */
+async function netProgress(a: Record<string, unknown>, phases: string[]): Promise<void> {
+  const ch = a.events as NetChannel;
+  const op = a.op as string;
+  for (const phase of phases) {
+    for (const percent of [0, 25, 50, 75, 100]) {
+      if (stoppedOps.delete(op)) throw fail('cancelled', 'stopped');
+      ch.onmessage({ type: 'progress', phase, percent });
+      await sleep(120);
+    }
+  }
+  if (stoppedOps.delete(op)) throw fail('cancelled', 'stopped');
+}
+
+/** Asks for the GitHub user name and password once, as git's askpass does. */
+async function askCredentials(): Promise<void> {
+  if (signedIn) return;
+  const questions: [string, boolean][] = [
+    ["Username for 'https://github.com': ", true],
+    ["Password for 'https://you@github.com': ", false],
+  ];
+  for (const [text, echo] of questions) {
+    const promptId = `git-ask-${String(++promptSeq)}`;
+    const answered = new Promise((r) => promptWaiters.set(promptId, r));
+    void emit('prompt://request', {
+      event: {
+        type: 'auth',
+        promptId,
+        target: 'site',
+        origin: 'program',
+        name: '',
+        instructions: '',
+        prompts: [{ text, echo }],
+      },
+    });
+    const r = (await answered) as { answers?: string[] | null };
+    if (!r.answers?.[0])
+      throw fail(
+        'internal',
+        "git push: fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+      );
+  }
+  signedIn = true;
+}
+
+const remoteHandlers: Record<string, Handler> = {
+  git_remotes: (a) => {
+    checkRepo(a);
+    return mockRemotes.map((r) => ({ name: r.name, url: r.url, pushUrl: null }));
+  },
+  git_remote_add: (a) => {
+    checkRepo(a);
+    const name = a.name as string;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name)) throw fail('invalid', 'invalid remote name');
+    if (mockRemotes.some((r) => r.name === name))
+      throw fail('conflict', `a remote named ${name} exists`);
+    mockRemotes.push({ name, url: a.url as string });
+    return null;
+  },
+  git_remote_remove: (a) => {
+    checkRepo(a);
+    const i = mockRemotes.findIndex((r) => r.name === a.name);
+    if (i < 0) throw fail('notFound', `no remote named ${String(a.name)}`);
+    mockRemotes.splice(i, 1);
+    return null;
+  },
+  git_fetch: async (a) => {
+    checkRepo(a);
+    await netProgress(a, ['Counting objects', 'Receiving objects']);
+    if (incoming === 'remote') incoming = 'fetched';
+    return null;
+  },
+  git_pull: async (a) => {
+    checkRepo(a);
+    const b = currentBranch();
+    if (!b?.upstream) throw fail('notFound', 'the branch has no upstream branch: publish it first');
+    await netProgress(a, ['Receiving objects']);
+    const updated = b.refname === 'refs/heads/main' && incoming !== 'pulled';
+    if (updated) {
+      const p = join(REPO, 'CHANGELOG.md');
+      const text = '# Changelog\n\n- Status page shows response times.\n';
+      writeRepoFile(p, text);
+      head.set(p, text);
+      staged.set(p, text);
+      commits.unshift({
+        commit: hexHash('incoming'),
+        author: 'Grace Hopper',
+        email: 'grace@example.com',
+        time: nowSec - 3600,
+        subject: 'Add a changelog',
+        texts: new Map(head),
+      });
+      incoming = 'pulled';
+    }
+    return { updated, conflicts: [], rebased: a.mode === 'rebase', stashKept: false };
+  },
+  git_push: async (a) => {
+    checkRepo(a);
+    const b = currentBranch();
+    if (!b?.upstream) throw fail('notFound', 'the branch has no upstream branch: publish it first');
+    await askCredentials();
+    await netProgress(a, ['Writing objects']);
+    if (b.refname === 'refs/heads/main' && incoming !== 'pulled' && !a.force)
+      return { rejected: 'behind' };
+    b.ahead = 0;
+    return { rejected: null };
+  },
+  git_publish: async (a) => {
+    checkRepo(a);
+    const b = currentBranch();
+    if (!b) throw fail('invalid', 'HEAD is detached: switch to a branch first');
+    const remote = a.remote as string;
+    if (!mockRemotes.some((r) => r.name === remote))
+      throw fail('notFound', `no remote named ${remote}`);
+    await askCredentials();
+    await netProgress(a, ['Writing objects']);
+    const short = shortRef(b.refname);
+    b.upstream = `${remote}/${short}`;
+    b.ahead = 0;
+    if (!mockBranches.some((x) => x.refname === `refs/remotes/${remote}/${short}`))
+      mockBranches.push({
+        refname: `refs/remotes/${remote}/${short}`,
+        upstream: null,
+        ahead: null,
+        time: b.time,
+        tree: new Map(b.tree),
+      });
+    return { rejected: null };
+  },
+  git_stop: (a) => {
+    stoppedOps.add(a.op as string);
+    return null;
+  },
+};
+
+// --- Merging and rebasing: `fix/typo` goes in cleanly, `feature/dark-mode` conflicts in app.ts -
+
+interface MockOp {
+  kind: 'merge' | 'rebase';
+  message: string;
+  /** Files with conflicts (absolute paths). */
+  conflicts: Set<string>;
+  /** What to put back on abort: the commit's, the index's and the files' texts. */
+  head: Map<string, string>;
+  staged: Map<string, string>;
+  files: Map<string, string | null>;
+  /** The texts the operation brings in. */
+  theirs: Map<string, string>;
+  /** Local changes stashed by --autostash, put back when the operation ends. */
+  kept: Map<string, string | null>;
+}
+let mockOp: MockOp | null = null;
+
+/** Takes the local changes away (a stash), returning them to put back. */
+function stashAway(): Map<string, string | null> {
+  const kept = new Map<string, string | null>();
+  for (const f of gitFiles()) {
+    const p = repoPath(f.path);
+    kept.set(p, textOf(p));
+    const h = head.get(p);
+    if (h === undefined) localFs.nodes.delete(p);
+    else writeRepoFile(p, h);
+    if (h === undefined) staged.delete(p);
+    else staged.set(p, h);
+  }
+  return kept;
+}
+
+/** Merges or rebases onto branch `refname`, as git would (see the section). */
+function integrate(a: Record<string, unknown>, kind: 'merge' | 'rebase') {
+  checkRepo(a);
+  if (mockOp) throw fail('internal', `git ${kind}: fatal: You have not concluded your merge.`);
+  const target = mockBranches.find((b) => b.refname === a.target);
+  if (!target) throw fail('notFound', `there is no branch ${String(a.target)}`);
+  const name = shortRef(target.refname);
+  const changed = [...new Set([...head.keys(), ...target.tree.keys()])].filter(
+    (p) => head.get(p) !== target.tree.get(p),
+  );
+  if (changed.length === 0) return { updated: false, conflicts: [], stopped: false };
+  if (gitFiles().length > 0 && !a.autostash)
+    throw fail('conflict', 'your local changes would be overwritten');
+  const kept = a.autostash ? stashAway() : new Map<string, string | null>();
+  const before = { head: new Map(head), staged: new Map(staged) };
+  if (name.endsWith('dark-mode')) {
+    const p = join(REPO, 'app.ts');
+    const ours = head.get(p) ?? '';
+    const theirs = target.tree.get(p) ?? '';
+    const files = new Map<string, string | null>([[p, textOf(p)]]);
+    writeRepoFile(p, `<<<<<<< HEAD\n${ours}=======\n${theirs}>>>>>>> ${name}\n`);
+    mockOp = {
+      kind,
+      message: `Merge branch '${name}'\n\n# Conflicts:\n#\tapp.ts`,
+      conflicts: new Set([p]),
+      head: before.head,
+      staged: before.staged,
+      files,
+      theirs: new Map([[p, theirs]]),
+      kept,
+    };
+    return { updated: false, conflicts: ['app.ts'], stopped: true };
+  }
+  for (const p of changed) {
+    const t = target.tree.get(p);
+    if (t === undefined) {
+      localFs.nodes.delete(p);
+      staged.delete(p);
+      head.delete(p);
+    } else {
+      writeRepoFile(p, t);
+      staged.set(p, t);
+      head.set(p, t);
+    }
+  }
+  commits.unshift({
+    commit: hexHash(`${kind}:${name}:${String(mockCommits++)}`),
+    author: 'You',
+    email: 'you@example.com',
+    time: Math.floor(Date.now() / 1000),
+    subject: kind === 'merge' ? `Merge branch '${name}'` : (commits[0]?.subject ?? ''),
+    texts: new Map(head),
+  });
+  putBack(kept);
+  return { updated: true, conflicts: [], stopped: false };
+}
+
+/** Puts back the changes --autostash took away. */
+function putBack(kept: Map<string, string | null>) {
+  for (const [p, t] of kept) if (t !== null) writeRepoFile(p, t);
+}
+
+// --- The stash: what `git_stash_push` put away, newest first ----------------------------------
+
+interface MockStash {
+  commit: string;
+  time: number;
+  branch: string | null;
+  message: string;
+  /** Git made the message (none was given). */
+  wip: boolean;
+  base: string;
+  untracked: string | null;
+  files: { path: string; change: Change; untracked: boolean }[];
+}
+const mockStashes: MockStash[] = [];
+/** The texts of the commits a stash is made of (its base, itself, its untracked files). */
+const stashTexts = new Map<string, Map<string, string>>();
+
+/** Stash `a.index`, checked to still be `a.commit`. */
+function stashAt(a: Record<string, unknown>): MockStash {
+  const s = mockStashes.at(a.index as number);
+  if (!s || s.commit !== a.commit)
+    throw fail('conflict', 'the stashes changed meanwhile: look at the list again');
+  return s;
+}
+
+const stashHandlers: Record<string, Handler> = {
+  git_stash_push: (a) => {
+    checkRepo(a);
+    const withUntracked = a.untracked !== false;
+    const files = gitFiles().filter((f) => withUntracked || f.unstaged !== 'untracked');
+    if (files.length === 0) return null;
+    stashes++;
+    const commit = hexHash(`stash:${String(stashes)}`);
+    const base = hexHash(`stash-base:${String(stashes)}`);
+    const untracked = files.some((f) => f.unstaged === 'untracked')
+      ? hexHash(`stash-untracked:${String(stashes)}`)
+      : null;
+    const before = new Map<string, string>();
+    const after = new Map<string, string>();
+    const loose = new Map<string, string>();
+    const listed: MockStash['files'] = [];
+    for (const f of files) {
+      const p = repoPath(f.path);
+      const text = textOf(p);
+      if (f.unstaged === 'untracked') {
+        if (text !== null) loose.set(p, text);
+        listed.push({ path: f.path, change: 'untracked', untracked: true });
+        localFs.nodes.delete(p);
+        continue;
+      }
+      const h = head.get(p);
+      if (h !== undefined) before.set(p, h);
+      if (text !== null) after.set(p, text);
+      const change = h === undefined ? 'added' : text === null ? 'deleted' : 'modified';
+      listed.push({ path: f.path, change, untracked: false });
+      if (h === undefined) {
+        localFs.nodes.delete(p);
+        staged.delete(p);
+      } else {
+        if (text !== h) writeRepoFile(p, h);
+        staged.set(p, h);
+      }
+    }
+    stashTexts.set(base, before);
+    stashTexts.set(commit, after);
+    if (untracked) stashTexts.set(untracked, loose);
+    mockStashes.unshift({
+      commit,
+      time: Math.floor(Date.now() / 1000),
+      branch: currentRef.startsWith('refs/heads/') ? shortRef(currentRef) : null,
+      message:
+        (a.message as string) ||
+        `${commits[0]?.commit.slice(0, 7) ?? ''} ${commits[0]?.subject ?? ''}`,
+      wip: !(a.message as string),
+      base,
+      untracked,
+      files: listed,
+    });
+    return commit.slice(0, 7);
+  },
+  git_stashes: (a) => {
+    checkRepo(a);
+    return {
+      stashes: mockStashes.map((s, index) => ({
+        index,
+        commit: s.commit,
+        time: s.time,
+        branch: s.branch,
+        message: s.message,
+        wip: s.wip,
+      })),
+      truncated: false,
+    };
+  },
+  git_stash_show: (a) => {
+    checkRepo(a);
+    const s = mockStashes.find((x) => x.commit === a.commit);
+    if (!s) throw fail('invalid', 'not a stash');
+    return { base: s.base, untracked: s.untracked, files: s.files, truncated: false };
+  },
+  git_stash_apply: (a) => {
+    checkRepo(a);
+    const s = stashAt(a);
+    const local = new Set(gitFiles().map((f) => repoPath(f.path)));
+    const after = stashTexts.get(s.commit) ?? new Map<string, string>();
+    const loose = s.untracked ? (stashTexts.get(s.untracked) ?? new Map<string, string>()) : null;
+    for (const f of s.files) {
+      const p = repoPath(f.path);
+      if (local.has(p) || (f.untracked && textOf(p) !== null))
+        throw fail(
+          'conflict',
+          'your local changes are in the way of the stash: commit or stash them first',
+        );
+    }
+    for (const f of s.files) {
+      const p = repoPath(f.path);
+      const text = (f.untracked ? loose : after)?.get(p);
+      if (text === undefined) localFs.nodes.delete(p);
+      else writeRepoFile(p, text);
+    }
+    if (a.pop) mockStashes.splice(a.index as number, 1);
+    return { conflicts: [], dropped: Boolean(a.pop) };
+  },
+  git_stash_drop: (a) => {
+    checkRepo(a);
+    stashAt(a);
+    mockStashes.splice(a.index as number, 1);
+    return null;
+  },
+  git_stash_clear: (a) => {
+    checkRepo(a);
+    stashAt({ index: 0, commit: a.newest });
+    mockStashes.length = 0;
+    return null;
+  },
+};
+
+// --- Tags: `v0.9.0` (annotated) on the first commit; origin has it too ----------------------
+
+interface MockTag {
+  name: string;
+  commit: string;
+  annotated: boolean;
+  message: string | null;
+  time: number;
+}
+const firstCommit = commits.at(-1);
+const mockTags: MockTag[] = firstCommit
+  ? [
+      {
+        name: 'v0.9.0',
+        commit: firstCommit.commit,
+        annotated: true,
+        message: 'First beta',
+        time: firstCommit.time,
+      },
+    ]
+  : [];
+/** The tags origin has: name → commit. */
+const remoteTags = new Map(mockTags.map((x) => [x.name, x.commit]));
+
+const tagHandlers: Record<string, Handler> = {
+  git_tags: (a) => {
+    checkRepo(a);
+    return { tags: [...mockTags].sort((x, y) => y.time - x.time), truncated: false };
+  },
+  git_tag_create: (a) => {
+    checkRepo(a);
+    const name = a.name as string;
+    if (mockTags.some((x) => x.name === name))
+      throw fail('conflict', `there is a tag named “${name}” already`);
+    const target = a.target as string;
+    const commit =
+      target === 'HEAD' || target === currentRef
+        ? (commits[0]?.commit ?? '')
+        : hexHash(`branch:${target}`);
+    const message = (a.message as string).trim();
+    mockTags.push({
+      name,
+      commit,
+      annotated: message !== '',
+      message: message ? (message.split('\n')[0] ?? null) : null,
+      time: Math.floor(Date.now() / 1000),
+    });
+    return null;
+  },
+  git_tag_delete: (a) => {
+    checkRepo(a);
+    const i = mockTags.findIndex((x) => x.name === a.name);
+    if (i < 0) throw fail('notFound', `there is no tag “${String(a.name)}”`);
+    mockTags.splice(i, 1);
+    return null;
+  },
+  git_tag_push: async (a) => {
+    checkRepo(a);
+    const names = a.name === null ? mockTags.map((x) => x.name) : [a.name as string];
+    await askCredentials();
+    await netProgress(a, ['Writing objects']);
+    for (const name of names) {
+      const tag = mockTags.find((x) => x.name === name);
+      if (!tag) throw fail('internal', `git push: error: src refspec ${name} does not match any`);
+      const there = remoteTags.get(name);
+      if (there !== undefined && there !== tag.commit)
+        throw fail('conflict', `${String(a.remote)} has a tag named “${name}” already`);
+      remoteTags.set(name, tag.commit);
+    }
+    return null;
+  },
+  git_tag_delete_remote: async (a) => {
+    checkRepo(a);
+    await askCredentials();
+    await netProgress(a, ['Deleting']);
+    remoteTags.delete(a.name as string);
+    return null;
+  },
+};
+
+// --- History: the commits above on the checked-out branch; with `all`, one commit of its own on
+// every other branch, forked from the first commit -------------------------------------------
+
+interface LogCommit {
+  commit: string;
+  parents: string[];
+  author: string;
+  email: string;
+  time: number;
+  subject: string;
+  refs: { name: string; kind: 'head' | 'branch' | 'remote' | 'tag'; current: boolean }[];
+  /** The text of every file in it. */
+  texts: Map<string, string>;
+}
+
+/** The commits `git_log` lists, newest first (topological order: parents after children). */
+function logCommits(all: boolean): LogCommit[] {
+  const list: LogCommit[] = commits.map((c, i) => ({
+    commit: c.commit,
+    parents: commits[i + 1] ? [commits[i + 1]?.commit ?? ''] : [],
+    author: c.author,
+    email: c.email,
+    time: c.time,
+    subject: c.subject,
+    refs: [],
+    texts: c.texts,
+  }));
+  const tip = list[0];
+  const fork = list[1] ?? tip;
+  if (!tip || !fork) return [];
+  const short = (ref: string) => ref.replace(/^refs\/(heads|remotes)\//, '');
+  const upstream = mockBranches.find((b) => b.refname === currentRef)?.upstream ?? null;
+  for (const b of mockBranches) {
+    const name = short(b.refname);
+    const kind = b.refname.startsWith('refs/remotes/') ? 'remote' : 'branch';
+    const ref = { name, kind, current: b.refname === currentRef } as const;
+    if (b.refname === currentRef) tip.refs.push(ref);
+    else if (name === upstream) fork.refs.push(ref);
+    else if (all) {
+      // A branch and its remote-tracking branch share their commit.
+      const own = name.replace(/^origin\//, '');
+      const commit = hexHash(`branch:${own}`);
+      let c = list.find((x) => x.commit === commit);
+      if (!c) {
+        c = {
+          commit,
+          parents: [fork.commit],
+          author: 'Ada Lovelace',
+          email: 'ada@example.com',
+          time: b.time,
+          subject: `Work on ${own}`,
+          refs: [],
+          texts: b.tree,
+        };
+        list.push(c);
+      }
+      c.refs.push(ref);
+    }
+  }
+  for (const tag of mockTags) {
+    const c = list.find((x) => x.commit === tag.commit);
+    if (c) c.refs.push({ name: tag.name, kind: 'tag', current: false });
+  }
+  // Children before their parents, newest first otherwise.
+  const rank = (c: LogCommit): number => {
+    const parent = list.find((x) => x.commit === c.parents[0]);
+    return parent ? rank(parent) + 1 : 0;
+  };
+  return list.sort((x, y) => rank(y) - rank(x) || y.time - x.time);
+}
+
+const historyHandlers: Record<string, Handler> = {
+  git_log: (a) => {
+    checkRepo(a);
+    const all = logCommits(a.all as boolean);
+    const skip = a.skip as number;
+    const limit = a.limit as number;
+    return {
+      commits: all.slice(skip, skip + limit).map(({ texts: _, ...c }) => c),
+      more: all.length > skip + limit,
+    };
+  },
+  git_commit_show: (a) => {
+    checkRepo(a);
+    const all = logCommits(true);
+    const c = all.find((x) => x.commit === a.commit);
+    if (!c) throw fail('notFound', `there is no commit ${String(a.commit)}`);
+    const before = all.find((x) => x.commit === c.parents[0])?.texts ?? new Map<string, string>();
+    const paths = [...new Set([...before.keys(), ...c.texts.keys()])].sort();
+    const files = paths.flatMap((p) => {
+      const was = before.get(p);
+      const now = c.texts.get(p);
+      if (was === now) return [];
+      const change = was === undefined ? 'added' : now === undefined ? 'deleted' : 'modified';
+      return [{ path: p.slice(REPO.length + 1), origPath: null, change }];
+    });
+    return {
+      commit: c.commit,
+      parents: c.parents,
+      author: c.author,
+      email: c.email,
+      time: c.time,
+      committer: null,
+      committerEmail: null,
+      commitTime: c.time,
+      message: `${c.subject}\n`,
+      files,
+      truncated: false,
+    };
+  },
+};
+
+const branchHandlers: Record<string, Handler> = {
+  git_merge: (a) => integrate(a, 'merge'),
+  git_rebase: (a) => integrate(a, 'rebase'),
+  git_operation_step: (a) => {
+    checkRepo(a);
+    const op = mockOp;
+    if (!op) throw fail('notFound', 'no merge or rebase is in progress');
+    if (a.step === 'abort') {
+      head.clear();
+      for (const [k, v] of op.head) head.set(k, v);
+      staged.clear();
+      for (const [k, v] of op.staged) staged.set(k, v);
+      for (const [p, t] of op.files) if (t !== null) writeRepoFile(p, t);
+      mockOp = null;
+      putBack(op.kept);
+      return { updated: false, conflicts: [], stopped: false };
+    }
+    if (a.step === 'skip') {
+      if (op.kind === 'merge') throw fail('invalid', 'a merge cannot skip: continue or abort it');
+      for (const p of op.files.keys()) {
+        const t = op.theirs.get(p) ?? '';
+        writeRepoFile(p, t);
+        staged.set(p, t);
+        head.set(p, t);
+      }
+      mockOp = null;
+      putBack(op.kept);
+      return { updated: true, conflicts: [], stopped: false };
+    }
+    if (op.conflicts.size > 0)
+      throw fail('conflict', 'resolve the conflicts and stage the files first');
+    for (const [k, v] of staged) head.set(k, v);
+    commits.unshift({
+      commit: hexHash(`continue:${String(mockCommits++)}`),
+      author: 'You',
+      email: 'you@example.com',
+      time: Math.floor(Date.now() / 1000),
+      subject: op.message.split('\n')[0] ?? '',
+      texts: new Map(head),
+    });
+    mockOp = null;
+    putBack(op.kept);
+    return { updated: true, conflicts: [], stopped: false };
+  },
+  git_branch_rename: (a) => {
+    checkRepo(a);
+    const from = mockBranches.find((b) => b.refname === `refs/heads/${String(a.from)}`);
+    if (!from) throw fail('notFound', `there is no branch “${String(a.from)}”`);
+    const to = `refs/heads/${String(a.to)}`;
+    if (mockBranches.some((b) => b.refname === to))
+      throw fail('conflict', `there is a branch named “${String(a.to)}” already`);
+    if (currentRef === from.refname) currentRef = to;
+    from.refname = to;
+    return null;
+  },
+  git_branch_delete: (a) => {
+    checkRepo(a);
+    const refname = `refs/heads/${String(a.name)}`;
+    if (refname === currentRef)
+      throw fail('invalid', `“${String(a.name)}” is checked out: switch to another branch first`);
+    const i = mockBranches.findIndex((b) => b.refname === refname);
+    if (i < 0) throw fail('notFound', `there is no branch “${String(a.name)}”`);
+    if (refname.endsWith('dark-mode') && !a.force)
+      throw fail('conflict', `“${String(a.name)}” has commits that are not merged`);
+    mockBranches.splice(i, 1);
+    return null;
+  },
+  git_remote_branch_delete: async (a) => {
+    checkRepo(a);
+    const i = mockBranches.findIndex((b) => b.refname === a.refname);
+    if (i < 0) throw fail('notFound', `${String(a.refname)} is not a branch of a remote`);
+    await askCredentials();
+    await netProgress(a, ['Deleting']);
+    mockBranches.splice(i, 1);
+    return { rejected: null };
+  },
+};
+
 const gitHandlers: Record<string, Handler> = {
+  ...remoteHandlers,
   git_status: (a) => {
     const source = a.source as Source;
     const p = norm(a.path as string);
@@ -719,9 +1490,18 @@ const gitHandlers: Record<string, Handler> = {
           : hexHash(`${currentRef}:${String(mockCommits)}`).slice(0, 7),
       upstream: b?.upstream ?? null,
       ahead: b?.ahead ?? null,
-      behind: b?.upstream ? 0 : null,
+      behind: b ? behindOf(b) : null,
       files: gitFiles(),
       truncated: false,
+      operation: mockOp
+        ? {
+            kind: mockOp.kind,
+            message: mockOp.kind === 'merge' ? mockOp.message : null,
+            step: mockOp.kind === 'rebase' ? 1 : null,
+            total: mockOp.kind === 'rebase' ? 1 : null,
+            branch: mockOp.kind === 'rebase' ? shortRef(currentRef) : null,
+          }
+        : null,
     };
   },
   git_original: (a) => {
@@ -733,7 +1513,9 @@ const gitHandlers: Record<string, Handler> = {
   git_original_at: (a) => {
     checkRepo(a);
     const id = a.commit as string;
-    const c = commits.find((x) => x.commit.startsWith(id));
+    const stashed = stashTexts.get(id);
+    if (stashed) return stashed.get(repoPath(a.path as string)) ?? null;
+    const c = logCommits(true).find((x) => x.commit.startsWith(id));
     if (!c) throw fail('internal', `git cat-file: not a valid object name ${id}`);
     return c.texts.get(repoPath(a.path as string)) ?? null;
   },
@@ -793,6 +1575,7 @@ const gitHandlers: Record<string, Handler> = {
     checkRepo(a);
     for (const rel of a.paths as string[]) {
       const p = repoPath(rel);
+      mockOp?.conflicts.delete(p);
       const files = filesAt(p);
       if (files.length === 0) staged.delete(p);
       for (const f of files) staged.set(f, textOf(f) ?? '');
@@ -826,7 +1609,15 @@ const gitHandlers: Record<string, Handler> = {
     const message = (a.message as string).trim();
     const amend = a.amend as boolean;
     if (!message && !amend) throw fail('invalid', 'the commit message is empty');
-    if (!amend && sameMap(head, staged))
+    if (mockOp?.kind === 'merge') {
+      if (mockOp.conflicts.size > 0)
+        throw fail(
+          'internal',
+          'git commit: error: Committing is not possible because you have unmerged files.',
+        );
+      putBack(mockOp.kept);
+      mockOp = null;
+    } else if (!amend && sameMap(head, staged))
       throw fail('internal', 'git commit: nothing to commit, working tree clean');
     const prev = commits[0];
     const entry: MockCommit = {
@@ -861,7 +1652,7 @@ const gitHandlers: Record<string, Handler> = {
           current: b.refname === currentRef,
           upstream: b.upstream,
           ahead: b.upstream ? (b.ahead ?? 0) : null,
-          behind: b.upstream ? 0 : null,
+          behind: behindOf(b),
           gone: false,
           time: b.time,
         })),
@@ -885,7 +1676,11 @@ const gitHandlers: Record<string, Handler> = {
     if (mockBranches.some((b) => b.refname === refname))
       throw fail('internal', `git switch: fatal: a branch named '${name}' already exists`);
     const from = start === 'HEAD' ? { ...currentBranch(), tree: new Map(head) } : null;
-    const base = from ?? mockBranches.find((b) => b.refname === start);
+    const at = logCommits(true).find((c) => c.commit === start);
+    const base =
+      from ??
+      mockBranches.find((b) => b.refname === start) ??
+      (at ? { time: at.time, tree: at.texts } : undefined);
     if (!base?.tree) throw fail('internal', `git switch: fatal: invalid reference: ${start}`);
     checkout(
       { refname, upstream: null, ahead: null, time: base.time ?? nowSec, tree: new Map(base.tree) },
@@ -898,22 +1693,10 @@ const gitHandlers: Record<string, Handler> = {
     }
     return null;
   },
-  git_stash_push: (a) => {
-    checkRepo(a);
-    if (gitFiles().length === 0) return null;
-    for (const p of new Set([...head.keys(), ...staged.keys(), ...filesAt(REPO)])) {
-      const h = head.get(p);
-      if (h === undefined) {
-        localFs.nodes.delete(p);
-        staged.delete(p);
-      } else {
-        if (textOf(p) !== h) writeRepoFile(p, h);
-        staged.set(p, h);
-      }
-    }
-    stashes++;
-    return hexHash(`stash:${String(stashes)}`).slice(0, 7);
-  },
+  ...branchHandlers,
+  ...stashHandlers,
+  ...tagHandlers,
+  ...historyHandlers,
 };
 
 function toBase64(bytes: Uint8Array): string {
@@ -1239,17 +2022,74 @@ export function mockList(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Whether `path` exists in the mock file system of `source`. */
+export function mockExists(source: Source, path: string): boolean {
+  return fsOf(source).nodes.has(norm(path));
+}
+
+/**
+ * The local files under `dir` whose names end in `suffix`, with their text (the mock language
+ * server reads the files of its project that are not open).
+ */
+export function mockTextFiles(dir: string, suffix: string): { path: string; text: string }[] {
+  const d = norm(dir);
+  const found: { path: string; text: string }[] = [];
+  for (const [p, n] of localFs.nodes) {
+    if (n.kind !== 'file' || !p.endsWith(suffix) || !inside(d, p)) continue;
+    found.push({ path: p, text: decoder.decode(bytesOf(n, p)) });
+  }
+  return found;
+}
+
 /** Whether `dir` is a folder of the mock file system of `source`. */
 export function mockIsDir(source: Source, dir: string): boolean {
   return fsOf(source).nodes.get(norm(dir))?.kind === 'dir';
+}
+
+/** The folders the UI watches on this device, by owner (`fs_watch`), as it named them. */
+const watched = new Map<string, string[]>();
+
+/**
+ * Tells the UI, as the core's watcher does, that the entries of the folder `path` is in
+ * changed (when another program, such as the shell, changed them).
+ */
+function changedOnDisk(source: Source, path: string): void {
+  if (source.type !== 'local') return;
+  const dir = parent(norm(path));
+  const named = [...watched.values()].flat().filter((d) => norm(d) === dir);
+  if (named.length > 0) setTimeout(() => void emit('fs://changed', [...new Set(named)]), 150);
+}
+
+/** Creates the missing folders of `dir` (`mkdir -p`), each told as the system's watcher would. */
+function makeDirs(source: Source, dir: string | null, mode: number): void {
+  const fs = fsOf(source);
+  const missing: string[] = [];
+  for (let d = dir; d && !fs.nodes.has(d); d = parent(d)) missing.unshift(d);
+  for (const d of missing) {
+    fs.nodes.set(d, { kind: 'dir', size: 0, modified: Date.now(), mode });
+    changedOnDisk(source, d);
+  }
+}
+
+/**
+ * `mkdir` (`-p`: with the folders above, and no error if it exists). Resolves an error message
+ * as mkdir prints it, or `null`.
+ */
+export function mockMakeDir(source: Source, path: string, parents: boolean): string | null {
+  const fs = fsOf(source);
+  const p = norm(path);
+  if (fs.nodes.has(p)) return parents && mockIsDir(source, p) ? null : 'File exists';
+  const up = parent(p);
+  if (!parents && up && !fs.nodes.has(up)) return 'No such file or directory';
+  makeDirs(source, p, 0o755);
+  return null;
 }
 
 /** Creates an empty file at `path` (and its folders), as `mktemp` would. */
 export function mockCreateFile(source: Source, path: string): void {
   const fs = fsOf(source);
   const p = norm(path);
-  for (let dir = parent(p); dir && !fs.nodes.has(dir); dir = parent(dir))
-    fs.nodes.set(dir, { kind: 'dir', size: 0, modified: Date.now(), mode: 0o1777 });
+  makeDirs(source, parent(p), 0o1777);
   fs.nodes.set(p, {
     kind: 'file',
     size: 0,
@@ -1257,6 +2097,7 @@ export function mockCreateFile(source: Source, path: string): void {
     mode: 0o600,
     content: new Uint8Array(),
   });
+  changedOnDisk(source, p);
 }
 
 /** `sudo tee -- to < from`: copies a file's content over another (as root, in the mock shell). */
@@ -1278,6 +2119,7 @@ export function mockCopyContent(source: Source, from: string, to: string): boole
       mode: 0o644,
       content,
     });
+    changedOnDisk(source, to);
   } else return false;
   return true;
 }
@@ -1287,6 +2129,7 @@ export function mockRemoveTree(source: Source, path: string): void {
   const fs = fsOf(source);
   const p = norm(path);
   for (const k of [...fs.nodes.keys()]) if (k === p || k.startsWith(`${p}/`)) fs.nodes.delete(k);
+  changedOnDisk(source, p);
 }
 
 /** Changes a mock file as another program would (for conflict tests). */
@@ -1299,6 +2142,16 @@ function mockTouch(source: Source, path: string, text: string): void {
 
 export const fsHandlers: Record<string, Handler> = {
   ...editorFsHandlers,
+  fs_watch: (a) => {
+    const dirs = a.dirs as string[];
+    if (dirs.length > 0) watched.set(a.owner as string, dirs);
+    else watched.delete(a.owner as string);
+    return null;
+  },
+  fs_watch_reset: () => {
+    watched.clear();
+    return null;
+  },
   fs_list: (a) => {
     const fs = fsOf(a.source as Source);
     const raw = a.path as string | null;
@@ -1389,7 +2242,12 @@ async function mockOsDrop(paths: string[], x: number, y: number): Promise<void> 
 }
 
 export function installMockFs(): void {
-  const w = window as unknown as { __mockOsDrop: typeof mockOsDrop; __mockTouch: typeof mockTouch };
+  const w = window as unknown as {
+    __mockOsDrop: typeof mockOsDrop;
+    __mockTouch: typeof mockTouch;
+    __mockMakeDir: typeof mockMakeDir;
+  };
   w.__mockOsDrop = mockOsDrop;
   w.__mockTouch = mockTouch;
+  w.__mockMakeDir = mockMakeDir;
 }

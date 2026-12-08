@@ -36,7 +36,7 @@ The tab is named after the place and the folder it shows, for example `web-1: ap
 
 Each file explorer has a place picker at its top left (**Choose a location**): switch it to this device or any host. A pane on a host opens in your home directory there.
 
-Navigate with double-click, **Back**/**Forward**, the path bar (double-click it to type a path) and **Refresh**. **Filter** the listing and sort by name, date or size from the column headers.
+Navigate with double-click, **Back**/**Forward**, the path bar (double-click it to type a path) and **Refresh**. A folder on this device follows the disk: files and folders other programs create, delete or rename show at once. A folder on a server is read again every 10 seconds while Termwire has focus. **Filter** the listing and sort by name, date or size from the column headers.
 
 Hidden files (names that start with a dot, and on Windows files with the hidden attribute) are listed, dimmed; turn off **Settings → Editor → Show hidden files** to leave them out of file explorers and the [project explorer](/guide/files).
 

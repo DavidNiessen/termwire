@@ -73,10 +73,11 @@ import {
   switchViewer,
 } from './documents';
 import { hasSource, isTextual, viewerFor } from './fileTypes';
-import { openFileHistory } from './git/actions';
+import { comparableWithHead, compareWithHead, openFileHistory } from './git/actions';
+import { findUsages, renameSymbol } from './refactor/usages';
 import { GitLetter } from './git/GitLetter';
 import { useGitGutters } from './git/gutter';
-import { useFileDecoration } from './git/status';
+import { fileStatus, repoFor, useFileDecoration, useGit } from './git/status';
 import { useGitWatch } from './git/watch';
 import { startLsp } from './lsp/manager';
 import { loadMonaco } from './monaco/loader';
@@ -295,6 +296,8 @@ function paneMenu(
   pane: EditorPaneState,
   doc: EditorDoc | undefined,
   shortcut: ReturnType<typeof useShortcutLabel>,
+  /** Whether the file has changes against its last commit. */
+  changed: boolean,
 ): MenuItemDef[] {
   const docs = useEditor.getState().docs;
   const ref = doc?.ref ?? null;
@@ -395,6 +398,15 @@ function paneMenu(
                       },
                     ]
                   : []),
+              ]
+            : []),
+          ...(ref && changed && isTextual(doc.viewer)
+            ? [
+                {
+                  label: t('git.compareWithHead'),
+                  icon: <FileDiff />,
+                  onSelect: () => void compareWithHead(ref, tab.id),
+                },
               ]
             : []),
           ...(ref && isTextual(doc.viewer)
@@ -544,7 +556,11 @@ function EditorHeader({
   const shown = pane.docs.flatMap((id) => (docs[id] ? [docs[id]] : []));
   const many = shown.length > 1;
   const folders = distinctFolders(shown);
-  const items = paneMenu(t, tab, ws, pane, active, shortcut);
+  const ref = active?.ref;
+  const changed = useGit((s) =>
+    ref ? comparableWithHead(fileStatus(repoFor(ref.source, ref.path, s.repos), ref.path)) : false,
+  );
+  const items = paneMenu(t, tab, ws, pane, active, shortcut, changed);
   const title = active?.name ?? tab.title;
   return (
     <ContextMenu items={items}>
@@ -934,6 +950,15 @@ export function EditorPane({
       case 'askAi':
         void askAi(tab.id);
         break;
+      case 'findUsages':
+      case 'renameSymbol': {
+        // Only where the code editor has the keyboard (other viewers keep the key).
+        const ed = editorOfPane(tab.id);
+        if (!ed?.hasTextFocus()) return;
+        if (action === 'findUsages') void findUsages(ed, tab.id);
+        else void renameSymbol(ed, tab.id);
+        break;
+      }
       default:
         return;
     }

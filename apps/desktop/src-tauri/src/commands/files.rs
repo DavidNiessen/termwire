@@ -330,6 +330,34 @@ pub async fn fs_list(
     Ok(FsListing { path, entries })
 }
 
+/// Watches folders on this device for the UI: `owner` (a file tree of the window) wants `dirs`
+/// watched, not their subfolders (none: nothing any more). Changes come as the
+/// `fs://changed` event, with the paths of the folders as given here.
+#[tauri::command]
+#[specta::specta]
+pub fn fs_watch(
+    app: AppHandle,
+    window: tauri::Window,
+    watch: State<'_, crate::fs_watch::FsWatch>,
+    owner: String,
+    dirs: Vec<String>,
+) {
+    let owner = format!("ui:{}:{owner}", window.label());
+    let dirs = dirs.into_iter().map(std::path::PathBuf::from).collect();
+    watch.set(&app, &owner, dirs, None);
+}
+
+/// Stops the watching the window asked for before (it was loaded again).
+#[tauri::command]
+#[specta::specta]
+pub fn fs_watch_reset(
+    app: AppHandle,
+    window: tauri::Window,
+    watch: State<'_, crate::fs_watch::FsWatch>,
+) {
+    watch.forget(&app, &format!("ui:{}:", window.label()));
+}
+
 /// Creates a directory.
 #[tauri::command]
 #[specta::specta]

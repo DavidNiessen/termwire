@@ -2672,7 +2672,7 @@
       "name": "aws",
       "desc": "Amazon Web Services CLI",
       "opts": [
-        {"name": "--profile", "desc": "Named profile", "arg": "text"},
+        {"name": "--profile", "desc": "Named profile", "arg": "profile"},
         {"name": "--region", "desc": "Region", "arg": "enum:us-east-1,us-east-2,us-west-1,us-west-2,eu-west-1,eu-west-2,eu-central-1,eu-north-1,ap-southeast-1,ap-southeast-2,ap-northeast-1,ap-south-1,sa-east-1,ca-central-1"},
         {"name": "--output", "desc": "Output format", "arg": "enum:json,text,table,yaml"},
         {"name": "--query", "desc": "JMESPath filter", "arg": "text"},
@@ -2781,12 +2781,37 @@
           {"name": "list-profiles", "desc": "List profiles"},
           {"name": "get", "desc": "Print a setting", "args": ["text"]},
           {"name": "set", "desc": "Change a setting", "args": ["text", "text"]},
-          {"name": "sso", "desc": "Set up an SSO profile"},
+          {"name": "sso", "desc": "Set up an SSO profile", "opts": [
+            {"name": "--use-device-code", "desc": "Sign in with a device code instead of a redirect"},
+            {"name": "--no-browser", "desc": "Print the sign-in URL instead of opening a browser"}
+          ]},
+          {"name": "sso-session", "desc": "Set up an SSO session"},
+          {"name": "import", "desc": "Import credentials from a CSV file", "opts": [
+            {"name": "--csv", "desc": "The CSV file (file://path)", "arg": "text"},
+            {"name": "--profile-prefix", "desc": "Prefix of the profile names", "arg": "text"},
+            {"name": "--skip-invalid", "desc": "Skip entries that cannot be imported"}
+          ]},
           {"name": "export-credentials", "desc": "Print credentials", "opts": [{"name": "--format", "desc": "Output format", "arg": "enum:env,env-no-export,process,powershell,windows-cmd"}]}
         ]},
         {"name": "sso", "desc": "Single sign-on", "subs": [
-          {"name": "login", "desc": "Log in and cache an SSO token"},
-          {"name": "logout", "desc": "Remove cached SSO tokens"}
+          {"name": "login", "desc": "Log in and cache an SSO token", "opts": [
+            {"name": "--sso-session", "desc": "SSO session of the config file to log in with", "arg": "session"},
+            {"name": "--use-device-code", "desc": "Sign in with a device code instead of a redirect"},
+            {"name": "--no-browser", "desc": "Print the sign-in URL instead of opening a browser"}
+          ]},
+          {"name": "logout", "desc": "Remove cached SSO tokens"},
+          {"name": "list-accounts", "desc": "List the accounts of the signed-in user", "opts": [
+            {"name": "--access-token", "desc": "SSO access token", "arg": "text"}
+          ]},
+          {"name": "list-account-roles", "desc": "List the roles of an account", "opts": [
+            {"name": "--account-id", "desc": "Account id", "arg": "text"},
+            {"name": "--access-token", "desc": "SSO access token", "arg": "text"}
+          ]},
+          {"name": "get-role-credentials", "desc": "Get short-term credentials of a role", "opts": [
+            {"name": "--account-id", "desc": "Account id", "arg": "text"},
+            {"name": "--role-name", "desc": "Role name", "arg": "text"},
+            {"name": "--access-token", "desc": "SSO access token", "arg": "text"}
+          ]}
         ]}
       ]
     },

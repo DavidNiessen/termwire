@@ -2,6 +2,7 @@
 /** ⌘K / Ctrl+K command palette: hosts, open tabs, snippets and app actions. */
 import { Command } from 'cmdk';
 import {
+  Archive,
   BookOpen,
   ArrowDown,
   ArrowUp,
@@ -11,13 +12,22 @@ import {
   MousePointerClick,
   TextCursor,
   Eraser,
+  FileDiff,
   FilePlus,
   FileSearch,
   FolderOpen,
   FolderTree,
   GitBranch,
+  GitMerge,
+  GitPullRequestArrow,
+  RefreshCw,
+  CloudDownload,
+  Download,
   ListTree,
+  Network,
+  PackageOpen,
   PanelLeft,
+  Play,
   Replace,
   Save,
   History,
@@ -38,10 +48,14 @@ import {
   SquarePen,
   SquareTerminal,
   Sun,
+  Tag,
+  TextCursorInput,
+  TextSearch,
   Type,
   Undo2,
   Upload,
   Wand2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -65,10 +79,26 @@ import { dataFlavour } from '../editor/fileTypes';
 import { setDataMode } from '../editor/viewers/dataMode';
 import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
-import { openFileHistory } from '../editor/git/actions';
+import { comparableWithHead, compareWithHead, openFileHistory } from '../editor/git/actions';
+import { fileStatus, repoFor, useGit } from '../editor/git/status';
+import {
+  fetchRepo,
+  publishRepo,
+  pullRepo,
+  pushRepo,
+  pushTags,
+  syncRepo,
+} from '../editor/git/remoteOps';
+import { openClone } from '../editor/git/clone';
+import { openBranchPicker } from '../editor/git/BranchPicker';
+import { operationStep } from '../editor/git/branchOps';
+import { showGraph } from '../editor/git/historyOps';
+import { popLatestStash, stashChanges } from '../editor/git/stashOps';
+import { openCreateTag } from '../editor/git/tagOps';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { docKey, useEditor } from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
+import { findUsages, renameSymbol } from '../editor/refactor/usages';
 import { compareWithFile, openDiffWithClipboard } from '../editor/diff';
 import { toggleEditorTerminal } from '../editor/terminal';
 import { useExplorer } from '../explorer/store';
@@ -187,6 +217,9 @@ function Palette({ onLock, onImport }: PaletteProps) {
       ? editorOfPane(groupId)
       : null;
   const textDoc = doc && (doc.viewer === 'text' || doc.viewer === 'markdown') ? doc : null;
+  // The repository of the current file, else of the pane's folder: what the git actions act on.
+  const gitAt = doc?.ref ?? group?.root ?? editorTab?.root ?? null;
+  const gitRepo = useGit((s) => (gitAt ? repoFor(gitAt.source, gitAt.path, s.repos) : null));
   // JSON and YAML documents: the data tree and the commands that rewrite them.
   const dataDoc = textDoc?.viewer === 'text' ? textDoc : null;
   const flavour = dataDoc ? dataFlavour(dataDoc.name, dataDoc.language) : null;
@@ -446,6 +479,121 @@ function Palette({ onLock, onImport }: PaletteProps) {
                 ['git', 'source control', 'scm', 'diff', 'changes'],
                 'sourceControl',
               )}
+              {gitRepo
+                ? [
+                    action(t('git.paletteSync'), <RefreshCw />, () => void syncRepo(gitRepo), [
+                      'git',
+                      'sync',
+                      'remote',
+                    ]),
+                    action(t('git.palettePull'), <ArrowDown />, () => void pullRepo(gitRepo), [
+                      'git',
+                      'pull',
+                      'update',
+                      'remote',
+                    ]),
+                    action(
+                      t('git.palettePullRebase'),
+                      <ArrowDown />,
+                      () => void pullRepo(gitRepo, 'rebase'),
+                      ['git', 'pull', 'rebase', 'remote'],
+                    ),
+                    action(t('git.palettePush'), <ArrowUp />, () => void pushRepo(gitRepo), [
+                      'git',
+                      'push',
+                      'upload',
+                      'remote',
+                    ]),
+                    action(t('git.paletteFetch'), <Download />, () => void fetchRepo(gitRepo), [
+                      'git',
+                      'fetch',
+                      'remote',
+                    ]),
+                    gitRepo.status.branch
+                      ? action(
+                          t('git.ops.paletteMerge'),
+                          <GitMerge />,
+                          () => openBranchPicker(gitRepo, 'merge'),
+                          ['git', 'merge', 'branch', 'integrate'],
+                        )
+                      : null,
+                    gitRepo.status.branch
+                      ? action(
+                          t('git.ops.paletteRebase'),
+                          <GitPullRequestArrow />,
+                          () => openBranchPicker(gitRepo, 'rebase'),
+                          ['git', 'rebase', 'branch', 'onto'],
+                        )
+                      : null,
+                    action(
+                      t('git.stash.paletteStash'),
+                      <Archive />,
+                      () => void stashChanges(gitRepo, false),
+                      ['git', 'stash', 'save', 'shelve'],
+                    ),
+                    action(
+                      t('git.stash.paletteStashUntracked'),
+                      <Archive />,
+                      () => void stashChanges(gitRepo, true),
+                      ['git', 'stash', 'untracked', 'all', 'shelve'],
+                    ),
+                    action(t('git.tags.paletteCreate'), <Tag />, () => openCreateTag(gitRepo), [
+                      'git',
+                      'tag',
+                      'create',
+                      'release',
+                      'version',
+                    ]),
+                    action(
+                      t('git.tags.palettePushAll'),
+                      <Upload />,
+                      () => void pushTags(gitRepo, null),
+                      ['git', 'tags', 'push', 'release'],
+                    ),
+                    action(
+                      t('git.stash.palettePop'),
+                      <PackageOpen />,
+                      () => void popLatestStash(gitRepo),
+                      ['git', 'stash', 'pop', 'unshelve', 'restore'],
+                    ),
+                    action(t('git.graph.show'), <Network />, () => showGraph(gitRepo), [
+                      'git',
+                      'graph',
+                      'log',
+                      'history',
+                      'commits',
+                      'tree',
+                    ]),
+                    gitRepo.status.operation
+                      ? action(
+                          t('git.ops.paletteAbort', {
+                            what: t(`git.ops.kind.${gitRepo.status.operation.kind}`),
+                          }),
+                          <X />,
+                          () => void operationStep(gitRepo, 'abort'),
+                          ['git', 'abort', 'merge', 'rebase', 'cancel'],
+                        )
+                      : null,
+                    gitRepo.status.operation && gitRepo.status.operation.kind !== 'merge'
+                      ? action(
+                          t('git.ops.paletteContinue', {
+                            what: t(`git.ops.kind.${gitRepo.status.operation.kind}`),
+                          }),
+                          <Play />,
+                          () => void operationStep(gitRepo, 'continue'),
+                          ['git', 'continue', 'rebase', 'cherry-pick'],
+                        )
+                      : null,
+                    gitRepo.status.branch && !gitRepo.status.upstream
+                      ? action(
+                          t('git.palettePublish'),
+                          <Upload />,
+                          () => void publishRepo(gitRepo),
+                          ['git', 'publish', 'push', 'remote', 'branch'],
+                        )
+                      : null,
+                  ]
+                : null}
               {textDoc?.ref
                 ? action(t('git.fileHistory'), <History />, () => openFileHistory(editorTab.id), [
                     'git',
@@ -455,6 +603,43 @@ function Palette({ onLock, onImport }: PaletteProps) {
                     'commits',
                     'blame',
                   ])
+                : null}
+              {textDoc && editorOfPane(editorTab.id)
+                ? action(
+                    t('refactor.findUsages'),
+                    <TextSearch />,
+                    () => {
+                      const ed = editorOfPane(editorTab.id);
+                      if (ed) void findUsages(ed, editorTab.id);
+                    },
+                    ['references', 'usages', 'callers', 'where used', 'symbol'],
+                    'findUsages',
+                  )
+                : null}
+              {textDoc && !textDoc.readOnly && editorOfPane(editorTab.id)
+                ? action(
+                    t('refactor.rename'),
+                    <TextCursorInput />,
+                    () => {
+                      const ed = editorOfPane(editorTab.id);
+                      if (ed) void renameSymbol(ed, editorTab.id);
+                    },
+                    ['refactor', 'rename', 'symbol', 'variable', 'function'],
+                    'renameSymbol',
+                  )
+                : null}
+              {textDoc?.ref &&
+              comparableWithHead(
+                fileStatus(repoFor(textDoc.ref.source, textDoc.ref.path), textDoc.ref.path),
+              )
+                ? action(
+                    t('git.compareWithHead'),
+                    <FileDiff />,
+                    () => {
+                      if (textDoc.ref) void compareWithHead(textDoc.ref, editorTab.id);
+                    },
+                    ['git', 'diff', 'original', 'changes', 'revision', 'compare', 'head'],
+                  )
                 : null}
               {doc
                 ? action(
@@ -711,6 +896,17 @@ function Palette({ onLock, onImport }: PaletteProps) {
                 });
               },
               ['editor', 'ide', 'project', 'workspace'],
+            )}
+            {action(
+              t('git.clone.palette'),
+              <CloudDownload />,
+              () =>
+                openClone({
+                  source: editorTab?.root?.source ?? localSource,
+                  parent: null,
+                  near: editorTab?.id,
+                }),
+              ['git', 'clone', 'repository', 'github', 'download', 'project'],
             )}
             {current?.kind === 'terminal' ||
             current?.kind === 'workspace' ||

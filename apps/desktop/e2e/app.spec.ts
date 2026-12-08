@@ -764,6 +764,81 @@ test('an accent key on macOS sends its character once, and typing leaves nothing
   await expect.poll(text).toContain('\nHI ~7~7\n');
 });
 
+test('a dead key and a key it does not combine with type both, once, on macOS', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await page.goto('/?platform=macos');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  const text = () =>
+    page.evaluate(() => (window as unknown as { __terminalText: () => string }).__terminalText());
+  await expect.poll(text, { timeout: 10_000 }).toContain('Welcome to router');
+  await page.keyboard.type('echo ');
+  // ⌥N (~, a dead key) and then a key, as the macOS web view sends them (xtermjs/xterm.js#5894):
+  // the key's keypress carries the accent again, its own character comes with an input event.
+  await page.evaluate(async () => {
+    const ta = document.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')!;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const fire = (type: string, init: Record<string, unknown>, keyCode: number) => {
+      const e = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
+      Object.defineProperty(e, 'keyCode', { get: () => keyCode });
+      Object.defineProperty(e, 'which', { get: () => keyCode });
+      if (type === 'keypress') Object.defineProperty(e, 'charCode', { get: () => keyCode });
+      ta.dispatchEvent(e);
+    };
+    const input = (inputType: string, data: string | null) =>
+      ta.dispatchEvent(new InputEvent('input', { inputType, data, bubbles: true, composed: true }));
+    const composition = (type: string, data: string) =>
+      ta.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
+    /** ~ and then `key` (`code`, with Shift or not): the web view commits `committed`, then `typed`. */
+    const after = async (
+      key: string,
+      code: string,
+      shiftKey: boolean,
+      committed: string,
+      typed: string,
+    ) => {
+      fire('keydown', { key: 'Alt', code: 'AltLeft', altKey: true }, 18);
+      fire('keydown', { key: 'Dead', code: 'KeyN', altKey: true }, 229);
+      composition('compositionstart', '');
+      ta.value += '~';
+      composition('compositionupdate', '~');
+      input('insertCompositionText', '~');
+      await sleep(20);
+      fire('keyup', { key: 'Dead', code: 'KeyN', altKey: true }, 78);
+      fire('keyup', { key: 'Alt', code: 'AltLeft' }, 18);
+      if (shiftKey) fire('keydown', { key: 'Shift', code: 'ShiftLeft', shiftKey }, 16);
+      fire('keydown', { key, code, shiftKey }, 229);
+      ta.value = ta.value.slice(0, -1) + committed;
+      composition('compositionend', committed);
+      // The rest comes in a later turn of the event loop.
+      await sleep(5);
+      fire('keypress', { key, code, shiftKey }, committed.charCodeAt(0));
+      if (typed) {
+        ta.value += typed;
+        input('insertText', typed);
+      }
+      await sleep(20);
+      fire('keyup', { key, code, shiftKey }, 55);
+      if (shiftKey) fire('keyup', { key: 'Shift', code: 'ShiftLeft' }, 16);
+      await sleep(100);
+    };
+    await after('~/', 'Digit7', true, '~', '/');
+    await after(' ', 'Space', false, '~', '');
+    await after('ñ', 'KeyN', false, 'ñ', '');
+  });
+  await expect.poll(text).toContain('echo ~/~ñ');
+  await page.keyboard.type('x');
+  await page.keyboard.press('Enter');
+  await expect.poll(text).toContain('\n~/~ñx\n');
+});
+
 test('Shift with the arrows selects in the typed command on macOS', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
   await page.goto('/?platform=macos');

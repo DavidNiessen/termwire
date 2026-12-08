@@ -3,6 +3,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // Started by git or ssh to ask a question (`GIT_ASKPASS`): ask the running app.
+    #[cfg(desktop)]
+    if let Some(code) = termwire_lib::askpass::client_main() {
+        std::process::exit(code);
+    }
     // `termwire mcp`: stdio MCP server for AI agents, relaying to the running app.
     #[cfg(desktop)]
     if std::env::args_os().nth(1).is_some_and(|a| a == "mcp") {

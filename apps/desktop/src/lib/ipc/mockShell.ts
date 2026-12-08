@@ -6,7 +6,15 @@
 import { KEY_SETS, PUT_PART, type IntegrationKeys } from '../../features/terminal/integrationKeys';
 import type { SessionEvent } from './index';
 import { ConPtyScreen } from './mockConpty';
-import { mockCopyContent, mockCreateFile, mockIsDir, mockList, mockRemoveTree } from './mockFs';
+import {
+  mockCopyContent,
+  mockCreateFile,
+  mockMakeDir,
+  mockExists,
+  mockIsDir,
+  mockList,
+  mockRemoveTree,
+} from './mockFs';
 import { MockTmux } from './mockTmux';
 
 interface MockChannel {
@@ -727,6 +735,25 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
     case 'echo':
       out(s, `${args.join(' ')}\r\n`);
       break;
+    case 'touch':
+      // New empty files (the project explorer shows them at once).
+      for (const a of args) {
+        const p = absolute(s, a);
+        if (!mockExists(s.files, p)) mockCreateFile(s.files, p);
+      }
+      break;
+    case 'mkdir': {
+      // New folders (`-p`: with the folders above them).
+      const parents = args.some((a) => /^-\w*p/.test(a));
+      for (const a of args.filter((x) => !x.startsWith('-'))) {
+        const error = mockMakeDir(s.files, absolute(s, a), parents);
+        if (error) {
+          out(s, `mkdir: cannot create directory '${a}': ${error}\r\n`);
+          exit = 1;
+        }
+      }
+      break;
+    }
     case 'printf': {
       // Enough of printf for escape sequences: `printf '\e]9;Build done\a'`.
       const fmt = c

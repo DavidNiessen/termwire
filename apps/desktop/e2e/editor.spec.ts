@@ -1309,6 +1309,77 @@ test.describe('editor', () => {
     await expect(page.getByRole('textbox', { name: 'Minimap width' })).not.toHaveValue('120');
   });
 
+  test('the project explorer scrolls sideways to long names', async ({ page }) => {
+    await unlock(page);
+    const name = `a-file-with-a-name-much-longer-than-the-project-explorer-is-wide-${'x'.repeat(40)}.txt`;
+    await invoke(page, 'fs_write_text', {
+      request: {
+        source: { type: 'local' },
+        path: `${HOME}/Projects/site/${name}`,
+        text: 'long\n',
+        encoding: 'utf8',
+        mode: { type: 'new' },
+        staged: null,
+      },
+    });
+    await terminal(page, 'Projects/site');
+    await page.keyboard.press('Control+b');
+    const tree = page
+      .getByRole('complementary', { name: 'Project explorer' })
+      .getByRole('tree', { name: 'Files' });
+    const row = tree.getByRole('treeitem', { name });
+    await expect(row).toBeVisible();
+    // The whole name shows (not cut off), and the tree is wider than the panel.
+    const label = row.getByText(name, { exact: true });
+    await expect.poll(() => label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect
+      .poll(() => tree.evaluate((el) => el.scrollWidth > el.clientWidth + 100))
+      .toBe(true);
+    // Every row spans the tree's width, so a short name's highlight reaches across too.
+    const short = tree.getByRole('treeitem', { name: 'app.ts' });
+    const [a, b] = await Promise.all([row.boundingBox(), short.boundingBox()]);
+    expect(a?.width).toBe(b?.width);
+    await tree.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    await expect.poll(() => tree.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
+  });
+
+  test('the project explorer shows files and folders created outside it at once', async ({
+    page,
+  }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/site');
+    await page.keyboard.press('Control+b');
+    const tree = page
+      .getByRole('complementary', { name: 'Project explorer' })
+      .getByRole('tree', { name: 'Files' });
+    // A row's name starts with the file's (its git status follows).
+    const item = (name: string) =>
+      tree.getByRole('treeitem', { name: new RegExp(`^${name.replace('.', '\\.')}(\\s|$)`) });
+    await expect(item('app.ts')).toBeVisible();
+    await expect(item('deploy.sh')).toHaveCount(0);
+    // Created by a program in the terminal: no refresh, no focus change.
+    await clickTerminal(page);
+    await page.keyboard.type('touch deploy.sh\n');
+    await expect(item('deploy.sh')).toBeVisible();
+    // Folders, with the folders above them.
+    await page.keyboard.type('mkdir -p tools/scripts\n');
+    await expect(item('tools')).toBeVisible();
+    // Inside an open folder.
+    await item('tools').click();
+    await expect(item('scripts')).toBeVisible();
+    await inTerminal(page, 'mkdir tools/bin');
+    await expect(item('bin')).toBeVisible();
+    // A closed folder is not watched: opened again, it shows what changed meanwhile.
+    await item('tools').click();
+    await expect(item('bin')).toHaveCount(0);
+    await inTerminal(page, 'touch tools/release.sh');
+    await item('tools').click();
+    await expect(item('release.sh')).toBeVisible();
+    await expect(item('bin')).toBeVisible();
+  });
+
   test('the sidebar keys work with the keyboard in the project explorer', async ({ page }) => {
     await unlock(page);
     await terminal(page, 'Projects/site');
@@ -1581,6 +1652,112 @@ test.describe('editor', () => {
     expect(footer.right).toBeLessThanOrEqual(footer.paneRight + 1);
     expect(footer.right).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
     expect(footer.scroll).toBeLessThanOrEqual(1);
+  });
+
+  test('finds the usages of a symbol and renames it in every file, with a preview and undo', async ({
+    page,
+  }) => {
+    await unlock(page);
+    await setAutoSave(page, 'off');
+    const dir = `${HOME}/Projects/greeter`;
+    for (const d of [dir, `${dir}/src`])
+      await invoke(page, 'fs_mkdir', { source: { type: 'local' }, path: d });
+    const write = (path: string, text: string) =>
+      invoke(page, 'fs_write_text', {
+        request: {
+          source: { type: 'local' },
+          path: `${dir}/${path}`,
+          text,
+          encoding: 'utf8',
+          mode: { type: 'overwrite' },
+          staged: null,
+        },
+      });
+    const lib = 'pub fn greet(name: &str) -> String {\n    format!("Hello {name}")\n}\n';
+    await write('Cargo.toml', '[package]\nname = "greeter"\n');
+    await write('src/lib.rs', lib);
+    await write(
+      'src/main.rs',
+      'fn main() {\n    let msg = greet("you");\n    println!("{msg}");\n    greet("again");\n}\n',
+    );
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    await page.getByRole('button', { name: 'Install rust-analyzer' }).click();
+    await expect(page.locator('[data-lsp-server="rust-analyzer"]')).toContainText(
+      'Installed by Termwire',
+      { timeout: 10_000 },
+    );
+    await page.keyboard.press('Control+,');
+    await terminal(page, 'Projects/greeter');
+    await twOpen(page, 'src/main.rs');
+    const status = statusBar(page);
+    await status.getByRole('button', { name: /^rust-analyzer: / }).click();
+    await page.getByRole('menuitem', { name: /^Start rust-analyzer/ }).click();
+    await page
+      .getByRole('alertdialog')
+      .or(page.getByRole('dialog'))
+      .getByRole('button', { name: 'Trust and start' })
+      .click();
+    await expect(status.getByRole('button', { name: /^rust-analyzer: running/i })).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // The cursor on `greet` in `let msg = greet("you");`.
+    const toGreet = async () => {
+      await editorLines(page).click();
+      await page.keyboard.press('Control+Home');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Home');
+      for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+    };
+    await toGreet();
+    await page.keyboard.press('Alt+F7');
+    const usages = page.getByRole('tree', { name: 'Usages' });
+    await expect(page.getByText('Usages of greet')).toBeVisible();
+    await expect(page.getByText('2 usages in 1 file')).toBeVisible();
+    const declaration = usages.getByRole('group', { name: 'Declaration' });
+    await expect(declaration).toContainText('pub fn greet(name: &str) -> String {');
+    const found = usages.getByRole('group', { name: 'Usages' });
+    await expect(found.getByRole('treeitem', { name: 'main.rs' })).toBeVisible();
+    await expect(found).toContainText('let msg = greet("you");');
+    await expect(found).toContainText('greet("again");');
+
+    // Rename, previewed: one change is left out.
+    await toGreet();
+    await page.keyboard.press('F2');
+    const ask = page.getByRole('dialog', { name: 'Rename greet' });
+    await ask.getByLabel('New name').fill('welcome');
+    await ask.getByRole('button', { name: 'Preview' }).click();
+    const preview = page.getByRole('tree', { name: 'Rename preview' });
+    await expect(page.getByText('3 changes in 2 files')).toBeVisible();
+    await preview.getByRole('checkbox', { name: 'Include the change on line 4' }).uncheck();
+    await expect(preview.getByRole('treeitem', { name: 'main.rs' })).toContainText('1/2');
+    await page.getByRole('button', { name: 'Do Refactor' }).click();
+    await expect(page.getByText('Renamed greet to welcome')).toBeVisible();
+    // A file that is not open is saved; the open one is changed in the editor (one undo step).
+    await expect
+      .poll(() => readText(page, `${dir}/src/lib.rs`))
+      .toBe(lib.replace('greet', 'welcome'));
+    await expect(editorLines(page)).toContainText('let msg = welcome("you");');
+    await expect(editorLines(page)).toContainText('greet("again");');
+    expect(await readText(page, `${dir}/src/main.rs`)).toContain('let msg = greet("you");');
+
+    // Undo puts every file back.
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(page.getByText('Rename undone')).toBeVisible();
+    await expect.poll(() => readText(page, `${dir}/src/lib.rs`)).toBe(lib);
+    await expect(editorLines(page)).toContainText('let msg = greet("you");');
+
+    // The declaration opens from the Usages view.
+    await toGreet();
+    await page.keyboard.press('Alt+F7');
+    await page
+      .getByRole('tree', { name: 'Usages' })
+      .getByRole('group', { name: 'Declaration' })
+      .getByRole('button')
+      .first()
+      .click();
+    await expect(docTab(page, 'lib.rs')).toHaveAttribute('aria-selected', 'true');
   });
 
   test('installs and removes managed servers in Settings', async ({ page }) => {

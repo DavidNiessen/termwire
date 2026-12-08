@@ -135,8 +135,11 @@ export function buildTheme(input: ThemeInput): editor.IStandaloneThemeData {
 
   // The editor background: its own, or see-through to the backdrop behind it.
   const background = c(p.background, '#00000000');
-  const seeThrough = background.endsWith('00');
-  const solid = seeThrough ? over(alpha(page, 0.92), '#000000ff') : background;
+  // What covers the code (sticky scroll, its gutter, the minimap): always opaque, else the
+  // lines scrolled under it show through. A see-through or translucent background (a terminal
+  // colour scheme with an alpha) is laid over the page's colour.
+  const pageSolid = over(alpha(page, 0.92), '#000000ff');
+  const solid = background.endsWith('ff') ? background : over(background, pageSolid);
   const foreground = c(p.foreground, text);
 
   const rules: editor.ITokenThemeRule[] = [
@@ -173,6 +176,8 @@ export function buildTheme(input: ThemeInput): editor.IStandaloneThemeData {
       // Opaque: long lines run on under the minimap, which must cover them.
       'minimap.background': solid,
       'editorStickyScroll.background': solid,
+      // Its line numbers too (by default the gutter's colour, see-through like the editor's).
+      'editorStickyScrollGutter.background': solid,
       'editorStickyScrollHover.background': over(hover, solid),
       'editorStickyScroll.shadow': alpha('#000000', dark ? 0.4 : 0.12),
       'editorCursor.foreground': c(p.cursor, accent),
@@ -242,6 +247,7 @@ export function buildTheme(input: ThemeInput): editor.IStandaloneThemeData {
       'peekViewEditor.background': solid,
       'peekViewEditorGutter.background': solid,
       'peekViewEditorStickyScroll.background': solid,
+      'peekViewEditorStickyScrollGutter.background': solid,
       'peekViewEditor.matchHighlightBackground': alpha(accent, 0.22),
       'peekViewEditor.matchHighlightBorder': '#00000000',
       'peekViewResult.background': over(alpha(text, dark ? 0.03 : 0.025), solid),

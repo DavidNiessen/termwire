@@ -151,6 +151,55 @@ test.describe('git', () => {
     await expect(page.locator('[data-editor-pane]:visible')).toHaveCount(1);
   });
 
+  test('compares a changed file with its last commit', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    const menu = page.getByRole('menu');
+    const diff = page.locator('.monaco-diff-editor:visible');
+
+    // From the explorer: only changed files have a version to compare with.
+    await row(page, 'index.html').click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: 'Open', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Compare with HEAD' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await row(page, 'TODO.md').click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: 'Open', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Compare with HEAD' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // A staged change is compared with the last commit too (not with the staged version).
+    await row(page, 'style.css').click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Compare with HEAD' }).click();
+    await expect(docTab(page, 'style.css (HEAD ↔ Working Tree)')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(diff.locator('.editor.modified')).toContainText('.title');
+    await expect(diff.locator('.editor.original')).not.toContainText('.title');
+    await expect(diff.locator('.editor.original')).toContainText('body');
+
+    // From the source control view's context menu.
+    await sourceControl(page);
+    await changes(page).locator('[data-git-file="app.ts"]').click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Compare with HEAD' }).click();
+    await expect(docTab(page, 'app.ts (HEAD ↔ Working Tree)')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(diff.locator('.editor.original')).toContainText('latency: number');
+    await expect(diff.locator('.editor.modified')).toContainText('export function summary');
+
+    // The right side is the file itself: an edit there shows in the file's own tab.
+    await paletteOpen(page, 'Open file', `${SITE}/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await runPalette(page, 'Compare with HEAD');
+    await expect(docTab(page, 'app.ts (HEAD ↔ Working Tree)')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(docTab(page, 'app.ts (HEAD ↔ Working Tree)')).toHaveCount(1);
+  });
+
   test('marks changed lines in the gutter and follows edits and saves', async ({ page }) => {
     await unlock(page);
     await inSite(page);
@@ -501,9 +550,492 @@ test.describe('git', () => {
     await blocked.getByRole('button', { name: 'Stash and Switch' }).click();
     const toast = page.locator('[data-sonner-toast]', { hasText: 'Switched to feature/dark-mode' });
     await expect(toast).toBeVisible();
-    await expect(toast).toContainText('git stash pop');
+    await expect(toast).toContainText('Pop the stash from Stashes');
     await expect(panel(page).locator('[data-git-branch="feature/dark-mode"]')).toBeVisible();
     await expect(panel(page).getByText('No changes.')).toBeVisible();
+    await expect(changes(page).getByRole('treeitem', { name: 'Stashes' })).toContainText('1');
+  });
+
+  test('keeps stashes to look at, apply, pop and drop', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const view = changes(page);
+    const toast = (text: string | RegExp) => page.locator('[data-sonner-toast]').getByText(text);
+    const stashes = view.getByRole('treeitem', { name: 'Stashes' });
+    const stash = (i: number) => stashes.locator(`[data-git-stash="${String(i)}"]`);
+    const stashAction = async (i: number, action: string) => {
+      await stash(i).hover();
+      await stash(i).locator(`[data-git-action="${action}"]`).click();
+    };
+    const menu = async (item: string) => {
+      await panel(page).getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: item }).click();
+    };
+    await expect(stashes).toHaveCount(0);
+
+    // Without untracked files: TODO.md stays.
+    await menu('Stash Changes…');
+    const ask = page.getByRole('dialog', { name: 'Stash your changes' });
+    await ask.getByLabel('Message').fill('half done');
+    await ask.getByRole('button', { name: 'Stash' }).click();
+    await expect(toast('Stashed your changes')).toBeVisible();
+    await expect(view.locator('[data-git-file="app.ts"]')).toHaveCount(0);
+    await expect(view.locator('[data-git-file="TODO.md"]')).toBeVisible();
+
+    // The list is closed at first; a stash lists its files, and a file compares.
+    await stashes.getByRole('button', { name: 'Stashes' }).click();
+    await expect(stash(0)).toContainText('half done');
+    await expect(stash(0)).toContainText('main');
+    await stash(0)
+      .getByRole('button', { name: /half done/ })
+      .click();
+    await expect(stashes.locator('[data-git-stash-file="style.css"]')).toBeVisible();
+    await stashes.locator('[data-git-stash-file="app.ts"]').click();
+    await expect(docTab(page, 'app.ts (stash@{0})')).toBeVisible();
+
+    // With untracked files, and git's message.
+    await menu('Stash Including Untracked…');
+    await page
+      .getByRole('dialog', { name: 'Stash your changes and untracked files' })
+      .getByRole('button', { name: 'Stash' })
+      .click();
+    await expect(panel(page).getByText('No changes.')).toBeVisible();
+    await expect(stash(0)).toContainText('Work in progress on');
+    await expect(stash(1)).toContainText('half done');
+
+    // Pop the older one; apply the newer one, which stays.
+    await stashAction(1, 'pop-stash');
+    await expect(toast('Popped stash@{1}')).toBeVisible();
+    await expect(view.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await expect(stash(1)).toHaveCount(0);
+    await stashAction(0, 'apply-stash');
+    await expect(toast('Applied stash@{0}')).toBeVisible();
+    await expect(view.locator('[data-git-file="TODO.md"]')).toBeVisible();
+    // Again: its file is there now.
+    await stashAction(0, 'apply-stash');
+    await expect(toast(/in the way of the stash/)).toBeVisible();
+
+    // Dropping asks first.
+    await stashAction(0, 'drop-stash');
+    const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(confirm).toContainText('Drop stash@{0}?');
+    await confirm.getByRole('button', { name: 'Drop' }).click();
+    await expect(toast('Dropped stash@{0}')).toBeVisible();
+    await expect(stashes).toHaveCount(0);
+  });
+
+  test('syncs with the remote, asking for the password git needs', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+
+    // main has a commit to push; origin has one main lacks (not fetched yet).
+    const sync = panel(page).getByRole('button', { name: /^Sync Changes: 0 to pull, 1 to push/ });
+    await sync.click();
+    await expect(panel(page).getByRole('status', { name: 'Pulling' })).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]', { hasText: /^Pulled/ })).toBeVisible();
+
+    // The push needs GitHub credentials: git asks through the app's dialog.
+    const ask = page.getByRole('dialog', { name: 'Git asks · site' });
+    await expect(ask).toContainText('git or ssh asks this while it talks to a remote');
+    await ask.getByLabel("Username for 'https://github.com':").fill('you');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await expect(ask.getByLabel("Password for 'https://you@github.com':")).toBeVisible();
+    await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await expect(ask).toBeHidden();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Pushed to origin/main' }),
+    ).toBeVisible();
+    await expect(sync).toBeHidden();
+
+    // A fetch can be stopped while it runs.
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Fetch', exact: true }).click();
+    const fetching = panel(page).getByRole('status', { name: 'Fetching' });
+    await expect(fetching).toBeVisible();
+    await expect(fetching.locator('[data-git-progress]')).toContainText(/Counting objects \d+%/);
+    await fetching.getByRole('button', { name: 'Stop' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Fetching stopped' }),
+    ).toBeVisible();
+    await expect(fetching).toBeHidden();
+  });
+
+  test('publishes a branch that has no upstream', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await page.locator('[cmdk-input]').fill('typo');
+    await page.locator('[data-git-branch-item="fix/typo"]').click();
+    await expect(panel(page).locator('[data-git-branch="fix/typo"]')).toBeVisible();
+
+    await panel(page).getByRole('button', { name: 'Publish Branch' }).click();
+    const ask = page.getByRole('dialog', { name: 'Git asks · site' });
+    await ask.getByLabel("Username for 'https://github.com':").fill('you');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Published fix/typo to origin' }),
+    ).toBeVisible();
+    await expect(panel(page).getByRole('button', { name: 'Publish Branch' })).toBeHidden();
+  });
+
+  test('merges a branch, stashing the local changes in the way', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const view = changes(page);
+
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Merge Branch…' }).click();
+    const picker = page.getByRole('dialog', { name: 'Merge into main' });
+    // The current branch is not offered.
+    await expect(picker.locator('[data-git-branch-item="main"]')).toHaveCount(0);
+    await picker.locator('[data-git-branch-item="fix/typo"]').click();
+
+    // git refuses while there are local changes: stash them, merge, put them back.
+    const blocked = page.getByRole('dialog', {
+      name: 'Merging fix/typo into main would overwrite your changes',
+    });
+    await blocked.getByRole('button', { name: 'Stash and Go On' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('Merged fix/typo into main'),
+    ).toBeVisible();
+    await expect(view.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await panel(page).getByRole('tab', { name: 'Files' }).click();
+    await row(page, 'index.html').click();
+    await expect(editorLines(page)).toContainText('All systems go');
+  });
+
+  test('resolves the conflicts of a merge and commits it', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    // The palette's git commands act on the repository of the file in the editor.
+    await row(page, 'app.ts').click();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await sourceControl(page);
+    const view = changes(page);
+    const merge = view.getByRole('treeitem', { name: 'Merge Changes' });
+    const banner = panel(page).getByRole('region', { name: 'Operation in progress' });
+
+    await runPalette(page, 'Git: Merge Branch');
+    await page.locator('[data-git-branch-item="feature/dark-mode"]').click();
+    await page.getByRole('button', { name: 'Stash and Go On' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('Stopped with a conflict'),
+    ).toBeVisible();
+    await expect(banner).toContainText('Merging.');
+    await expect(banner).toContainText('Resolve the conflict and stage the file.');
+    await expect(merge.locator('[data-git-file="app.ts"]')).toBeVisible();
+    const message = page.getByRole('textbox', { name: 'Commit message' });
+    await expect(message).toHaveValue(/^Merge branch 'feature\/dark-mode'/);
+    const commit = page.getByRole('button', { name: 'Commit Merge' });
+    await expect(commit).toBeDisabled();
+
+    // The file has git's markers; staging it as it is asks first.
+    await expect(editorLines(page)).toContainText('<<<<<<< HEAD');
+    await groupAction(merge, 'stage-conflicts');
+    const markers = page.getByRole('dialog', { name: 'A file still has conflict markers' });
+    await expect(markers).toContainText('app.ts');
+    await markers.getByRole('button', { name: 'Cancel' }).click();
+    await expect(merge.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await groupAction(merge, 'stage-conflicts');
+    await markers.getByRole('button', { name: 'Stage Anyway' }).click();
+    await expect(merge).toHaveCount(0);
+    await expect(banner).toContainText('Everything is resolved: commit to finish the merge.');
+
+    await commit.click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText(/^Committed [0-9a-f]{7}$/),
+    ).toBeVisible();
+    await expect(banner).toBeHidden();
+    // The stashed changes are back.
+    await expect(
+      view.getByRole('treeitem', { name: 'Changes', exact: true }).locator('[data-git-file]'),
+    ).not.toHaveCount(0);
+  });
+
+  test('aborts a rebase that stopped with conflicts', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const banner = panel(page).getByRole('region', { name: 'Operation in progress' });
+
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Rebase Branch…' }).click();
+    await page
+      .getByRole('dialog', { name: 'Rebase main onto' })
+      .locator('[data-git-branch-item="feature/dark-mode"]')
+      .click();
+    await page.getByRole('button', { name: 'Stash and Go On' }).click();
+    await expect(banner).toContainText('Rebasing main, commit 1 of 1.');
+    await expect(banner.getByRole('button', { name: 'Continue' })).toBeVisible();
+    // Committing is part of continuing a rebase.
+    await expect(page.getByRole('textbox', { name: 'Commit message' })).toBeHidden();
+
+    await banner.getByRole('button', { name: 'Abort' }).click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('Abort the rebase?');
+    await ask.getByRole('button', { name: 'Abort' }).click();
+    await expect(page.locator('[data-sonner-toast]').getByText('Aborted the rebase')).toBeVisible();
+    await expect(banner).toBeHidden();
+    await expect(
+      changes(page)
+        .getByRole('treeitem', { name: 'Changes', exact: true })
+        .locator('[data-git-file="app.ts"]'),
+    ).toBeVisible();
+    await panel(page).getByRole('tab', { name: 'Files' }).click();
+    await row(page, 'app.ts').click();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await expect(editorLines(page)).not.toContainText('<<<<<<<');
+  });
+
+  test('renames and deletes branches, also on the remote', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const openPicker = () =>
+      panel(page)
+        .getByRole('button', { name: /^Switch branch/ })
+        .click();
+    const item = (name: string) => page.locator(`[data-git-branch-item="${name}"]`);
+    const actionsOf = async (name: string) => {
+      await openPicker();
+      await item(name).hover();
+      await page.locator(`[data-git-branch-actions="${name}"]`).click();
+      await expect(page.getByRole('dialog', { name: `Actions for ${name}` })).toBeVisible();
+    };
+    const op = (id: string) => page.locator(`[data-git-branch-op="${id}"]`);
+    const toast = (text: string) => page.locator('[data-sonner-toast]').getByText(text);
+
+    // Rename: names git refuses are caught as they are typed.
+    await actionsOf('fix/typo');
+    await expect(op('merge')).toContainText('Merge fix/typo into main');
+    await op('rename').click();
+    const name = page.getByRole('textbox', { name: 'Branch name' });
+    await expect(name).toHaveValue('fix/typo');
+    await name.fill('main');
+    await expect(page.getByText('A branch with this name already exists.')).toBeVisible();
+    await name.fill('fix/typos');
+    await name.press('Enter');
+    await expect(toast('Renamed fix/typo to fix/typos')).toBeVisible();
+    await openPicker();
+    await expect(item('fix/typos')).toBeVisible();
+    await expect(item('fix/typo')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Delete: a branch with commits nothing else has asks again before it goes.
+    await actionsOf('feature/dark-mode');
+    await op('delete').click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('Delete feature/dark-mode?');
+    await ask.getByRole('button', { name: 'Delete' }).click();
+    await expect(ask).toContainText('feature/dark-mode is not fully merged');
+    await ask.getByRole('button', { name: 'Delete Anyway' }).click();
+    await expect(toast('Deleted feature/dark-mode')).toBeVisible();
+
+    // On the remote, with the credentials git asks for.
+    await actionsOf('origin/feature/dark-mode');
+    await expect(op('rename')).toHaveCount(0);
+    await op('delete-remote').click();
+    await expect(ask).toContainText('Delete origin/feature/dark-mode on the remote?');
+    await ask.getByRole('button', { name: 'Delete' }).click();
+    const git = page.getByRole('dialog', { name: 'Git asks · site' });
+    await git.getByLabel("Username for 'https://github.com':").fill('you');
+    await git.getByRole('button', { name: 'Continue' }).click();
+    await git.getByLabel("Password for 'https://you@github.com':").fill('token');
+    await git.getByRole('button', { name: 'Continue' }).click();
+    await expect(toast('Deleted origin/feature/dark-mode on the remote')).toBeVisible();
+    await openPicker();
+    await expect(item('origin/feature/dark-mode')).toHaveCount(0);
+    await expect(item('feature/dark-mode')).toHaveCount(0);
+  });
+
+  test('creates, pushes and deletes tags', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const toast = (text: string) => page.locator('[data-sonner-toast]').getByText(text);
+    const tags = changes(page).getByRole('treeitem', { name: 'Tags' });
+    const tag = (name: string) => tags.locator(`[data-git-tag="${name}"]`);
+    const credentials = async () => {
+      const git = page.getByRole('dialog', { name: 'Git asks · site' });
+      await git.getByLabel("Username for 'https://github.com':").fill('you');
+      await git.getByRole('button', { name: 'Continue' }).click();
+      await git.getByLabel("Password for 'https://you@github.com':").fill('token');
+      await git.getByRole('button', { name: 'Continue' }).click();
+    };
+
+    // Closed at first, with its count.
+    await expect(tags).toContainText('1');
+    await tags.getByRole('button', { name: 'Tags' }).click();
+    await expect(tag('v0.9.0')).toContainText('First beta');
+
+    // A name is checked as it is typed; a message makes it annotated.
+    await groupAction(tags, 'create-tag');
+    const dialog = page.getByRole('dialog', { name: 'Create Tag' });
+    await expect(dialog).toContainText('The tag points at main.');
+    const create = dialog.getByRole('button', { name: 'Create Tag' });
+    await dialog.getByLabel('Tag name').fill('v0.9.0');
+    await expect(dialog.getByText('A tag with this name already exists.')).toBeVisible();
+    await expect(create).toBeDisabled();
+    await dialog.getByLabel('Tag name').fill('v1.0.0');
+    await dialog.getByLabel('Message').fill('Release 1.0');
+    await create.click();
+    const created = page.locator('[data-sonner-toast]', { hasText: 'Created tag v1.0.0 at main' });
+    await expect(created).toBeVisible();
+    await expect(tag('v1.0.0')).toContainText('Release 1.0');
+    // The notification pushes it.
+    await created.getByRole('button', { name: 'Push' }).click();
+    await credentials();
+    await expect(toast('Pushed v1.0.0 to origin')).toBeVisible();
+
+    // A branch's tip, from the branch actions.
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await page.locator('[data-git-branch-item="fix/typo"]').hover();
+    await page.locator('[data-git-branch-actions="fix/typo"]').click();
+    await page.locator('[data-git-branch-op="tag"]').click();
+    await expect(dialog).toContainText('The tag points at fix/typo.');
+    await dialog.getByLabel('Tag name').fill('typo-fixed');
+    await dialog.getByLabel('Tag name').press('Enter');
+    await expect(toast('Created tag typo-fixed at fix/typo')).toBeVisible();
+
+    // Deleting asks first; on the remote too.
+    await tag('typo-fixed').hover();
+    await tag('typo-fixed').locator('[data-git-action="delete-tag"]').click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('Delete tag typo-fixed?');
+    await ask.getByRole('button', { name: 'Delete' }).click();
+    await expect(toast('Deleted tag typo-fixed')).toBeVisible();
+    await expect(tag('typo-fixed')).toHaveCount(0);
+    await tag('v0.9.0').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete on Remote…' }).click();
+    await expect(ask).toContainText('Delete tag v0.9.0 on origin?');
+    await ask.getByRole('button', { name: 'Delete' }).click();
+    await expect(toast('Deleted tag v0.9.0 on origin')).toBeVisible();
+    await expect(tag('v0.9.0')).toBeVisible();
+
+    await groupAction(tags, 'push-tags');
+    await expect(toast('Pushed all tags to origin')).toBeVisible();
+  });
+
+  test('shows the commit graph and acts on its commits', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const toast = (text: string | RegExp) => page.locator('[data-sonner-toast]').getByText(text);
+    const graph = changes(page).getByRole('treeitem', { name: 'Graph' });
+    const commit = (subject: string) =>
+      graph.locator('[data-git-graph-commit]', { hasText: subject });
+    const ref = (subject: string, name: string) =>
+      commit(subject).locator(`[data-git-ref="${name}"]`);
+
+    // Closed at first, and only read once opened: the current branch and its upstream.
+    await expect(graph).toHaveAttribute('aria-expanded', 'false');
+    await graph.getByRole('button', { name: 'Graph' }).click();
+    await expect(graph.locator('[data-git-graph-commit]')).toHaveCount(2);
+    await expect(graph).toContainText('The current branch and its upstream.');
+    await expect(ref('Show the uptime of every check', 'main')).toBeVisible();
+    // One badge, the most telling; the others in the count after it.
+    await expect(ref('Start the status page', 'v0.9.0')).toBeVisible();
+    await expect(commit('Start the status page').locator('[data-git-more-refs]')).toHaveAttribute(
+      'title',
+      'origin/main',
+    );
+    await expect(graph.locator('[data-git-ref="fix/typo"]')).toHaveCount(0);
+
+    // Every branch, each forked from the first commit.
+    await groupAction(graph, 'graph-scope');
+    await expect(graph).toContainText('Every branch, remote branch and tag.');
+    await expect(ref('Work on fix/typo', 'fix/typo')).toBeVisible();
+    // A branch in sync with its remote branch: one badge for both.
+    await expect(ref('Work on feature/dark-mode', 'feature/dark-mode')).toHaveAttribute(
+      'title',
+      'feature/dark-mode, origin/feature/dark-mode',
+    );
+    await expect(ref('Work on release/1.0', 'origin/release/1.0')).toBeVisible();
+    await expect(graph.locator('[data-git-graph-commit]')).toHaveCount(5);
+    await groupAction(graph, 'graph-scope');
+    await expect(graph.locator('[data-git-ref="fix/typo"]')).toHaveCount(0);
+
+    // Opening a commit shows its message, author and files; a file opens the diff.
+    await commit('Show the uptime of every check').click();
+    const detail = graph.locator('[data-git-commit-detail]');
+    await expect(detail).toContainText(/Ada Lovelace · 2 days ago/);
+    await expect(detail).toContainText(/parent [0-9a-f]{7}/);
+    await detail.locator('[data-git-commit-file="app.ts"]').getByRole('button').click();
+    await expect(docTab(page, 'app.ts (3f2c1ab)')).toBeVisible();
+    await expect(page.locator('.monaco-diff-editor:visible')).toBeVisible();
+
+    // The commit's menu.
+    await commit('Start the status page').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy Commit Hash' }).click();
+    await expect(toast(/^Copied [0-9a-f]{7}$/)).toBeVisible();
+    await commit('Start the status page').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Create Branch Here…' }).click();
+    const ask = page.getByRole('dialog', { name: /^Create a branch at [0-9a-f]{7}$/ });
+    await ask.getByLabel('Branch name').fill('fix/typo');
+    await expect(ask.getByText('A branch with this name already exists.')).toBeVisible();
+    await ask.getByLabel('Branch name').fill('hotfix');
+    await ask.getByLabel('Branch name').press('Enter');
+    // The first commit's files differ from the changed ones: they are stashed first.
+    await page
+      .getByRole('dialog', { name: 'Local changes are in the way of hotfix' })
+      .getByRole('button', { name: 'Stash and Switch' })
+      .click();
+    await expect(panel(page).getByRole('button', { name: /^Switch branch/ })).toContainText(
+      'hotfix',
+    );
+
+    // From the command palette, once a file is open.
+    await graph.getByRole('button', { name: 'Graph' }).click();
+    await expect(commit('Start the status page')).toHaveCount(0);
+    await paletteOpen(page, 'Open file', `${SITE}/index.html`);
+    await expect(docTab(page, 'index.html')).toBeVisible();
+    await runPalette(page, 'Git: Show Commit Graph');
+    await expect(commit('Start the status page')).toBeVisible();
+  });
+
+  test('runs the hooks of a repository only once its folder is trusted', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+
+    const note = panel(page).getByRole('note');
+    await expect(note).toContainText('Its hooks (commit-msg, pre-commit) do not run here.');
+    await note.getByRole('button', { name: 'Trust folder' }).click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('Trust site?');
+    await expect(ask).toContainText(`Code from the project in ${SITE} can then run`);
+
+    // Not trusted: nothing changes.
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(ask).toBeHidden();
+    await expect(note).toBeVisible();
+
+    await note.getByRole('button', { name: 'Trust folder' }).click();
+    await ask.getByRole('button', { name: 'Trust folder' }).click();
+    await expect(note).toBeHidden();
+    // The same list as the language servers' trusted folders.
+    const trusted = await page.evaluate(async () => {
+      const lsp = (await (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__.invoke('get_settings', { name: 'editor-lsp' })) as {
+        trusted?: string[];
+      } | null;
+      return lsp?.trusted ?? [];
+    });
+    expect(trusted).toEqual([SITE]);
   });
 
   test('says when a folder is not in a repository', async ({ page }) => {
@@ -518,5 +1050,99 @@ test.describe('git', () => {
       .click();
     await expect(page.getByText('This folder is not in a git repository')).toBeVisible();
     await expect(panel(page).locator('[data-git-branch]')).toHaveCount(0);
+  });
+  test('clones a repository into a folder that is not one', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+Shift+t');
+    await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+    await page.keyboard.type('cd Documents\n');
+    await page.getByRole('button', { name: 'Project explorer' }).click();
+    await expect(explorer(page)).toContainText('notes.md');
+    await panel(page)
+      .getByRole('tab', { name: /^Source control/ })
+      .click();
+    await panel(page).getByRole('button', { name: 'Clone Repository…' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Clone Repository' });
+    await expect(dialog.getByLabel('Clone into')).toHaveValue(`${HOME}/Documents`);
+    // A URL git cannot find: the dialog stays, with git's message.
+    await dialog.getByLabel('Repository URL').fill('https://github.com/team/missing.git');
+    await expect(dialog.getByLabel('Folder name')).toHaveValue('missing');
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Repository not found');
+
+    // The folder name follows the URL, and says where the repository goes.
+    await dialog.getByLabel('Repository URL').fill('git@github.com:team/tools.git');
+    await expect(dialog.getByLabel('Folder name')).toHaveValue('tools');
+    await expect(dialog).toContainText(`The repository goes in ${HOME}/Documents/tools`);
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await expect(dialog.getByRole('status', { name: 'Cloning' })).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]', { hasText: 'Cloned tools' })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    // The new folder shows in the explorer.
+    await expect(explorer(page)).toContainText('README.md');
+    await expect(explorer(page)).toContainText('src');
+
+    // Again into the same folder: refused, nothing changes.
+    await runPalette(page, 'Git: Clone Repository');
+    await dialog.getByLabel('Clone into').fill(`${HOME}/Documents`);
+    await dialog.getByLabel('Repository URL').fill('https://github.com/team/tools');
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('already a folder named “tools” here');
+    // Stopped while it clones: the dialog stays.
+    await dialog.getByLabel('Folder name').fill('tools-2');
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await dialog
+      .getByRole('status', { name: 'Cloning' })
+      .getByRole('button', { name: 'Stop' })
+      .click();
+    await expect(dialog.getByRole('alert')).toContainText('Cloning stopped');
+  });
+
+  test('writes the filtered files of a clone once its folder is trusted', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await runPalette(page, 'Git: Clone Repository');
+    const dialog = page.getByRole('dialog', { name: 'Clone Repository' });
+    // Nothing remembered yet: the home folder.
+    await expect(dialog.getByLabel('Clone into')).toHaveValue(HOME);
+    await expect(dialog.getByRole('switch', { name: 'Trust the new folder' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    await dialog.getByLabel('Repository URL').fill('https://github.com/team/assets-lfs.git');
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+
+    const ask = page.getByRole('dialog', { name: 'Trust assets-lfs to write its files?' });
+    await expect(ask).toContainText('2 files of the repository use a git filter');
+    await expect(ask).toContainText('assets/logo.psd');
+    await ask.getByRole('button', { name: 'Trust and Write Files' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Cloned assets-lfs' }),
+    ).toBeVisible();
+    await expect(explorer(page)).toContainText('assets');
+    const trusted = await page.evaluate(async () => {
+      const lsp = (await (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__.invoke('get_settings', { name: 'editor-lsp' })) as {
+        trusted?: string[];
+      } | null;
+      return lsp?.trusted ?? [];
+    });
+    expect(trusted).toEqual([`${HOME}/assets-lfs`]);
+
+    // The next clone starts in the same folder; trusting the new folder up front writes its
+    // files at once.
+    await runPalette(page, 'Git: Clone Repository');
+    await expect(dialog.getByLabel('Clone into')).toHaveValue(HOME);
+    await dialog.getByLabel('Repository URL').fill('https://github.com/team/media-lfs.git');
+    await dialog.getByRole('switch', { name: 'Trust the new folder' }).click();
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Cloned media-lfs' }),
+    ).toBeVisible();
+    await expect(page.getByRole('dialog', { name: /to write its files/ })).toHaveCount(0);
   });
 });

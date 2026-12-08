@@ -26,17 +26,25 @@ const MAX_SOCKET_PATH: usize = 100;
 /// app data directory, else (long paths) in a private per-user temporary directory.
 #[cfg(unix)]
 pub fn socket_path(data_dir: &Path) -> PathBuf {
+    named_socket_path(data_dir, "agent", SOCKET_FILE)
+}
+
+/// A socket of the app named `name` (`<identifier>.<name>.sock` in the runtime directory) or
+/// `file` (elsewhere), placed like [`socket_path`]. Prepare its directory with
+/// [`prepare_socket_dir`].
+#[cfg(unix)]
+pub fn named_socket_path(data_dir: &Path, name: &str, file: &str) -> PathBuf {
     if let Some(rt) = dirs::runtime_dir() {
-        let p = rt.join(format!("{IDENTIFIER}.agent.sock"));
+        let p = rt.join(format!("{IDENTIFIER}.{name}.sock"));
         if p.as_os_str().len() <= MAX_SOCKET_PATH {
             return p;
         }
     }
-    let p = data_dir.join(SOCKET_FILE);
+    let p = data_dir.join(file);
     if p.as_os_str().len() <= MAX_SOCKET_PATH {
         return p;
     }
-    private_temp_dir(data_dir).join(SOCKET_FILE)
+    private_temp_dir(data_dir).join(file)
 }
 
 /// `$TMPDIR/termwire-<hash of the data dir>`; the short name keeps the socket path short.
@@ -174,7 +182,7 @@ pub fn read_token(data_dir: &Path) -> io::Result<String> {
     Ok(t)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes.iter().fold(String::new(), |mut s, b| {
         let _ = write!(s, "{b:02x}");

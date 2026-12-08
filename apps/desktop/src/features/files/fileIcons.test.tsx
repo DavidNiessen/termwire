@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { EntryIcon } from './fileIcons';
@@ -27,6 +27,15 @@ describe('EntryIcon', () => {
     expect(icon(file.container)).toHaveAttribute('data-file-icon', 'file');
     const dir = render(<EntryIcon name="Projects" kind="dir" open />);
     expect(icon(dir.container)).toHaveAttribute('data-file-icon', 'folder-open');
+  });
+
+  it('falls back to the generic icon when the icon fails to load', () => {
+    const { container } = render(<EntryIcon name="Main.kt" kind="file" />);
+    const img = icon(container);
+    expect(img).toHaveAttribute('data-file-icon', 'kotlin');
+    fireEvent.error(img!);
+    expect(icon(container)?.tagName.toLowerCase()).toBe('svg');
+    expect(icon(container)).toHaveAttribute('data-file-icon', 'file');
   });
 
   it('shows well-known folders open and closed', () => {

@@ -10,6 +10,7 @@ import type { CancellationToken, editor, IDisposable, languages, Uri } from 'mon
 
 import type { LspServerInfo } from '@/lib/ipc';
 
+import { localPathOf } from '../fileUri';
 import type { MonacoApi } from '../monaco/loader';
 import { Connection } from './connection';
 import type * as L from './types';
@@ -236,7 +237,7 @@ export class LanguageClient {
       const parsed = this.monaco.Uri.parse(uri);
       if (parsed.scheme !== 'file') return { success: false };
       this.events.openFile(
-        parsed.fsPath,
+        localPathOf(parsed),
         (selection?.start.line ?? 0) + 1,
         (selection?.start.character ?? 0) + 1,
       );
@@ -775,6 +776,76 @@ export class LanguageClient {
           }
         : {}),
     };
+  }
+
+  // --- Requests for the usages view and refactoring ----------------------------------------
+
+  /** Whether the server takes requests now. */
+  get ready(): boolean {
+    return this.status === 'running' && this.conn.running;
+  }
+
+  /** The places that refer to the symbol at `pos` (with its declaration when asked). */
+  async references(
+    model: editor.ITextModel,
+    pos: { lineNumber: number; column: number },
+    includeDeclaration: boolean,
+  ): Promise<L.Location[]> {
+    if (!this.caps.referencesProvider) return [];
+    return (
+      (await this.conn.request<L.Location[] | null>('textDocument/references', {
+        ...this.params(model, pos),
+        context: { includeDeclaration },
+      })) ?? []
+    );
+  }
+
+  /** Where the symbol at `pos` is declared (its name, for links). */
+  async definitions(
+    model: editor.ITextModel,
+    pos: { lineNumber: number; column: number },
+  ): Promise<L.Location[]> {
+    if (!this.caps.definitionProvider) return [];
+    const r = await this.conn.request<L.Location | L.Location[] | L.LocationLink[] | null>(
+      'textDocument/definition',
+      this.params(model, pos),
+    );
+    if (!r) return [];
+    return (Array.isArray(r) ? r : [r]).map((l) =>
+      'targetUri' in l ? { uri: l.targetUri, range: l.targetSelectionRange } : l,
+    );
+  }
+
+  /**
+   * What a rename at `pos` would rename: its range and name (`range` is `null` when the server
+   * leaves it to the client), `null` when nothing there can be renamed, `undefined` when the
+   * server cannot tell beforehand.
+   */
+  async prepareRename(
+    model: editor.ITextModel,
+    pos: { lineNumber: number; column: number },
+  ): Promise<{ range: L.Range | null; name: string } | null | undefined> {
+    const caps = this.caps.renameProvider;
+    if (!(typeof caps === 'object' && caps.prepareProvider)) return undefined;
+    const r = await this.conn.request<
+      L.Range | { range: L.Range; placeholder: string } | { defaultBehavior: boolean } | null
+    >('textDocument/prepareRename', this.params(model, pos));
+    if (!r) return null;
+    if ('defaultBehavior' in r) return { range: null, name: '' };
+    if ('placeholder' in r) return { range: r.range, name: r.placeholder };
+    return { range: r, name: model.getValueInRange(toMonacoRange(this.monaco, r)) };
+  }
+
+  /** The edit that renames the symbol at `pos` to `newName` everywhere. */
+  async rename(
+    model: editor.ITextModel,
+    pos: { lineNumber: number; column: number },
+    newName: string,
+  ): Promise<L.WorkspaceEdit | null> {
+    return this.conn.request<L.WorkspaceEdit | null>('textDocument/rename', {
+      ...this.params(model, pos),
+      newName,
+    });
   }
 
   /** Runs a command of the server (code actions, completion items). */
