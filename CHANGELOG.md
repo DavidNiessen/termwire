@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.8.0](https://github.com/DavidNiessen/termwire/compare/v0.7.0...v0.8.0) (2026-12-08)
+
+
+### Features
+
+* **editor:** find usages and rename symbols across files like IntelliJ ([65d464d](https://github.com/DavidNiessen/termwire/commit/65d464d73fba0f7f5ba0d4ab2384d7bae7511688))
+* **git:** clone repositories from the palette, Changes view and explorer ([273e25d](https://github.com/DavidNiessen/termwire/commit/273e25d0e2b41b4819bc18cb5f7c6a344ee807bf))
+* **git:** clone repositories, writing filtered files only in trusted folders ([64b9ad7](https://github.com/DavidNiessen/termwire/commit/64b9ad7be2b77cfceafb4912817febc744741fca))
+* **git:** commit graph in the source control view ([6e99d7f](https://github.com/DavidNiessen/termwire/commit/6e99d7f2dd283e5098efc3493c4e8d1178bbfa88))
+* **git:** compare a changed file with its version in the last commit ([b326b1f](https://github.com/DavidNiessen/termwire/commit/b326b1fbc361afca21f5327a91ae5c022d41215b))
+* **git:** fetch, pull, push and publish with progress and prompts ([0bd231b](https://github.com/DavidNiessen/termwire/commit/0bd231b15d7778299446c80959e7976b872ed8a4))
+* **github:** browse pull requests and read them in a tab ([190ee92](https://github.com/DavidNiessen/termwire/commit/190ee9256d98e587bfa2ee61328dc6c4c95b6a0a))
+* **github:** check out pull requests ([9235860](https://github.com/DavidNiessen/termwire/commit/92358605d4825397085bb7f7a5c52283298f0b0e))
+* **github:** clone repositories of the GitHub account ([6a50580](https://github.com/DavidNiessen/termwire/commit/6a50580d5c823694db97726fee46d9f7cc242c3a))
+* **github:** comment on, review and merge pull requests through gh ([f9685f8](https://github.com/DavidNiessen/termwire/commit/f9685f81ad55f44167e4cc2fbc56c811ac0c07a2))
+* **github:** create repositories through gh ([a3b2d9b](https://github.com/DavidNiessen/termwire/commit/a3b2d9b858d2a7ca77dddd708a945cd06b82e6f1))
+* **github:** fork a repository from its local clone ([03e3fb1](https://github.com/DavidNiessen/termwire/commit/03e3fb1505cdf10ac88b8d8a520cddb3ec8e2003))
+* **github:** fork repositories and rename remotes ([9ce4e0c](https://github.com/DavidNiessen/termwire/commit/9ce4e0c0d6ae1e89e3c3a7eb4cf9c767853b79f8))
+* **github:** list the repositories of the GitHub account ([ad3b898](https://github.com/DavidNiessen/termwire/commit/ad3b8984171ba1015f64dd4a146e2e3dd2e8c3ae))
+* **github:** open pull requests from the current branch ([12a45e4](https://github.com/DavidNiessen/termwire/commit/12a45e4f7189a344a98e01f13012172586e1b1e0))
+* **github:** open the repository, branches, files and commits on GitHub ([6866001](https://github.com/DavidNiessen/termwire/commit/68660012f64cfa3c52ff52157484392b7e5ab3da))
+* **github:** publish local repositories to GitHub ([7d64e79](https://github.com/DavidNiessen/termwire/commit/7d64e798ed09b9d3553210f88f27e94c91f4c22e))
+* **github:** read what opening a pull request needs ([ae54dc7](https://github.com/DavidNiessen/termwire/commit/ae54dc7347acd632a5216b0c94a8cfe6ee99baf4))
+* **github:** review, comment on and merge pull requests in their tab ([9f40b51](https://github.com/DavidNiessen/termwire/commit/9f40b51605b588fbc67738937e0b2c330a661057))
+* **git:** list, create, delete and push tags ([61916c7](https://github.com/DavidNiessen/termwire/commit/61916c75b243873d1671277009b546189ab695c4))
+* **git:** list, show, apply, pop and drop stashes ([132e432](https://github.com/DavidNiessen/termwire/commit/132e4327e0fa9b9491417e4498a4864188348c6c))
+* **git:** merge editor for conflicts, and GitHub through gh ([a63030b](https://github.com/DavidNiessen/termwire/commit/a63030b1c61edfa7a7ffdbbb1bcefb1591498918))
+* **git:** merge the versions of a conflicted file line by line ([5d4902d](https://github.com/DavidNiessen/termwire/commit/5d4902d72ec073ea4bc8e1a3f79a451dd40faeb8))
+* **git:** merge, rebase and manage branches from the branch picker and Changes view ([158444b](https://github.com/DavidNiessen/termwire/commit/158444bd3055a5edb254ad000e49d96faeaa848d))
+* **git:** merge, rebase, continue or abort, and rename or delete branches ([1187b81](https://github.com/DavidNiessen/termwire/commit/1187b81d6cf594e60a4af05630a993dc2cbecdf4))
+* **git:** offer to trust a repository whose hooks or filters do not run ([377dec9](https://github.com/DavidNiessen/termwire/commit/377dec97d82cdd0eaf9caa6e7b878002d4eda857))
+* **git:** pull, push, sync and publish from the Changes view ([a2cd9d1](https://github.com/DavidNiessen/termwire/commit/a2cd9d16400d909c6c4842aba38bb346b011c130))
+* **git:** read the commit graph and the details of a commit ([5342719](https://github.com/DavidNiessen/termwire/commit/534271960b8c2abc2c53c7ff68e97a4781e906a8))
+* **git:** read the versions of a conflicted file and take a side ([576c8a0](https://github.com/DavidNiessen/termwire/commit/576c8a09ce253aee27f672fcd2613b184bdab52f))
+* **git:** resolve conflicts in a three-way merge editor ([e196915](https://github.com/DavidNiessen/termwire/commit/e1969156faadd0092ebf7e9b41802f908dbea8f3))
+* **git:** run a repository's hooks and filters in trusted folders ([fffc432](https://github.com/DavidNiessen/termwire/commit/fffc432a7e009400dbbf63ca0cd34d1551593c7a))
+* **git:** stashes in the source control view ([d36ce0f](https://github.com/DavidNiessen/termwire/commit/d36ce0ff02c8bea446929d4b316612a427a93990))
+* **git:** tags in the source control view ([4acadd0](https://github.com/DavidNiessen/termwire/commit/4acadd0edbce4562c66b2519a8be6b58b5329cf0))
+* **ui:** fade the ends of strips that scroll sideways ([c5f38db](https://github.com/DavidNiessen/termwire/commit/c5f38db2d6ab859ccca7b1146a0bec556cce2097))
+
+
+### Bug Fixes
+
+* **autocomplete:** complete aws profiles, sso sessions and sso login options ([413eaef](https://github.com/DavidNiessen/termwire/commit/413eaefea62ced46468520b2aa905096ab86d981))
+* **deps:** update serde_json to 1.0.157 ([c9d0c5f](https://github.com/DavidNiessen/termwire/commit/c9d0c5f2ee7ca55bf75239ada10a33e5ab12fe17))
+* **deps:** update serde_json to 1.0.157 in the fuzz workspace ([7df825e](https://github.com/DavidNiessen/termwire/commit/7df825eea065afb1ff4821dfe2b7dc0199754e18))
+* **editor:** cover the lines scrolled under the sticky scroll ([ebf912e](https://github.com/DavidNiessen/termwire/commit/ebf912e5a4651d466cacbb25b142a54bc3444bdd))
+* **editor:** find a language server named with its extension on Windows ([3d43d1f](https://github.com/DavidNiessen/termwire/commit/3d43d1f68f146e25050881abfdf8f9df0ac8ce91))
+* **editor:** find language servers where the shell would, and support JetBrains' Kotlin server ([db7fba0](https://github.com/DavidNiessen/termwire/commit/db7fba035c9ba16d0bfe90ed41581e703ebbaaa6))
+* **editor:** read local paths from file URIs without the user agent's guess ([8b2834c](https://github.com/DavidNiessen/termwire/commit/8b2834c2a62a27b17db0cd3c98411b01fc28481b))
+* **explorer:** draw the icons that lost their gradients, and know more files ([af16ff7](https://github.com/DavidNiessen/termwire/commit/af16ff7690f08d86470d8ee9173bb93a387ebf66))
+* **explorer:** scroll the tree sideways instead of cutting names off ([4487dde](https://github.com/DavidNiessen/termwire/commit/4487dde9ad5bff86be383b4eb87602d2fb89cf1e))
+* **files:** keep new, renamed and rebuilt folders up to date everywhere ([f3bd97d](https://github.com/DavidNiessen/termwire/commit/f3bd97d99b0acd6cd0ac206bb79520f1d5079c2c))
+* **files:** notice a watched folder removed on Windows ([116628b](https://github.com/DavidNiessen/termwire/commit/116628bd51f0e55e69268943bdc84849801bc89e))
+* **files:** watch folders so new files and scripts show at once ([bcdcd2a](https://github.com/DavidNiessen/termwire/commit/bcdcd2a7c26613d6b88b45cbe7881c835f1f965e))
+* **git:** build the Rust tests without warnings on Windows ([8af17a9](https://github.com/DavidNiessen/termwire/commit/8af17a9406bf7537e6b7c06081b37e6f808695d1))
+* **git:** give every file of the status its conflict kind ([cc9f79a](https://github.com/DavidNiessen/termwire/commit/cc9f79a0592260cd9a9a84010ac87ebf79b70e61))
+* **github:** fit the pull request tab to narrow panes ([6e69155](https://github.com/DavidNiessen/termwire/commit/6e69155c11b6a9dd935e4ae14354a9033d89e8ab))
+* **git:** keep the keyboard in dialogs opened from the changes menu ([cba937f](https://github.com/DavidNiessen/termwire/commit/cba937f57122f38758b196aaeed4938c733410d5))
+* **ipc:** keep the generated bindings as the generator writes them ([cc7ce73](https://github.com/DavidNiessen/termwire/commit/cc7ce73df977832c367180f2cf8729bee02c74ab))
+* **terminal:** let Option type the keyboard layout's symbols on macOS ([c9d47d7](https://github.com/DavidNiessen/termwire/commit/c9d47d76551eb7e36bedecd3e3bc41cb1387b753))
+* **terminal:** type a dead key's accent once when the next key does not combine ([181a2f1](https://github.com/DavidNiessen/termwire/commit/181a2f1aeaa68a2f734394d3d34263ab4aabbee6))
+* **ui:** wrap dialog footers wider than a phone ([9e6c461](https://github.com/DavidNiessen/termwire/commit/9e6c4618554da2641b3eb445315d4fe12a7920ae))
+
 ## [0.7.0](https://github.com/DavidNiessen/termwire/compare/v0.6.0...v0.7.0) (2026-12-06)
 
 
