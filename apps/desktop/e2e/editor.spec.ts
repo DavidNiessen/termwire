@@ -1309,6 +1309,42 @@ test.describe('editor', () => {
     await expect(page.getByRole('textbox', { name: 'Minimap width' })).not.toHaveValue('120');
   });
 
+  test('the project explorer scrolls sideways to long names', async ({ page }) => {
+    await unlock(page);
+    const name = `a-file-with-a-name-much-longer-than-the-project-explorer-is-wide-${'x'.repeat(40)}.txt`;
+    await invoke(page, 'fs_write_text', {
+      request: {
+        source: { type: 'local' },
+        path: `${HOME}/Projects/site/${name}`,
+        text: 'long\n',
+        encoding: 'utf8',
+        mode: { type: 'new' },
+        staged: null,
+      },
+    });
+    await terminal(page, 'Projects/site');
+    await page.keyboard.press('Control+b');
+    const tree = page
+      .getByRole('complementary', { name: 'Project explorer' })
+      .getByRole('tree', { name: 'Files' });
+    const row = tree.getByRole('treeitem', { name });
+    await expect(row).toBeVisible();
+    // The whole name shows (not cut off), and the tree is wider than the panel.
+    const label = row.getByText(name, { exact: true });
+    await expect.poll(() => label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect
+      .poll(() => tree.evaluate((el) => el.scrollWidth > el.clientWidth + 100))
+      .toBe(true);
+    // Every row spans the tree's width, so a short name's highlight reaches across too.
+    const short = tree.getByRole('treeitem', { name: 'app.ts' });
+    const [a, b] = await Promise.all([row.boundingBox(), short.boundingBox()]);
+    expect(a?.width).toBe(b?.width);
+    await tree.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    await expect.poll(() => tree.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
+  });
+
   test('the sidebar keys work with the keyboard in the project explorer', async ({ page }) => {
     await unlock(page);
     await terminal(page, 'Projects/site');

@@ -30,6 +30,7 @@ The top node is the terminal's folder; its contents are listed below it.
 - **Click** a file to look at it in the [editor](/guide/editor): it opens in an editor pane beside the terminal (a split of the tab), or in the split's editor pane if it has one, as a preview replaced by the next file you click.
 - **Double-click** it (or edit it) to keep it open.
 - **Click** a folder to expand it. Arrow keys move and expand, <kbd>Enter</kbd> opens.
+- Names are never cut off: when deep folders or long names are wider than the panel, the tree scrolls sideways (with the scroll bar, <kbd>Shift</kbd>+wheel or a sideways swipe), and moving to a file scrolls it into view.
 
 The file the editor shows is selected in the tree. **Reveal in project explorer** in an editor pane's menu opens the panel on a file.
 
