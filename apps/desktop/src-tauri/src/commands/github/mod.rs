@@ -21,6 +21,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
 
+pub mod create;
 pub mod pulls;
 
 /// How long one call of `gh` may take.

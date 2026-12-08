@@ -643,6 +643,8 @@ export const commands = {
 	 *  changed.
 	 */
 	gitCommitShow: (source: FsSource, root: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCommitDetail_Serialize>("git_commit_show", { source, root, commit }, options),
+	/**  What `head` has that `base` does not in the repository at `root` (see [`compare`]). */
+	gitCompare: (source: FsSource, root: string, base: string, head: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCompare_Serialize>("git_compare", { source, root, base, head }, options),
 	/**
 	 *  The versions of conflicted file `path` (relative to repository root `root`), and what its
 	 *  sides are called; `None` when it has no conflict.
@@ -669,6 +671,17 @@ export const commands = {
 	githubPullFiles: (repo: GitHubRepo, number: number, base: string, head: string, options?: InvokeOptions) => __TAURI_INVOKE<PullFiles_Serialize>("github_pull_files", { repo, number, base, head }, options),
 	/**  File `path` of `repo` at commit `rev`, or `None` where it does not exist. */
 	githubFile: (repo: GitHubRepo, rev: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitHubFile_Serialize | null>("github_file", { repo, rev, path }, options),
+	/**  What `repo` is on GitHub, for opening a pull request. */
+	githubRepoInfo: (repo: GitHubRepo, options?: InvokeOptions) => __TAURI_INVOKE<GitHubRepoInfo_Serialize>("github_repo_info", { repo }, options),
+	/**  Up to 100 branches of `repo` whose names contain `text` (all with an empty one). */
+	githubBranches: (repo: GitHubRepo, text: string, options?: InvokeOptions) => __TAURI_INVOKE<GitHubBranches>("github_branches", { repo, text }, options),
+	/**
+	 *  The open pull request of branch `branch` of `head_owner`'s repository into `repo`, if there
+	 *  is one.
+	 */
+	githubOpenPullOf: (repo: GitHubRepo, headOwner: string, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<PullRef_Serialize | null>("github_open_pull_of", { repo, headOwner, branch }, options),
+	/**  Opens pull request `pull` in `repo`; its branch must be on GitHub already. */
+	githubCreatePull: (repo: GitHubRepo, pull: NewPull_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PullRef_Serialize>("github_create_pull", { repo, pull }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -1854,6 +1867,66 @@ export type GitCommitFile_Serialize = {
 	change: GitChange,
 };
 
+/**  What `head` has that `base` does not, as a pull request of `head` into `base` shows it. */
+export type GitCompare = GitCompare_Serialize | GitCompare_Deserialize;
+
+/**  A file that differs between where a branch left another and the branch. */
+export type GitCompareFile = GitCompareFile_Serialize | GitCompareFile_Deserialize;
+
+/**  A file that differs between where a branch left another and the branch. */
+export type GitCompareFile_Deserialize = {
+	/**  Relative to the repository root, with `/` separators. */
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	origPath?: string | null,
+	change: GitChange,
+	/**  Lines added and removed; `None` for a binary file. */
+	additions?: number | null,
+	deletions?: number | null,
+};
+
+/**  A file that differs between where a branch left another and the branch. */
+export type GitCompareFile_Serialize = {
+	/**  Relative to the repository root, with `/` separators. */
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	origPath: string | null,
+	change: GitChange,
+	/**  Lines added and removed; `None` for a binary file. */
+	additions: number | null,
+	deletions: number | null,
+};
+
+/**  What `head` has that `base` does not, as a pull request of `head` into `base` shows it. */
+export type GitCompare_Deserialize = {
+	base: string,
+	head: string,
+	/**  Where `head` left `base`; `None` when they have no history in common. */
+	mergeBase?: string | null,
+	/**  The commits of `head` that `base` does not have, newest first. */
+	commits: GitCommit[],
+	/**  There are more than those. */
+	moreCommits: boolean,
+	/**  What `head` changes since `merge_base`. */
+	files: GitCompareFile_Deserialize[],
+	truncated: boolean,
+};
+
+/**  What `head` has that `base` does not, as a pull request of `head` into `base` shows it. */
+export type GitCompare_Serialize = {
+	base: string,
+	head: string,
+	/**  Where `head` left `base`; `None` when they have no history in common. */
+	mergeBase: string | null,
+	/**  The commits of `head` that `base` does not have, newest first. */
+	commits: GitCommit[],
+	/**  There are more than those. */
+	moreCommits: boolean,
+	/**  What `head` changes since `merge_base`. */
+	files: GitCompareFile_Serialize[],
+	truncated: boolean,
+};
+
 /**  What a conflict is about: which sides changed, added or deleted the file. */
 export type GitConflict = "bothModified" | "bothAdded" | "addedByUs" | "addedByThem" | "deletedByUs" | "deletedByThem" | "bothDeleted";
 
@@ -1964,6 +2037,13 @@ export type GitHubAccount_Serialize = {
 	protocol: string | null,
 };
 
+/**  Branches of a repository, those with the latest commits first. */
+export type GitHubBranches = {
+	names: string[],
+	/**  How many match in all. */
+	total: number,
+};
+
 /**  A file as GitHub has it at a commit. */
 export type GitHubFile = GitHubFile_Serialize | GitHubFile_Deserialize;
 
@@ -1986,6 +2066,39 @@ export type GitHubRepo = {
 	host: string,
 	owner: string,
 	name: string,
+};
+
+/**  A repository as a pull request needs it. */
+export type GitHubRepoInfo = GitHubRepoInfo_Serialize | GitHubRepoInfo_Deserialize;
+
+/**  A repository as a pull request needs it. */
+export type GitHubRepoInfo_Deserialize = {
+	/**  The repository, its owner and name as GitHub writes them. */
+	repo: GitHubRepo,
+	url: string,
+	/**  `None` for an empty repository. */
+	defaultBranch?: string | null,
+	/**  The user may push to it (write access or more). */
+	canPush: boolean,
+	/**  The repository it is a fork of. */
+	parent?: GitHubRepo | null,
+	/**  Its pull request templates, the default one (`.github/pull_request_template.md`) first. */
+	templates: PullTemplate[],
+};
+
+/**  A repository as a pull request needs it. */
+export type GitHubRepoInfo_Serialize = {
+	/**  The repository, its owner and name as GitHub writes them. */
+	repo: GitHubRepo,
+	url: string,
+	/**  `None` for an empty repository. */
+	defaultBranch: string | null,
+	/**  The user may push to it (write access or more). */
+	canPush: boolean,
+	/**  The repository it is a fork of. */
+	parent: GitHubRepo | null,
+	/**  Its pull request templates, the default one (`.github/pull_request_template.md`) first. */
+	templates: PullTemplate[],
 };
 
 /**  Whether GitHub can be used here: the GitHub CLI and its logins. */
@@ -3277,6 +3390,35 @@ export type MoshConfig_Serialize = {
 	serverCommand: string | null,
 };
 
+/**  A pull request to open. */
+export type NewPull = NewPull_Serialize | NewPull_Deserialize;
+
+/**  A pull request to open. */
+export type NewPull_Deserialize = {
+	/**  The branch it goes into. */
+	base: string,
+	/**  The branch with the changes. */
+	head: string,
+	/**  Whose repository `head` is in, when it is not `repo` (a fork). */
+	headOwner?: string | null,
+	title: string,
+	body: string,
+	draft: boolean,
+};
+
+/**  A pull request to open. */
+export type NewPull_Serialize = {
+	/**  The branch it goes into. */
+	base: string,
+	/**  The branch with the changes. */
+	head: string,
+	/**  Whose repository `head` is in, when it is not `repo` (a fork). */
+	headOwner: string | null,
+	title: string,
+	body: string,
+	draft: boolean,
+};
+
 export type OpenSessionRequest = OpenSessionRequest_Serialize | OpenSessionRequest_Deserialize;
 
 export type OpenSessionRequest_Deserialize = {
@@ -3802,6 +3944,30 @@ export type PullList_Serialize = {
 	pulls: PullSummary_Serialize[],
 };
 
+/**  A pull request, as far as linking to it goes. */
+export type PullRef = PullRef_Serialize | PullRef_Deserialize;
+
+/**  A pull request, as far as linking to it goes. */
+export type PullRef_Deserialize = {
+	number: number,
+	title: string,
+	draft?: boolean,
+} & ({
+	url: string,
+	html_url?: never,
+} | {
+	html_url: string,
+	url?: never,
+});
+
+/**  A pull request, as far as linking to it goes. */
+export type PullRef_Serialize = {
+	number: number,
+	title: string,
+	url: string,
+	draft: boolean,
+};
+
 /**  Someone asked to review, or who reviewed (their latest review). */
 export type PullReviewer = PullReviewer_Serialize | PullReviewer_Deserialize;
 
@@ -3878,6 +4044,11 @@ export type PullSummary_Serialize = {
 	/**  The checks of the newest commit, all together. */
 	checks: CheckState | null,
 	labels: PullLabel[],
+};
+
+export type PullTemplate = {
+	filename: string,
+	body: string,
 };
 
 /**  Outcome of [`key_import_fido2_resident`]. */

@@ -2,15 +2,18 @@
 //! The history of a repository: its commits, newest first in topological order, with their
 //! parents (to draw the graph) and the branches and tags that point at them ([`git_log`]), and
 //! what one commit is: its whole message, who made it and when, and the files it changed
-//! ([`git_commit_show`]). The texts of those files are [`super::git_original_at`]'s.
+//! ([`git_commit_show`]). The texts of those files are [`super::git_original_at`]'s. And what a
+//! branch has that another does not, as a pull request would show it ([`git_compare`]).
 
 use serde::Serialize;
 use specta::Type;
 
 use super::{
     CmdError, CmdResult, FsSource, GitChange, MAX_FILES, MAX_HISTORY_OUTPUT, MAX_SMALL_OUTPUT,
-    MAX_STATUS_OUTPUT, Runner, change, check_path, git_error, is_hex, need_runner, text,
+    MAX_STATUS_OUTPUT, Runner, change, check_path, check_start_point, git_error, is_hex,
+    need_runner, text,
 };
+use crate::error::ErrorCode;
 
 /// Most commits one [`git_log`] call lists.
 const MAX_LOG_PAGE: u32 = 500;
@@ -437,6 +440,236 @@ pub async fn git_commit_show(
     show(&r, &root, &commit).await
 }
 
+// --- Comparing branches -------------------------------------------------------------------------
+
+/// Most commits [`git_compare`] lists (GitHub shows 250 on a pull request).
+const MAX_COMPARE_COMMITS: usize = 250;
+
+/// A file that differs between where a branch left another and the branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCompareFile {
+    /// Relative to the repository root, with `/` separators.
+    pub path: String,
+    /// Where a renamed or copied file came from.
+    pub orig_path: Option<String>,
+    pub change: GitChange,
+    /// Lines added and removed; `None` for a binary file.
+    pub additions: Option<u32>,
+    pub deletions: Option<u32>,
+}
+
+/// What `head` has that `base` does not, as a pull request of `head` into `base` shows it.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCompare {
+    pub base: String,
+    pub head: String,
+    /// Where `head` left `base`; `None` when they have no history in common.
+    pub merge_base: Option<String>,
+    /// The commits of `head` that `base` does not have, newest first.
+    pub commits: Vec<GitCommit>,
+    /// There are more than those.
+    pub more_commits: bool,
+    /// What `head` changes since `merge_base`.
+    pub files: Vec<GitCompareFile>,
+    pub truncated: bool,
+}
+
+/// The full hash of commit `rev` (checked by [`check_start_point`]), or `NotFound`.
+async fn commit_of(r: &Runner, root: &str, rev: &str) -> CmdResult<String> {
+    check_start_point(rev)?;
+    let spec = format!("{rev}^{{commit}}");
+    let out = r
+        .git(
+            &[],
+            &["-C", root, "rev-parse", "--verify", "--quiet", &spec],
+            MAX_SMALL_OUTPUT,
+        )
+        .await?;
+    let oid = text(&out.stdout).trim().to_owned();
+    if !out.ok() || !is_hex(&oid) {
+        let name = rev
+            .strip_prefix("refs/heads/")
+            .or_else(|| rev.strip_prefix("refs/remotes/"))
+            .unwrap_or(rev);
+        return Err(CmdError::new(
+            ErrorCode::NotFound,
+            format!("{name} is not in this repository"),
+        ));
+    }
+    Ok(oid)
+}
+
+/// The lines added and removed per path in `git diff --numstat -z -M` output (`None` for a
+/// binary file).
+fn parse_numstat(out: &[u8]) -> Vec<(String, Option<u32>, Option<u32>)> {
+    let mut fields = out.split(|&b| b == 0);
+    let mut stats = Vec::new();
+    while let Some(field) = fields.next() {
+        if field.is_empty() {
+            continue;
+        }
+        let mut parts = field.splitn(3, |&b| b == b'\t');
+        let (Some(add), Some(del), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
+            break;
+        };
+        let count = |n: &[u8]| text(n).parse::<u32>().ok();
+        // A rename or copy: the path is empty, then the old and the new path follow.
+        let path = if path.is_empty() {
+            let _from = fields.next();
+            match fields.next() {
+                Some(to) => text(to),
+                None => break,
+            }
+        } else {
+            text(path)
+        };
+        stats.push((path, count(add), count(del)));
+    }
+    stats
+}
+
+/// What `head` has that `base` does not (both `HEAD`, a full hash or a full branch name), in the
+/// repository at `root`: the commits, and the files changed since the two parted.
+pub(crate) async fn compare(
+    r: &Runner,
+    root: &str,
+    base: &str,
+    head: &str,
+) -> CmdResult<GitCompare> {
+    let base = commit_of(r, root, base).await?;
+    let head = commit_of(r, root, head).await?;
+    let found = r
+        .git(
+            &[],
+            &["-C", root, "merge-base", &base, &head],
+            MAX_SMALL_OUTPUT,
+        )
+        .await?;
+    let merge_base =
+        Some(text(&found.stdout).trim().to_owned()).filter(|m| found.ok() && is_hex(m));
+
+    let range = format!("{base}..{head}");
+    let count = format!("--max-count={}", MAX_COMPARE_COMMITS + 1);
+    let args = [
+        "-C",
+        root,
+        "log",
+        "-z",
+        "--no-show-signature",
+        "--no-color",
+        "--topo-order",
+        "--decorate=full",
+        "--decorate-refs=refs/heads/",
+        "--decorate-refs=refs/remotes/",
+        "--decorate-refs=refs/tags/",
+        LOG_FORMAT,
+        &count,
+        &range,
+        "--",
+    ];
+    let out = r.git(&[], &args, MAX_HISTORY_OUTPUT).await?;
+    if !out.ok() && !out.cut {
+        return Err(git_error("log", &out));
+    }
+    let mut commits = parse_log(&text(&out.stdout));
+    if out.cut {
+        commits.pop();
+    }
+    let more_commits = out.cut || commits.len() > MAX_COMPARE_COMMITS;
+    commits.truncate(MAX_COMPARE_COMMITS);
+
+    let Some(since) = merge_base.clone() else {
+        return Ok(GitCompare {
+            base,
+            head,
+            merge_base,
+            commits,
+            more_commits,
+            files: Vec::new(),
+            truncated: false,
+        });
+    };
+    let diff = |what: &'static str| {
+        let (since, head) = (since.clone(), head.clone());
+        async move {
+            let args = [
+                "-C",
+                root,
+                "diff",
+                "-z",
+                what,
+                "-M",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                &since,
+                &head,
+                "--",
+            ];
+            r.git(&[], &args, MAX_STATUS_OUTPUT).await
+        }
+    };
+    let (names, stats) = tokio::join!(diff("--name-status"), diff("--numstat"));
+    let (names, stats) = (names?, stats?);
+    if !names.ok() && !names.cut {
+        return Err(git_error("diff", &names));
+    }
+    let mut changes = parse_changes(&names.stdout);
+    if names.cut {
+        changes.pop();
+    }
+    let mut counts: std::collections::HashMap<String, (Option<u32>, Option<u32>)> =
+        if stats.ok() && !stats.cut {
+            parse_numstat(&stats.stdout)
+                .into_iter()
+                .map(|(path, add, del)| (path, (add, del)))
+                .collect()
+        } else {
+            std::collections::HashMap::new()
+        };
+    let truncated = names.cut || changes.len() > MAX_FILES;
+    changes.truncate(MAX_FILES);
+    let files = changes
+        .into_iter()
+        .map(|f| {
+            let (additions, deletions) = counts.remove(&f.path).unwrap_or((None, None));
+            GitCompareFile {
+                path: f.path,
+                orig_path: f.orig_path,
+                change: f.change,
+                additions,
+                deletions,
+            }
+        })
+        .collect();
+    Ok(GitCompare {
+        base,
+        head,
+        merge_base,
+        commits,
+        more_commits,
+        files,
+        truncated,
+    })
+}
+
+/// What `head` has that `base` does not in the repository at `root` (see [`compare`]).
+#[tauri::command]
+#[specta::specta]
+pub async fn git_compare(
+    app: tauri::AppHandle,
+    source: FsSource,
+    root: String,
+    base: String,
+    head: String,
+) -> CmdResult<GitCompare> {
+    check_path(&root)?;
+    let r = need_runner(&app, &source, &root).await?;
+    compare(&r, &root, &base, &head).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::find_git;
@@ -626,5 +859,98 @@ mod tests {
         );
         assert!(show(&r, &dir, "--all").await.is_err());
         assert!(show(&r, &dir, &"0".repeat(40)).await.is_err());
+    }
+
+    #[test]
+    fn parses_line_counts() {
+        let out = b"3\t1\ta.txt\x00-\t-\tlogo.png\x000\t0\t\x00old.txt\x00new.txt\x00";
+        assert_eq!(
+            parse_numstat(out),
+            vec![
+                ("a.txt".to_owned(), Some(3), Some(1)),
+                ("logo.png".to_owned(), None, None),
+                ("new.txt".to_owned(), Some(0), Some(0)),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn compares_branches() {
+        let Some(git) = find_git() else {
+            return;
+        };
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let d = tmp.path();
+        let dir = d.to_string_lossy().into_owned();
+        let r = Runner::Local(git.clone());
+        setup(&git, d, &["init", "-q", "-b", "main"]);
+        std::fs::write(d.join("a.txt"), "one\n").expect("write");
+        std::fs::write(d.join("old.txt"), "a\nb\nc\nd\ne\n").expect("write");
+        setup(&git, d, &["add", "."]);
+        setup(&git, d, &["commit", "-q", "-m", "first"]);
+        setup(&git, d, &["switch", "-q", "-c", "feature"]);
+        std::fs::write(d.join("a.txt"), "one\ntwo\nthree\n").expect("write");
+        std::fs::write(d.join("logo.png"), [0u8, 1, 2, 0]).expect("write");
+        setup(&git, d, &["add", "."]);
+        setup(&git, d, &["commit", "-q", "-m", "grow"]);
+        setup(&git, d, &["mv", "old.txt", "new.txt"]);
+        setup(&git, d, &["commit", "-q", "-m", "rename"]);
+        // The base moves on: not part of what the branch changes.
+        setup(&git, d, &["switch", "-q", "main"]);
+        std::fs::write(d.join("main.txt"), "m\n").expect("write");
+        setup(&git, d, &["add", "."]);
+        setup(&git, d, &["commit", "-q", "-m", "on main"]);
+
+        let c = compare(&r, &dir, "refs/heads/main", "refs/heads/feature")
+            .await
+            .expect("compare");
+        let subjects: Vec<&str> = c.commits.iter().map(|c| c.subject.as_str()).collect();
+        assert_eq!(subjects, vec!["rename", "grow"]);
+        assert!(!c.more_commits && !c.truncated);
+        assert!(c.merge_base.is_some());
+        let files: Vec<_> = c
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.change, f.additions, f.deletions))
+            .collect();
+        assert_eq!(
+            files,
+            vec![
+                ("a.txt", GitChange::Modified, Some(2), Some(0)),
+                ("logo.png", GitChange::Added, None, None),
+                ("new.txt", GitChange::Renamed, Some(0), Some(0)),
+            ]
+        );
+        assert_eq!(c.files[2].orig_path.as_deref(), Some("old.txt"));
+
+        // Nothing new the other way round but the base's own commit, and nothing to the same.
+        let back = compare(&r, &dir, "refs/heads/feature", "HEAD")
+            .await
+            .expect("back");
+        assert_eq!(back.commits.len(), 1);
+        let same = compare(&r, &dir, "HEAD", "refs/heads/main")
+            .await
+            .expect("same");
+        assert!(same.commits.is_empty() && same.files.is_empty());
+
+        // Histories with nothing in common.
+        setup(&git, d, &["switch", "-q", "--orphan", "other"]);
+        std::fs::write(d.join("o.txt"), "o\n").expect("write");
+        setup(&git, d, &["add", "o.txt"]);
+        setup(&git, d, &["commit", "-q", "-m", "other"]);
+        let apart = compare(&r, &dir, "refs/heads/main", "HEAD")
+            .await
+            .expect("apart");
+        assert!(apart.merge_base.is_none() && apart.files.is_empty());
+        assert_eq!(apart.commits.len(), 1);
+
+        // Missing branches and anything that is not a branch, a hash or HEAD.
+        let missing = compare(&r, &dir, "refs/heads/nope", "HEAD").await;
+        assert_eq!(
+            missing.map(|_| ()).map_err(|e| e.code),
+            Err(ErrorCode::NotFound)
+        );
+        assert!(compare(&r, &dir, "--all", "HEAD").await.is_err());
+        assert!(compare(&r, &dir, "main~1", "HEAD").await.is_err());
     }
 }
