@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Prompts and notifications raised by background work that is not tied to a terminal tab:
- * host-key and authentication prompts for SFTP and port forwarding, and "file edited
- * locally — upload?" offers from the SFTP editor.
+ * host-key and authentication prompts for SFTP and port forwarding, questions from git and ssh
+ * while git talks to a remote (withdrawn when git stops asking), and "file edited locally —
+ * upload?" offers from the SFTP editor.
  */
 import { listen } from '@tauri-apps/api/event';
 import { useEffect, useState } from 'react';
@@ -24,6 +25,10 @@ export function GlobalPrompts() {
       const ev = e.payload.event;
       if (ev.type === 'hostKey') setQueue((q) => [...q, { kind: 'hostKey', event: ev }]);
       else if (ev.type === 'auth') setQueue((q) => [...q, { kind: 'auth', event: ev }]);
+    }).then((u) => (cancelled ? u() : unlisten.push(u)));
+    void listen<{ promptId: string }>('prompt://withdraw', (e) => {
+      const id = e.payload.promptId;
+      setQueue((q) => q.filter((p) => p.event.promptId !== id));
     }).then((u) => (cancelled ? u() : unlisten.push(u)));
     void listen<{ editId: string; name: string }>('sftp://edited', (e) => {
       const { editId, name } = e.payload;

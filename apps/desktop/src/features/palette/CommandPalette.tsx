@@ -17,6 +17,8 @@ import {
   FolderOpen,
   FolderTree,
   GitBranch,
+  RefreshCw,
+  Download,
   ListTree,
   PanelLeft,
   Replace,
@@ -69,7 +71,8 @@ import { setDataMode } from '../editor/viewers/dataMode';
 import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
 import { comparableWithHead, compareWithHead, openFileHistory } from '../editor/git/actions';
-import { fileStatus, repoFor } from '../editor/git/status';
+import { fileStatus, repoFor, useGit } from '../editor/git/status';
+import { fetchRepo, publishRepo, pullRepo, pushRepo, syncRepo } from '../editor/git/remoteOps';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { docKey, useEditor } from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
@@ -192,6 +195,9 @@ function Palette({ onLock, onImport }: PaletteProps) {
       ? editorOfPane(groupId)
       : null;
   const textDoc = doc && (doc.viewer === 'text' || doc.viewer === 'markdown') ? doc : null;
+  // The repository of the current file, else of the pane's folder: what the git actions act on.
+  const gitAt = doc?.ref ?? group?.root ?? editorTab?.root ?? null;
+  const gitRepo = useGit((s) => (gitAt ? repoFor(gitAt.source, gitAt.path, s.repos) : null));
   // JSON and YAML documents: the data tree and the commands that rewrite them.
   const dataDoc = textDoc?.viewer === 'text' ? textDoc : null;
   const flavour = dataDoc ? dataFlavour(dataDoc.name, dataDoc.language) : null;
@@ -451,6 +457,46 @@ function Palette({ onLock, onImport }: PaletteProps) {
                 ['git', 'source control', 'scm', 'diff', 'changes'],
                 'sourceControl',
               )}
+              {gitRepo
+                ? [
+                    action(t('git.paletteSync'), <RefreshCw />, () => void syncRepo(gitRepo), [
+                      'git',
+                      'sync',
+                      'remote',
+                    ]),
+                    action(t('git.palettePull'), <ArrowDown />, () => void pullRepo(gitRepo), [
+                      'git',
+                      'pull',
+                      'update',
+                      'remote',
+                    ]),
+                    action(
+                      t('git.palettePullRebase'),
+                      <ArrowDown />,
+                      () => void pullRepo(gitRepo, 'rebase'),
+                      ['git', 'pull', 'rebase', 'remote'],
+                    ),
+                    action(t('git.palettePush'), <ArrowUp />, () => void pushRepo(gitRepo), [
+                      'git',
+                      'push',
+                      'upload',
+                      'remote',
+                    ]),
+                    action(t('git.paletteFetch'), <Download />, () => void fetchRepo(gitRepo), [
+                      'git',
+                      'fetch',
+                      'remote',
+                    ]),
+                    gitRepo.status.branch && !gitRepo.status.upstream
+                      ? action(
+                          t('git.palettePublish'),
+                          <Upload />,
+                          () => void publishRepo(gitRepo),
+                          ['git', 'publish', 'push', 'remote', 'branch'],
+                        )
+                      : null,
+                  ]
+                : null}
               {textDoc?.ref
                 ? action(t('git.fileHistory'), <History />, () => openFileHistory(editorTab.id), [
                     'git',

@@ -111,9 +111,13 @@ export function AuthPromptDialog({
 }) {
   const { t } = useTranslation();
   const [answers, setAnswers] = useState<string[]>(() => event.prompts.map(() => ''));
-  // A server's keyboard-interactive text must never pass for Termwire's own prompts (key
-  // passphrase, PIN): fixed title, and its name and instructions only inside a marked box.
+  // A server's keyboard-interactive text, or a question from git or ssh, must never pass for
+  // Termwire's own prompts (key passphrase, PIN): fixed title, its text only inside a marked
+  // box or as the field's label.
   const fromServer = event.origin === 'server';
+  const fromProgram = event.origin === 'program';
+  // git or ssh asking yes or no (an unknown host key): no field, Yes answers.
+  const confirmOnly = fromProgram && event.prompts.length === 0;
   return (
     <Dialog
       open
@@ -123,16 +127,24 @@ export function AuthPromptDialog({
       title={
         fromServer
           ? t('auth.serverTitle', { target: event.target })
-          : event.name || t('auth.title', { target: event.target })
+          : fromProgram
+            ? t('auth.programTitle', { target: event.target })
+            : event.name || t('auth.title', { target: event.target })
       }
-      description={fromServer ? t('auth.serverNotice') : event.instructions || undefined}
+      description={
+        fromServer
+          ? t('auth.serverNotice')
+          : fromProgram
+            ? t('auth.programNotice')
+            : event.instructions || undefined
+      }
       footer={
         <>
           <Button variant="ghost" onClick={onCancel}>
             {t('common.cancel')}
           </Button>
           <Button variant="primary" onClick={() => onSubmit(answers)}>
-            {t('auth.continue')}
+            {confirmOnly ? t('auth.yes') : t('auth.continue')}
           </Button>
         </>
       }
@@ -144,6 +156,14 @@ export function AuthPromptDialog({
           onSubmit(answers);
         }}
       >
+        {fromProgram && event.instructions ? (
+          <div className="bg-surface-2 rounded-xl p-3 text-[13px]">
+            <p className="text-muted mb-1 text-[11px]">{t('auth.programText')}</p>
+            <p className="selectable font-mono text-[12px] break-words whitespace-pre-wrap">
+              {event.instructions}
+            </p>
+          </div>
+        ) : null}
         {fromServer && (event.name || event.instructions) ? (
           <div className="bg-surface-2 rounded-xl p-3 text-[13px]">
             <p className="text-muted mb-1 text-[11px]">{t('auth.serverText')}</p>

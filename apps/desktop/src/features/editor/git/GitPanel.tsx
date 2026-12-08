@@ -11,6 +11,9 @@
 import {
   Check,
   ChevronDown,
+  CloudUpload,
+  KeyRound,
+  MoreHorizontal,
   ChevronRight,
   FileDiff,
   FileText,
@@ -21,6 +24,7 @@ import {
   RefreshCw,
   ShieldAlert,
   Undo2,
+  X,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -29,8 +33,9 @@ import { create } from 'zustand';
 
 import { Button } from '@/components/ui/button';
 import { Spinner, Tooltip } from '@/components/ui/controls';
-import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
+import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
+import i18n from '@/lib/i18n';
 import { commands, type GitFile } from '@/lib/ipc';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import type { FileRef } from '@/stores/app';
@@ -41,6 +46,17 @@ import { comparableWithHead, compareWithHead, openChange, openChangedFile } from
 import { BranchPicker } from './BranchPicker';
 import { GitLetter } from './GitLetter';
 import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
+import {
+  addRemote,
+  fetchRepo,
+  publishRepo,
+  pullRepo,
+  pushRepo,
+  removeRemote,
+  stopNet,
+  syncRepo,
+  useGitNet,
+} from './remoteOps';
 import { joinRepoPath, refreshGit, repoFor, repoOfFolder, useGit, type Repo } from './status';
 
 /** Commit messages being written, by repository (they survive switching views). */
@@ -133,6 +149,130 @@ function RepoCodeNote({ repo }: { repo: Repo }) {
       ) : null}
     </div>
   );
+}
+
+/** The remote actions of `repo` (the Changes view's ⋯ menu). */
+export function remoteMenu(repo: Repo, busy: boolean): MenuItemDef[] {
+  const t = i18n.t.bind(i18n);
+  const s = repo.status;
+  const onBranch = Boolean(s.branch);
+  const tracked = onBranch && Boolean(s.upstream);
+  return [
+    { label: t('git.pull'), disabled: busy || !tracked, onSelect: () => void pullRepo(repo) },
+    {
+      label: t('git.pullRebase'),
+      disabled: busy || !tracked,
+      onSelect: () => void pullRepo(repo, 'rebase'),
+    },
+    {
+      label: t('git.pullMerge'),
+      disabled: busy || !tracked,
+      onSelect: () => void pullRepo(repo, 'merge'),
+    },
+    { separator: true },
+    { label: t('git.push'), disabled: busy || !tracked, onSelect: () => void pushRepo(repo) },
+    {
+      label: t('git.forcePushMenu'),
+      disabled: busy || !tracked,
+      danger: true,
+      onSelect: () => void pushRepo(repo, true),
+    },
+    {
+      label: t('git.publishMenu'),
+      disabled: busy || !onBranch,
+      onSelect: () => void publishRepo(repo),
+    },
+    { separator: true },
+    { label: t('git.fetch'), disabled: busy, onSelect: () => void fetchRepo(repo) },
+    { label: t('git.fetchAll'), disabled: busy, onSelect: () => void fetchRepo(repo, true) },
+    { separator: true },
+    { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo) },
+    { label: t('git.removeRemoteMenu'), onSelect: () => void removeRemote(repo) },
+  ];
+}
+
+/**
+ * Under the commit box: the network action that is running (its progress, what ssh asks to do,
+ * Stop), else Sync Changes when the branch and its upstream are apart, or Publish Branch.
+ */
+function SyncBar({ repo }: { repo: Repo }) {
+  const { t } = useTranslation();
+  const run = useGitNet((s) => s.runs[repo.key]);
+  const busy = useGitBusy((s) => Boolean(s.busy[repo.key]));
+  const s = repo.status;
+  if (run) {
+    const what = t(`git.net.${run.action}`);
+    const detail = run.phase
+      ? `${run.phase}${run.percent !== null ? ` ${String(run.percent)}%` : ''}`
+      : null;
+    return (
+      <div role="status" aria-label={what} className="flex shrink-0 flex-col gap-1 px-2 pb-2">
+        <div className="flex items-center gap-2 text-[12px]">
+          <Spinner className="size-3.5 shrink-0" />
+          <span className="text-text shrink-0 font-semibold">{what}</span>
+          <span className="text-subtle min-w-0 flex-1 truncate" data-git-progress>
+            {detail}
+          </span>
+          <Tooltip content={t('git.stop')}>
+            <button
+              type="button"
+              aria-label={t('git.stop')}
+              onClick={() => stopNet(repo)}
+              className="text-muted hover:bg-text/[0.08] hover:text-text flex size-6 shrink-0 items-center justify-center rounded-md [&>svg]:size-3.5"
+            >
+              <X />
+            </button>
+          </Tooltip>
+        </div>
+        <div className="bg-text/[0.08] h-1 overflow-hidden rounded-full">
+          <div
+            className={cn(
+              'bg-accent h-full rounded-full transition-[width]',
+              run.percent === null && 'w-1/3 animate-pulse',
+            )}
+            style={run.percent !== null ? { width: `${String(run.percent)}%` } : undefined}
+          />
+        </div>
+        {run.notice ? (
+          <p className="text-warning flex items-start gap-1.5 text-[12px]">
+            <KeyRound className="mt-0.5 size-3.5 shrink-0" />
+            <span className="min-w-0 break-words">{run.notice}</span>
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+  if (s.branch && !s.upstream) {
+    return (
+      <div className="shrink-0 px-2 pb-2">
+        <Button size="sm" className="w-full" disabled={busy} onClick={() => void publishRepo(repo)}>
+          <CloudUpload className="size-3.5" />
+          {t('git.publish')}
+        </Button>
+      </div>
+    );
+  }
+  if (s.branch && s.upstream && (s.ahead || s.behind)) {
+    return (
+      <div className="shrink-0 px-2 pb-2">
+        <Button
+          size="sm"
+          className="w-full"
+          disabled={busy}
+          aria-label={t('git.syncLabel', { behind: s.behind ?? 0, ahead: s.ahead ?? 0 })}
+          onClick={() => void syncRepo(repo)}
+        >
+          <RefreshCw className="size-3.5" />
+          {t('git.sync')}
+          <span className="tabular-nums opacity-80">
+            {s.behind ? `${String(s.behind)}↓ ` : ''}
+            {s.ahead ? `${String(s.ahead)}↑` : ''}
+          </span>
+        </Button>
+      </div>
+    );
+  }
+  return null;
 }
 
 function CommitBox({ repo, stagedCount }: { repo: Repo; stagedCount: number }) {
@@ -406,6 +546,21 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
       <span className="text-subtle min-w-0 flex-1 truncate text-[11px] font-extrabold tracking-[0.1em] uppercase">
         {t('git.changes')}
       </span>
+      {found ? (
+        <DropdownMenu
+          align="end"
+          items={remoteMenu(found, repoBusy)}
+          trigger={
+            <button
+              type="button"
+              aria-label={t('git.moreActions')}
+              className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-full transition-colors [&>svg]:size-3.5"
+            >
+              <MoreHorizontal />
+            </button>
+          }
+        />
+      ) : null}
       {target ? (
         <Tooltip content={t('sftp.refresh')}>
           <button
@@ -477,6 +632,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
           {picking ? <BranchPicker repo={found} onClose={() => setPicking(false)} /> : null}
           <RepoCodeNote repo={found} />
           <CommitBox repo={found} stagedCount={staged.length} />
+          <SyncBar repo={found} />
           {staged.length === 0 && unstaged.length === 0 ? (
             <p className="text-subtle px-3 py-2 text-[12.5px]">{t('git.noChanges')}</p>
           ) : null}

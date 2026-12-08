@@ -54,7 +54,7 @@ import {
   mockFillPassword,
   mockTermComplete,
 } from './mockShell';
-import { fsHandlers, installMockFs, mockRepoCode } from './mockFs';
+import { fsHandlers, installMockFs, mockPromptRespond, mockRepoCode } from './mockFs';
 import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
 import { logHandlers } from './mockLogs';
 import { lspHandlers } from './mockLsp';
@@ -1146,7 +1146,10 @@ const handlers: Record<string, Handler> = {
     { family: 'JetBrains Mono', monospace: true },
     { family: 'Noto Serif', monospace: false },
   ],
-  prompt_respond: () => null,
+  prompt_respond: (a) => {
+    mockPromptRespond(a.promptId as string, a.response);
+    return null;
+  },
   forward_status: () => [],
   sync_list_targets: () => [...db.syncTargets.values()],
   sync_add_target: (a) => {

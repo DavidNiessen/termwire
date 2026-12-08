@@ -204,7 +204,7 @@ Termwire also looks for the server again when the window gets the focus back, an
 
 ## Git
 
-When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes and switch branches. Merging, pulling and pushing stay in the terminal.
+When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes, switch branches, and fetch, pull, push and publish them. Merging other branches and resolving conflicts stay in the terminal.
 
 - **Project explorer and file tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
 - **Gutter**: bars next to lines added (green) or changed (blue), and a triangle where lines were deleted, compared with the file's **staged version** (the index, which is the last commit unless you staged changes): what `git diff` shows. The marks follow your typing and update after saving.
@@ -241,15 +241,30 @@ Switching never forces anything. When you have changes that the other branch wou
 
 After switching, the status is read again, and open files show the other branch's text: files without unsaved edits reload, files with unsaved edits are marked as changed on disk. Submodules are not updated. Outside trusted folders, hooks (`post-checkout`) do not run, and with git filters (such as Git LFS) a switch that would write filtered files is refused. Switching needs git 2.23 or newer.
 
+### Pull, push and sync
+
+When the branch has an upstream, the source control view shows **Sync Changes** with the commits to pull (↓) and to push (↑): it pulls, then pushes your commits, as VS Code does. A branch without an upstream shows **Publish Branch** instead: it is pushed to the remote under the same name and tracks it from then on (with several remotes, Termwire asks which one; with none, it asks for one to add). The **⋯** menu of the view, and the command palette (**Git: Pull**, **Git: Push**…), have every action:
+
+- **Pull** brings in the upstream's commits as `git pull` would, following your `pull.rebase` and `pull.ff` settings; **Pull (Rebase)** and **Pull (Merge)** choose. When your local changes are in the way, Termwire offers **Stash and Pull**: they are stashed, the pull runs, and they are put back (if they no longer apply cleanly, they stay in the stash). When the pull stops on conflicts, the notification lists the files; resolve them, then commit (merge) or run `git rebase --continue` in a terminal.
+- **Push** pushes the branch as `git push` would. When the remote has commits you do not have, the push is refused and the notification offers **Pull**. **Force Push…** asks first and uses `--force-with-lease`: it is refused when the remote changed since you last fetched.
+- **Fetch** gets the upstream's remote, **Fetch From All Remotes** every remote. With **Settings → Editor → Fetch in the background**, the repositories you have open are fetched every 3 minutes, so the view shows what there is to pull; background fetches never ask for passwords.
+- **Add Remote…** and **Remove Remote…** change the repository's remotes (`https://…`, `ssh://…`, `git@host:path` or a folder).
+
+While git talks to the remote, the view shows what it is doing (**Receiving objects 45%**) and **×** stops it; open files show the pulled changes afterwards.
+
+**Passwords and keys**: git uses your own setup, as in your terminal: your SSH agent and keys, your credential helpers (the macOS Keychain, Git Credential Manager, `gh auth`…), proxies and certificates from your shell. When git or ssh has to ask (a password, a key passphrase, an unknown host key, touching a security key), the question comes up in Termwire, marked as git's: your answer goes only to that git, and a credential helper may store it as usual. On servers, git uses the server's own credentials and never asks; where it would have to, the action fails.
+
 ### How git runs
 
 The status is read when an editor pane or the source control view shows, when the window gets focus, after a save, and every few seconds while they are visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, switching branches, blame and history work on servers the same way.
 
-Outside trusted folders, git runs without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, signature checks, no automatic maintenance after a commit, no network access (not even the on-demand downloads of a partial clone), no prompts, no editor and no pager. File names are passed as they are (a `*` in a name is not a pattern), and a commit message goes to git on its input, never on its command line. Reading the status never takes the repository's lock; only staging, discarding, committing, stashing and switching branches write to it. Branch names are checked before they reach git, never read as options. In repositories that rely on a clean filter, files may therefore show as modified.
+Outside trusted folders, git runs without anything the repository could run on its own: no hooks, file system monitors, clean and smudge filters (such as Git LFS), diff drivers or text conversions, signature checks, no automatic maintenance after a commit, no network access except for the actions above (not even the on-demand downloads of a partial clone), no prompts, no editor and no pager. File names are passed as they are (a `*` in a name is not a pattern), and a commit message goes to git on its input, never on its command line. Reading the status never takes the repository's lock; only staging, discarding, committing, stashing and switching branches write to it. Branch names are checked before they reach git, never read as options. In repositories that rely on a clean filter, files may therefore show as modified.
 
 ### Trusted folders
 
 A repository's hooks and filters are code from the project, as a language server's build scripts are, so they share one list of **trusted folders** on this device (**Settings → Editor → Language servers**, never synced). In a trusted folder and its subfolders, git runs as in your terminal: hooks (`pre-commit`, `commit-msg`, `post-checkout`…), filters such as Git LFS, and the repository's signing settings, with the environment of your login shell (so hooks find `node`, `npx` and the like) and longer time limits (10 minutes for a commit). When a commit fails because of a hook, the notification shows what the hook printed. File system monitors, diff drivers, text conversions, prompts, editors and network access stay off everywhere.
+
+Talking to remotes follows the same line. Outside trusted folders (and on servers), the programs git starts to reach a remote come from your own and the system's git configuration, never the repository's: the ssh command, credential helpers and the programs that transfer the data. A repository that names a remote helper or merge drivers of its own is refused, submodules are not fetched or pushed, and pushing is refused when the repository has a `pre-push` hook that would not run (Git LFS uploads its files there). The transports are https, http, ssh and repositories on disk; `git://` only in trusted folders, and never `ext::`.
 
 When a repository has hooks (in `.git/hooks`, a `core.hooksPath` such as husky's, or `hook.*` configuration) or filters that do not run, the source control view says which, with **Trust folder**; it asks first. On servers, a repository's hooks and filters never run.
 

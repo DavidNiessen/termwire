@@ -721,7 +721,175 @@ export function mockRepoCode(a: Record<string, unknown>, trusted: readonly strin
   };
 }
 
+// --- Remotes: `origin` has a commit on main that was not fetched yet --------------------------
+
+interface MockRemote {
+  name: string;
+  url: string;
+}
+const mockRemotes: MockRemote[] = [{ name: 'origin', url: 'https://github.com/you/site.git' }];
+/** origin/main's commit that main lacks: on the remote, fetched, or pulled. */
+let incoming: 'remote' | 'fetched' | 'pulled' = 'remote';
+/** Whether git asked for (and got) the GitHub credentials once. */
+let signedIn = false;
+/** Operations stopped with `git_stop`. */
+const stoppedOps = new Set<string>();
+const promptWaiters = new Map<string, (response: unknown) => void>();
+let promptSeq = 0;
+
+/** `prompt_respond`: answers a question the mock's git asked. */
+export function mockPromptRespond(id: string, response: unknown): void {
+  promptWaiters.get(id)?.(response);
+  promptWaiters.delete(id);
+}
+
+function behindOf(b: MockBranch): number | null {
+  if (!b.upstream) return null;
+  return b.refname === 'refs/heads/main' && incoming === 'fetched' ? 1 : 0;
+}
+
+interface NetChannel {
+  onmessage: (e: unknown) => void;
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Sends `phases` as git's progress, slowly enough to be seen (and stopped). */
+async function netProgress(a: Record<string, unknown>, phases: string[]): Promise<void> {
+  const ch = a.events as NetChannel;
+  const op = a.op as string;
+  for (const phase of phases) {
+    for (const percent of [0, 25, 50, 75, 100]) {
+      if (stoppedOps.delete(op)) throw fail('cancelled', 'stopped');
+      ch.onmessage({ type: 'progress', phase, percent });
+      await sleep(120);
+    }
+  }
+  if (stoppedOps.delete(op)) throw fail('cancelled', 'stopped');
+}
+
+/** Asks for the GitHub user name and password once, as git's askpass does. */
+async function askCredentials(): Promise<void> {
+  if (signedIn) return;
+  const questions: [string, boolean][] = [
+    ["Username for 'https://github.com': ", true],
+    ["Password for 'https://you@github.com': ", false],
+  ];
+  for (const [text, echo] of questions) {
+    const promptId = `git-ask-${String(++promptSeq)}`;
+    const answered = new Promise((r) => promptWaiters.set(promptId, r));
+    void emit('prompt://request', {
+      event: {
+        type: 'auth',
+        promptId,
+        target: 'site',
+        origin: 'program',
+        name: '',
+        instructions: '',
+        prompts: [{ text, echo }],
+      },
+    });
+    const r = (await answered) as { answers?: string[] | null };
+    if (!r.answers?.[0])
+      throw fail(
+        'internal',
+        "git push: fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+      );
+  }
+  signedIn = true;
+}
+
+const remoteHandlers: Record<string, Handler> = {
+  git_remotes: (a) => {
+    checkRepo(a);
+    return mockRemotes.map((r) => ({ name: r.name, url: r.url, pushUrl: null }));
+  },
+  git_remote_add: (a) => {
+    checkRepo(a);
+    const name = a.name as string;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name)) throw fail('invalid', 'invalid remote name');
+    if (mockRemotes.some((r) => r.name === name))
+      throw fail('conflict', `a remote named ${name} exists`);
+    mockRemotes.push({ name, url: a.url as string });
+    return null;
+  },
+  git_remote_remove: (a) => {
+    checkRepo(a);
+    const i = mockRemotes.findIndex((r) => r.name === a.name);
+    if (i < 0) throw fail('notFound', `no remote named ${String(a.name)}`);
+    mockRemotes.splice(i, 1);
+    return null;
+  },
+  git_fetch: async (a) => {
+    checkRepo(a);
+    await netProgress(a, ['Counting objects', 'Receiving objects']);
+    if (incoming === 'remote') incoming = 'fetched';
+    return null;
+  },
+  git_pull: async (a) => {
+    checkRepo(a);
+    const b = currentBranch();
+    if (!b?.upstream) throw fail('notFound', 'the branch has no upstream branch: publish it first');
+    await netProgress(a, ['Receiving objects']);
+    const updated = b.refname === 'refs/heads/main' && incoming !== 'pulled';
+    if (updated) {
+      const p = join(REPO, 'CHANGELOG.md');
+      const text = '# Changelog\n\n- Status page shows response times.\n';
+      writeRepoFile(p, text);
+      head.set(p, text);
+      staged.set(p, text);
+      commits.unshift({
+        commit: hexHash('incoming'),
+        author: 'Grace Hopper',
+        email: 'grace@example.com',
+        time: nowSec - 3600,
+        subject: 'Add a changelog',
+        texts: new Map(head),
+      });
+      incoming = 'pulled';
+    }
+    return { updated, conflicts: [], rebased: a.mode === 'rebase', stashKept: false };
+  },
+  git_push: async (a) => {
+    checkRepo(a);
+    const b = currentBranch();
+    if (!b?.upstream) throw fail('notFound', 'the branch has no upstream branch: publish it first');
+    await askCredentials();
+    await netProgress(a, ['Writing objects']);
+    if (b.refname === 'refs/heads/main' && incoming !== 'pulled' && !a.force)
+      return { rejected: 'behind' };
+    b.ahead = 0;
+    return { rejected: null };
+  },
+  git_publish: async (a) => {
+    checkRepo(a);
+    const b = currentBranch();
+    if (!b) throw fail('invalid', 'HEAD is detached: switch to a branch first');
+    const remote = a.remote as string;
+    if (!mockRemotes.some((r) => r.name === remote))
+      throw fail('notFound', `no remote named ${remote}`);
+    await askCredentials();
+    await netProgress(a, ['Writing objects']);
+    const short = shortRef(b.refname);
+    b.upstream = `${remote}/${short}`;
+    b.ahead = 0;
+    if (!mockBranches.some((x) => x.refname === `refs/remotes/${remote}/${short}`))
+      mockBranches.push({
+        refname: `refs/remotes/${remote}/${short}`,
+        upstream: null,
+        ahead: null,
+        time: b.time,
+        tree: new Map(b.tree),
+      });
+    return { rejected: null };
+  },
+  git_stop: (a) => {
+    stoppedOps.add(a.op as string);
+    return null;
+  },
+};
+
 const gitHandlers: Record<string, Handler> = {
+  ...remoteHandlers,
   git_status: (a) => {
     const source = a.source as Source;
     const p = norm(a.path as string);
@@ -736,7 +904,7 @@ const gitHandlers: Record<string, Handler> = {
           : hexHash(`${currentRef}:${String(mockCommits)}`).slice(0, 7),
       upstream: b?.upstream ?? null,
       ahead: b?.ahead ?? null,
-      behind: b?.upstream ? 0 : null,
+      behind: b ? behindOf(b) : null,
       files: gitFiles(),
       truncated: false,
     };
@@ -878,7 +1046,7 @@ const gitHandlers: Record<string, Handler> = {
           current: b.refname === currentRef,
           upstream: b.upstream,
           ahead: b.upstream ? (b.ahead ?? 0) : null,
-          behind: b.upstream ? 0 : null,
+          behind: behindOf(b),
           gone: false,
           time: b.time,
         })),

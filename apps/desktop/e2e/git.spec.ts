@@ -555,6 +555,67 @@ test.describe('git', () => {
     await expect(panel(page).getByText('No changes.')).toBeVisible();
   });
 
+  test('syncs with the remote, asking for the password git needs', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+
+    // main has a commit to push; origin has one main lacks (not fetched yet).
+    const sync = panel(page).getByRole('button', { name: /^Sync Changes: 0 to pull, 1 to push/ });
+    await sync.click();
+    await expect(panel(page).getByRole('status', { name: 'Pulling' })).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]', { hasText: /^Pulled/ })).toBeVisible();
+
+    // The push needs GitHub credentials: git asks through the app's dialog.
+    const ask = page.getByRole('dialog', { name: 'Git asks · site' });
+    await expect(ask).toContainText('git or ssh asks this while it talks to a remote');
+    await ask.getByLabel("Username for 'https://github.com':").fill('you');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await expect(ask.getByLabel("Password for 'https://you@github.com':")).toBeVisible();
+    await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await expect(ask).toBeHidden();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Pushed to origin/main' }),
+    ).toBeVisible();
+    await expect(sync).toBeHidden();
+
+    // A fetch can be stopped while it runs.
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Fetch', exact: true }).click();
+    const fetching = panel(page).getByRole('status', { name: 'Fetching' });
+    await expect(fetching).toBeVisible();
+    await expect(fetching.locator('[data-git-progress]')).toContainText(/Counting objects \d+%/);
+    await fetching.getByRole('button', { name: 'Stop' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Fetching stopped' }),
+    ).toBeVisible();
+    await expect(fetching).toBeHidden();
+  });
+
+  test('publishes a branch that has no upstream', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await page.locator('[cmdk-input]').fill('typo');
+    await page.locator('[data-git-branch-item="fix/typo"]').click();
+    await expect(panel(page).locator('[data-git-branch="fix/typo"]')).toBeVisible();
+
+    await panel(page).getByRole('button', { name: 'Publish Branch' }).click();
+    const ask = page.getByRole('dialog', { name: 'Git asks · site' });
+    await ask.getByLabel("Username for 'https://github.com':").fill('you');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Published fix/typo to origin' }),
+    ).toBeVisible();
+    await expect(panel(page).getByRole('button', { name: 'Publish Branch' })).toBeHidden();
+  });
+
   test('runs the hooks of a repository only once its folder is trusted', async ({ page }) => {
     await unlock(page);
     await inSite(page);
