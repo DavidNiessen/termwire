@@ -421,6 +421,7 @@ mod tests {
 
     const OID: &str = "0123456789abcdef0123456789abcdef01234567";
 
+    #[cfg(unix)]
     fn repo() -> GitHubRepo {
         GitHubRepo {
             host: "github.com".into(),

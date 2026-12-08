@@ -549,7 +549,8 @@ pub async fn github_status() -> CmdResult<GitHubStatus> {
     }
 }
 
-#[cfg(test)]
+/// A `gh` at `path` (the fake one the tests write: a shell script, so only on Unix).
+#[cfg(all(test, unix))]
 pub(crate) fn gh_at(path: &std::path::Path) -> Gh {
     Gh {
         path: path.to_owned(),
