@@ -22,6 +22,7 @@ import { autoSaveAll, docOfUri, modelOf } from './documents';
 import { comparableWithHead, compareWithHead, openFileHistory } from './git/actions';
 import { useInlineBlame } from './git/blame';
 import { fileStatus, repoFor, useGit } from './git/status';
+import { githubOf, openPathOnGitHub, selectedLines } from './github/github';
 import { findUsages, renameSymbol } from './refactor/usages';
 import { loadMonaco, type MonacoApi } from './monaco/loader';
 import { THEME_NAME } from './monaco/theme';
@@ -189,8 +190,9 @@ function addRefactorActions(ed: MonacoEditor.IStandaloneCodeEditor, paneId: stri
 }
 
 /**
- * "Run file", "Run selection", "File history" and "Compare with HEAD" (for a file with changes
- * against its last commit) in the editor's context menu (the keys are app shortcuts).
+ * "Run file", "Run selection", "File history", "Compare with HEAD" (for a file with changes
+ * against its last commit), and "Open on GitHub" and "Copy GitHub Link" (at the selected lines,
+ * in a repository on GitHub) in the editor's context menu (the keys are app shortcuts).
  */
 function addRunActions(ed: MonacoEditor.IStandaloneCodeEditor, paneId: string): void {
   const docOf = () => {
@@ -243,6 +245,49 @@ function addRunActions(ed: MonacoEditor.IStandaloneCodeEditor, paneId: string): 
   ed.onDidDispose(() => {
     unsubscribe();
     models.dispose();
+  });
+  // Whether the shown file is in a repository on GitHub (and tracked: GitHub has it).
+  const onGitHub = ed.createContextKey<boolean>('termwire.onGitHub', false);
+  let asked = 0;
+  const updateGitHub = () => {
+    const ref = docOf()?.ref;
+    const repo = ref ? repoFor(ref.source, ref.path) : null;
+    const tracked = ref && fileStatus(repo, ref.path)?.unstaged !== 'untracked';
+    if (!repo || !tracked) {
+      onGitHub.set(false);
+      return;
+    }
+    const n = ++asked;
+    void githubOf(repo).then(
+      (gh) => n === asked && onGitHub.set(gh !== null),
+      () => n === asked && onGitHub.set(false),
+    );
+  };
+  updateGitHub();
+  const unsubscribeGitHub = useGit.subscribe((s, prev) => {
+    if (s.repos !== prev.repos) updateGitHub();
+  });
+  const modelsGitHub = ed.onDidChangeModel(updateGitHub);
+  ed.onDidDispose(() => {
+    unsubscribeGitHub();
+    modelsGitHub.dispose();
+  });
+  const github = (copy: boolean) => {
+    const ref = docOf()?.ref;
+    const sel = ed.getSelection();
+    if (ref) void openPathOnGitHub(ref, { copy, ...(sel ? { lines: selectedLines(sel) } : {}) });
+  };
+  ed.addAction({
+    id: 'termwire.openOnGitHub',
+    label: i18n.t('github.openOnGitHub'),
+    precondition: 'termwire.onGitHub',
+    run: () => github(false),
+  });
+  ed.addAction({
+    id: 'termwire.copyGitHubLink',
+    label: i18n.t('github.copyLink'),
+    precondition: 'termwire.onGitHub',
+    run: () => github(true),
   });
   ed.addAction({
     id: 'termwire.compareWithHead',

@@ -130,6 +130,24 @@ function upstreamRemote(repo: Repo): string | null {
   return slash > 0 ? up.slice(0, slash) : null;
 }
 
+/**
+ * Fetches pull request `number` from `remote` (`<remote>/pull/<number>`), and its branch `head`
+ * when it is in the remote's repository (`<remote>/<head>`).
+ */
+export async function fetchPull(
+  repo: Repo,
+  remote: string,
+  number: number,
+  head: string | null,
+): Promise<boolean> {
+  const o = await withOp(repo, 'fetch', (run) =>
+    run((op, events) =>
+      commands.gitFetchPull(repo.source, repo.status.root, remote, number, head, op, events),
+    ),
+  );
+  return settled(o, 'fetch');
+}
+
 /** Fetches every remote of the repository (`all`) or the current branch's remote. */
 export async function fetchRepo(repo: Repo, all = false): Promise<boolean> {
   const remote = all ? null : upstreamRemote(repo);
@@ -217,7 +235,12 @@ export async function pullRepo(repo: Repo, mode: GitPullMode = 'default'): Promi
 }
 
 /** What a push says when the remote refused it; `true` when it went through. */
-function pushedToast(repo: Repo, r: GitPushResult, done: string): boolean {
+function pushedToast(
+  repo: Repo,
+  r: GitPushResult,
+  done: string,
+  action?: { label: string; onClick: () => void },
+): boolean {
   if (r.rejected === 'behind') {
     toast.error(t('git.pushBehind'), {
       duration: 20_000,
@@ -232,8 +255,15 @@ function pushedToast(repo: Repo, r: GitPushResult, done: string): boolean {
     });
     return false;
   }
-  toast.success(done);
+  toast.success(done, action ? { action, duration: 10_000 } : {});
   return true;
+}
+
+/** Opening a pull request from the branch just published, when the repository is on GitHub. */
+async function pullOffer(repo: Repo): Promise<{ label: string; onClick: () => void } | undefined> {
+  // Loaded when needed: the GitHub side builds on this module.
+  const { createPullOffer } = await import('../github/newPull');
+  return createPullOffer(repo) ?? undefined;
 }
 
 /** Pushes the current branch to its upstream (publishes it when it has none). */
@@ -348,7 +378,12 @@ export async function deleteRemoteTag(repo: Repo, tag: GitTag): Promise<boolean>
   return true;
 }
 
-export async function publishRepo(repo: Repo): Promise<boolean> {
+export async function publishRepo(
+  repo: Repo,
+  offerPull = true,
+  /** The remote to publish to; asked when not given. */
+  into?: string,
+): Promise<boolean> {
   const branch = repo.status.branch;
   if (!branch) {
     toast.error(t('git.detachedNoPush'));
@@ -356,7 +391,7 @@ export async function publishRepo(repo: Repo): Promise<boolean> {
   }
   let remote: string | null;
   try {
-    remote = await pickRemote(repo, t('git.publishTo', { branch }));
+    remote = into ?? (await pickRemote(repo, t('git.publishTo', { branch })));
   } catch (e) {
     toast.error(errorMessage(e));
     return false;
@@ -366,15 +401,32 @@ export async function publishRepo(repo: Repo): Promise<boolean> {
   const o = await withOp(repo, 'publish', (run) =>
     run((op, events) => commands.gitPublish(repo.source, repo.status.root, to, op, events)),
   );
-  return (
-    settled(o, 'publish') && pushedToast(repo, o.value, t('git.published', { branch, remote: to }))
-  );
+  if (!settled(o, 'publish')) return false;
+  const offer = offerPull && !o.value.rejected ? await pullOffer(repo) : undefined;
+  return pushedToast(repo, o.value, t('git.published', { branch, remote: to }), offer);
 }
 
-/** A remote of `repo`: the only one, the one picked, or a new one; `null`: cancelled. */
+/**
+ * A remote of `repo`: the only one, the one picked, or a new one (a new repository on GitHub,
+ * or another remote); `null`: cancelled.
+ */
 async function pickRemote(repo: Repo, title: string): Promise<string | null> {
   const remotes = await commands.gitRemotes(repo.source, repo.status.root);
-  if (remotes.length === 0) return addRemote(repo);
+  if (remotes.length === 0) {
+    const where = await askChoice({
+      title: t('git.publishWhereTitle'),
+      description: t('git.publishWhereBody'),
+      choices: [
+        { value: 'other', label: t('git.otherRemote'), variant: 'secondary' },
+        { value: 'github', label: t('git.newOnGitHub'), variant: 'primary' },
+      ],
+    });
+    if (where === 'other') return addRemote(repo);
+    if (where !== 'github') return null;
+    // Loaded when needed: the GitHub side builds on this module.
+    const { newGitHubRemote } = await import('../github/publish');
+    return newGitHubRemote(repo);
+  }
   const only = remotes[0];
   if (remotes.length === 1 && only) return only.name;
   const shown = remotes.slice(0, 4);

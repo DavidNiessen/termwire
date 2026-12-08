@@ -12,16 +12,19 @@ import {
   Archive,
   Check,
   ChevronDown,
+  ChevronsLeft,
+  ChevronsRight,
   CloudDownload,
   CloudUpload,
-  MoreHorizontal,
   FileDiff,
   FileText,
   GitBranch,
   GitCompare,
+  GitFork,
   GitMerge,
   GitPullRequestArrow,
   Minus,
+  MoreHorizontal,
   PackageOpen,
   Plus,
   RefreshCw,
@@ -53,6 +56,16 @@ import { operationStep } from './branchOps';
 import { GitLetter } from './GitLetter';
 import { NetProgress } from './NetProgress';
 import { openClone } from './clone';
+import {
+  openBranchOnGitHub,
+  openRepoOnGitHub,
+  useGitHubOfKnown,
+  type RepoOnGitHub,
+} from '../github/github';
+import { GitHubMark } from '../github/GitHubMark';
+import { forkOnGitHub } from '../github/fork';
+import { publishToGitHub } from '../github/publish';
+import { takeSide } from './mergeSession';
 import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
 import {
   addRemote,
@@ -68,6 +81,7 @@ import {
 } from './remoteOps';
 import { GraphGroup } from './CommitGraph';
 import { StashGroup } from './Stashes';
+import { PullGroup } from '../github/PullGroup';
 import { TagGroup } from './Tags';
 import { openCreateTag } from './tagOps';
 import { popLatestStash, stashChanges } from './stashOps';
@@ -136,13 +150,22 @@ function RepoCodeNote({ repo }: { repo: Repo }) {
 
 /**
  * The actions of `repo` in the Changes view's ⋯ menu: remotes, merging and rebasing, the stash
- * and cloning (a clone goes beside it, and opens beside pane `near`).
+ * and cloning (a clone goes beside it, and opens beside pane `near`), and its pages on GitHub
+ * when a remote is there (`onGitHub`), or publishing it there when none is (`null`; `undefined`
+ * while that is not known).
  */
-export function remoteMenu(repo: Repo, busy: boolean, near?: string): MenuItemDef[] {
+export function remoteMenu(
+  repo: Repo,
+  busy: boolean,
+  near?: string,
+  onGitHub?: RepoOnGitHub | null,
+): MenuItemDef[] {
   const t = i18n.t.bind(i18n);
   const s = repo.status;
   const onBranch = Boolean(s.branch);
   const tracked = onBranch && Boolean(s.upstream);
+  // An entry that asks something (a dialog, a confirmation) `takesFocus`: it opens once the
+  // menu has closed, so its first field keeps the keyboard.
   return [
     { label: t('git.pull'), disabled: busy || !tracked, onSelect: () => void pullRepo(repo) },
     {
@@ -162,30 +185,49 @@ export function remoteMenu(repo: Repo, busy: boolean, near?: string): MenuItemDe
       disabled: busy || !tracked,
       danger: true,
       onSelect: () => void pushRepo(repo, true),
+      takesFocus: true,
     },
     {
       label: t('git.publishMenu'),
       disabled: busy || !onBranch,
       onSelect: () => void publishRepo(repo),
+      takesFocus: true,
     },
     { separator: true },
     { label: t('git.fetch'), disabled: busy, onSelect: () => void fetchRepo(repo) },
     { label: t('git.fetchAll'), disabled: busy, onSelect: () => void fetchRepo(repo, true) },
     { separator: true },
-    { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo) },
-    { label: t('git.removeRemoteMenu'), onSelect: () => void removeRemote(repo) },
+    { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo), takesFocus: true },
+    ...(onGitHub === null
+      ? [
+          {
+            label: t('github.publish.menu'),
+            icon: <GitHubMark />,
+            disabled: busy,
+            onSelect: () => void publishToGitHub(repo),
+            takesFocus: true,
+          },
+        ]
+      : []),
+    {
+      label: t('git.removeRemoteMenu'),
+      onSelect: () => void removeRemote(repo),
+      takesFocus: true,
+    },
     { separator: true },
     {
       label: t('git.ops.mergeMenu'),
       icon: <GitMerge />,
       disabled: busy || !onBranch,
       onSelect: () => openBranchPicker(repo, 'merge'),
+      takesFocus: true,
     },
     {
       label: t('git.ops.rebaseMenu'),
       icon: <GitPullRequestArrow />,
       disabled: busy || !onBranch,
       onSelect: () => openBranchPicker(repo, 'rebase'),
+      takesFocus: true,
     },
     { separator: true },
     {
@@ -193,11 +235,13 @@ export function remoteMenu(repo: Repo, busy: boolean, near?: string): MenuItemDe
       icon: <Archive />,
       disabled: busy,
       onSelect: () => void stashChanges(repo, false),
+      takesFocus: true,
     },
     {
       label: t('git.stash.menuUntracked'),
       disabled: busy,
       onSelect: () => void stashChanges(repo, true),
+      takesFocus: true,
     },
     {
       label: t('git.stash.popLatest'),
@@ -211,6 +255,7 @@ export function remoteMenu(repo: Repo, busy: boolean, near?: string): MenuItemDe
       icon: <Tag />,
       disabled: busy,
       onSelect: () => openCreateTag(repo),
+      takesFocus: true,
     },
     {
       label: t('git.tags.pushAllMenu'),
@@ -223,7 +268,30 @@ export function remoteMenu(repo: Repo, busy: boolean, near?: string): MenuItemDe
       icon: <CloudDownload />,
       onSelect: () =>
         openClone({ source: repo.source, parent: parentPath(repo.status.root), near }),
+      takesFocus: true,
     },
+    ...(onGitHub
+      ? [
+          { separator: true as const },
+          {
+            label: t('github.openRepo'),
+            icon: <GitHubMark />,
+            onSelect: () => void openRepoOnGitHub(repo),
+          },
+          {
+            label: t('github.openBranch'),
+            disabled: !tracked,
+            onSelect: () => void openBranchOnGitHub(repo),
+          },
+          {
+            label: t('github.fork.menu'),
+            icon: <GitFork />,
+            disabled: busy,
+            onSelect: () => forkOnGitHub(repo, onGitHub),
+            takesFocus: true,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -437,10 +505,12 @@ function ChangeRow({
   const dir = path.slice(0, path.length - name.length).replace(/\/$/, '');
   const folder = file.path.endsWith('/');
   const ref = { source: repo.source, path: joinRepoPath(repo.status.root, path) };
+  const conflicted = !staged && change === 'conflicted';
+  const target = { source: repo.source, root: repo.status.root, path: file.path };
   const items: MenuItemDef[] = [
     {
-      label: t('git.showChanges'),
-      icon: <GitCompare />,
+      label: conflicted ? t('merge.open') : t('git.showChanges'),
+      icon: conflicted ? <GitMerge /> : <GitCompare />,
       onSelect: () => void openChange(near, repo, file, staged),
     },
     ...(comparableWithHead(file)
@@ -472,8 +542,24 @@ function ChangeRow({
           },
         ]
       : [
+          ...(conflicted
+            ? [
+                {
+                  label: t('merge.acceptYours'),
+                  icon: <ChevronsRight />,
+                  disabled: busy,
+                  onSelect: () => void takeSide(target, 'ours'),
+                },
+                {
+                  label: t('merge.acceptTheirs'),
+                  icon: <ChevronsLeft />,
+                  disabled: busy,
+                  onSelect: () => void takeSide(target, 'theirs'),
+                },
+              ]
+            : []),
           {
-            label: t('git.stage'),
+            label: conflicted ? t('merge.markResolved') : t('git.stage'),
             icon: <Plus />,
             disabled: busy,
             onSelect: () => void stageFiles(repo, [file]),
@@ -566,6 +652,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
     return r !== undefined ? r : (repoFor(target.source, target.dir, s.repos) ?? undefined);
   });
   const repoBusy = useGitBusy((s) => (found ? Boolean(s.busy[found.key]) : false));
+  const onGitHub = useGitHubOfKnown(found ?? null);
   const sourceType = target?.source.type;
   const dir = target?.dir;
   const hostId = target?.source.type === 'remote' ? target.source.hostId : null;
@@ -594,7 +681,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
       {found ? (
         <DropdownMenu
           align="end"
-          items={remoteMenu(found, repoBusy, near)}
+          items={remoteMenu(found, repoBusy, near, onGitHub)}
           trigger={
             <button
               type="button"
@@ -770,6 +857,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
                 ))}
               </Group>
             ) : null}
+            <PullGroup repo={found} near={near} />
             <StashGroup repo={found} near={near} />
             <TagGroup repo={found} />
             <GraphGroup repo={found} near={near} />

@@ -194,6 +194,8 @@
   --color-danger-soft: var(--danger-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  /* Merged pull requests: between the theme's info and danger (purple on most themes). */
+  --color-merged: color-mix(in oklab, var(--info) 55%, var(--danger));
   --color-overlay: var(--overlay);
   --color-glass-pop: var(--glass-pop);
   --color-glass-border: var(--glass-border);
@@ -1491,6 +1493,45 @@
 .monaco-editor .tw-git-deleted-top::after {
   top: -4px;
   bottom: auto;
+}
+
+/* The merge editor (features/editor/viewers/MergeViewer.tsx): conflicts still to decide,
+   changes taken into the result, and changes left out; the padding that lines the versions up,
+   and the bands between them. */
+.tw-merge-conflict {
+  --merge-tone: var(--danger);
+  --merge-soft: var(--danger-soft);
+}
+.tw-merge-applied {
+  --merge-tone: var(--info);
+  --merge-soft: var(--info-soft);
+}
+.tw-merge-ignored {
+  --merge-tone: var(--text-subtle);
+  --merge-soft: color-mix(in oklab, var(--text-subtle) 9%, transparent);
+}
+.monaco-editor .tw-merge-line {
+  background: var(--merge-soft);
+}
+.monaco-editor .tw-merge-bar {
+  margin-left: 3px;
+  border-left: 3px solid var(--merge-tone);
+}
+.monaco-editor .tw-merge-pad {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 5px,
+    color-mix(in oklab, var(--text-subtle) 10%, transparent) 5px 6px
+  );
+}
+.monaco-editor .tw-merge-pad.tw-merge-conflict,
+.monaco-editor .tw-merge-pad.tw-merge-applied,
+.monaco-editor .tw-merge-pad.tw-merge-ignored {
+  background-color: color-mix(in oklab, var(--merge-soft) 60%, transparent);
+}
+.tw-merge-band {
+  background: var(--merge-soft);
+  border-block: 1px solid color-mix(in oklab, var(--merge-tone) 45%, transparent);
 }
 
 /* The local AI in the editor (features/editor/ai): what it was asked about, and the lines a

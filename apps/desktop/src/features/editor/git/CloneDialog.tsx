@@ -7,14 +7,14 @@
  * are not written: the dialog says so and offers to trust the folder and write them.
  */
 import { Channel } from '@tauri-apps/api/core';
-import { FolderOpen } from 'lucide-react';
+import { FolderOpen, Link } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/controls';
+import { Segmented, Switch } from '@/components/ui/controls';
 import { Field, Input } from '@/components/ui/input';
 import { Dialog } from '@/components/ui/overlay';
 import {
@@ -26,6 +26,9 @@ import {
 } from '@/lib/ipc';
 
 import { isSameOrInside } from '../../sftp/paths';
+import { useGitHubStatus } from '../github/github';
+import { GitHubMark } from '../github/GitHubMark';
+import { cloneUrl, RepoPicker, type PickedRepo } from '../github/RepoPicker';
 import { LSP_DOC, loadPrefs, savePrefs } from '../lsp/manager';
 import { openFolder } from '../open';
 import { pickFolder } from '../pickers';
@@ -76,7 +79,10 @@ function CloneDialog({ req, close }: { req: CloneRequest; close: () => void }) {
   const { t } = useTranslation();
   const { source } = req;
   const local = source.type === 'local';
+  const [from, setFrom] = useState<'url' | 'github'>(req.from ?? 'url');
   const [url, setUrl] = useState('');
+  const [picked, setPicked] = useState<PickedRepo | null>(null);
+  const github = useGitHubStatus(from === 'github');
   const [parent, setParent] = useState(req.parent ?? lastCloneParent(source) ?? '');
   const [name, setName] = useState('');
   // The name follows the URL until it is edited.
@@ -114,7 +120,9 @@ function CloneDialog({ req, close }: { req: CloneRequest; close: () => void }) {
 
   const shownName = nameEdited ? name : (folderForUrl(url) ?? '');
   const nameOk = validFolderName(shownName);
-  const ready = url.trim() !== '' && parent.trim() !== '' && nameOk;
+  // From GitHub, the repository picked there (its URL is kept for the URL field).
+  const ready =
+    (from === 'url' ? url.trim() !== '' : picked !== null) && parent.trim() !== '' && nameOk;
   const running = stage.kind === 'cloning' || stage.kind === 'writing';
 
   /** Runs one git operation of the dialog, its progress shown; `null` when it was stopped. */
@@ -297,20 +305,50 @@ function CloneDialog({ req, close }: { req: CloneRequest; close: () => void }) {
         }}
       >
         <fieldset disabled={running} className="flex flex-col gap-3.5">
-          <Field label={t('git.clone.url')} hint={t('git.clone.urlHint')}>
-            {(id) => (
-              <Input
-                id={id}
-                autoFocus
-                spellCheck={false}
-                autoCapitalize="off"
-                autoCorrect="off"
-                value={url}
-                placeholder="https://github.com/owner/repository.git"
-                onChange={(e) => setUrl(e.target.value)}
+          <Segmented
+            ariaLabel={t('git.clone.from')}
+            className="self-start"
+            value={from}
+            onChange={setFrom}
+            options={[
+              { value: 'url', label: t('git.clone.fromUrl'), icon: <Link /> },
+              { value: 'github', label: 'GitHub', icon: <GitHubMark /> },
+            ]}
+          />
+          {from === 'url' ? (
+            <Field label={t('git.clone.url')} hint={t('git.clone.urlHint')}>
+              {(id) => (
+                <Input
+                  id={id}
+                  autoFocus
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  value={url}
+                  placeholder="https://github.com/owner/repository.git"
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    setPicked(null);
+                  }}
+                />
+              )}
+            </Field>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <RepoPicker
+                value={picked}
+                onPick={(r) => {
+                  setPicked(r);
+                  setUrl(cloneUrl(github.data, r));
+                }}
               />
-            )}
-          </Field>
+              {picked ? (
+                <p className="text-subtle text-[12px] break-all" data-github-clone-url>
+                  {t('git.clone.fromGitHub', { url })}
+                </p>
+              ) : null}
+            </div>
+          )}
           <Field label={t('git.clone.parent')}>
             {(id) => (
               <div className="flex gap-2">

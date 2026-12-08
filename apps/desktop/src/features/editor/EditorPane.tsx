@@ -22,7 +22,10 @@ import {
   FolderSearch,
   FolderOpen,
   GitCompare,
+  GitPullRequest,
+  GitPullRequestCreate,
   History,
+  Link,
   Pin,
   RefreshCw,
   Rows2,
@@ -74,6 +77,8 @@ import {
 } from './documents';
 import { hasSource, isTextual, viewerFor } from './fileTypes';
 import { comparableWithHead, compareWithHead, openFileHistory } from './git/actions';
+import { openPathOnGitHub, useGitHubOf } from './github/github';
+import { GitHubMark } from './github/GitHubMark';
 import { findUsages, renameSymbol } from './refactor/usages';
 import { GitLetter } from './git/GitLetter';
 import { useGitGutters } from './git/gutter';
@@ -174,6 +179,16 @@ export function distinctFolders(docs: EditorDoc[]): Record<string, string> {
  * `focus` (the view keys, as in VS Code) the keyboard moves into it; the sidebar key leaves the
  * keyboard in the editor.
  */
+/** A document's icon in its tab: the file type's, or what the document is. */
+function DocIcon({ doc }: { doc: EditorDoc }) {
+  if (doc.viewer === 'pull') return <GitPullRequest className="text-success size-3.5 shrink-0" />;
+  if (doc.viewer === 'newPull')
+    return <GitPullRequestCreate className="text-accent-text size-3.5 shrink-0" />;
+  return (
+    <EntryIcon name={doc.name} kind="file" path={doc.ref?.path} className="size-3.5 shrink-0" />
+  );
+}
+
 function toggleExplorer(view: ExplorerView, focus = true): void {
   const e = useExplorer.getState();
   if (e.open && e.view === view) e.setOpen(false);
@@ -276,6 +291,9 @@ function viewerItems(t: TFunction, doc: EditorDoc) {
   if (
     doc.viewer !== 'text' &&
     doc.viewer !== 'diff' &&
+    doc.viewer !== 'merge' &&
+    doc.viewer !== 'pull' &&
+    doc.viewer !== 'newPull' &&
     !doc.tooLarge &&
     hasSource(doc.name, doc.viewer)
   ) {
@@ -298,6 +316,8 @@ function paneMenu(
   shortcut: ReturnType<typeof useShortcutLabel>,
   /** Whether the file has changes against its last commit. */
   changed: boolean,
+  /** Whether the file is in a repository on GitHub (and tracked there). */
+  onGitHub: boolean,
 ): MenuItemDef[] {
   const docs = useEditor.getState().docs;
   const ref = doc?.ref ?? null;
@@ -418,6 +438,20 @@ function paneMenu(
                 },
               ]
             : []),
+          ...(ref && onGitHub
+            ? [
+                {
+                  label: t('github.openOnGitHub'),
+                  icon: <GitHubMark />,
+                  onSelect: () => void openPathOnGitHub(ref),
+                },
+                {
+                  label: t('github.copyLink'),
+                  icon: <Link />,
+                  onSelect: () => void openPathOnGitHub(ref, { copy: true }),
+                },
+              ]
+            : []),
           ...viewerItems(t, doc),
         ]
       : []),
@@ -491,12 +525,7 @@ function DocTab({
           }}
           className="flex h-full min-w-0 cursor-default items-center gap-1.5 pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset"
         >
-          <EntryIcon
-            name={doc.name}
-            kind="file"
-            path={doc.ref?.path}
-            className="size-3.5 shrink-0"
-          />
+          <DocIcon doc={doc} />
           <span className={cn('min-w-0 truncate', preview && 'italic', git && TONE_TEXT[git.tone])}>
             {doc.name}
             {folder ? (
@@ -560,7 +589,14 @@ function EditorHeader({
   const changed = useGit((s) =>
     ref ? comparableWithHead(fileStatus(repoFor(ref.source, ref.path, s.repos), ref.path)) : false,
   );
-  const items = paneMenu(t, tab, ws, pane, active, shortcut, changed);
+  const repo = useGit((s) => (ref ? repoFor(ref.source, ref.path, s.repos) : null));
+  const tracked = useGit((s) =>
+    ref
+      ? fileStatus(repoFor(ref.source, ref.path, s.repos), ref.path)?.unstaged !== 'untracked'
+      : false,
+  );
+  const onGitHub = useGitHubOf(repo) !== null && tracked;
+  const items = paneMenu(t, tab, ws, pane, active, shortcut, changed, onGitHub);
   const title = active?.name ?? tab.title;
   return (
     <ContextMenu items={items}>
@@ -668,7 +704,7 @@ function SingleTitle({
       }}
       className="text-text flex min-w-0 items-center justify-center gap-1.5 font-medium"
     >
-      <EntryIcon name={doc.name} kind="file" path={doc.ref?.path} className="size-3.5 shrink-0" />
+      <DocIcon doc={doc} />
       <span className={cn('min-w-0 truncate', preview && 'italic', git && TONE_TEXT[git.tone])}>
         {doc.name}
       </span>

@@ -11,6 +11,7 @@ import {
   FolderOpen,
   FolderPlus,
   GitCompare,
+  Link,
   Pencil,
   SquareTerminal,
   Trash2,
@@ -26,6 +27,8 @@ import { hasSource, viewerFor } from '../editor/fileTypes';
 import { comparableWithHead, compareWithHead } from '../editor/git/actions';
 import { openClone } from '../editor/git/clone';
 import { fileStatus, repoFor } from '../editor/git/status';
+import { cachedGitHubOf, openPathOnGitHub } from '../editor/github/github';
+import { GitHubMark } from '../editor/github/GitHubMark';
 import { openInEditor } from '../editor/open';
 import {
   copyText,
@@ -60,6 +63,12 @@ export function entryMenu(
   const ref: FileRef = { source, path: e.path };
   const viewer = viewerFor(e.name);
   const near = opts.near ? { near: opts.near } : {};
+  const repo = repoFor(source, e.path);
+  // On GitHub: in a repository whose remote is there, and not untracked (GitHub lacks it).
+  const onGitHub =
+    repo !== null &&
+    cachedGitHubOf(repo) !== null &&
+    fileStatus(repo, e.path)?.unstaged !== 'untracked';
   return [
     ...(e.kind === 'dir'
       ? opts.showFolder
@@ -110,7 +119,7 @@ export function entryMenu(
                   },
                 ]
             : []),
-          ...(comparableWithHead(fileStatus(repoFor(source, e.path), e.path))
+          ...(comparableWithHead(fileStatus(repo, e.path))
             ? [
                 {
                   label: t('git.compareWithHead'),
@@ -146,6 +155,20 @@ export function entryMenu(
     },
     { separator: true },
     { label: t('files.copyPath'), icon: <Copy />, onSelect: () => void copyText(e.path) },
+    ...(onGitHub
+      ? [
+          {
+            label: t('github.openOnGitHub'),
+            icon: <GitHubMark />,
+            onSelect: () => void openPathOnGitHub(ref, { dir: e.kind === 'dir' }),
+          },
+          {
+            label: t('github.copyLink'),
+            icon: <Link />,
+            onSelect: () => void openPathOnGitHub(ref, { dir: e.kind === 'dir', copy: true }),
+          },
+        ]
+      : []),
     {
       label: t('files.openTerminalHere'),
       icon: <SquareTerminal />,

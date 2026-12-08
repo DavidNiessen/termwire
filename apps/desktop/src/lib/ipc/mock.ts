@@ -1538,6 +1538,12 @@ export function installMockIpc(): void {
       if (cmd === 'plugin:dialog|open') {
         return (window as unknown as { __mockOpenPath?: string }).__mockOpenPath ?? null;
       }
+      // Pages opened in the browser, for tests to look at (`window.__openedUrls`).
+      if (cmd === 'plugin:opener|open_url') {
+        const w = window as unknown as { __openedUrls?: string[] };
+        (w.__openedUrls ??= []).push(String(args.url));
+        return null;
+      }
       if (cmd.startsWith('plugin:')) return null;
       const h = handlers[cmd];
       if (!h) throw { code: 'unsupported', message: `mock: ${cmd} is not implemented` };

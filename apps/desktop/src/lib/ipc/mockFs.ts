@@ -8,6 +8,7 @@
  */
 import { emit } from '@tauri-apps/api/event';
 
+import type { GitConflict } from './bindings';
 import { readMockArchive } from './mockArchive';
 import { LOCAL_BINARY, LOCAL_FILES, REMOTE_BINARY, REMOTE_FILES } from './mockFiles';
 
@@ -491,6 +492,7 @@ function gitFiles() {
     origPath: null;
     staged: Change | null;
     unstaged: Change | null;
+    conflict: GitConflict | null;
   }[] = [];
   const paths = new Set([
     ...head.keys(),
@@ -504,6 +506,7 @@ function gitFiles() {
         origPath: null,
         staged: null,
         unstaged: 'conflicted' as Change,
+        conflict: 'bothModified',
       });
       continue;
     }
@@ -523,7 +526,13 @@ function gitFiles() {
             ? null
             : 'modified';
     if (s || u)
-      files.push({ path: p.slice(REPO.length + 1), origPath: null, staged: s, unstaged: u });
+      files.push({
+        path: p.slice(REPO.length + 1),
+        origPath: null,
+        staged: s,
+        unstaged: u,
+        conflict: null,
+      });
   }
   return files;
 }
@@ -896,11 +905,40 @@ const remoteHandlers: Record<string, Handler> = {
     mockRemotes.push({ name, url: a.url as string });
     return null;
   },
+  git_remote_rename: (a) => {
+    checkRepo(a);
+    const from = a.from as string;
+    const to = a.to as string;
+    const r = mockRemotes.find((x) => x.name === from);
+    if (!r) throw fail('notFound', `no remote named ${from}`);
+    if (mockRemotes.some((x) => x.name === to))
+      throw fail('conflict', `a remote named ${to} exists`);
+    r.name = to;
+    // As git does: its remote-tracking branches move, and the branches following them too.
+    for (const b of mockBranches) {
+      if (b.refname.startsWith(`refs/remotes/${from}/`))
+        b.refname = `refs/remotes/${to}/${b.refname.slice(`refs/remotes/${from}/`.length)}`;
+      if (b.upstream?.startsWith(`${from}/`))
+        b.upstream = `${to}/${b.upstream.slice(from.length + 1)}`;
+    }
+    return null;
+  },
   git_remote_remove: (a) => {
     checkRepo(a);
-    const i = mockRemotes.findIndex((r) => r.name === a.name);
-    if (i < 0) throw fail('notFound', `no remote named ${String(a.name)}`);
+    const name = a.name as string;
+    const i = mockRemotes.findIndex((r) => r.name === name);
+    if (i < 0) throw fail('notFound', `no remote named ${name}`);
     mockRemotes.splice(i, 1);
+    // As git does: its remote-tracking branches go, and branches no longer follow them.
+    for (let k = mockBranches.length - 1; k >= 0; k--) {
+      const b = mockBranches[k];
+      if (!b) continue;
+      if (b.refname.startsWith(`refs/remotes/${name}/`)) mockBranches.splice(k, 1);
+      else if (b.upstream?.startsWith(`${name}/`)) {
+        b.upstream = null;
+        b.ahead = null;
+      }
+    }
     return null;
   },
   git_fetch: async (a) => {
@@ -985,6 +1023,11 @@ interface MockOp {
   files: Map<string, string | null>;
   /** The texts the operation brings in. */
   theirs: Map<string, string>;
+  /** The versions of the conflicted files: the common base and ours. */
+  base: Map<string, string>;
+  ours: Map<string, string>;
+  /** What ours and theirs are called. */
+  names: [string, string];
   /** Local changes stashed by --autostash, put back when the operation ends. */
   kept: Map<string, string | null>;
 }
@@ -1022,10 +1065,29 @@ function integrate(a: Record<string, unknown>, kind: 'merge' | 'rebase') {
   const before = { head: new Map(head), staged: new Map(staged) };
   if (name.endsWith('dark-mode')) {
     const p = join(REPO, 'app.ts');
-    const ours = head.get(p) ?? '';
-    const theirs = target.tree.get(p) ?? '';
+    // Both renamed `name` (main to `name` from `title`, the branch to `label`): a conflict. Main
+    // also dropped the fetch option and the branch added the theme: those merge cleanly.
+    const main = head.get(p) ?? '';
+    const base = main
+      .replace('  name: string;\n', '  title: string;\n')
+      .replace(
+        '  const res = await fetch(url);\n',
+        "  const res = await fetch(url, { cache: 'no-store' });\n",
+      );
+    const branch = `${base.replace('  title: string;\n', '  label: string;\n')}\nexport const theme = 'dark';\n`;
+    // A rebase replays main's commit onto the branch: the sides swap.
+    const [ours, theirs] = kind === 'merge' ? [main, branch] : [branch, main];
+    const theirsName =
+      kind === 'merge' ? name : `${hexHash('main').slice(0, 7)} Rename the check's title`;
+    const [oursLine, theirsLine] = [ours, theirs].map((t) =>
+      t.split('\n').find((l) => /^ {2}(name|label): string;$/.test(l)),
+    );
+    const merged = `${main}\nexport const theme = 'dark';\n`.replace(
+      '  name: string;\n',
+      `<<<<<<< HEAD\n${oursLine ?? ''}\n=======\n${theirsLine ?? ''}\n>>>>>>> ${kind === 'merge' ? name : theirsName}\n`,
+    );
     const files = new Map<string, string | null>([[p, textOf(p)]]);
-    writeRepoFile(p, `<<<<<<< HEAD\n${ours}=======\n${theirs}>>>>>>> ${name}\n`);
+    writeRepoFile(p, merged);
     mockOp = {
       kind,
       message: `Merge branch '${name}'\n\n# Conflicts:\n#\tapp.ts`,
@@ -1034,6 +1096,9 @@ function integrate(a: Record<string, unknown>, kind: 'merge' | 'rebase') {
       staged: before.staged,
       files,
       theirs: new Map([[p, theirs]]),
+      base: new Map([[p, base]]),
+      ours: new Map([[p, ours]]),
+      names: [kind === 'merge' ? shortRef(currentRef) : name, theirsName],
       kept,
     };
     return { updated: false, conflicts: ['app.ts'], stopped: true };
@@ -1083,6 +1148,23 @@ interface MockStash {
 const mockStashes: MockStash[] = [];
 /** The texts of the commits a stash is made of (its base, itself, its untracked files). */
 const stashTexts = new Map<string, Map<string, string>>();
+/** The texts of the commits `git_compare` named (where a branch left the base, and its tip). */
+const compareTexts = new Map<string, Map<string, string>>();
+/** The commit a branch has over the base it is compared with, per branch. */
+const COMPARE_SUBJECTS: Record<string, string> = {
+  'fix/typo': 'Fix a typo on the status page',
+  'feature/dark-mode': 'Add a dark mode',
+};
+
+/** Lines of `b` that `a` does not have, and the other way round (enough for a mock). */
+function lineCounts(a: string, b: string): { additions: number; deletions: number } {
+  const was = a ? a.split('\n') : [];
+  const now = b ? b.split('\n') : [];
+  return {
+    additions: now.filter((l) => !was.includes(l)).length,
+    deletions: was.filter((l) => !now.includes(l)).length,
+  };
+}
 
 /** Stash `a.index`, checked to still be `a.commit`. */
 function stashAt(a: Record<string, unknown>): MockStash {
@@ -1356,6 +1438,70 @@ function logCommits(all: boolean): LogCommit[] {
 }
 
 const historyHandlers: Record<string, Handler> = {
+  // The current branch against a branch (a remote one, as pull requests compare): one commit
+  // for what it changes, or the commit `main` is ahead of `origin/main` by.
+  git_compare: (a) => {
+    checkRepo(a);
+    const baseRef = a.base as string;
+    const base = mockBranches.find((b) => b.refname === baseRef);
+    if (!base || a.head !== 'HEAD')
+      throw fail('notFound', `${shortRef(baseRef)} is not in this repository`);
+    const name = shortRef(currentRef);
+    const paths = [...new Set([...base.tree.keys(), ...head.keys()])].sort();
+    const files = paths.flatMap((p) => {
+      const was = base.tree.get(p);
+      const now = head.get(p);
+      if (was === now) return [];
+      const change = was === undefined ? 'added' : now === undefined ? 'deleted' : 'modified';
+      return [
+        {
+          path: p.slice(REPO.length + 1),
+          origPath: null,
+          change,
+          ...lineCounts(was ?? '', now ?? ''),
+        },
+      ];
+    });
+    const mergeBase = hexHash(`merge-base:${baseRef}`);
+    const tip = hexHash(`compare:${name}`);
+    compareTexts.set(mergeBase, base.tree);
+    compareTexts.set(tip, new Map(head));
+    const ahead = currentBranch()?.ahead ?? 0;
+    const last = logCommits(false)[0];
+    const commits =
+      files.length === 0 && ahead === 0
+        ? []
+        : name === 'main' && last
+          ? [{ ...last, refs: [] }]
+          : [
+              {
+                commit: tip,
+                parents: [mergeBase],
+                author: 'Ada Lovelace',
+                email: 'ada@example.com',
+                time: nowSec - 3600,
+                subject: COMPARE_SUBJECTS[name] ?? `Work on ${name}`,
+                refs: [],
+              },
+            ];
+    return {
+      base: hexHash(`ref:${baseRef}`),
+      head: tip,
+      mergeBase,
+      commits: commits.map((c) => ({
+        commit: c.commit,
+        parents: c.parents,
+        author: c.author,
+        email: c.email,
+        time: c.time,
+        subject: c.subject,
+        refs: c.refs,
+      })),
+      moreCommits: false,
+      files,
+      truncated: false,
+    };
+  },
   git_log: (a) => {
     checkRepo(a);
     const all = logCommits(a.all as boolean);
@@ -1513,7 +1659,7 @@ const gitHandlers: Record<string, Handler> = {
   git_original_at: (a) => {
     checkRepo(a);
     const id = a.commit as string;
-    const stashed = stashTexts.get(id);
+    const stashed = stashTexts.get(id) ?? compareTexts.get(id);
     if (stashed) return stashed.get(repoPath(a.path as string)) ?? null;
     const c = logCommits(true).find((x) => x.commit.startsWith(id));
     if (!c) throw fail('internal', `git cat-file: not a valid object name ${id}`);
@@ -1570,6 +1716,302 @@ const gitHandlers: Record<string, Handler> = {
       );
     }
     return out;
+  },
+  git_conflict: (a) => {
+    checkRepo(a);
+    const p = repoPath(a.path as string);
+    if (!mockOp?.conflicts.has(p)) return null;
+    const blob = (t: string | undefined) => (t === undefined ? null : { text: t });
+    return {
+      kind: 'bothModified',
+      base: blob(mockOp.base.get(p)),
+      ours: blob(mockOp.ours.get(p)),
+      theirs: blob(mockOp.theirs.get(p)),
+      oursName: mockOp.names[0],
+      theirsName: mockOp.names[1],
+    };
+  },
+  github_pulls: (a) => {
+    const filter = a.filter as string;
+    const text = (a.text as string).trim().toLowerCase();
+    const pulls = MOCK_PULLS.filter((p) =>
+      filter === 'closed'
+        ? p.state !== 'open'
+        : p.state === 'open' &&
+          (filter !== 'mine' || p.author === 'you') &&
+          (filter !== 'review' || p.number === 12),
+    ).filter((p) => !text || p.title.toLowerCase().includes(text));
+    return { total: pulls.length, pulls };
+  },
+  github_pull: (a) => mockPullDetail(mockPullOf(a.number)),
+  github_pull_files: (a) => {
+    if (a.number !== 12) return { mergeBase: PR_BASE, head: PR_HEAD, files: [], truncated: false };
+    return {
+      mergeBase: PR_BASE,
+      head: PR_HEAD,
+      files: [
+        { path: 'app.ts', previous: null, change: 'modified', additions: 1, deletions: 0 },
+        { path: 'styles/dark.css', previous: null, change: 'added', additions: 3, deletions: 0 },
+        {
+          path: 'docs/README.md',
+          previous: 'README.md',
+          change: 'renamed',
+          additions: 0,
+          deletions: 0,
+        },
+        { path: 'logo.png', previous: null, change: 'added', additions: 0, deletions: 0 },
+      ],
+      truncated: false,
+    };
+  },
+  github_file: (a) => {
+    const text = PR_FILES.get(`${a.rev as string}:${a.path as string}`);
+    if (text === undefined) return null;
+    return { text, size: text?.length ?? 4 };
+  },
+  github_repo_info: (a) => {
+    const r = a.repo as { host: string; owner: string; name: string };
+    if (r.owner !== 'you' || r.name !== 'site')
+      throw fail('notFound', 'Could not resolve to a Repository');
+    return {
+      repo: { host: r.host, owner: 'you', name: 'site' },
+      url: 'https://github.com/you/site',
+      defaultBranch: 'main',
+      canPush: (globalThis as { __mockGh?: { canPush?: boolean } }).__mockGh?.canPush ?? true,
+      parent: null,
+      templates: [
+        {
+          filename: '.github/pull_request_template.md',
+          body: '## What\n\n## Why\n',
+        },
+      ],
+    };
+  },
+  github_branches: (a) => {
+    const text = (a.text as string).trim().toLowerCase();
+    const names = ['main', 'feature/dark-mode', 'release/1.0', 'gh-pages'].filter((n) =>
+      n.includes(text),
+    );
+    return { names, total: names.length };
+  },
+  github_open_pull_of: (a) => {
+    const p = MOCK_PULLS.find(
+      (x) => x.state === 'open' && x.headOwner === a.headOwner && x.headRef === a.branch,
+    );
+    return p ? { number: p.number, title: p.title, url: p.url, draft: p.draft } : null;
+  },
+  github_create_pull: (a) => {
+    const n = a.pull as {
+      base: string;
+      head: string;
+      headOwner: string | null;
+      title: string;
+      body: string;
+      draft: boolean;
+    };
+    const owner = n.headOwner ?? 'you';
+    if (MOCK_PULLS.some((x) => x.state === 'open' && x.headOwner === owner && x.headRef === n.head))
+      throw fail(
+        'invalid',
+        `Validation Failed: A pull request already exists for ${owner}:${n.head}.`,
+      );
+    const number = Math.max(...MOCK_PULLS.map((x) => x.number)) + 1;
+    const p = mockPull(number, n.title, {
+      author: 'you',
+      headRef: n.head,
+      baseRef: n.base,
+      draft: n.draft,
+      createdAt: hoursAgo(0),
+      updatedAt: hoursAgo(0),
+    });
+    MOCK_PULLS.unshift(p);
+    createdBodies.set(number, n.body);
+    return { number, title: p.title, url: p.url, draft: p.draft };
+  },
+  github_my_repos: (a) => {
+    if (a.host !== 'github.com')
+      throw fail('authentication', `gh is not logged in to ${String(a.host)}`);
+    const repo = (
+      owner: string,
+      name: string,
+      hours: number,
+      more: { description?: string; private?: boolean; fork?: boolean; archived?: boolean } = {},
+    ) => ({
+      owner,
+      name,
+      description: more.description ?? null,
+      private: more.private ?? false,
+      fork: more.fork ?? false,
+      archived: more.archived ?? false,
+      pushedAt: hoursAgo(hours),
+    });
+    const repos = [
+      repo('you', 'site', 1, { description: 'My personal site' }),
+      repo('acme', 'api', 3, { description: 'The Acme API', private: true }),
+      repo('you', 'dotfiles', 30, { private: true }),
+      repo('you', 'vite', 200, { description: 'Next generation frontend tooling', fork: true }),
+      repo('acme', 'legacy', 2000, { archived: true }),
+    ];
+    return { login: 'you', repos, total: repos.length };
+  },
+  github_owners: (a) => {
+    if (a.host !== 'github.com')
+      throw fail('authentication', `gh is not logged in to ${String(a.host)}`);
+    return { login: 'you', orgs: ['acme'] };
+  },
+  github_create_repo: (a) => {
+    const r = a.repo as { org: string | null; name: string; description: string; private: boolean };
+    const owner = r.org ?? 'you';
+    const taken = owner === 'you' && ['site', 'dotfiles', 'vite'].includes(r.name);
+    if (taken)
+      throw fail('invalid', 'Repository creation failed.: name already exists on this account');
+    return { owner, name: r.name, url: `https://github.com/${owner}/${r.name}` };
+  },
+  github_fork: (a) => {
+    const r = a.repo as { host: string; owner: string; name: string };
+    const f = a.forkTo as { org: string | null; name: string | null };
+    const owner = f.org ?? 'you';
+    if (owner === r.owner) throw fail('invalid', 'Cannot fork a repository into its own account');
+    const name = f.name ?? r.name;
+    return { owner, name, url: `https://github.com/${owner}/${name}` };
+  },
+  github_comment: (a) => {
+    const p = mockPullOf(a.number);
+    p.comments += 1;
+    p.updatedAt = hoursAgo(0);
+    pullActivity(p).events.push({
+      kind: 'comment',
+      id: `c-new-${String(nextEvent++)}`,
+      author: 'you',
+      body: a.body as string,
+      at: hoursAgo(0),
+      url: `${p.url}#issuecomment-${String(nextEvent)}`,
+      state: null,
+      codeComments: 0,
+    });
+    return null;
+  },
+  github_review: (a) => {
+    const p = mockPullOf(a.number);
+    const event = a.event as 'approve' | 'requestChanges' | 'comment';
+    if (p.author === 'you' && event !== 'comment')
+      throw fail(
+        'invalid',
+        event === 'approve'
+          ? 'Review Can not approve your own pull request'
+          : 'Review Can not request changes on your own pull request',
+      );
+    if (a.commit !== PR_HEAD)
+      throw fail('conflict', 'The pull request has new commits; read it again first');
+    const state =
+      event === 'approve'
+        ? 'approved'
+        : event === 'requestChanges'
+          ? 'changesRequested'
+          : 'commented';
+    const act = pullActivity(p);
+    act.events.push({
+      kind: 'review',
+      id: `r-new-${String(nextEvent++)}`,
+      author: 'you',
+      body: a.body as string,
+      at: hoursAgo(0),
+      url: `${p.url}#pullrequestreview-${String(nextEvent)}`,
+      state,
+      codeComments: 0,
+    });
+    if (state !== 'commented') {
+      act.reviewed.set('you', state);
+      act.requested = act.requested.filter((l) => l !== 'you');
+      p.review = state;
+    }
+    p.updatedAt = hoursAgo(0);
+    return null;
+  },
+  github_reviewer_candidates: (a) => {
+    const text = (a.text as string).trim().toLowerCase();
+    return MOCK_PEOPLE.filter(
+      (u) => !text || u.login.includes(text) || (u.name ?? '').toLowerCase().includes(text),
+    );
+  },
+  github_request_reviewers: (a) => {
+    const p = mockPullOf(a.number);
+    const act = pullActivity(p);
+    const remove = a.remove as string[];
+    act.requested = [
+      ...act.requested.filter((l) => !remove.includes(l)),
+      ...(a.add as string[]).filter((l) => !act.requested.includes(l)),
+    ];
+    return null;
+  },
+  github_merge: (a) => {
+    const p = mockPullOf(a.number);
+    const m = a.m as { method: string; head: string; title: string | null; message: string | null };
+    if (p.state !== 'open') throw fail('invalid', 'Pull Request is not mergeable');
+    if (m.head !== PR_HEAD)
+      throw fail(
+        'conflict',
+        'The pull request has new commits since it was shown; read it again before merging',
+      );
+    p.state = 'merged';
+    p.updatedAt = hoursAgo(0);
+    pullActivity(p).merged = { at: hoursAgo(0), ...m };
+    return { sha: 'e'.repeat(40) };
+  },
+  github_delete_branch: (a) => {
+    deletedBranches.add(a.branch as string);
+    return null;
+  },
+  github_update_branch: (a) => {
+    const p = mockPullOf(a.number);
+    pullActivity(p).updated = true;
+    return null;
+  },
+  github_set_pull_open: (a) => {
+    const p = mockPullOf(a.number);
+    if (p.state === 'merged') throw fail('invalid', 'A merged pull request cannot be reopened');
+    p.state = a.open ? 'open' : 'closed';
+    pullActivity(p).closedAt = a.open ? null : hoursAgo(0);
+    p.updatedAt = hoursAgo(0);
+    return null;
+  },
+  github_set_draft: (a) => {
+    const p = MOCK_PULLS.find((x) => `PR_${String(x.number)}` === a.node);
+    if (!p) throw fail('notFound', 'Could not resolve to a node');
+    p.draft = a.draft as boolean;
+    p.updatedAt = hoursAgo(0);
+    return null;
+  },
+  // The GitHub CLI, logged in as the owner of the site's origin; tests change that with
+  // `window.__mockGh` (`{ installed: false }`, `{ loggedIn: false }`).
+  github_status: () => {
+    const gh = (globalThis as { __mockGh?: { installed?: boolean; loggedIn?: boolean } }).__mockGh;
+    const installed = gh?.installed ?? true;
+    return {
+      installed,
+      version: installed ? '2.89.0' : null,
+      tooOld: false,
+      accounts:
+        installed && (gh?.loggedIn ?? true)
+          ? [{ host: 'github.com', login: 'you', active: true, ok: true, protocol: 'https' }]
+          : [],
+    };
+  },
+  git_resolve: (a) => {
+    checkRepo(a);
+    const p = repoPath(a.path as string);
+    if (!mockOp?.conflicts.has(p)) throw fail('invalid', `${String(a.path)} has no conflict`);
+    const t =
+      a.how === 'ours' ? mockOp.ours.get(p) : a.how === 'theirs' ? mockOp.theirs.get(p) : undefined;
+    if (t === undefined) {
+      localFs.nodes.delete(p);
+      staged.delete(p);
+    } else {
+      writeRepoFile(p, t);
+      staged.set(p, t);
+    }
+    mockOp.conflicts.delete(p);
+    return null;
   },
   git_stage: (a) => {
     checkRepo(a);
@@ -1658,6 +2100,42 @@ const gitHandlers: Record<string, Handler> = {
         })),
       truncated: false,
     };
+  },
+  // A pull request of you/site: `<remote>/pull/<n>` (and its branch `<remote>/<head>`).
+  git_fetch_pull: async (a) => {
+    checkRepo(a);
+    const remote = a.remote as string;
+    if (!mockRemotes.some((r) => r.name === remote))
+      throw fail('notFound', `there is no remote “${remote}”`);
+    await netProgress(a, ['Receiving objects']);
+    const n = a.number as number;
+    const headRef = a.head as string | null;
+    const branch = (name: string) => mockBranches.find((b) => b.refname === name);
+    const ownBranch = headRef ? branch(`refs/remotes/${remote}/${headRef}`) : undefined;
+    const tree =
+      n === 7
+        ? withText('deps.txt', () => 'vite 6.0.2\n')
+        : (ownBranch?.tree ?? (n === 12 ? darkMode : new Map(head)));
+    const put = (refname: string) => {
+      const b = branch(refname);
+      if (b) b.tree = new Map(tree);
+      else mockBranches.push({ refname, upstream: null, ahead: null, time: nowSec, tree });
+    };
+    put(`refs/remotes/${remote}/pull/${String(n)}`);
+    if (headRef) put(`refs/remotes/${remote}/${headRef}`);
+    return null;
+  },
+  git_fast_forward: (a) => {
+    checkRepo(a);
+    const cur = currentBranch();
+    const target = mockBranches.find((b) => b.refname === a.target);
+    if (!cur) throw fail('invalid', 'HEAD is detached: switch to a branch first');
+    if (!target) throw fail('notFound', `there is no branch “${String(a.target)}”`);
+    if (sameMap(cur.tree, target.tree)) return 'upToDate';
+    if ((cur.ahead ?? 0) > 0) return 'diverged';
+    checkout(target, currentRef);
+    cur.tree = new Map(target.tree);
+    return 'forwarded';
   },
   git_switch: (a) => {
     checkRepo(a);
@@ -1829,6 +2307,304 @@ const archiveHandlers: Record<string, Handler> = {
     return report;
   },
 };
+
+// --- Pull requests on GitHub (the site's origin, you/site) ----------------------------------
+
+const PR_BASE = 'b'.repeat(40);
+const PR_HEAD = 'c'.repeat(40);
+/** Files of the dark-mode pull request, by `<commit>:<path>` (`null`: not text). */
+const PR_FILES = new Map<string, string | null>([
+  [`${PR_BASE}:app.ts`, "export const name = 'site';\n"],
+  [`${PR_HEAD}:app.ts`, "export const name = 'site';\nexport const theme = 'dark';\n"],
+  [`${PR_HEAD}:styles/dark.css`, 'body {\n  background: #111;\n}\n'],
+  [`${PR_BASE}:README.md`, '# Site\n'],
+  [`${PR_HEAD}:docs/README.md`, '# Site\n'],
+  [`${PR_HEAD}:logo.png`, null],
+]);
+
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+interface MockPull {
+  number: number;
+  title: string;
+  url: string;
+  state: 'open' | 'closed' | 'merged';
+  draft: boolean;
+  author: string | null;
+  createdAt: string;
+  updatedAt: string;
+  headRef: string;
+  headOwner: string | null;
+  headRepo: string | null;
+  crossRepository: boolean;
+  baseRef: string;
+  comments: number;
+  review: 'approved' | 'changesRequested' | 'reviewRequired' | null;
+  checks: 'success' | 'failure' | 'pending' | null;
+  labels: { name: string; color: string }[];
+}
+
+function mockPull(
+  number: number,
+  title: string,
+  more: Partial<MockPull> & Pick<MockPull, 'author' | 'headRef'>,
+): MockPull {
+  return {
+    number,
+    title,
+    url: `https://github.com/you/site/pull/${String(number)}`,
+    state: 'open',
+    draft: false,
+    createdAt: hoursAgo(number * 5),
+    updatedAt: hoursAgo(number),
+    headOwner: 'you',
+    headRepo: 'site',
+    crossRepository: false,
+    baseRef: 'main',
+    comments: 0,
+    review: null,
+    checks: null,
+    labels: [],
+    ...more,
+  };
+}
+
+const MOCK_PULLS: MockPull[] = [
+  mockPull(12, 'Add a dark mode', {
+    author: 'ana',
+    headRef: 'feature/dark-mode',
+    comments: 1,
+    review: 'approved',
+    checks: 'success',
+    labels: [{ name: 'enhancement', color: 'a2eeef' }],
+  }),
+  mockPull(9, 'Fix the footer links', {
+    author: 'you',
+    headRef: 'fix/footer-links',
+    draft: true,
+    review: 'reviewRequired',
+    checks: 'pending',
+  }),
+  mockPull(7, 'Bump vite from 6.0.1 to 6.0.2', {
+    author: 'dependabot',
+    headRef: 'dependabot/npm/vite-6.0.2',
+    headOwner: 'dependabot',
+    headRepo: 'site',
+    crossRepository: true,
+    checks: 'failure',
+    labels: [{ name: 'dependencies', color: '0366d6' }],
+  }),
+  mockPull(5, 'Rewrite the header', { author: 'you', headRef: 'header', state: 'merged' }),
+  mockPull(3, 'Try a new font', { author: 'bo', headRef: 'font', state: 'closed' }),
+];
+
+/** The descriptions of the pull requests opened with `github_create_pull`. */
+const createdBodies = new Map<number, string>();
+
+function mockPullOf(number: unknown): MockPull {
+  const p = MOCK_PULLS.find((x) => x.number === number);
+  if (!p) throw fail('notFound', `Pull request #${String(number)} was not found`);
+  return p;
+}
+
+/** People who can be asked to review. */
+const MOCK_PEOPLE = [
+  { login: 'ana', name: 'Ana Lima' },
+  { login: 'bo', name: 'Bo Berg' },
+  { login: 'cy', name: null },
+  { login: 'dee', name: 'Dee Okafor' },
+  { login: 'you', name: 'You' },
+];
+
+interface MockEvent {
+  kind: 'comment' | 'review';
+  id: string;
+  author: string | null;
+  body: string;
+  at: string;
+  url: string;
+  state: 'approved' | 'changesRequested' | 'commented' | null;
+  codeComments: number;
+}
+
+/** What was done to each pull request in the app: comments, reviews, reviewers, merging. */
+interface PullActivity {
+  events: MockEvent[];
+  /** Who is asked to review (and has not). */
+  requested: string[];
+  reviewed: Map<string, 'approved' | 'changesRequested'>;
+  merged: { at: string; method: string; title: string | null; message: string | null } | null;
+  closedAt: string | null;
+  /** Its branch was brought up to date. */
+  updated: boolean;
+}
+const activity = new Map<number, PullActivity>();
+let nextEvent = 1;
+/** Branches deleted on GitHub. */
+const deletedBranches = new Set<string>();
+
+function pullActivity(p: MockPull): PullActivity {
+  let a = activity.get(p.number);
+  if (!a) {
+    const dark = p.number === 12;
+    a = {
+      events: [],
+      requested: dark ? ['you'] : [],
+      reviewed: new Map(dark ? [['cy', 'approved' as const]] : []),
+      merged: null,
+      closedAt: null,
+      updated: false,
+    };
+    activity.set(p.number, a);
+  }
+  return a;
+}
+
+function mockPullDetail(p: MockPull) {
+  const dark = p.number === 12;
+  const act = activity.get(p.number);
+  const behind = p.number === 7 && !act?.updated;
+  const events = [...baseEvents(p), ...(act?.events ?? [])];
+  return {
+    pull: p,
+    nodeId: `PR_${String(p.number)}`,
+    body: createdBodies.has(p.number)
+      ? (createdBodies.get(p.number) ?? '')
+      : dark
+        ? [
+            '## What',
+            '',
+            'Adds a **dark mode** that follows the system, see [the design](https://github.com/you/site/issues/4).',
+            '',
+            '- [x] Colours',
+            '- [ ] Images',
+            '',
+            '```ts',
+            "export const theme = 'dark';",
+            '```',
+            '',
+            '![Screenshot](https://example.com/shot.png)',
+            '',
+            'More on [the blog](https://example.com/blog).',
+          ].join('\n')
+        : '',
+    additions: dark ? 4 : 1,
+    deletions: 0,
+    changedFiles: dark ? 4 : 1,
+    headOid: PR_HEAD,
+    baseOid: PR_BASE,
+    mergeable: 'mergeable',
+    mergeState: dark ? 'clean' : p.draft ? 'draft' : behind ? 'behind' : 'blocked',
+    mergedAt: p.state === 'merged' ? (act?.merged?.at ?? hoursAgo(2)) : null,
+    mergedBy: p.state === 'merged' ? 'you' : null,
+    closedAt: p.state === 'open' ? null : (act?.merged?.at ?? act?.closedAt ?? hoursAgo(2)),
+    maintainerCanModify: false,
+    headRefExists: !deletedBranches.has(p.headRef),
+    viewerCanUpdate: true,
+    viewerDidAuthor: p.author === 'you',
+    viewerCanPush: true,
+    mergeMethods: ['merge', 'squash', 'rebase'],
+    reviewers: reviewersOf(p),
+    commits: [
+      {
+        oid: 'd'.repeat(40),
+        headline: dark ? 'Add the dark colours' : p.title,
+        author: p.author,
+        date: hoursAgo(p.number + 1),
+        checks: p.checks,
+      },
+      ...(dark
+        ? [
+            {
+              oid: PR_HEAD,
+              headline: 'Follow the system',
+              author: 'ana',
+              date: hoursAgo(12),
+              checks: 'success',
+            },
+          ]
+        : []),
+    ],
+    commitCount: dark ? 2 : 1,
+    events,
+    hiddenEvents: 0,
+    checks: dark
+      ? [
+          {
+            name: 'test',
+            workflow: 'CI',
+            state: 'success',
+            url: 'https://github.com/you/site/actions/runs/1',
+            description: null,
+          },
+          {
+            name: 'lint',
+            workflow: 'CI',
+            state: 'success',
+            url: 'https://github.com/you/site/actions/runs/1',
+            description: null,
+          },
+          {
+            name: 'preview',
+            workflow: null,
+            state: 'skipped',
+            url: null,
+            description: 'Not needed',
+          },
+        ]
+      : [],
+  };
+}
+
+/** Who reviewed the pull request or is asked to. */
+function reviewersOf(p: MockPull) {
+  const act = activity.get(p.number) ?? pullActivity(p);
+  return [
+    ...[...act.reviewed].map(([login, state]) => ({ login, team: false, state })),
+    ...act.requested
+      .filter((l) => !act.reviewed.has(l))
+      .map((login) => ({ login, team: false, state: null })),
+  ];
+}
+
+/** The conversation each pull request starts with. */
+function baseEvents(p: MockPull): MockEvent[] {
+  const dark = p.number === 12;
+  return dark
+    ? [
+        {
+          kind: 'comment',
+          id: 'c1',
+          author: 'bo',
+          body: 'Looks great! Does it follow the system setting?',
+          at: hoursAgo(11),
+          url: `${p.url}#issuecomment-1`,
+          state: null,
+          codeComments: 0,
+        },
+        {
+          kind: 'review',
+          id: 'r1',
+          author: 'cy',
+          body: '',
+          at: hoursAgo(10),
+          url: `${p.url}#pullrequestreview-1`,
+          state: 'commented',
+          codeComments: 2,
+        },
+        {
+          kind: 'review',
+          id: 'r2',
+          author: 'cy',
+          body: 'Ship it :rocket:',
+          at: hoursAgo(9),
+          url: `${p.url}#pullrequestreview-2`,
+          state: 'approved',
+          codeComments: 0,
+        },
+      ]
+    : [];
+}
 
 export const editorFsHandlers: Record<string, Handler> = {
   ...gitHandlers,

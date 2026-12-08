@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** The git dialogs opened from anywhere (the palette, the explorer, the Changes view). */
+import { ForkHost } from '../github/ForkDialog';
+import { PublishHost } from '../github/PublishDialog';
 import { BranchPickerHost } from './BranchPicker';
 import { CloneHost } from './CloneDialog';
 import { TagHost } from './TagDialog';
@@ -11,6 +13,8 @@ export function GitHosts() {
       <CloneHost />
       <BranchPickerHost />
       <TagHost />
+      <PublishHost />
+      <ForkHost />
     </>
   );
 }

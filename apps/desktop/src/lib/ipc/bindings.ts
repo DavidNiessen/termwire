@@ -529,12 +529,20 @@ export const commands = {
 	gitRemoteAdd: (source: FsSource, root: string, name: string, url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_add", { source, root, name, url }, options),
 	/**  Removes remote `name` (and its remote-tracking branches) from the repository at `root`. */
 	gitRemoteRemove: (source: FsSource, root: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_remove", { source, root, name }, options),
+	/**  Renames remote `from` of the repository at `root` to `to`. */
+	gitRemoteRename: (source: FsSource, root: string, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_rename", { source, root, from, to }, options),
 	/**
 	 *  Fetches `remote` (every remote with `None`) into the repository at `root`, as operation `op`
 	 *  (to stop it with [`git_stop`]), with its progress on `events`. Unless `interactive`, git
 	 *  fails where it would ask for a password (background fetches).
 	 */
 	gitFetch: (source: FsSource, root: string, remote: string | null, interactive: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch", { source, root, remote, interactive, op, events }, options),
+	/**
+	 *  Fetches pull request `number` from `remote` into the repository at `root`, as operation
+	 *  `op`: its head as `<remote>/pull/<number>`, and with `head` (its branch, when it is in the
+	 *  remote's repository) that branch as `<remote>/<head>`.
+	 */
+	gitFetchPull: (source: FsSource, root: string, remote: string, number: number, head: string | null, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch_pull", { source, root, remote, number, head, op, events }, options),
 	/**
 	 *  Pulls the current branch's upstream into the repository at `root` (see [`GitPullMode`]),
 	 *  as operation `op`. Local changes in the way fail with code `conflict`; with `autostash` they
@@ -578,6 +586,11 @@ export const commands = {
 	 *  stashed first and put back after. Stops on conflicts (see the result).
 	 */
 	gitMerge: (source: FsSource, root: string, target: string, autostash: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_merge", { source, root, target, autostash }, options),
+	/**
+	 *  Fast-forwards the current branch of the repository at `root` to `target` (see
+	 *  [`fast_forward`]).
+	 */
+	gitFastForward: (source: FsSource, root: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<GitFastForward>("git_fast_forward", { source, root, target }, options),
 	/**
 	 *  Rebases the current branch of the repository at `root` onto `target`, as [`git_merge`]
 	 *  merges.
@@ -632,6 +645,81 @@ export const commands = {
 	 *  changed.
 	 */
 	gitCommitShow: (source: FsSource, root: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCommitDetail_Serialize>("git_commit_show", { source, root, commit }, options),
+	/**  What `head` has that `base` does not in the repository at `root` (see [`compare`]). */
+	gitCompare: (source: FsSource, root: string, base: string, head: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCompare_Serialize>("git_compare", { source, root, base, head }, options),
+	/**
+	 *  The versions of conflicted file `path` (relative to repository root `root`), and what its
+	 *  sides are called; `None` when it has no conflict.
+	 */
+	gitConflict: (source: FsSource, root: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitConflictFile_Serialize | null>("git_conflict", { source, root, path }, options),
+	/**
+	 *  Resolves conflicted file `path` (relative to repository root `root`) by taking ours or
+	 *  theirs as a whole, or deleting it; it is staged (marked resolved).
+	 */
+	gitResolve: (source: FsSource, root: string, path: string, how: GitResolution, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_resolve", { source, root, path, how }, options),
+	/**  Whether the GitHub CLI is installed, and who it is logged in as. */
+	githubStatus: (options?: InvokeOptions) => __TAURI_INVOKE<GitHubStatus_Serialize>("github_status", undefined, options),
+	/**
+	 *  The pull requests of `repo` that `filter` and the search `text` select, most recently
+	 *  updated first.
+	 */
+	githubPulls: (repo: GitHubRepo, filter: PullFilter, text: string, options?: InvokeOptions) => __TAURI_INVOKE<PullList_Serialize>("github_pulls", { repo, filter, text }, options),
+	/**  Pull request `number` of `repo`, with its conversation, commits and checks. */
+	githubPull: (repo: GitHubRepo, number: number, options?: InvokeOptions) => __TAURI_INVOKE<PullDetail_Serialize>("github_pull", { repo, number }, options),
+	/**
+	 *  The files pull request `number` changes, as of commits `base` (the base branch) and
+	 *  `head`.
+	 */
+	githubPullFiles: (repo: GitHubRepo, number: number, base: string, head: string, options?: InvokeOptions) => __TAURI_INVOKE<PullFiles_Serialize>("github_pull_files", { repo, number, base, head }, options),
+	/**  File `path` of `repo` at commit `rev`, or `None` where it does not exist. */
+	githubFile: (repo: GitHubRepo, rev: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitHubFile_Serialize | null>("github_file", { repo, rev, path }, options),
+	/**  What `repo` is on GitHub, for opening a pull request. */
+	githubRepoInfo: (repo: GitHubRepo, options?: InvokeOptions) => __TAURI_INVOKE<GitHubRepoInfo_Serialize>("github_repo_info", { repo }, options),
+	/**  Up to 100 branches of `repo` whose names contain `text` (all with an empty one). */
+	githubBranches: (repo: GitHubRepo, text: string, options?: InvokeOptions) => __TAURI_INVOKE<GitHubBranches>("github_branches", { repo, text }, options),
+	/**
+	 *  The open pull request of branch `branch` of `head_owner`'s repository into `repo`, if there
+	 *  is one.
+	 */
+	githubOpenPullOf: (repo: GitHubRepo, headOwner: string, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<PullRef_Serialize | null>("github_open_pull_of", { repo, headOwner, branch }, options),
+	/**  Opens pull request `pull` in `repo`; its branch must be on GitHub already. */
+	githubCreatePull: (repo: GitHubRepo, pull: NewPull_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PullRef_Serialize>("github_create_pull", { repo, pull }, options),
+	/**
+	 *  The repositories the account logged in on `host` can reach (its own, those it collaborates
+	 *  on and those of its organizations), most recently pushed to first; at most 500.
+	 */
+	githubMyRepos: (host: string, options?: InvokeOptions) => __TAURI_INVOKE<MyRepos_Serialize>("github_my_repos", { host }, options),
+	/**  The account logged in on `host` and the organizations it may create repositories in. */
+	githubOwners: (host: string, options?: InvokeOptions) => __TAURI_INVOKE<GitHubOwners>("github_owners", { host }, options),
+	/**  Creates an empty repository on `host`, for the account or one of its organizations. */
+	githubCreateRepo: (host: string, repo: NewRepo_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CreatedRepo>("github_create_repo", { host, repo }, options),
+	/**
+	 *  Forks `repo` for the account (or into one of its organizations). When it has a fork there
+	 *  already, GitHub answers with that one. GitHub copies the repository in the background: its
+	 *  commits may take a moment to be there.
+	 */
+	githubFork: (repo: GitHubRepo, forkTo: ForkRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CreatedRepo>("github_fork", { repo, forkTo }, options),
+	/**  Adds a comment to the conversation of pull request `number`. */
+	githubComment: (repo: GitHubRepo, number: number, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_comment", { repo, number, body }, options),
+	/**  Reviews pull request `number` as of commit `commit` (its head as the user saw it). */
+	githubReview: (repo: GitHubRepo, number: number, event: ReviewEvent, body: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_review", { repo, number, event, body, commit }, options),
+	/**  Up to 20 people who can review pull requests of `repo`, whose login or name contains `text`. */
+	githubReviewerCandidates: (repo: GitHubRepo, text: string, options?: InvokeOptions) => __TAURI_INVOKE<GitHubUser_Serialize[]>("github_reviewer_candidates", { repo, text }, options),
+	/**  Asks the people in `add` to review pull request `number`, and no longer those in `remove`. */
+	githubRequestReviewers: (repo: GitHubRepo, number: number, add: string[], remove: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("github_request_reviewers", { repo, number, add, remove }, options),
+	/**  Merges pull request `number` as `m` says. */
+	githubMerge: (repo: GitHubRepo, number: number, m: MergeRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<MergeOutcome>("github_merge", { repo, number, m }, options),
+	/**  Deletes branch `branch` of `repo` on GitHub. */
+	githubDeleteBranch: (repo: GitHubRepo, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_delete_branch", { repo, branch }, options),
+	/**
+	 *  Merges the base branch into the branch of pull request `number`, which must still be at
+	 *  `head`.
+	 */
+	githubUpdateBranch: (repo: GitHubRepo, number: number, head: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_update_branch", { repo, number, head }, options),
+	/**  Closes pull request `number`, or reopens it with `open`. */
+	githubSetPullOpen: (repo: GitHubRepo, number: number, open: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_set_pull_open", { repo, number, open }, options),
+	/**  Marks the pull request with GraphQL id `node` on `host` a draft, or ready for review. */
+	githubSetDraft: (host: string, node: string, draft: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_set_draft", { host, node, draft }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -1118,6 +1206,9 @@ export type Backspace =
 /**  Send BS (Ctrl+H, 0x08). */
 "ctrlH";
 
+/**  How a check (or all of a commit's checks together) went. */
+export type CheckState = "success" | "failure" | "pending" | "neutral" | "skipped" | "cancelled";
+
 /**  Error returned by every command. */
 export type CmdError = {
 	code: ErrorCode,
@@ -1223,6 +1314,13 @@ export type CreateVaultRequest_Serialize = {
 	password: string | null,
 	/**  Also allow unlocking with Windows Hello / Touch ID / the key store on this device. */
 	deviceUnlock: boolean,
+};
+
+/**  A repository just created. */
+export type CreatedRepo = {
+	owner: string,
+	name: string,
+	url: string,
 };
 
 /**  How the client authenticates against an SSH server. */
@@ -1511,6 +1609,10 @@ export type FileAssociationsStatus_Serialize = {
 	hasOsSettings: boolean,
 };
 
+export type FileChange = "added" | "modified" | "deleted" | "renamed" | "copied" | 
+/**  Only the mode changed (made executable…). */
+"changed" | "unchanged";
+
 export type FileEntry = FileEntry_Serialize | FileEntry_Deserialize;
 
 export type FileEntry_Deserialize = {
@@ -1536,6 +1638,25 @@ export type FileEntry_Serialize = {
 };
 
 export type FileKind = "file" | "dir" | "symlink" | "other";
+
+/**  Where a fork goes. */
+export type ForkRequest = ForkRequest_Serialize | ForkRequest_Deserialize;
+
+/**  Where a fork goes. */
+export type ForkRequest_Deserialize = {
+	/**  The organization to fork into; `None`: the account itself. */
+	org?: string | null,
+	/**  Its name; `None`: the repository's. */
+	name?: string | null,
+};
+
+/**  Where a fork goes. */
+export type ForkRequest_Serialize = {
+	/**  The organization to fork into; `None`: the account itself. */
+	org: string | null,
+	/**  Its name; `None`: the repository's. */
+	name: string | null,
+};
 
 /**  Kind of port forward. */
 export type ForwardKind = 
@@ -1618,6 +1739,21 @@ export type GitBlameLine = {
 	summary: string,
 	/**  The line is not committed yet. */
 	uncommitted: boolean,
+};
+
+/**  One version of a conflicted file. */
+export type GitBlob = GitBlob_Serialize | GitBlob_Deserialize;
+
+/**  One version of a conflicted file. */
+export type GitBlob_Deserialize = {
+	/**  Its text; `None` when it is not text or larger than 4 MiB. */
+	text?: string | null,
+};
+
+/**  One version of a conflicted file. */
+export type GitBlob_Serialize = {
+	/**  Its text; `None` when it is not text or larger than 4 MiB. */
+	text: string | null,
 };
 
 /**  A local or remote-tracking branch ([`git_branches`]). */
@@ -1795,6 +1931,118 @@ export type GitCommitFile_Serialize = {
 	change: GitChange,
 };
 
+/**  What `head` has that `base` does not, as a pull request of `head` into `base` shows it. */
+export type GitCompare = GitCompare_Serialize | GitCompare_Deserialize;
+
+/**  A file that differs between where a branch left another and the branch. */
+export type GitCompareFile = GitCompareFile_Serialize | GitCompareFile_Deserialize;
+
+/**  A file that differs between where a branch left another and the branch. */
+export type GitCompareFile_Deserialize = {
+	/**  Relative to the repository root, with `/` separators. */
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	origPath?: string | null,
+	change: GitChange,
+	/**  Lines added and removed; `None` for a binary file. */
+	additions?: number | null,
+	deletions?: number | null,
+};
+
+/**  A file that differs between where a branch left another and the branch. */
+export type GitCompareFile_Serialize = {
+	/**  Relative to the repository root, with `/` separators. */
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	origPath: string | null,
+	change: GitChange,
+	/**  Lines added and removed; `None` for a binary file. */
+	additions: number | null,
+	deletions: number | null,
+};
+
+/**  What `head` has that `base` does not, as a pull request of `head` into `base` shows it. */
+export type GitCompare_Deserialize = {
+	base: string,
+	head: string,
+	/**  Where `head` left `base`; `None` when they have no history in common. */
+	mergeBase?: string | null,
+	/**  The commits of `head` that `base` does not have, newest first. */
+	commits: GitCommit[],
+	/**  There are more than those. */
+	moreCommits: boolean,
+	/**  What `head` changes since `merge_base`. */
+	files: GitCompareFile_Deserialize[],
+	truncated: boolean,
+};
+
+/**  What `head` has that `base` does not, as a pull request of `head` into `base` shows it. */
+export type GitCompare_Serialize = {
+	base: string,
+	head: string,
+	/**  Where `head` left `base`; `None` when they have no history in common. */
+	mergeBase: string | null,
+	/**  The commits of `head` that `base` does not have, newest first. */
+	commits: GitCommit[],
+	/**  There are more than those. */
+	moreCommits: boolean,
+	/**  What `head` changes since `merge_base`. */
+	files: GitCompareFile_Serialize[],
+	truncated: boolean,
+};
+
+/**  What a conflict is about: which sides changed, added or deleted the file. */
+export type GitConflict = "bothModified" | "bothAdded" | "addedByUs" | "addedByThem" | "deletedByUs" | "deletedByThem" | "bothDeleted";
+
+/**
+ *  A conflicted file: its versions (`None` where that side has no file) and what the sides
+ *  are called.
+ */
+export type GitConflictFile = GitConflictFile_Serialize | GitConflictFile_Deserialize;
+
+/**
+ *  A conflicted file: its versions (`None` where that side has no file) and what the sides
+ *  are called.
+ */
+export type GitConflictFile_Deserialize = {
+	kind: GitConflict,
+	/**  The version both sides started from (none when both added the file). */
+	base?: GitBlob_Deserialize | null,
+	/**  What is checked out: the current branch (in a rebase, what it rebases onto). */
+	ours?: GitBlob_Deserialize | null,
+	/**  What comes in: the branch merged, or the commit a rebase, cherry-pick or revert applies. */
+	theirs?: GitBlob_Deserialize | null,
+	/**  Ours, named: a branch (`main`) or a commit (`a1b2c3d`). */
+	oursName?: string | null,
+	/**  Theirs, named: a branch, or a commit and its subject (`a1b2c3d Fix the parser`). */
+	theirsName?: string | null,
+};
+
+/**
+ *  A conflicted file: its versions (`None` where that side has no file) and what the sides
+ *  are called.
+ */
+export type GitConflictFile_Serialize = {
+	kind: GitConflict,
+	/**  The version both sides started from (none when both added the file). */
+	base: GitBlob_Serialize | null,
+	/**  What is checked out: the current branch (in a rebase, what it rebases onto). */
+	ours: GitBlob_Serialize | null,
+	/**  What comes in: the branch merged, or the commit a rebase, cherry-pick or revert applies. */
+	theirs: GitBlob_Serialize | null,
+	/**  Ours, named: a branch (`main`) or a commit (`a1b2c3d`). */
+	oursName: string | null,
+	/**  Theirs, named: a branch, or a commit and its subject (`a1b2c3d Fix the parser`). */
+	theirsName: string | null,
+};
+
+/**  What a fast-forward did. */
+export type GitFastForward = 
+/**  The branch already had everything. */
+"upToDate" | "forwarded" | 
+/**  Both have commits of their own: nothing changed. */
+"diverged";
+
 /**  A changed file of a repository. */
 export type GitFile = GitFile_Serialize | GitFile_Deserialize;
 
@@ -1808,6 +2056,8 @@ export type GitFile_Deserialize = {
 	staged?: GitChange | null,
 	/**  The change in the working tree (against the index). */
 	unstaged?: GitChange | null,
+	/**  What the conflict is about, for a file with one (`unstaged` is `Conflicted`). */
+	conflict?: GitConflict | null,
 };
 
 /**  A changed file of a repository. */
@@ -1820,6 +2070,145 @@ export type GitFile_Serialize = {
 	staged: GitChange | null,
 	/**  The change in the working tree (against the index). */
 	unstaged: GitChange | null,
+	/**  What the conflict is about, for a file with one (`unstaged` is `Conflicted`). */
+	conflict: GitConflict | null,
+};
+
+/**  An account `gh` is logged in with. */
+export type GitHubAccount = GitHubAccount_Serialize | GitHubAccount_Deserialize;
+
+/**  An account `gh` is logged in with. */
+export type GitHubAccount_Deserialize = {
+	host: string,
+	login: string,
+	/**  The account `gh` uses for this host. */
+	active: boolean,
+	/**  The login works (its token is valid). */
+	ok: boolean,
+	/**  How git talks to the host for this account: `https` or `ssh`. */
+	protocol?: string | null,
+};
+
+/**  An account `gh` is logged in with. */
+export type GitHubAccount_Serialize = {
+	host: string,
+	login: string,
+	/**  The account `gh` uses for this host. */
+	active: boolean,
+	/**  The login works (its token is valid). */
+	ok: boolean,
+	/**  How git talks to the host for this account: `https` or `ssh`. */
+	protocol: string | null,
+};
+
+/**  Branches of a repository, those with the latest commits first. */
+export type GitHubBranches = {
+	names: string[],
+	/**  How many match in all. */
+	total: number,
+};
+
+/**  A file as GitHub has it at a commit. */
+export type GitHubFile = GitHubFile_Serialize | GitHubFile_Deserialize;
+
+/**  A file as GitHub has it at a commit. */
+export type GitHubFile_Deserialize = {
+	/**  The text, unless the file is binary. */
+	text?: string | null,
+	size: number,
+};
+
+/**  A file as GitHub has it at a commit. */
+export type GitHubFile_Serialize = {
+	/**  The text, unless the file is binary. */
+	text: string | null,
+	size: number,
+};
+
+/**  Where the account may create repositories. */
+export type GitHubOwners = {
+	/**  The account itself. */
+	login: string,
+	/**  Its organizations that let it create repositories, by name. */
+	orgs: string[],
+};
+
+/**  A repository on GitHub. */
+export type GitHubRepo = {
+	host: string,
+	owner: string,
+	name: string,
+};
+
+/**  A repository as a pull request needs it. */
+export type GitHubRepoInfo = GitHubRepoInfo_Serialize | GitHubRepoInfo_Deserialize;
+
+/**  A repository as a pull request needs it. */
+export type GitHubRepoInfo_Deserialize = {
+	/**  The repository, its owner and name as GitHub writes them. */
+	repo: GitHubRepo,
+	url: string,
+	/**  `None` for an empty repository. */
+	defaultBranch?: string | null,
+	/**  The user may push to it (write access or more). */
+	canPush: boolean,
+	/**  The repository it is a fork of. */
+	parent?: GitHubRepo | null,
+	/**  Its pull request templates, the default one (`.github/pull_request_template.md`) first. */
+	templates: PullTemplate[],
+};
+
+/**  A repository as a pull request needs it. */
+export type GitHubRepoInfo_Serialize = {
+	/**  The repository, its owner and name as GitHub writes them. */
+	repo: GitHubRepo,
+	url: string,
+	/**  `None` for an empty repository. */
+	defaultBranch: string | null,
+	/**  The user may push to it (write access or more). */
+	canPush: boolean,
+	/**  The repository it is a fork of. */
+	parent: GitHubRepo | null,
+	/**  Its pull request templates, the default one (`.github/pull_request_template.md`) first. */
+	templates: PullTemplate[],
+};
+
+/**  Whether GitHub can be used here: the GitHub CLI and its logins. */
+export type GitHubStatus = GitHubStatus_Serialize | GitHubStatus_Deserialize;
+
+/**  Whether GitHub can be used here: the GitHub CLI and its logins. */
+export type GitHubStatus_Deserialize = {
+	installed: boolean,
+	/**  `gh`'s version (`2.89.0`). */
+	version?: string | null,
+	/**  Too old to say who is logged in (before `gh auth status --json`). */
+	tooOld: boolean,
+	accounts: GitHubAccount_Deserialize[],
+};
+
+/**  Whether GitHub can be used here: the GitHub CLI and its logins. */
+export type GitHubStatus_Serialize = {
+	installed: boolean,
+	/**  `gh`'s version (`2.89.0`). */
+	version: string | null,
+	/**  Too old to say who is logged in (before `gh auth status --json`). */
+	tooOld: boolean,
+	accounts: GitHubAccount_Serialize[],
+};
+
+/**  Someone who can be asked to review. */
+export type GitHubUser = GitHubUser_Serialize | GitHubUser_Deserialize;
+
+/**  Someone who can be asked to review. */
+export type GitHubUser_Deserialize = {
+	login: string,
+	name?: string | null,
+};
+
+/**  Someone who can be asked to review. */
+export type GitHubUser_Serialize = {
+	login: string,
+	name: string | null,
 };
 
 /**  A page of the history. */
@@ -2017,6 +2406,15 @@ export type GitRepoCode = {
 	/**  Filter drivers configured (`lfs`…). */
 	filters: string[],
 };
+
+/**  Which side of a conflicted file to take as a whole ([`git_resolve`]). */
+export type GitResolution = 
+/**  Ours (deleting the file when ours deleted it). */
+"ours" | 
+/**  Theirs (deleting the file when theirs deleted it). */
+"theirs" | 
+/**  Neither: the file is deleted. */
+"delete";
 
 /**  Which version of a file [`git_original`] returns. */
 export type GitRev = 
@@ -3007,6 +3405,52 @@ export type LspSource =
 /**  Found on the `PATH`. */
 "path";
 
+export type MergeMethod = "merge" | "squash" | "rebase";
+
+/**  What merging made. */
+export type MergeOutcome = {
+	/**  The commit now on the base branch. */
+	sha: string,
+};
+
+/**  How to merge a pull request. */
+export type MergeRequest = MergeRequest_Serialize | MergeRequest_Deserialize;
+
+/**  How to merge a pull request. */
+export type MergeRequest_Deserialize = {
+	method: MergeMethod,
+	/**  The head commit the user saw: GitHub refuses when the branch moved since. */
+	head: string,
+	/**  The commit's title and message; `None` for the repository's defaults. */
+	title?: string | null,
+	message?: string | null,
+};
+
+/**  How to merge a pull request. */
+export type MergeRequest_Serialize = {
+	method: MergeMethod,
+	/**  The head commit the user saw: GitHub refuses when the branch moved since. */
+	head: string,
+	/**  The commit's title and message; `None` for the repository's defaults. */
+	title: string | null,
+	message: string | null,
+};
+
+/**  Whether the pull request can be merged now, and if not, why. */
+export type MergeState = 
+/**  The base branch moved on and must be merged in first. */
+"behind" | 
+/**  Required reviews or checks are missing. */
+"blocked" | "clean" | 
+/**  Conflicts. */
+"dirty" | "draft" | "hasHooks" | 
+/**  Checks failed that are not required. */
+"unstable" | "unknown";
+
+export type Mergeability = "mergeable" | "conflicting" | 
+/**  GitHub has not worked it out yet. */
+"unknown";
+
 /**  The unlock methods of a vault on this device. */
 export type MethodsInfo = {
 	/**  Password alone. */
@@ -3060,6 +3504,104 @@ export type MoshConfig_Serialize = {
 	enabled: boolean | null,
 	/**  Remote command used to start the server. */
 	serverCommand: string | null,
+};
+
+/**  A repository the account can reach. */
+export type MyRepo = MyRepo_Serialize | MyRepo_Deserialize;
+
+/**  A repository the account can reach. */
+export type MyRepo_Deserialize = {
+	owner: string,
+	name: string,
+	description?: string | null,
+	private: boolean,
+	fork: boolean,
+	archived: boolean,
+	/**  When it was last pushed to (ISO 8601). */
+	pushedAt?: string | null,
+};
+
+/**  A repository the account can reach. */
+export type MyRepo_Serialize = {
+	owner: string,
+	name: string,
+	description: string | null,
+	private: boolean,
+	fork: boolean,
+	archived: boolean,
+	/**  When it was last pushed to (ISO 8601). */
+	pushedAt: string | null,
+};
+
+/**  The repositories of an account, most recently pushed to first. */
+export type MyRepos = MyRepos_Serialize | MyRepos_Deserialize;
+
+/**  The repositories of an account, most recently pushed to first. */
+export type MyRepos_Deserialize = {
+	/**  Who the GitHub CLI is logged in as on the host. */
+	login: string,
+	repos: MyRepo_Deserialize[],
+	/**  How many there are; more than `repos` holds when there are over [`MAX_REPOS`]. */
+	total: number,
+};
+
+/**  The repositories of an account, most recently pushed to first. */
+export type MyRepos_Serialize = {
+	/**  Who the GitHub CLI is logged in as on the host. */
+	login: string,
+	repos: MyRepo_Serialize[],
+	/**  How many there are; more than `repos` holds when there are over [`MAX_REPOS`]. */
+	total: number,
+};
+
+/**  A pull request to open. */
+export type NewPull = NewPull_Serialize | NewPull_Deserialize;
+
+/**  A pull request to open. */
+export type NewPull_Deserialize = {
+	/**  The branch it goes into. */
+	base: string,
+	/**  The branch with the changes. */
+	head: string,
+	/**  Whose repository `head` is in, when it is not `repo` (a fork). */
+	headOwner?: string | null,
+	title: string,
+	body: string,
+	draft: boolean,
+};
+
+/**  A pull request to open. */
+export type NewPull_Serialize = {
+	/**  The branch it goes into. */
+	base: string,
+	/**  The branch with the changes. */
+	head: string,
+	/**  Whose repository `head` is in, when it is not `repo` (a fork). */
+	headOwner: string | null,
+	title: string,
+	body: string,
+	draft: boolean,
+};
+
+/**  A repository to create. */
+export type NewRepo = NewRepo_Serialize | NewRepo_Deserialize;
+
+/**  A repository to create. */
+export type NewRepo_Deserialize = {
+	/**  The organization to create it in; `None`: the account's own. */
+	org?: string | null,
+	name: string,
+	description: string,
+	private: boolean,
+};
+
+/**  A repository to create. */
+export type NewRepo_Serialize = {
+	/**  The organization to create it in; `None`: the account's own. */
+	org: string | null,
+	name: string,
+	description: string,
+	private: boolean,
 };
 
 export type OpenSessionRequest = OpenSessionRequest_Serialize | OpenSessionRequest_Deserialize;
@@ -3365,6 +3907,343 @@ export type ProxyConfig_Serialize = {
 /**  HTTP / SOCKS proxy kinds. SOCKS4 is intentionally unsupported (no auth, no IPv6, no DNS). */
 export type ProxyKind = "http" | "socks5";
 
+export type PullCheck = PullCheck_Serialize | PullCheck_Deserialize;
+
+export type PullCheck_Deserialize = {
+	name: string,
+	/**  The workflow of a GitHub Actions job. */
+	workflow?: string | null,
+	state: CheckState,
+	url?: string | null,
+	description?: string | null,
+};
+
+export type PullCheck_Serialize = {
+	name: string,
+	/**  The workflow of a GitHub Actions job. */
+	workflow: string | null,
+	state: CheckState,
+	url: string | null,
+	description: string | null,
+};
+
+export type PullCommit = PullCommit_Serialize | PullCommit_Deserialize;
+
+export type PullCommit_Deserialize = {
+	oid: string,
+	headline: string,
+	/**  The author's login, else their name. */
+	author?: string | null,
+	date: string,
+	checks?: CheckState | null,
+};
+
+export type PullCommit_Serialize = {
+	oid: string,
+	headline: string,
+	/**  The author's login, else their name. */
+	author: string | null,
+	date: string,
+	checks: CheckState | null,
+};
+
+/**  A pull request with its conversation, commits and checks. */
+export type PullDetail = PullDetail_Serialize | PullDetail_Deserialize;
+
+/**  A pull request with its conversation, commits and checks. */
+export type PullDetail_Deserialize = {
+	pull: PullSummary_Deserialize,
+	/**  Its GraphQL id (marking it ready for review, or a draft again). */
+	nodeId: string,
+	/**  Markdown. */
+	body: string,
+	additions: number,
+	deletions: number,
+	changedFiles: number,
+	headOid: string,
+	baseOid: string,
+	mergeable: Mergeability,
+	mergeState: MergeState,
+	mergedAt?: string | null,
+	mergedBy?: string | null,
+	closedAt?: string | null,
+	/**  The author lets maintainers push to the branch of their fork. */
+	maintainerCanModify: boolean,
+	/**  Its branch still exists (it is deleted after merging, often). */
+	headRefExists: boolean,
+	/**  The user may edit the pull request (title, description, state). */
+	viewerCanUpdate: boolean,
+	viewerDidAuthor: boolean,
+	/**  The user may push to (and merge into) the repository. */
+	viewerCanPush: boolean,
+	/**  The ways the repository allows merging. */
+	mergeMethods: MergeMethod[],
+	reviewers: PullReviewer_Deserialize[],
+	/**  The newest commits (up to 100), oldest first, of `commit_count`. */
+	commits: PullCommit_Deserialize[],
+	commitCount: number,
+	/**
+	 *  The newest comments and reviews, oldest first; `hidden_events` older ones are not
+	 *  included.
+	 */
+	events: PullEvent_Deserialize[],
+	hiddenEvents: number,
+	checks: PullCheck_Deserialize[],
+};
+
+/**  A pull request with its conversation, commits and checks. */
+export type PullDetail_Serialize = {
+	pull: PullSummary_Serialize,
+	/**  Its GraphQL id (marking it ready for review, or a draft again). */
+	nodeId: string,
+	/**  Markdown. */
+	body: string,
+	additions: number,
+	deletions: number,
+	changedFiles: number,
+	headOid: string,
+	baseOid: string,
+	mergeable: Mergeability,
+	mergeState: MergeState,
+	mergedAt: string | null,
+	mergedBy: string | null,
+	closedAt: string | null,
+	/**  The author lets maintainers push to the branch of their fork. */
+	maintainerCanModify: boolean,
+	/**  Its branch still exists (it is deleted after merging, often). */
+	headRefExists: boolean,
+	/**  The user may edit the pull request (title, description, state). */
+	viewerCanUpdate: boolean,
+	viewerDidAuthor: boolean,
+	/**  The user may push to (and merge into) the repository. */
+	viewerCanPush: boolean,
+	/**  The ways the repository allows merging. */
+	mergeMethods: MergeMethod[],
+	reviewers: PullReviewer_Serialize[],
+	/**  The newest commits (up to 100), oldest first, of `commit_count`. */
+	commits: PullCommit_Serialize[],
+	commitCount: number,
+	/**
+	 *  The newest comments and reviews, oldest first; `hidden_events` older ones are not
+	 *  included.
+	 */
+	events: PullEvent_Serialize[],
+	hiddenEvents: number,
+	checks: PullCheck_Serialize[],
+};
+
+/**  A comment or a review in the conversation. */
+export type PullEvent = PullEvent_Serialize | PullEvent_Deserialize;
+
+export type PullEventKind = "comment" | "review";
+
+/**  A comment or a review in the conversation. */
+export type PullEvent_Deserialize = {
+	kind: PullEventKind,
+	id: string,
+	author?: string | null,
+	/**  Markdown. */
+	body: string,
+	at: string,
+	url: string,
+	/**  Reviews: what was decided, and how many comments on lines of code came with it. */
+	state?: ReviewState | null,
+	codeComments: number,
+};
+
+/**  A comment or a review in the conversation. */
+export type PullEvent_Serialize = {
+	kind: PullEventKind,
+	id: string,
+	author: string | null,
+	/**  Markdown. */
+	body: string,
+	at: string,
+	url: string,
+	/**  Reviews: what was decided, and how many comments on lines of code came with it. */
+	state: ReviewState | null,
+	codeComments: number,
+};
+
+export type PullFile = PullFile_Serialize | PullFile_Deserialize;
+
+export type PullFile_Deserialize = {
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	previous?: string | null,
+	change: FileChange,
+	additions: number,
+	deletions: number,
+};
+
+export type PullFile_Serialize = {
+	path: string,
+	/**  Where a renamed or copied file came from. */
+	previous: string | null,
+	change: FileChange,
+	additions: number,
+	deletions: number,
+};
+
+/**  The files a pull request changes, from the commit its branch started from. */
+export type PullFiles = PullFiles_Serialize | PullFiles_Deserialize;
+
+/**  The files a pull request changes, from the commit its branch started from. */
+export type PullFiles_Deserialize = {
+	/**  Where the branch left the base branch (what GitHub compares with). */
+	mergeBase: string,
+	head: string,
+	files: PullFile_Deserialize[],
+	/**  GitHub lists 3000 files at most. */
+	truncated: boolean,
+};
+
+/**  The files a pull request changes, from the commit its branch started from. */
+export type PullFiles_Serialize = {
+	/**  Where the branch left the base branch (what GitHub compares with). */
+	mergeBase: string,
+	head: string,
+	files: PullFile_Serialize[],
+	/**  GitHub lists 3000 files at most. */
+	truncated: boolean,
+};
+
+/**  Which pull requests a list shows. */
+export type PullFilter = "open" | 
+/**  Open, opened by the user. */
+"mine" | 
+/**  Open, waiting for the user's review. */
+"review" | 
+/**  Closed or merged. */
+"closed";
+
+export type PullLabel = {
+	name: string,
+	/**  Hex colour without `#` (`d73a4a`). */
+	color: string,
+};
+
+export type PullList = PullList_Serialize | PullList_Deserialize;
+
+export type PullList_Deserialize = {
+	/**  How many match, of which `pulls` are the most recently updated. */
+	total: number,
+	pulls: PullSummary_Deserialize[],
+};
+
+export type PullList_Serialize = {
+	/**  How many match, of which `pulls` are the most recently updated. */
+	total: number,
+	pulls: PullSummary_Serialize[],
+};
+
+/**  A pull request, as far as linking to it goes. */
+export type PullRef = PullRef_Serialize | PullRef_Deserialize;
+
+/**  A pull request, as far as linking to it goes. */
+export type PullRef_Deserialize = {
+	number: number,
+	title: string,
+	draft?: boolean,
+} & ({
+	url: string,
+	html_url?: never,
+} | {
+	html_url: string,
+	url?: never,
+});
+
+/**  A pull request, as far as linking to it goes. */
+export type PullRef_Serialize = {
+	number: number,
+	title: string,
+	url: string,
+	draft: boolean,
+};
+
+/**  Someone asked to review, or who reviewed (their latest review). */
+export type PullReviewer = PullReviewer_Serialize | PullReviewer_Deserialize;
+
+/**  Someone asked to review, or who reviewed (their latest review). */
+export type PullReviewer_Deserialize = {
+	/**  A user's login, or a team's `org/slug`. */
+	login: string,
+	team: boolean,
+	/**  `None` while the review is only requested. */
+	state?: ReviewState | null,
+};
+
+/**  Someone asked to review, or who reviewed (their latest review). */
+export type PullReviewer_Serialize = {
+	/**  A user's login, or a team's `org/slug`. */
+	login: string,
+	team: boolean,
+	/**  `None` while the review is only requested. */
+	state: ReviewState | null,
+};
+
+export type PullState = "open" | "closed" | "merged";
+
+/**  A pull request as lists show it. */
+export type PullSummary = PullSummary_Serialize | PullSummary_Deserialize;
+
+/**  A pull request as lists show it. */
+export type PullSummary_Deserialize = {
+	number: number,
+	title: string,
+	url: string,
+	state: PullState,
+	draft: boolean,
+	/**  `None` for a deleted account. */
+	author?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	/**  The branch with the changes, and the repository it is in (`None` once deleted). */
+	headRef: string,
+	headOwner?: string | null,
+	headRepo?: string | null,
+	/**  The changes come from another repository (a fork). */
+	crossRepository: boolean,
+	/**  The branch the changes go into. */
+	baseRef: string,
+	comments: number,
+	review?: ReviewDecision | null,
+	/**  The checks of the newest commit, all together. */
+	checks?: CheckState | null,
+	labels: PullLabel[],
+};
+
+/**  A pull request as lists show it. */
+export type PullSummary_Serialize = {
+	number: number,
+	title: string,
+	url: string,
+	state: PullState,
+	draft: boolean,
+	/**  `None` for a deleted account. */
+	author: string | null,
+	createdAt: string,
+	updatedAt: string,
+	/**  The branch with the changes, and the repository it is in (`None` once deleted). */
+	headRef: string,
+	headOwner: string | null,
+	headRepo: string | null,
+	/**  The changes come from another repository (a fork). */
+	crossRepository: boolean,
+	/**  The branch the changes go into. */
+	baseRef: string,
+	comments: number,
+	review: ReviewDecision | null,
+	/**  The checks of the newest commit, all together. */
+	checks: CheckState | null,
+	labels: PullLabel[],
+};
+
+export type PullTemplate = {
+	filename: string,
+	body: string,
+};
+
 /**  Outcome of [`key_import_fido2_resident`]. */
 export type ResidentImport = {
 	/**  Keys added to the vault. */
@@ -3393,6 +4272,14 @@ export type ResolvedConfig_Serialize = {
 	/**  Ancestor groups from closest to farthest. */
 	ancestry: GroupId[],
 };
+
+/**  What the reviews decided, as branch protection sees it. */
+export type ReviewDecision = "approved" | "changesRequested" | "reviewRequired";
+
+/**  What a review says. */
+export type ReviewEvent = "approve" | "requestChanges" | "comment";
+
+export type ReviewState = "approved" | "changesRequested" | "commented" | "dismissed" | "pending";
 
 /**  What rotating the vault key did. */
 export type RotationResult = RotationResult_Serialize | RotationResult_Deserialize;

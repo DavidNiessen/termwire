@@ -7,7 +7,7 @@
  */
 import { create } from 'zustand';
 
-import type { FsSource } from '@/lib/ipc';
+import type { FsSource, GitHubRepo } from '@/lib/ipc';
 import type { FileRef } from '@/stores/app';
 
 import type { ViewerKind } from './fileTypes';
@@ -19,16 +19,49 @@ export type QuickOpenMode = 'files' | 'languages' | 'tasks' | 'history';
 export type DiffSide =
   { kind: 'doc'; docId: string } | { kind: 'text'; text: string; label: string; language: string };
 
+/** The conflicted file a merge document resolves: its repository, and its path in it. */
+export interface MergeTarget {
+  source: FsSource;
+  root: string;
+  path: string;
+}
+
+/**
+ * The pull request a pull request document shows: on which GitHub repository, and the local
+ * repository it was opened from (to check it out, and to read files from), if any.
+ */
+export interface PullTarget {
+  repo: GitHubRepo;
+  number: number;
+  local: { source: FsSource; root: string } | null;
+}
+
+/** The repository a document for opening a pull request is for (from its current branch). */
+export interface NewPullTarget {
+  source: FsSource;
+  root: string;
+}
+
 export interface EditorDoc {
-  /** `docKey` of the file, `untitled:<n>`, or `diff:<…>` for a comparison. */
+  /**
+   * `docKey` of the file, `untitled:<n>`, `diff:<…>` for a comparison, `merge:<docKey>` for
+   * the merge of a conflicted file, `pull:<host>/<owner>/<name>#<number>` for a pull request, or
+   * `newpull:<repository key>` for opening one.
+   */
   id: string;
   /** Where the file lives; `null` for a new file that was never saved. */
   ref: FileRef | null;
   name: string;
   /** How the document is shown (a CSV can be switched to `text`, an image to its source…). */
-  viewer: ViewerKind | 'diff';
+  viewer: ViewerKind | 'diff' | 'merge' | 'pull' | 'newPull';
   /** For `diff` documents: what is compared (left: original, right: modified). */
   diff: { original: DiffSide; modified: string } | null;
+  /** For `merge` documents: the conflicted file. */
+  merge: MergeTarget | null;
+  /** For `pull` documents: the pull request. */
+  pull: PullTarget | null;
+  /** For `newPull` documents: the repository to open a pull request from. */
+  newPull: NewPullTarget | null;
   /** Monaco language id (text documents). */
   language: string;
   state: 'loading' | 'ready' | 'error';

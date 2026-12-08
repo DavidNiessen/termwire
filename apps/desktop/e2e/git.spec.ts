@@ -680,10 +680,147 @@ test.describe('git', () => {
     await ask.getByRole('button', { name: 'Continue' }).click();
     await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
     await ask.getByRole('button', { name: 'Continue' }).click();
-    await expect(
-      page.locator('[data-sonner-toast]', { hasText: 'Published fix/typo to origin' }),
-    ).toBeVisible();
+    const published = page.locator('[data-sonner-toast]', {
+      hasText: 'Published fix/typo to origin',
+    });
+    await expect(published).toBeVisible();
     await expect(panel(page).getByRole('button', { name: 'Publish Branch' })).toBeHidden();
+    // On GitHub: a pull request can follow.
+    await published.getByRole('button', { name: 'Create Pull Request' }).click();
+    await expect(docTab(page, 'New Pull Request')).toBeVisible();
+    await expect(
+      page.locator('[data-github-new-pull] [data-github-head-state="pushed"]'),
+    ).toHaveText('On origin');
+  });
+
+  test('publishes a repository without remotes to a new repository on GitHub', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+    const more = async () => {
+      await panel(page).getByRole('button', { name: 'More actions' }).click();
+    };
+
+    // With its remote on GitHub, nothing to publish there.
+    await more();
+    await expect(page.getByRole('menuitem', { name: 'Publish to GitHub…' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Remove Remote…' }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove remote origin?' })
+      .getByRole('button', { name: 'Remove' })
+      .click();
+    await expect(toast('Removed remote origin')).toBeVisible();
+    await more();
+    await expect(page.getByRole('menuitem', { name: 'Publish to GitHub…' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Publishing the branch asks where to: a new repository on GitHub.
+    await panel(page).getByRole('button', { name: 'Publish Branch' }).click();
+    const where = page.getByRole('dialog', { name: 'Publish where?' });
+    await where.getByRole('button', { name: 'New on GitHub…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Publish to GitHub' });
+    await expect(dialog.getByLabel('Repository name')).toHaveValue('site');
+    await expect(dialog.getByRole('radio', { name: 'Private' })).toBeChecked();
+    await expect(dialog).toContainText('Only you and the people given access can see it.');
+    await dialog.getByLabel('Repository name').fill('my site');
+    await expect(dialog).toContainText('it cannot end in .git');
+    await expect(dialog.locator('[data-github-publish]')).toBeDisabled();
+    // A name the account has already: GitHub says so, and the dialog stays.
+    await dialog.getByLabel('Repository name').fill('site');
+    await dialog.locator('[data-github-publish]').click();
+    await expect(dialog.getByRole('alert')).toContainText('name already exists on this account');
+    // In the organization instead, public.
+    await dialog.getByLabel('Owner').selectOption('acme');
+    await expect(dialog.getByRole('alert')).toBeHidden();
+    await dialog.getByRole('radio', { name: 'Public' }).click();
+    await dialog.getByLabel('Description').fill('The site');
+    await dialog.locator('[data-github-publish]').click();
+    await expect(dialog).toBeHidden();
+
+    // Added as origin, and the branch pushed there.
+    const ask = page.getByRole('dialog', { name: 'Git asks · site' });
+    await ask.getByLabel("Username for 'https://github.com':").fill('you');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await expect(toast('Published main to origin')).toBeVisible();
+    await more();
+    await expect(page.getByRole('menuitem', { name: 'Publish to GitHub…' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Open Repository on GitHub' }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window as unknown as { __openedUrls?: string[] }).__openedUrls?.at(-1) ?? '',
+        ),
+      )
+      .toBe('https://github.com/acme/site');
+  });
+
+  test('forks a repository it cannot push to, the fork as origin or beside it', async ({
+    page,
+  }) => {
+    await unlock(page);
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = { canPush: false };
+    });
+    await inSite(page);
+    await sourceControl(page);
+    const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+
+    // In the command palette, by a file of a repository on GitHub.
+    await panel(page).getByRole('tab', { name: 'Files' }).click();
+    await row(page, 'app.ts').click();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await page.keyboard.press('Control+Shift+p');
+    await page.locator('[cmdk-input]').fill('GitHub: Fork');
+    await expect(page.getByRole('option', { name: 'GitHub: Fork Repository…' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await sourceControl(page);
+
+    // Opening a pull request from a repository you cannot push to offers a fork.
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await page.locator('[cmdk-input]').fill('typo');
+    await page.locator('[data-git-branch-item="fix/typo"]').click();
+    await group.locator('[data-github-suggest-create]').click();
+    const notice = page.locator('[data-github-notice="cannotPush"]');
+    await expect(notice).toContainText('You cannot push to you/site');
+    await notice.locator('[data-github-fork-offer]').click();
+    const dialog = page.getByRole('dialog', { name: 'Fork you/site' });
+    // Not into the account that owns it.
+    await expect(dialog).toContainText('cannot be forked into the account that owns it');
+    await expect(dialog.locator('[data-github-fork]')).toBeDisabled();
+    await dialog.getByLabel('Owner').selectOption('acme');
+    await expect(
+      dialog.getByRole('radio', { name: /Your fork as origin, the original as upstream/ }),
+    ).toBeChecked();
+    await dialog.locator('[data-github-fork]').click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      toast('Forked to acme/site: it is origin now, the original upstream.'),
+    ).toBeVisible();
+
+    // origin is the fork now, upstream the original.
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Remove Remote…' }).click();
+    const which = page.getByRole('dialog', { name: 'Remove which remote?' });
+    await expect(which.getByRole('button', { name: 'origin' })).toBeVisible();
+    await expect(which.getByRole('button', { name: 'upstream' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Again, from the menu: with an upstream already, the fork goes beside the others.
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Fork on GitHub…' }).click();
+    const again = page.getByRole('dialog', { name: 'Fork acme/site' });
+    await expect(again).toContainText('There is an upstream remote already.');
+    await expect(again.getByRole('radio', { name: 'Your fork as you' })).toBeChecked();
+    await again.getByLabel('Repository name').fill('site-copy');
+    await again.locator('[data-github-fork]').click();
+    await expect(toast('Forked to you/site-copy, added as you.')).toBeVisible();
   });
 
   test('merges a branch, stashing the local changes in the way', async ({ page }) => {
@@ -759,6 +896,573 @@ test.describe('git', () => {
     await expect(
       view.getByRole('treeitem', { name: 'Changes', exact: true }).locator('[data-git-file]'),
     ).not.toHaveCount(0);
+  });
+
+  test('resolves a conflict in the merge editor', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await row(page, 'app.ts').click();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await sourceControl(page);
+    const merge = changes(page).getByRole('treeitem', { name: 'Merge Changes' });
+    const banner = panel(page).getByRole('region', { name: 'Operation in progress' });
+    await runPalette(page, 'Git: Merge Branch');
+    await page.locator('[data-git-branch-item="feature/dark-mode"]').click();
+    await page.getByRole('button', { name: 'Stash and Go On' }).click();
+    await expect(banner).toContainText('Merging.');
+
+    // A conflicted file opens in the merge editor: yours, the result and theirs.
+    await merge.locator('[data-git-file="app.ts"] button').first().click();
+    await expect(docTab(page, 'app.ts · Merge')).toBeVisible();
+    const yours = page.getByRole('region', { name: 'Yours · main' });
+    const theirs = page.getByRole('region', { name: 'Theirs · feature/dark-mode' });
+    const result = page.getByRole('region', { name: 'Result' });
+    await expect(yours.locator('.view-lines')).toContainText('name: string;');
+    await expect(theirs.locator('.view-lines')).toContainText('label: string;');
+    // What merged cleanly is in: main dropped the fetch option, the branch added the theme.
+    const text = result.locator('.view-lines');
+    await expect(text).toContainText("export const theme = 'dark';");
+    await expect(text).not.toContainText('no-store');
+    // The conflict starts as the version both came from.
+    await expect(text).toContainText('title: string;');
+    await expect(page.getByText('1 conflict left')).toBeVisible();
+
+    // Yours first, then theirs after it.
+    await page.getByRole('button', { name: 'Take yours' }).click();
+    await expect(text).toContainText('name: string;');
+    await expect(text).not.toContainText('title: string;');
+    await page.getByRole('button', { name: 'Add theirs after yours' }).click();
+    await expect(text).toContainText('label: string;');
+    await expect(page.getByText('All conflicts resolved')).toBeVisible();
+
+    // Undo takes the decision back with the text.
+    await text.click();
+    await page.keyboard.press('Control+z');
+    await expect(text).not.toContainText('label: string;');
+    await expect(page.getByText('1 conflict left')).toBeVisible();
+    await page.getByRole('button', { name: 'Ignore theirs' }).click();
+    await expect(page.getByText('All conflicts resolved')).toBeVisible();
+
+    // Applying writes the file, stages it and closes the merge.
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('app.ts merged and staged'),
+    ).toBeVisible();
+    await expect(docTab(page, 'app.ts · Merge')).toHaveCount(0);
+    await expect(merge).toHaveCount(0);
+    await expect(banner).toContainText('Everything is resolved: commit to finish the merge.');
+    await docTab(page, 'app.ts').first().click();
+    await expect(editorLines(page)).toContainText("export const theme = 'dark';");
+    await expect(editorLines(page)).toContainText('name: string;');
+    await expect(editorLines(page)).not.toContainText('<<<<<<<');
+    await expect(editorLines(page)).not.toContainText('label: string;');
+  });
+
+  test('takes a whole side of a conflict from the Changes view', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await row(page, 'app.ts').click();
+    await sourceControl(page);
+    const merge = changes(page).getByRole('treeitem', { name: 'Merge Changes' });
+    await runPalette(page, 'Git: Merge Branch');
+    await page.locator('[data-git-branch-item="feature/dark-mode"]').click();
+    await page.getByRole('button', { name: 'Stash and Go On' }).click();
+
+    await merge.locator('[data-git-file="app.ts"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Accept Theirs' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('Conflict in app.ts resolved'),
+    ).toBeVisible();
+    await expect(merge).toHaveCount(0);
+    await expect(editorLines(page)).toContainText('label: string;');
+    await expect(editorLines(page)).not.toContainText('<<<<<<<');
+  });
+
+  test('opens the repository, a branch, a file and a commit on GitHub', async ({ page }) => {
+    const opened = () =>
+      page.evaluate(() => (window as unknown as { __openedUrls?: string[] }).__openedUrls ?? []);
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+
+    // origin is github.com/you/site; main tracks origin/main.
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Open Repository on GitHub' }).click();
+    await expect.poll(opened).toEqual(['https://github.com/you/site']);
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Open Branch on GitHub' }).click();
+    await expect.poll(opened).toContain('https://github.com/you/site/tree/main');
+
+    // A file at the selected lines, from the editor's menu.
+    await panel(page).getByRole('tab', { name: 'Files' }).click();
+    await row(page, 'app.ts').click();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await editorLines(page).getByText('interface Check').click();
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await editorLines(page).getByText('interface Check').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open on GitHub' }).click();
+    await expect.poll(opened).toContain('https://github.com/you/site/blob/main/app.ts#L1-L3');
+
+    // A link to it: main is ahead of origin, so it names the branch, not a commit GitHub lacks.
+    await runPalette(page, 'GitHub: Copy Link to File');
+    await expect(page.locator('[data-sonner-toast]').getByText('Link copied')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (
+            window as unknown as {
+              __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<string> };
+            }
+          ).__TAURI_INTERNALS__.invoke('plugin:clipboard-manager|read_text', {}),
+        ),
+      )
+      .toMatch(/^https:\/\/github\.com\/you\/site\/blob\/main\/app\.ts#L\d+/);
+
+    // A commit, from the graph.
+    await sourceControl(page);
+    const graph = changes(page).getByRole('treeitem', { name: 'Graph' });
+    await graph.getByRole('button', { name: 'Graph' }).click();
+    await graph
+      .locator('[data-git-graph-commit]', { hasText: 'Start the status page' })
+      .click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open Commit on GitHub' }).click();
+    await expect
+      .poll(async () => (await opened()).at(-1) ?? '')
+      .toMatch(/^https:\/\/github\.com\/you\/site\/commit\/[0-9a-f]{40}$/);
+  });
+
+  test('lists pull requests and opens one in a tab', async ({ page }) => {
+    const opened = () =>
+      page.evaluate(() => (window as unknown as { __openedUrls?: string[] }).__openedUrls ?? []);
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+
+    // The open pull requests of you/site, read once the group is opened.
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    const pull = (n: number) => group.locator(`[data-github-pull="${String(n)}"]`);
+    await expect(pull(12)).toContainText('Add a dark mode');
+    await expect(pull(9)).toBeVisible();
+    await expect(pull(7).locator('[data-github-checks="failure"]')).toBeVisible();
+    await expect(pull(5)).toHaveCount(0);
+
+    // Filters and search.
+    await group.getByRole('button', { name: 'Show: Open' }).click();
+    await page.getByRole('menuitem', { name: 'Created by Me' }).click();
+    await expect(pull(9)).toBeVisible();
+    await expect(pull(12)).toHaveCount(0);
+    await group.getByRole('button', { name: 'Show: Created by Me' }).click();
+    await page.getByRole('menuitem', { name: 'Closed' }).click();
+    await expect(pull(5)).toBeVisible();
+    await expect(pull(3)).toBeVisible();
+    await group.getByRole('button', { name: 'Show: Closed' }).click();
+    await page.getByRole('menuitem', { name: 'Open' }).click();
+    await group.getByRole('searchbox', { name: 'Search pull requests' }).fill('dark');
+    await expect(pull(9)).toHaveCount(0);
+    await expect(pull(12)).toBeVisible();
+
+    // The pull request in a tab.
+    await pull(12)
+      .getByRole('button', { name: /Add a dark mode/ })
+      .click();
+    await expect(docTab(page, '#12 Add a dark mode')).toBeVisible();
+    const view = page.locator('[data-github-pull-view="12"]');
+    await expect(view.getByRole('heading', { name: /Add a dark mode/ })).toBeVisible();
+    await expect(view.locator('[data-github-state="open"]')).toHaveText('Open');
+    await expect(view).toContainText(
+      'ana wants to merge 2 commits into main from feature/dark-mode',
+    );
+
+    // The description, rendered: the image is a link, GitHub's links open, others ask first.
+    await expect(view.getByRole('heading', { name: 'What' })).toBeVisible();
+    await expect(view.getByRole('link', { name: 'Screenshot' })).toBeVisible();
+    await expect(view.locator('img')).toHaveCount(0);
+    await view.getByRole('link', { name: 'the design' }).click();
+    await expect.poll(opened).toContain('https://github.com/you/site/issues/4');
+    await view.getByRole('link', { name: 'the blog' }).click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('https://example.com/blog');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(opened).not.toContain('https://example.com/blog');
+
+    // The conversation, the reviewers and whether it can be merged.
+    await expect(view.locator('[data-github-event]')).toHaveCount(3);
+    await expect(view).toContainText('2 comments on code');
+    await expect(view).toContainText('Ship it');
+    await expect(view.locator('[data-github-reviewer="cy"]')).toBeVisible();
+    await expect(view.locator('[data-github-reviewer="you"]')).toBeVisible();
+    await expect(view.locator('[data-github-status-row="checks"]')).toHaveText(
+      'All checks have passed',
+    );
+    await expect(view.locator('[data-github-status-row="review"]')).toHaveText('Changes approved');
+    await expect(view.locator('[data-github-status-row="merge"]')).toHaveText(
+      'No conflicts with main',
+    );
+
+    // Commits and checks.
+    await view.getByRole('tab', { name: /Commits/ }).click();
+    await expect(view.locator('[data-github-commit]')).toHaveCount(2);
+    await view.locator('[data-github-commit]').first().click();
+    await expect
+      .poll(async () => (await opened()).at(-1) ?? '')
+      .toBe(`https://github.com/you/site/commit/${'d'.repeat(40)}`);
+    // The arrow keys move between the sections.
+    await view.getByRole('tab', { name: /Commits/ }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(view.getByRole('tab', { name: /Checks/ })).toBeFocused();
+    await expect(view.getByRole('tab', { name: /Checks/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(view.getByRole('tabpanel')).toHaveAccessibleName(/Checks/);
+    await expect(view.locator('[data-github-check]')).toHaveCount(3);
+    await expect(view.locator('[data-github-check="preview"]')).toHaveAttribute(
+      'data-state',
+      'skipped',
+    );
+
+    // Files: a changed one compares the branch with where it started; an image cannot.
+    await view.getByRole('tab', { name: /Files/ }).click();
+    await expect(view.locator('[data-github-file]')).toHaveCount(4);
+    await expect(view.locator('[data-github-file="docs/README.md"]')).toContainText('README.md');
+    await view.locator('[data-github-file="app.ts"]').click();
+    await expect(docTab(page, 'app.ts · #12')).toBeVisible();
+    await expect(page.locator('.monaco-diff-editor').first()).toContainText(
+      "export const theme = 'dark';",
+    );
+    await docTab(page, '#12 Add a dark mode').click();
+    await view.locator('[data-github-file="logo.png"]').click();
+    await expect(page.locator('[data-sonner-toast]')).toContainText(
+      'logo.png is not text and cannot be compared here',
+    );
+  });
+
+  test('checks pull requests out from their branch or from a fork', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    await group
+      .locator('[data-github-pull="12"]')
+      .getByRole('button', { name: /Add a dark mode/ })
+      .click();
+    const view = page.locator('[data-github-pull-view="12"]');
+
+    // From a branch of the repository: that branch, tracking it (app.ts has local changes).
+    await view.locator('[data-github-checkout="checkout"]').click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await ask.getByRole('button', { name: 'Stash and Switch' }).click();
+    await expect(panel(page).locator('[data-git-branch="feature/dark-mode"]')).toBeVisible();
+    await expect(group.locator('[data-github-pull="12"]')).toHaveAttribute('data-current', 'true');
+    await view.locator('[data-github-checkout="update"]').click();
+    await expect(
+      page.locator('[data-sonner-toast]', {
+        hasText: "feature/dark-mode already has the pull request's latest commits",
+      }),
+    ).toBeVisible();
+
+    // From a fork: pr/7, from the pull request's head.
+    await group.locator('[data-github-pull="7"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Check Out' }).click();
+    await expect(panel(page).locator('[data-git-branch="pr/7"]')).toBeVisible();
+    await expect(group.locator('[data-github-pull="7"]')).toHaveAttribute('data-current', 'true');
+  });
+
+  test('opens a pull request from a branch', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    await expect(group.locator('[data-github-pull="12"]')).toBeVisible();
+    // The default branch gets no suggestion.
+    await expect(group.locator('[data-github-suggest-create]')).toHaveCount(0);
+
+    // A branch without a pull request: the list offers to open one.
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await page.locator('[cmdk-input]').fill('typo');
+    await page.locator('[data-git-branch-item="fix/typo"]').click();
+    await expect(panel(page).locator('[data-git-branch="fix/typo"]')).toBeVisible();
+    await group.locator('[data-github-suggest-create]').click();
+    await expect(docTab(page, 'New Pull Request')).toBeVisible();
+    const view = page.locator('[data-github-new-pull]');
+    await expect(view.locator('[data-github-head-state="unpublished"]')).toHaveText(
+      'Not published',
+    );
+    await expect(view.locator('[data-github-new-base]')).toHaveAttribute(
+      'data-github-new-base',
+      'main',
+    );
+    // The only commit's subject, and the repository's template.
+    await expect(view.locator('[data-github-new-title]')).toHaveValue(
+      'Fix a typo on the status page',
+    );
+    await expect(view.locator('[data-github-new-body]')).toHaveValue('## What\n\n## Why\n');
+    await expect(view.locator('[data-github-commit]')).toHaveCount(1);
+
+    // What it changes, compared with where it left main.
+    await view.getByRole('tab', { name: /Files/ }).click();
+    await view.locator('[data-github-file="index.html"]').click();
+    await expect(docTab(page, 'index.html · into main')).toBeVisible();
+    await expect(page.locator('.monaco-diff-editor').first()).toContainText('All systems go');
+    await docTab(page, 'New Pull Request').click();
+
+    // Another base branch, searched on GitHub.
+    await view.locator('[data-github-new-base]').click();
+    const picker = page.getByRole('dialog', { name: 'Base branch' });
+    await picker.getByPlaceholder('Search branches').fill('rel');
+    await picker.locator('[data-github-base-branch="release/1.0"]').click();
+    await expect(view.locator('[data-github-new-base]')).toHaveAttribute(
+      'data-github-new-base',
+      'release/1.0',
+    );
+    await view.locator('[data-github-new-base]').click();
+    await picker.locator('[data-github-base-branch="main"]').click();
+
+    // Written, previewed, as a draft.
+    await view.locator('[data-github-new-body]').fill('## What\n\nFixes the **status** text.');
+    await view.getByRole('radio', { name: 'Preview' }).click();
+    await expect(view.locator('[data-github-new-preview] strong')).toHaveText('status');
+    await view.locator('[data-github-new-draft]').check();
+    await expect(view.locator('[data-github-create]')).toHaveText('Create Draft Pull Request');
+    await expect(view).toContainText('Creating it publishes the branch first.');
+    await view.locator('[data-github-create]').click();
+
+    // The branch is published first (git asks who you are), then the pull request opens.
+    const ask = page.getByRole('dialog', { name: 'Git asks · site' });
+    await ask.getByLabel("Username for 'https://github.com':").fill('you');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
+    await ask.getByRole('button', { name: 'Continue' }).click();
+    const opened = page.locator('[data-github-pull-view="13"]');
+    await expect(opened.locator('[data-github-state="draft"]')).toBeVisible();
+    await expect(opened).toContainText('Fixes the status text.');
+    await expect(docTab(page, 'New Pull Request')).toHaveCount(0);
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Opened pull request #13' }),
+    ).toBeVisible();
+    await expect(group.locator('[data-github-pull="13"]')).toHaveAttribute('data-current', 'true');
+    await expect(group.locator('[data-github-suggest-create]')).toHaveCount(0);
+  });
+
+  test('says when a branch has a pull request or would go into itself', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await groupAction(group, 'create-pull');
+    const view = page.locator('[data-github-new-pull]');
+    // main into main.
+    await expect(view.locator('[data-github-notice="itself"]')).toContainText(
+      'The pull request would go into main, the branch it comes from',
+    );
+    await expect(view.locator('[data-github-create]')).toBeDisabled();
+
+    // The tab follows the current branch: feature/dark-mode has #12.
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await page.locator('[cmdk-input]').fill('dark');
+    await page.locator('[data-git-branch-item="feature/dark-mode"]').click();
+    await page.getByRole('button', { name: 'Stash and Switch' }).click();
+    await expect(view.locator('[data-github-notice="existing"]')).toContainText(
+      'feature/dark-mode already has an open pull request: #12 Add a dark mode',
+    );
+    await expect(view.locator('[data-github-create]')).toBeDisabled();
+    await view.getByRole('button', { name: 'View #12' }).click();
+    await expect(page.locator('[data-github-pull-view="12"]')).toBeVisible();
+  });
+
+  test('comments on and reviews pull requests, and chooses who reviews them', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+    await group
+      .locator('[data-github-pull="12"]')
+      .getByRole('button', { name: /Add a dark mode/ })
+      .click();
+    const view = page.locator('[data-github-pull-view="12"]');
+    const composer = view.locator('[data-github-composer]');
+    await expect(view.locator('[data-github-event]')).toHaveCount(3);
+
+    // A comment, previewed first; nothing to send while the box is empty.
+    await expect(composer.locator('[data-github-comment]')).toBeDisabled();
+    await composer.locator('[data-github-comment-text]').fill('Works **here** too');
+    await composer.getByRole('radio', { name: 'Preview' }).click();
+    await expect(composer.locator('strong')).toHaveText('here');
+    await composer.locator('[data-github-comment]').click();
+    await expect(toast('Comment added')).toBeVisible();
+    await expect(view.locator('[data-github-event]')).toHaveCount(4);
+    await expect(view.locator('[data-github-event]').last()).toContainText('Works here too');
+    await expect(composer.locator('[data-github-comment-text]')).toHaveValue('');
+
+    // Ctrl+Enter comments too; then an approval, which the reviewers show.
+    await composer.locator('[data-github-comment-text]').fill('One more thing');
+    await composer.locator('[data-github-comment-text]').press('Control+Enter');
+    await expect(view.locator('[data-github-event]')).toHaveCount(5);
+    await composer.locator('[data-github-review-menu]').click();
+    await expect(page.getByRole('menuitem', { name: 'Request Changes' })).toBeDisabled();
+    await page.getByRole('menuitem', { name: 'Approve' }).click();
+    await expect(toast('Pull request approved')).toBeVisible();
+    await expect(view.locator('[data-github-event]')).toHaveCount(6);
+    await expect(
+      view.locator('[data-github-reviewer="you"]').getByRole('img', { name: 'Approved' }),
+    ).toBeVisible();
+
+    // Reviewers: anyone but the author, found by name.
+    await view.locator('[data-github-edit-reviewers]').click();
+    const dialog = page.getByRole('dialog', { name: 'Reviewers' });
+    await expect(dialog.locator('[data-github-candidate="bo"]')).toBeVisible();
+    await expect(dialog.locator('[data-github-candidate="ana"]')).toHaveCount(0);
+    await expect(dialog.locator('[data-github-save-reviewers]')).toBeDisabled();
+    await dialog.getByPlaceholder('Search people…').fill('okafor');
+    await expect(dialog.locator('[data-github-candidate]')).toHaveCount(1);
+    await dialog.locator('[data-github-candidate="dee"]').click();
+    await dialog.locator('[data-github-save-reviewers]').click();
+    await expect(toast('Reviewers updated')).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(view.locator('[data-github-reviewer="dee"]')).toBeVisible();
+
+    // Your own draft: no approving it, but it can be marked ready, and back.
+    await group
+      .locator('[data-github-pull="9"]')
+      .getByRole('button', { name: /Fix the footer links/ })
+      .click();
+    const own = page.locator('[data-github-pull-view="9"]');
+    await own.locator('[data-github-review-menu]').click();
+    await expect(page.getByRole('menuitem', { name: 'Approve' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(own.locator('[data-github-merge]')).toHaveCount(0);
+    await own.locator('[data-github-ready]').click();
+    await expect(toast('Pull request is ready for review')).toBeVisible();
+    await expect(own.locator('[data-github-merge]')).toBeVisible();
+    await own.locator('[data-github-to-draft]').click();
+    await expect(toast('Pull request is a draft again')).toBeVisible();
+    await expect(own.locator('[data-github-ready]')).toBeVisible();
+  });
+
+  test('merges, updates, closes and reopens pull requests', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
+    const open = async (n: number) => {
+      await group
+        .locator(`[data-github-pull="${String(n)}"]`)
+        .locator('button')
+        .first()
+        .click();
+      return page.locator(`[data-github-pull-view="${String(n)}"]`);
+    };
+
+    // Squashed, with the commit GitHub would make shown, and its branch deleted.
+    const view = await open(12);
+    await view.locator('[data-github-merge-method]').click();
+    await page.getByRole('menuitem', { name: 'Squash and Merge' }).click();
+    await view.locator('[data-github-merge="squash"]').click();
+    await expect(view.locator('[data-github-merge-title]')).toHaveAttribute(
+      'placeholder',
+      'Add a dark mode (#12)',
+    );
+    await expect(view.getByRole('textbox', { name: 'Commit message' })).toHaveAttribute(
+      'placeholder',
+      '* Add the dark colours\n* Follow the system',
+    );
+    await expect(view.locator('[data-github-delete-branch]')).toBeChecked();
+    await view.locator('[data-github-confirm-merge]').click();
+    await expect(
+      toast('Pull request #12 merged into main, feature/dark-mode deleted'),
+    ).toBeVisible();
+    await expect(view.locator('[data-github-status="merged"]')).toBeVisible();
+    await expect(view.locator('[data-github-state="merged"]')).toBeVisible();
+    await expect(view.locator('[data-github-delete-branch-now]')).toHaveCount(0);
+    await expect(view.locator('[data-github-toggle-open]')).toHaveCount(0);
+    await expect(view.locator('[data-github-review-menu]')).toHaveCount(0);
+    // The method is remembered for the repository.
+    const fork = await open(7);
+    await expect(fork.locator('[data-github-merge="squash"]')).toBeVisible();
+
+    // Behind its base: brought up to date on GitHub.
+    await expect(fork.locator('[data-github-status-row="merge"]')).toHaveText(
+      'This branch is out of date with main',
+    );
+    await fork.locator('[data-github-update-branch]').click();
+    await expect(toast('Branch brought up to date with main')).toBeVisible();
+    await expect(fork.locator('[data-github-update-branch]')).toHaveCount(0);
+
+    // Requirements not met: merging asks first.
+    await fork.locator('[data-github-merge="squash"]').click();
+    await expect(fork.locator('[data-github-delete-branch]')).toHaveCount(0);
+    await fork.locator('[data-github-confirm-merge]').click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('Merge without the requirements?');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(fork.locator('[data-github-state="open"]')).toBeVisible();
+
+    // Closed with a comment, then reopened.
+    await fork.getByRole('button', { name: 'Cancel' }).click();
+    await fork.locator('[data-github-comment-text]').fill('Not now');
+    await expect(fork.locator('[data-github-toggle-open="close"]')).toHaveText(
+      'Close with Comment',
+    );
+    await fork.locator('[data-github-toggle-open="close"]').click();
+    await expect(toast('Pull request closed')).toBeVisible();
+    await expect(fork.locator('[data-github-status="closed"]')).toBeVisible();
+    await expect(fork.locator('[data-github-event]').last()).toContainText('Not now');
+    await fork.locator('[data-github-toggle-open="reopen"]').click();
+    await expect(toast('Pull request reopened')).toBeVisible();
+    await expect(fork.locator('[data-github-status="open"]')).toBeVisible();
+
+    // A merged pull request whose branch is still there.
+    await group.getByRole('button', { name: 'Show: Open' }).click();
+    await page.getByRole('menuitem', { name: 'Closed' }).click();
+    const merged = await open(5);
+    await merged.locator('[data-github-delete-branch-now]').click();
+    await expect(toast('Branch header deleted')).toBeVisible();
+    await expect(merged.locator('[data-github-delete-branch-now]')).toHaveCount(0);
+  });
+
+  test('says what the GitHub CLI needs for pull requests', async ({ page }) => {
+    const opened = () =>
+      page.evaluate(() => (window as unknown as { __openedUrls?: string[] }).__openedUrls ?? []);
+    await unlock(page);
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = { installed: false };
+    });
+    await inSite(page);
+    await sourceControl(page);
+    const group = changes(page).getByRole('treeitem', { name: 'Pull Requests' });
+    await group.getByRole('button', { name: 'Pull Requests', exact: true }).click();
+    const gate = group.locator('[data-github-gate]');
+    await expect(gate).toContainText('GitHub CLI needed');
+    await gate.getByRole('button', { name: 'Get GitHub CLI' }).click();
+    await expect.poll(opened).toContain('https://cli.github.com');
+
+    // Installed, but not logged in: it offers to log in from a terminal.
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = { loggedIn: false };
+    });
+    await gate.getByRole('button', { name: 'Check Again' }).click();
+    await expect(gate).toContainText('Log in to github.com');
+    await expect(gate).toContainText('gh auth login');
+    await expect(gate.getByRole('button', { name: 'Log In in Terminal' })).toBeVisible();
+
+    // Logged in: the list.
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = {};
+    });
+    await gate.getByRole('button', { name: 'Check Again' }).click();
+    await expect(group.locator('[data-github-pull="12"]')).toBeVisible();
   });
 
   test('aborts a rebase that stopped with conflicts', async ({ page }) => {
@@ -1097,6 +1801,56 @@ test.describe('git', () => {
       .getByRole('button', { name: 'Stop' })
       .click();
     await expect(dialog.getByRole('alert')).toContainText('Cloning stopped');
+  });
+
+  test('clones one of the repositories of the GitHub account', async ({ page }) => {
+    await unlock(page);
+    // Logged out first: the dialog says how to log in.
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = { loggedIn: false };
+    });
+    await runPalette(page, 'GitHub: Clone Repository');
+    const dialog = page.getByRole('dialog', { name: 'Clone Repository' });
+    await expect(dialog.getByRole('radio', { name: 'GitHub' })).toBeChecked();
+    const gate = dialog.locator('[data-github-gate]');
+    await expect(gate).toContainText('Log in to github.com');
+    await expect(dialog.getByRole('button', { name: 'Clone', exact: true })).toBeDisabled();
+    await page.evaluate(() => {
+      (window as unknown as { __mockGh: unknown }).__mockGh = {};
+    });
+    await gate.getByRole('button', { name: 'Check Again' }).click();
+
+    // The account's repositories, most recently pushed first, found by name, owner or text.
+    const repos = dialog.locator('[data-github-repo]');
+    await expect(repos).toHaveCount(5);
+    await expect(repos.first()).toHaveAttribute('data-github-repo', 'you/site');
+    await expect(dialog.locator('[data-github-repo="acme/legacy"]')).toContainText('Archived');
+    await dialog.getByPlaceholder('Search your repositories…').fill('tooling');
+    await expect(repos).toHaveCount(1);
+    await expect(repos).toHaveAttribute('data-github-repo', 'you/vite');
+    await dialog.getByPlaceholder('Search your repositories…').fill('');
+    await dialog.getByRole('combobox', { name: 'Owner' }).selectOption('acme');
+    await expect(repos).toHaveCount(2);
+    await dialog.getByRole('combobox', { name: 'Owner' }).selectOption('');
+
+    // Picking one fills in its URL and the folder name.
+    await dialog.locator('[data-github-repo="you/dotfiles"]').click();
+    await expect(dialog.locator('[data-github-clone-url]')).toHaveText(
+      'Clones https://github.com/you/dotfiles.git',
+    );
+    await expect(dialog.getByLabel('Folder name')).toHaveValue('dotfiles');
+    await dialog.getByRole('radio', { name: 'URL' }).click();
+    await expect(dialog.getByLabel('Repository URL')).toHaveValue(
+      'https://github.com/you/dotfiles.git',
+    );
+    await dialog.getByRole('radio', { name: 'GitHub' }).click();
+    await expect(dialog.locator('[data-github-repo="you/dotfiles"]')).toHaveAttribute(
+      'data-picked',
+      'true',
+    );
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await expect(page.locator('[data-sonner-toast]', { hasText: 'Cloned dotfiles' })).toBeVisible();
+    await expect(dialog).toBeHidden();
   });
 
   test('writes the filtered files of a clone once its folder is trusted', async ({ page }) => {

@@ -24,12 +24,12 @@ function status(root: string, files: GitStatus['files']): GitStatus {
 const repo = buildRepo(
   local,
   status('/home/you/site', [
-    { path: 'src/app.ts', origPath: null, staged: null, unstaged: 'modified' },
-    { path: 'src/deep/gone.ts', origPath: null, staged: null, unstaged: 'deleted' },
-    { path: 'new.md', origPath: null, staged: 'added', unstaged: null },
-    { path: 'both.ts', origPath: null, staged: 'modified', unstaged: 'modified' },
-    { path: 'merge.rs', origPath: null, staged: null, unstaged: 'conflicted' },
-    { path: 'notes/', origPath: null, staged: null, unstaged: 'untracked' },
+    { path: 'src/app.ts', origPath: null, staged: null, unstaged: 'modified', conflict: null },
+    { path: 'src/deep/gone.ts', origPath: null, staged: null, unstaged: 'deleted', conflict: null },
+    { path: 'new.md', origPath: null, staged: 'added', unstaged: null, conflict: null },
+    { path: 'both.ts', origPath: null, staged: 'modified', unstaged: 'modified', conflict: null },
+    { path: 'merge.rs', origPath: null, staged: null, unstaged: 'conflicted', conflict: null },
+    { path: 'notes/', origPath: null, staged: null, unstaged: 'untracked', conflict: null },
   ]),
 );
 
@@ -88,7 +88,7 @@ describe('git status', () => {
     const win = buildRepo(
       local,
       status('C:\\code\\repo', [
-        { path: 'src/main.rs', origPath: null, staged: null, unstaged: 'modified' },
+        { path: 'src/main.rs', origPath: null, staged: null, unstaged: 'modified', conflict: null },
       ]),
     );
     expect(decorationFor(win, 'C:\\code\\repo\\src\\main.rs', false)?.letter).toBe('M');

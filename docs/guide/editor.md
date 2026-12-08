@@ -250,9 +250,24 @@ When your local changes are in the way, git refuses and Termwire offers **Stash 
 When git stops on conflicts, the notification lists the files, and the source control view shows what is going on, as VS Code does:
 
 - a banner, “Merging.” or “Rebasing main, commit 2 of 5.”, with how many conflicts are left, and **Abort**, plus **Skip** (drop the commit) and **Continue** for a rebase, cherry-pick or revert;
-- the files with conflicts under **Merge Changes**, marked **C**. Click one to compare, or open it and edit out git's `<<<<<<<`, `=======` and `>>>>>>>` markers. Staging a file (+, or **Stage All Resolved** on the group) marks it as resolved; when it still has markers, Termwire asks first.
+- the files with conflicts under **Merge Changes**, marked **C**. Click one to resolve it in the [merge editor](#the-merge-editor), or open it and edit out git's `<<<<<<<`, `=======` and `>>>>>>>` markers yourself. Staging a file (+, **Mark Resolved** in its menu, or **Stage All Resolved** on the group) marks it as resolved; when it still has markers, Termwire asks first. Its menu also has **Accept Yours** and **Accept Theirs**, which take that version of the whole file.
 
 When nothing is left, commit the merge with **Commit Merge** (the message is git's, which you can change), or **Continue** the rebase: Termwire takes git's message for each commit and never opens an editor. **Abort** asks first, then puts the branch and your files back to how they were before. A merge, rebase, cherry-pick or revert you started in a terminal shows the same way, and while one is going on the command palette has **Git: Abort …** (and **Git: Continue …**, except for a merge, which you finish by committing).
+
+### The merge editor
+
+Clicking a conflicted file opens it in the merge editor, as IntelliJ does: **yours** on the left (the branch you are on; during a rebase, the branch you rebase onto), **theirs** on the right (the branch being merged, or the commit being replayed), and the **result** in the middle. Above each version, its name says what git calls it. The three are lined up and scroll together.
+
+The result starts as the version both sides started from, with every change that does not conflict already applied (marked blue). What is left are the conflicts (red): both sides changed the same lines, or lines next to each other. Between the versions, each conflict has buttons:
+
+- **»** (in yours) or **«** (in theirs) takes that side's lines into the result. Once one side is in, the other's button adds its lines after it, for when you want both, in the order you choose;
+- **✕** ignores that side's change.
+
+A conflict is resolved once both sides are taken or ignored. A change that merged on its own has **↶**, which puts back the lines both started from. The result is an ordinary editor: change anything by hand, and **undo** takes back the buttons' decisions along with the text. The toolbar has **↑** and **↓** to go to the previous or next conflict, how many are left, and the wand, which resolves the simple conflicts (where the two sides' changes only touch: both are applied). **Accept Yours** and **Accept Theirs** take that version of the whole file instead.
+
+**Apply** (or saving, Mod+S) writes the result to the file, stages it, which tells git the conflict is resolved, and closes the merge editor; while conflicts are left, it asks first (they keep the lines both started from). Closing the merge editor with changes asks first, and saving there applies them.
+
+Files that are not text, and files one side deleted (or only one side has), get a choice instead: keep yours, keep theirs, or delete the file. On a phone, one version shows at a time (switch between them above the editor), and each conflict's actions are in a menu beside the result.
 
 ### Branch actions
 
@@ -293,12 +308,14 @@ The graph follows the repository: it is read again when you commit, switch branc
 
 ### Pull, push and sync
 
-When the branch has an upstream, the source control view shows **Sync Changes** with the commits to pull (↓) and to push (↑): it pulls, then pushes your commits, as VS Code does. A branch without an upstream shows **Publish Branch** instead: it is pushed to the remote under the same name and tracks it from then on (with several remotes, Termwire asks which one; with none, it asks for one to add). The **⋯** menu of the view, and the command palette (**Git: Pull**, **Git: Push**…), have every action:
+When the branch has an upstream, the source control view shows **Sync Changes** with the commits to pull (↓) and to push (↑): it pulls, then pushes your commits, as VS Code does. A branch without an upstream shows **Publish Branch** instead: it is pushed to the remote under the same name and tracks it from then on (with several remotes, Termwire asks which one; with none, it offers a new repository on GitHub or another remote to add). The **⋯** menu of the view, and the command palette (**Git: Pull**, **Git: Push**…), have every action:
 
 - **Pull** brings in the upstream's commits as `git pull` would, following your `pull.rebase` and `pull.ff` settings; **Pull (Rebase)** and **Pull (Merge)** choose. When your local changes are in the way, Termwire offers **Stash and Pull**: they are stashed, the pull runs, and they are put back (if they no longer apply cleanly, they stay in the [stash](#stashes)). When the pull stops on conflicts, the notification lists the files; [resolve them](#merging-and-rebasing) in the source control view.
 - **Push** pushes the branch as `git push` would. When the remote has commits you do not have, the push is refused and the notification offers **Pull**. **Force Push…** asks first and uses `--force-with-lease`: it is refused when the remote changed since you last fetched.
 - **Fetch** gets the upstream's remote, **Fetch From All Remotes** every remote. With **Settings → Editor → Fetch in the background**, the repositories you have open are fetched every 3 minutes, so the view shows what there is to pull; background fetches never ask for passwords.
 - **Add Remote…** and **Remove Remote…** change the repository's remotes (`https://…`, `ssh://…`, `git@host:path` or a folder).
+- **Publish to GitHub…** (when no remote is on GitHub; also **GitHub: Publish to GitHub…** in the command palette) creates an empty repository on GitHub, for your account or one of your organizations, with its name (the folder's, made into one GitHub takes), a description, and private (the default) or public. It is added as `origin` (or `github` when there is an `origin` already), over the protocol the GitHub CLI uses for git, and the current branch is published to it. A repository without commits yet gets the remote only.
+- **Fork on GitHub…** (when a remote is on GitHub; also **GitHub: Fork Repository…** in the command palette, and **Fork on GitHub…** in a new pull request's tab when you cannot push to the repository) makes your own copy of that repository, for your account or one of your organizations, under its name or another. Then either your fork becomes that remote (usually `origin`) and the original becomes `upstream`, as `gh repo fork` does; or the fork is added beside it, named after its owner. Your branches keep following the original until you publish them to the fork. GitHub copies the repository in the background, so a push right after forking may have to wait a moment. With a fork there already, GitHub uses that one.
 
 While git talks to the remote, the view shows what it is doing (**Receiving objects 45%**) and **×** stops it; open files show the pulled changes afterwards.
 
@@ -308,7 +325,7 @@ While git talks to the remote, the view shows what it is doing (**Receiving obje
 
 **Clone Repository…** (in the command palette as **Git: Clone Repository…**, in the Source control view of a folder that is not in a repository, in its **⋯** menu, and as **Clone Repository Here…** in the context menu of a folder in the project explorer) asks for:
 
-- the repository's **URL**: `https://…`, `ssh://…`, `git@github.com:owner/repository.git`, or a folder with a repository;
+- the repository's **URL**: `https://…`, `ssh://…`, `git@github.com:owner/repository.git`, or a folder with a repository. Or switch to **GitHub** (straight there with **GitHub: Clone Repository…** in the command palette) and pick one of the repositories your account can reach: your own, those you collaborate on and your organizations', most recently pushed first, with a search and a choice of owner (the 500 most recent are listed). It is cloned over the protocol the GitHub CLI uses for git (https or ssh); with several GitHub hosts logged in, pick the host first;
 - the folder to **clone into**: the folder you started from, else the one you cloned into last, else your home folder; on a server, a folder there (git runs on the server, with its credentials);
 - the new **folder's name**, which follows the URL (`repository` for `…/repository.git`) until you change it;
 - on this device, whether to **trust the new folder**: its git hooks and filters (such as Git LFS) and its language servers run, as for a [trusted folder](#trusted-folders). Not needed in a folder that is trusted already.
@@ -316,6 +333,49 @@ While git talks to the remote, the view shows what it is doing (**Receiving obje
 The dialog shows git's progress, and **Stop** stops it (git removes what it had cloned). Passwords and keys work as for [pulling and pushing](#pull-push-and-sync). The new folder then opens in the project explorer.
 
 A repository whose files use git filters (Git LFS and the like) needs them to write those files: without them git writes small placeholders instead. When the new folder is not trusted, Termwire writes no files and says which use a filter; **Trust and Write Files** trusts the folder and writes them, with the filters running (Git LFS downloads its files). With **Not Now** the repository is there without its files, which show as deleted; once you trust the folder, discarding those deletions writes them.
+
+### GitHub
+
+When a repository's remote is on GitHub, Termwire links to it. GitHub here means github.com, GitHub Enterprise Cloud (`*.ghe.com`), and Enterprise servers the GitHub CLI is logged in to. The remote it uses is the one the current branch tracks, else `origin`, else the first one on GitHub. This also works for repositories on servers: the remote says where the repository is.
+
+- **Open on GitHub** and **Copy GitHub Link** are in the editor's right-click menu, at the selected lines (`#L4-L9`), and in the pane's menu (⋮). The explorer's menu has them for files and folders. Files git does not track yet have none, since GitHub does not have them. Links point at the branch as it is on GitHub. A copied link points at the commit instead, once GitHub has it (nothing left to push), so it keeps showing the same lines after the branch moves on.
+- **Open Repository on GitHub** and **Open Branch on GitHub** are in the source control view's **⋯** menu. A branch that was never published has no page yet.
+- **Open Commit on GitHub** is in a commit's menu in the [commit graph](#commit-graph).
+- The command palette has **GitHub: Open Repository**, **GitHub: Open Branch**, **GitHub: Open File** and **GitHub: Copy Link to File**.
+
+Opening pages needs nothing else. Everything else on GitHub goes through the [GitHub CLI](https://cli.github.com) (`gh`) on this device, with the account it is logged in to (`gh auth login`): Termwire never sees a token.
+
+#### Pull requests
+
+For a repository on GitHub, the source control view has a **Pull Requests** group. It lists the open pull requests once it is opened, most recently updated first. The pull request of your current branch is marked _current_. Next to the search field you can switch the list to **Created by Me**, **Waiting for My Review** or **Closed**. A check or cross shows how the checks of each one's latest commit went.
+
+Clicking one opens it in a tab:
+
+- **Conversation**: the description and the comments and reviews, in order, with the reviewers and labels. At the end it says whether the pull request can be merged: checks, reviews, and conflicts with the base branch. Links to GitHub open in your browser, and other links ask first. Images are not loaded (Termwire fetches nothing from the web by itself): each one is a link instead.
+- **Commits**, newest last. Clicking one opens it on GitHub.
+- **Checks** of the latest commit, failed ones first. Clicking one opens its log.
+- **Files** it changes. Clicking one compares it with the commit the branch started from, as GitHub does. Files are read from your repository when it has the commits, and from GitHub when it does not.
+
+**Check Out** (in the tab, or on a pull request's menu in the list) fetches the pull request from the repository's GitHub remote and switches to it; when you have uncommitted changes, it asks first, as switching branches does. An open pull request from a branch of the same repository is checked out as that branch, following it on the remote, so you can push to it. Others, such as those from forks, become a local branch `pr/<number>`. Once checked out, the button reads **Update**: it fetches the pull request again and moves the branch to its latest commit, unless the branch has commits of its own (then it says so and leaves it alone).
+
+At the end of the conversation you can take part, with the permissions you have on GitHub:
+
+- **Comment** (or <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd>) adds a comment, written in Markdown; **Preview** shows it as GitHub will. **Review** submits a review of the latest commit instead: **Approve**, **Request Changes** (with a comment) or **Comment as Review**. Your own pull requests cannot be approved or have changes requested.
+- **Close Pull Request** closes it, after your comment when there is one; a closed one can be reopened.
+- The merge box offers the ways the repository allows merging (**Create a Merge Commit**, **Squash and Merge**, **Rebase and Merge**; the arrow picks one, and it is remembered for the repository). It first shows the commit GitHub will make: leave the title and message empty to keep GitHub's. **Delete … afterwards** deletes the branch on GitHub once it is merged (a branch of the same repository only; your local branch stays). When GitHub says the requirements are not met yet, merging asks first; it works only when you may bypass them. A pull request with conflicts is not merged here: check it out and merge its base branch, or resolve them on GitHub.
+- **Update Branch** merges the base branch into a branch that is behind it, on GitHub. **Ready for Review** takes a draft out of draft, and **Convert to draft** (below the reviewers) turns it back. The gear next to **Reviewers** asks people to review it, or no longer.
+- A merged or closed pull request whose branch is still there offers **Delete Branch**.
+
+To open a pull request from the current branch, click **Create Pull Request** (the **+** on the Pull Requests group, the suggestion at the top of the list when the branch has none yet, the notification after publishing a branch, or **GitHub: Create Pull Request** in the command palette). A tab opens:
+
+- **Into**: the repository your fork was made from (or the repository itself; you can pick either) and its default branch. **main** opens a search of the repository's branches on GitHub.
+- **Title** and **Description**, filled in the way GitHub does: the subject and message of the only commit, or the branch name, and the repository's pull request template if it has one (pick another template when it has several). **Preview** shows the description as GitHub will.
+- **Create as draft** opens it as a draft.
+- Below, the **Commits** the branch brings and the **Files** it changes, compared with where it left the base branch as your repository last fetched it. Clicking a file compares it.
+
+The tab follows the branch you are on. It says when the branch already has an open pull request (with a link to it), has nothing the base branch does not, would go into itself, or has commits on both sides of its upstream branch (pull first). **Create Pull Request** first publishes the branch, or pushes the commits GitHub does not have yet, then opens the pull request and shows it in the tab's place.
+
+Pull requests are read through the GitHub CLI on this device, also for repositories on servers. If it is missing or not logged in to the repository's host, the group and the tab say so. **Log In in Terminal** runs `gh auth login` for that host. Run it, then click **Check Again**.
 
 ### How git runs
 

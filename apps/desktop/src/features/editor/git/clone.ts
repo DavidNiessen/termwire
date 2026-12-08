@@ -16,6 +16,8 @@ export interface CloneRequest {
   parent: string | null;
   /** The pane the new folder opens beside. */
   near?: string | undefined;
+  /** Where the repository is picked: its URL (the default), or the GitHub account's list. */
+  from?: 'url' | 'github';
 }
 
 export const useClone = create<{ req: CloneRequest | null }>()(() => ({ req: null }));

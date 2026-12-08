@@ -25,6 +25,8 @@ import { commands, errorMessage, type GitCommit } from '@/lib/ipc';
 import { queryClient } from '@/lib/queries';
 
 import { EntryIcon } from '../../files/fileIcons';
+import { openCommitOnGitHub, useGitHubOf } from '../github/github';
+import { GitHubMark } from '../github/GitHubMark';
 import { Group, RowAction, useRowOpen } from './ChangeTree';
 import { relativeTime, shortHash } from './format';
 import { GitLetter } from './GitLetter';
@@ -290,6 +292,7 @@ function CommitRow({
   const { t, i18n } = useTranslation();
   const [open, toggle] = useRowOpen(`${repo.key}\ncommit:${c.commit}`, false);
   const short = shortHash(c.commit);
+  const onGitHub = useGitHubOf(repo);
   const items: MenuItemDef[] = [
     {
       label: t('git.graph.copyHash'),
@@ -311,6 +314,16 @@ function CommitRow({
       icon: <Tag />,
       onSelect: () => openCreateTag(repo, { rev: c.commit, label: short }),
     },
+    ...(onGitHub
+      ? [
+          { separator: true as const },
+          {
+            label: t('github.openCommit'),
+            icon: <GitHubMark />,
+            onSelect: () => void openCommitOnGitHub(repo, c.commit),
+          },
+        ]
+      : []),
   ];
   const [first, ...more] = useMemo(() => shownRefs(c.refs), [c.refs]);
   const age = relativeTime(c.time, now, i18n.language);
