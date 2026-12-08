@@ -164,6 +164,8 @@ export function remoteMenu(
   const s = repo.status;
   const onBranch = Boolean(s.branch);
   const tracked = onBranch && Boolean(s.upstream);
+  // An entry that asks something (a dialog, a confirmation) `takesFocus`: it opens once the
+  // menu has closed, so its first field keeps the keyboard.
   return [
     { label: t('git.pull'), disabled: busy || !tracked, onSelect: () => void pullRepo(repo) },
     {
@@ -183,17 +185,19 @@ export function remoteMenu(
       disabled: busy || !tracked,
       danger: true,
       onSelect: () => void pushRepo(repo, true),
+      takesFocus: true,
     },
     {
       label: t('git.publishMenu'),
       disabled: busy || !onBranch,
       onSelect: () => void publishRepo(repo),
+      takesFocus: true,
     },
     { separator: true },
     { label: t('git.fetch'), disabled: busy, onSelect: () => void fetchRepo(repo) },
     { label: t('git.fetchAll'), disabled: busy, onSelect: () => void fetchRepo(repo, true) },
     { separator: true },
-    { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo) },
+    { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo), takesFocus: true },
     ...(onGitHub === null
       ? [
           {
@@ -201,22 +205,29 @@ export function remoteMenu(
             icon: <GitHubMark />,
             disabled: busy,
             onSelect: () => void publishToGitHub(repo),
+            takesFocus: true,
           },
         ]
       : []),
-    { label: t('git.removeRemoteMenu'), onSelect: () => void removeRemote(repo) },
+    {
+      label: t('git.removeRemoteMenu'),
+      onSelect: () => void removeRemote(repo),
+      takesFocus: true,
+    },
     { separator: true },
     {
       label: t('git.ops.mergeMenu'),
       icon: <GitMerge />,
       disabled: busy || !onBranch,
       onSelect: () => openBranchPicker(repo, 'merge'),
+      takesFocus: true,
     },
     {
       label: t('git.ops.rebaseMenu'),
       icon: <GitPullRequestArrow />,
       disabled: busy || !onBranch,
       onSelect: () => openBranchPicker(repo, 'rebase'),
+      takesFocus: true,
     },
     { separator: true },
     {
@@ -224,11 +235,13 @@ export function remoteMenu(
       icon: <Archive />,
       disabled: busy,
       onSelect: () => void stashChanges(repo, false),
+      takesFocus: true,
     },
     {
       label: t('git.stash.menuUntracked'),
       disabled: busy,
       onSelect: () => void stashChanges(repo, true),
+      takesFocus: true,
     },
     {
       label: t('git.stash.popLatest'),
@@ -242,6 +255,7 @@ export function remoteMenu(
       icon: <Tag />,
       disabled: busy,
       onSelect: () => openCreateTag(repo),
+      takesFocus: true,
     },
     {
       label: t('git.tags.pushAllMenu'),
@@ -254,6 +268,7 @@ export function remoteMenu(
       icon: <CloudDownload />,
       onSelect: () =>
         openClone({ source: repo.source, parent: parentPath(repo.status.root), near }),
+      takesFocus: true,
     },
     ...(onGitHub
       ? [
@@ -273,6 +288,7 @@ export function remoteMenu(
             icon: <GitFork />,
             disabled: busy,
             onSelect: () => forkOnGitHub(repo, onGitHub),
+            takesFocus: true,
           },
         ]
       : []),

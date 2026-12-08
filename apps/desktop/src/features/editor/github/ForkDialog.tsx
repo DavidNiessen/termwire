@@ -186,6 +186,7 @@ function ForkDialog({ repo, on, close }: { repo: Repo; on: RepoOnGitHub; close: 
                 {(id) => (
                   <Input
                     id={id}
+                    autoFocus
                     spellCheck={false}
                     autoCapitalize="off"
                     autoCorrect="off"
