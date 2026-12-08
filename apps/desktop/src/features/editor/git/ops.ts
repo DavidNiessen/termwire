@@ -13,7 +13,7 @@ import i18n from '@/lib/i18n';
 
 import { autoSaveDocs, checkOnDisk } from '../documents';
 import { sourceKey, useEditor } from '../store';
-import { joinRepoPath, normPath, refreshGit, type Repo } from './status';
+import { joinRepoPath, normPath, refreshAfterGit, type Repo } from './status';
 
 /** Repositories (by key) an action is running in. */
 export const useGitBusy = create<{ busy: Record<string, boolean> }>()(() => ({ busy: {} }));
@@ -41,25 +41,84 @@ export function changePaths(files: GitFile[], staged: boolean): string[] {
 
 /**
  * Runs `action` in `repo` (unless one is running), after auto save has saved the repository's
- * open files (git should see what you see); `false` when it failed or did not run.
+ * open files (git should see what you see); `false` when it failed or did not run. With
+ * `writes` (a merge, rebase…), open files follow the disk afterwards.
  */
-async function run(repo: Repo, action: () => Promise<unknown>): Promise<boolean> {
-  if (useGitBusy.getState().busy[repo.key]) return false;
+export async function runInRepo(
+  repo: Repo,
+  action: () => Promise<unknown>,
+  opts: { writes?: boolean } = {},
+): Promise<boolean> {
+  return (await runForValue(repo, action, opts)) !== null;
+}
+
+/** [`runInRepo`], with what `action` resolved; `null` when it failed or did not run. */
+export async function runForValue<T>(
+  repo: Repo,
+  action: () => Promise<T>,
+  opts: { writes?: boolean } = {},
+): Promise<{ value: T } | null> {
+  if (useGitBusy.getState().busy[repo.key]) return null;
   setBusy(repo.key, true);
   try {
     await autoSaveDocs(docsOf(repo, ['']));
-    await action();
-    return true;
+    return { value: await action() };
   } catch (e) {
     toast.error(errorMessage(e));
-    return false;
+    return null;
   } finally {
-    await refreshGit(repo.source, repo.status.root, { force: true });
+    await refreshAfterGit(repo);
     setBusy(repo.key, false);
+    if (opts.writes) await checkOnDisk(docsOf(repo, ['']));
   }
 }
 
-export function stageFiles(repo: Repo, files: GitFile[]): Promise<boolean> {
+const run = runInRepo;
+
+/** Whether `text` still has git's conflict markers (`<<<<<<<`, `>>>>>>>` lines). */
+export function hasConflictMarkers(text: string): boolean {
+  return /^<{7}( |$)/m.test(text) && /^>{7}( |$)/m.test(text);
+}
+
+/**
+ * Of the conflicted `files`, those whose text (as saved) still has conflict markers (at most
+ * the first 20 looked at).
+ */
+async function withMarkers(repo: Repo, files: GitFile[]): Promise<string[]> {
+  const conflicted = files.filter((f) => f.unstaged === 'conflicted').slice(0, 20);
+  const found: string[] = [];
+  for (const f of conflicted) {
+    const file = await commands
+      .fsReadText(repo.source, joinRepoPath(repo.status.root, f.path), 4 * 1024 * 1024)
+      .catch(() => null);
+    if (file?.text && hasConflictMarkers(file.text)) found.push(f.path);
+  }
+  return found;
+}
+
+/**
+ * Stages `files`. Staging a conflicted file marks it resolved: when one still has conflict
+ * markers, asks first.
+ */
+export async function stageFiles(repo: Repo, files: GitFile[]): Promise<boolean> {
+  if (files.some((f) => f.unstaged === 'conflicted')) {
+    await autoSaveDocs(
+      docsOf(
+        repo,
+        files.map((f) => f.path),
+      ),
+    );
+    const marked = await withMarkers(repo, files);
+    if (marked.length > 0) {
+      const t = i18n.t.bind(i18n);
+      const ok = await askConfirm({
+        title: t('git.markersTitle', { count: marked.length }),
+        description: t('git.markersBody', { files: marked.join(', ') }),
+        confirm: t('git.markersStage'),
+      });
+      if (!ok) return false;
+    }
+  }
   return run(repo, () =>
     commands.gitStage(repo.source, repo.status.root, changePaths(files, false)),
   );

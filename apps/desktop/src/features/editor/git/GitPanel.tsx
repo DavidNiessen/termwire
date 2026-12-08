@@ -19,6 +19,8 @@ import {
   FileText,
   GitBranch,
   GitCompare,
+  GitMerge,
+  GitPullRequestArrow,
   Minus,
   Plus,
   RefreshCw,
@@ -43,7 +45,8 @@ import { EntryIcon } from '../../files/fileIcons';
 import { parentPath } from '../open';
 import { askTrustFolder } from '../trust';
 import { comparableWithHead, compareWithHead, openChange, openChangedFile } from './actions';
-import { BranchPicker } from './BranchPicker';
+import { openBranchPicker } from './BranchPicker';
+import { operationStep } from './branchOps';
 import { GitLetter } from './GitLetter';
 import { NetProgress } from './NetProgress';
 import { openClone } from './clone';
@@ -195,6 +198,19 @@ export function remoteMenu(repo: Repo, busy: boolean, near?: string): MenuItemDe
     { label: t('git.removeRemoteMenu'), onSelect: () => void removeRemote(repo) },
     { separator: true },
     {
+      label: t('git.ops.mergeMenu'),
+      icon: <GitMerge />,
+      disabled: busy || !onBranch,
+      onSelect: () => openBranchPicker(repo, 'merge'),
+    },
+    {
+      label: t('git.ops.rebaseMenu'),
+      icon: <GitPullRequestArrow />,
+      disabled: busy || !onBranch,
+      onSelect: () => openBranchPicker(repo, 'rebase'),
+    },
+    { separator: true },
+    {
       label: t('git.clone.menu'),
       icon: <CloudDownload />,
       onSelect: () =>
@@ -257,14 +273,89 @@ function SyncBar({ repo }: { repo: Repo }) {
   return null;
 }
 
-function CommitBox({ repo, stagedCount }: { repo: Repo; stagedCount: number }) {
+/**
+ * A merge, rebase, cherry-pick or revert in progress: what it is, how far (a rebase), the
+ * conflicts left, and Continue, Skip and Abort (a merge continues by committing).
+ */
+function OperationBanner({ repo, conflicts }: { repo: Repo; conflicts: number }) {
+  const { t } = useTranslation();
+  const busy = useGitBusy((s) => Boolean(s.busy[repo.key]));
+  const op = repo.status.operation;
+  if (!op) return null;
+  const what =
+    op.kind === 'rebase' && op.step !== null && op.total !== null
+      ? t('git.ops.rebasing', { branch: op.branch ?? 'HEAD', step: op.step, total: op.total })
+      : t(`git.ops.doing.${op.kind}`);
+  return (
+    <div
+      role="region"
+      aria-label={t('git.ops.inProgress')}
+      className="border-warning/40 bg-warning/[0.08] mx-2 mb-2 flex shrink-0 flex-col gap-2 rounded-lg border px-2.5 py-2"
+    >
+      <p className="text-[12.5px]">
+        <span className="text-text font-semibold">{what}</span>
+        <span className="text-muted">
+          {' · '}
+          {conflicts > 0
+            ? t('git.ops.conflictsLeft', { count: conflicts })
+            : op.kind === 'merge'
+              ? t('git.ops.readyToCommit')
+              : t('git.ops.readyToContinue')}
+        </span>
+      </p>
+      <div className="flex flex-wrap justify-end gap-1.5">
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => void operationStep(repo, 'abort')}
+        >
+          {t('git.ops.abort')}
+        </Button>
+        {op.kind !== 'merge' ? (
+          <>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void operationStep(repo, 'skip')}
+            >
+              {t('git.ops.skip')}
+            </Button>
+            <Button
+              size="sm"
+              variant="accent"
+              disabled={busy || conflicts > 0}
+              onClick={() => void operationStep(repo, 'continue')}
+            >
+              {t('git.ops.continue')}
+            </Button>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function CommitBox({
+  repo,
+  stagedCount,
+  conflicts,
+}: {
+  repo: Repo;
+  stagedCount: number;
+  conflicts: number;
+}) {
   const { t } = useTranslation();
   const platform = usePlatform();
   const draft = useDrafts((s) => s.drafts[repo.key]);
   const busy = useGitBusy((s) => Boolean(s.busy[repo.key]));
-  const message = draft?.message ?? '';
-  const amend = draft?.amend ?? false;
-  const canCommit = !busy && (amend || (stagedCount > 0 && message.trim() !== ''));
+  // A merge commits with the message git proposes, unless you write another.
+  const merging = repo.status.operation?.kind === 'merge';
+  const message = draft?.message ?? (merging ? (repo.status.operation?.message ?? '') : '');
+  const amend = !merging && (draft?.amend ?? false);
+  const canCommit =
+    !busy && conflicts === 0 && (amend || ((stagedCount > 0 || merging) && message.trim() !== ''));
   const keys = formatShortcut(platform, 'Mod+Enter');
   const commit = async () => {
     if (!canCommit) return;
@@ -289,15 +380,19 @@ function CommitBox({ repo, stagedCount }: { repo: Repo; stagedCount: number }) {
         className="border-border-input bg-surface-3 text-text placeholder:text-subtle focus:border-accent max-h-40 min-h-16 w-full resize-y rounded-lg border px-2 py-1.5 text-[13px] leading-snug outline-none"
       />
       <div className="flex items-center gap-2">
-        <label className="text-muted flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-[12px] select-none">
-          <input
-            type="checkbox"
-            checked={amend}
-            onChange={(e) => setDraft(repo.key, { message, amend: e.target.checked })}
-            className="accent-accent size-3.5"
-          />
-          <span className="truncate">{t('git.amend')}</span>
-        </label>
+        {merging ? (
+          <span className="flex-1" />
+        ) : (
+          <label className="text-muted flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-[12px] select-none">
+            <input
+              type="checkbox"
+              checked={amend}
+              onChange={(e) => setDraft(repo.key, { message, amend: e.target.checked })}
+              className="accent-accent size-3.5"
+            />
+            <span className="truncate">{t('git.amend')}</span>
+          </label>
+        )}
         <Button
           size="sm"
           variant="accent"
@@ -307,7 +402,7 @@ function CommitBox({ repo, stagedCount }: { repo: Repo; stagedCount: number }) {
           title={keys}
         >
           {busy ? null : <Check className="size-3.5" />}
-          {amend ? t('git.amendCommit') : t('git.commit')}
+          {merging ? t('git.ops.commitMerge') : amend ? t('git.amendCommit') : t('git.commit')}
         </Button>
       </div>
     </div>
@@ -496,7 +591,6 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
   const { t } = useTranslation();
   const target = root ? { source: root.source, dir: root.path } : null;
   const [busy, setBusy] = useState(false);
-  const [picking, setPicking] = useState(false);
   const found = useGit((s) => {
     if (!target) return null;
     const r = repoOfFolder(target.source, target.dir, s);
@@ -568,7 +662,10 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
   }
 
   const staged = found ? found.status.files.filter((f) => f.staged) : [];
-  const unstaged = found ? found.status.files.filter((f) => f.unstaged) : [];
+  const conflicted = found ? found.status.files.filter((f) => f.unstaged === 'conflicted') : [];
+  const unstaged = found
+    ? found.status.files.filter((f) => f.unstaged && f.unstaged !== 'conflicted')
+    : [];
   const s = found?.status;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -599,7 +696,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
                   })}
                   aria-haspopup="dialog"
                   disabled={repoBusy}
-                  onClick={() => setPicking(true)}
+                  onClick={() => openBranchPicker(found)}
                   className="text-muted hover:bg-text/[0.06] hover:text-text flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] font-semibold transition-colors disabled:opacity-60"
                 >
                   <GitBranch className="size-3.5 shrink-0" />
@@ -621,11 +718,13 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
               </Tooltip>
             </div>
           ) : null}
-          {picking ? <BranchPicker repo={found} onClose={() => setPicking(false)} /> : null}
           <RepoCodeNote repo={found} />
-          <CommitBox repo={found} stagedCount={staged.length} />
+          <OperationBanner repo={found} conflicts={conflicted.length} />
+          {s?.operation && s.operation.kind !== 'merge' ? null : (
+            <CommitBox repo={found} stagedCount={staged.length} conflicts={conflicted.length} />
+          )}
           <SyncBar repo={found} />
-          {staged.length === 0 && unstaged.length === 0 ? (
+          {staged.length === 0 && unstaged.length === 0 && conflicted.length === 0 ? (
             <p className="text-subtle px-3 py-2 text-[12.5px]">{t('git.noChanges')}</p>
           ) : null}
           <div
@@ -633,6 +732,25 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
             aria-label={t('git.changes')}
             className="min-h-0 flex-1 overflow-y-auto px-1 pb-2"
           >
+            {conflicted.length > 0 ? (
+              <Group
+                label={t('git.ops.mergeChanges')}
+                count={conflicted.length}
+                actions={
+                  <RowAction
+                    label={t('git.ops.stageResolved')}
+                    action="stage-conflicts"
+                    icon={<Plus />}
+                    disabled={repoBusy}
+                    onClick={() => void stageFiles(found, conflicted)}
+                  />
+                }
+              >
+                {conflicted.map((f) => (
+                  <ChangeRow key={f.path} near={near} repo={found} file={f} staged={false} />
+                ))}
+              </Group>
+            ) : null}
             {staged.length > 0 ? (
               <Group
                 label={t('git.staged')}
@@ -663,12 +781,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
                       action="discard-all"
                       icon={<Undo2 />}
                       disabled={repoBusy}
-                      onClick={() =>
-                        void discardFiles(
-                          found,
-                          unstaged.filter((f) => f.unstaged !== 'conflicted'),
-                        )
-                      }
+                      onClick={() => void discardFiles(found, unstaged)}
                     />
                     <RowAction
                       label={t('git.stageAll')}

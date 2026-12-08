@@ -616,6 +616,177 @@ test.describe('git', () => {
     await expect(panel(page).getByRole('button', { name: 'Publish Branch' })).toBeHidden();
   });
 
+  test('merges a branch, stashing the local changes in the way', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const view = changes(page);
+
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Merge Branch…' }).click();
+    const picker = page.getByRole('dialog', { name: 'Merge into main' });
+    // The current branch is not offered.
+    await expect(picker.locator('[data-git-branch-item="main"]')).toHaveCount(0);
+    await picker.locator('[data-git-branch-item="fix/typo"]').click();
+
+    // git refuses while there are local changes: stash them, merge, put them back.
+    const blocked = page.getByRole('dialog', {
+      name: 'Merging fix/typo into main would overwrite your changes',
+    });
+    await blocked.getByRole('button', { name: 'Stash and Go On' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('Merged fix/typo into main'),
+    ).toBeVisible();
+    await expect(view.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await panel(page).getByRole('tab', { name: 'Files' }).click();
+    await row(page, 'index.html').click();
+    await expect(editorLines(page)).toContainText('All systems go');
+  });
+
+  test('resolves the conflicts of a merge and commits it', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    // The palette's git commands act on the repository of the file in the editor.
+    await row(page, 'app.ts').click();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await sourceControl(page);
+    const view = changes(page);
+    const merge = view.getByRole('treeitem', { name: 'Merge Changes' });
+    const banner = panel(page).getByRole('region', { name: 'Operation in progress' });
+
+    await runPalette(page, 'Git: Merge Branch');
+    await page.locator('[data-git-branch-item="feature/dark-mode"]').click();
+    await page.getByRole('button', { name: 'Stash and Go On' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText('Stopped with a conflict'),
+    ).toBeVisible();
+    await expect(banner).toContainText('Merging.');
+    await expect(banner).toContainText('Resolve the conflict and stage the file.');
+    await expect(merge.locator('[data-git-file="app.ts"]')).toBeVisible();
+    const message = page.getByRole('textbox', { name: 'Commit message' });
+    await expect(message).toHaveValue(/^Merge branch 'feature\/dark-mode'/);
+    const commit = page.getByRole('button', { name: 'Commit Merge' });
+    await expect(commit).toBeDisabled();
+
+    // The file has git's markers; staging it as it is asks first.
+    await expect(editorLines(page)).toContainText('<<<<<<< HEAD');
+    await groupAction(merge, 'stage-conflicts');
+    const markers = page.getByRole('dialog', { name: 'A file still has conflict markers' });
+    await expect(markers).toContainText('app.ts');
+    await markers.getByRole('button', { name: 'Cancel' }).click();
+    await expect(merge.locator('[data-git-file="app.ts"]')).toBeVisible();
+    await groupAction(merge, 'stage-conflicts');
+    await markers.getByRole('button', { name: 'Stage Anyway' }).click();
+    await expect(merge).toHaveCount(0);
+    await expect(banner).toContainText('Everything is resolved: commit to finish the merge.');
+
+    await commit.click();
+    await expect(
+      page.locator('[data-sonner-toast]').getByText(/^Committed [0-9a-f]{7}$/),
+    ).toBeVisible();
+    await expect(banner).toBeHidden();
+    // The stashed changes are back.
+    await expect(
+      view.getByRole('treeitem', { name: 'Changes', exact: true }).locator('[data-git-file]'),
+    ).not.toHaveCount(0);
+  });
+
+  test('aborts a rebase that stopped with conflicts', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const banner = panel(page).getByRole('region', { name: 'Operation in progress' });
+
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Rebase Branch…' }).click();
+    await page
+      .getByRole('dialog', { name: 'Rebase main onto' })
+      .locator('[data-git-branch-item="feature/dark-mode"]')
+      .click();
+    await page.getByRole('button', { name: 'Stash and Go On' }).click();
+    await expect(banner).toContainText('Rebasing main, commit 1 of 1.');
+    await expect(banner.getByRole('button', { name: 'Continue' })).toBeVisible();
+    // Committing is part of continuing a rebase.
+    await expect(page.getByRole('textbox', { name: 'Commit message' })).toBeHidden();
+
+    await banner.getByRole('button', { name: 'Abort' }).click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('Abort the rebase?');
+    await ask.getByRole('button', { name: 'Abort' }).click();
+    await expect(page.locator('[data-sonner-toast]').getByText('Aborted the rebase')).toBeVisible();
+    await expect(banner).toBeHidden();
+    await expect(
+      changes(page)
+        .getByRole('treeitem', { name: 'Changes', exact: true })
+        .locator('[data-git-file="app.ts"]'),
+    ).toBeVisible();
+    await panel(page).getByRole('tab', { name: 'Files' }).click();
+    await row(page, 'app.ts').click();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await expect(editorLines(page)).not.toContainText('<<<<<<<');
+  });
+
+  test('renames and deletes branches, also on the remote', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const openPicker = () =>
+      panel(page)
+        .getByRole('button', { name: /^Switch branch/ })
+        .click();
+    const item = (name: string) => page.locator(`[data-git-branch-item="${name}"]`);
+    const actionsOf = async (name: string) => {
+      await openPicker();
+      await item(name).hover();
+      await page.locator(`[data-git-branch-actions="${name}"]`).click();
+      await expect(page.getByRole('dialog', { name: `Actions for ${name}` })).toBeVisible();
+    };
+    const op = (id: string) => page.locator(`[data-git-branch-op="${id}"]`);
+    const toast = (text: string) => page.locator('[data-sonner-toast]').getByText(text);
+
+    // Rename: names git refuses are caught as they are typed.
+    await actionsOf('fix/typo');
+    await expect(op('merge')).toContainText('Merge fix/typo into main');
+    await op('rename').click();
+    const name = page.getByRole('textbox', { name: 'Branch name' });
+    await expect(name).toHaveValue('fix/typo');
+    await name.fill('main');
+    await expect(page.getByText('A branch with this name already exists.')).toBeVisible();
+    await name.fill('fix/typos');
+    await name.press('Enter');
+    await expect(toast('Renamed fix/typo to fix/typos')).toBeVisible();
+    await openPicker();
+    await expect(item('fix/typos')).toBeVisible();
+    await expect(item('fix/typo')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Delete: a branch with commits nothing else has asks again before it goes.
+    await actionsOf('feature/dark-mode');
+    await op('delete').click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('Delete feature/dark-mode?');
+    await ask.getByRole('button', { name: 'Delete' }).click();
+    await expect(ask).toContainText('feature/dark-mode is not fully merged');
+    await ask.getByRole('button', { name: 'Delete Anyway' }).click();
+    await expect(toast('Deleted feature/dark-mode')).toBeVisible();
+
+    // On the remote, with the credentials git asks for.
+    await actionsOf('origin/feature/dark-mode');
+    await expect(op('rename')).toHaveCount(0);
+    await op('delete-remote').click();
+    await expect(ask).toContainText('Delete origin/feature/dark-mode on the remote?');
+    await ask.getByRole('button', { name: 'Delete' }).click();
+    const git = page.getByRole('dialog', { name: 'Git asks · site' });
+    await git.getByLabel("Username for 'https://github.com':").fill('you');
+    await git.getByRole('button', { name: 'Continue' }).click();
+    await git.getByLabel("Password for 'https://you@github.com':").fill('token');
+    await git.getByRole('button', { name: 'Continue' }).click();
+    await expect(toast('Deleted origin/feature/dark-mode on the remote')).toBeVisible();
+    await openPicker();
+    await expect(item('origin/feature/dark-mode')).toHaveCount(0);
+    await expect(item('feature/dark-mode')).toHaveCount(0);
+  });
+
   test('runs the hooks of a repository only once its folder is trusted', async ({ page }) => {
     await unlock(page);
     await inSite(page);

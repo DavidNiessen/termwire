@@ -43,6 +43,7 @@ const repo = buildRepo(local, {
   behind: null,
   files,
   truncated: false,
+  operation: null,
 });
 const file = (path: string) => files.find((f) => f.path === path) ?? null;
 

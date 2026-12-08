@@ -15,6 +15,7 @@ import {
   commands,
   errorMessage,
   isCmdError,
+  type GitBranch,
   type GitNetEvent,
   type GitPullMode,
   type GitPullResult,
@@ -25,11 +26,11 @@ import i18n from '@/lib/i18n';
 import { autoSaveDocs, checkOnDisk } from '../documents';
 import { currentEditorSettings } from '../settings';
 import { docsOf, setBusy, useGitBusy } from './ops';
-import { refreshGit, repoFor, useGit, type Repo } from './status';
+import { refreshAfterGit, repoFor, useGit, type Repo } from './status';
 
 const t = i18n.t.bind(i18n);
 
-export type NetAction = 'fetch' | 'pull' | 'push' | 'publish' | 'sync';
+export type NetAction = 'fetch' | 'pull' | 'push' | 'publish' | 'sync' | 'delete';
 
 /** A network action that is running in a repository. */
 export interface NetRun {
@@ -99,7 +100,7 @@ async function withOp<T>(
     return { error: e };
   } finally {
     update(key, null);
-    await refreshGit(repo.source, repo.status.root, { force: true });
+    await refreshAfterGit(repo);
     setBusy(key, false);
     if (opts.writes) await checkOnDisk(docsOf(repo, ['']));
   }
@@ -271,6 +272,29 @@ async function offerPublish(repo: Repo): Promise<boolean> {
  * Publishes the current branch: pushes it to a remote (the only one, the one picked, or one
  * added first) and makes it the branch's upstream.
  */
+/** Deletes the branch remote-tracking branch `b` follows on its remote, after asking. */
+export async function deleteRemoteBranch(repo: Repo, b: GitBranch): Promise<boolean> {
+  const ok = await askConfirm({
+    title: t('git.ops.deleteRemoteTitle', { branch: b.name }),
+    description: t('git.ops.deleteRemoteBody'),
+    confirm: t('common.delete'),
+    danger: true,
+  });
+  if (!ok) return false;
+  const o = await withOp(repo, 'delete', (run) =>
+    run((op, events) =>
+      commands.gitRemoteBranchDelete(repo.source, repo.status.root, b.refname, op, events),
+    ),
+  );
+  if (!settled(o, 'delete')) return false;
+  if (o.value.rejected) {
+    toast.error(t('git.ops.deleteRemoteRefused', { branch: b.name }));
+    return false;
+  }
+  toast.success(t('git.ops.deletedRemote', { branch: b.name }));
+  return true;
+}
+
 export async function publishRepo(repo: Repo): Promise<boolean> {
   const branch = repo.status.branch;
   if (!branch) {
@@ -381,7 +405,7 @@ export async function removeRemote(repo: Repo): Promise<boolean> {
     toast.error(errorMessage(e));
     return false;
   } finally {
-    await refreshGit(repo.source, repo.status.root, { force: true });
+    await refreshAfterGit(repo);
   }
 }
 

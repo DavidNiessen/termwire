@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Switching branches from the Changes view: a picker of the repository's local and remote
- * branches (most recently committed to first, filtered as you type), and new branches from
- * `HEAD` or another branch. A remote branch is checked out as a local branch tracking it.
+ * The branch picker of the Changes view and the command palette: the repository's local and
+ * remote branches (most recently committed to first, filtered as you type), to switch to, to
+ * create a branch from `HEAD` or another branch, or to merge into or rebase the current branch
+ * onto. → (or a branch's ⋯ button) lists what can be done with a branch: switch, new branch
+ * from it, merge, rebase, rename, delete (on its remote, for a remote branch). A remote branch
+ * is checked out as a local branch tracking it.
  *
  * Switching never forces: when git refuses because local changes would be overwritten, the
  * user can stash them (untracked files too) and switch, or cancel. The stash stays until they
@@ -11,8 +14,22 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
-import { ArrowLeft, Check, Cloud, GitBranch, GitBranchPlus, Plus } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Cloud,
+  CloudOff,
+  GitBranch,
+  GitBranchPlus,
+  GitMerge,
+  GitPullRequestArrow,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { create } from 'zustand';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -20,16 +37,24 @@ import { askChoice } from '@/components/ask';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog } from '@/components/ui/overlay';
-import { commands, errorMessage, isCmdError, type GitBranch as Branch } from '@/lib/ipc';
+import {
+  commands,
+  errorMessage,
+  isCmdError,
+  type FsSource,
+  type GitBranch as Branch,
+} from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 
 import { autoSaveDocs, checkOnDisk } from '../documents';
 import { fuzzyFilter } from '../fuzzy';
 import { Highlight } from '../QuickOpen';
+import { deleteBranch, mergeBranch, rebaseOnto, renameBranch } from './branchOps';
 import { branchNameProblem, overwrittenFiles, switchTargetOf, type SwitchTarget } from './branches';
 import { relativeTime } from './format';
 import { docsOf, setBusy, useGitBusy } from './ops';
-import { refreshGit, type Repo } from './status';
+import { deleteRemoteBranch } from './remoteOps';
+import { branchesKey, refreshAfterGit, repoFor, useGit, type Repo } from './status';
 
 /**
  * Switches `repo` to `target` (creating the branch when it has a start). When local changes
@@ -82,7 +107,7 @@ export async function switchBranch(repo: Repo, target: SwitchTarget): Promise<bo
     toast.error(errorMessage(e), stash ? { description: t('git.stashKept', { stash }) } : {});
     return false;
   } finally {
-    await refreshGit(source, root, { force: true });
+    await refreshAfterGit(repo);
     setBusy(repo.key, false);
     // Open files show what is on disk now.
     await checkOnDisk(docsOf(repo, ['']));
@@ -99,8 +124,38 @@ const groupCls =
 /** Most branches of each group listed. */
 const LIMIT = 300;
 
+/** What picking a branch does: switch to it, or merge it into (rebase onto it) the current one. */
+export type PickPurpose = 'switch' | 'merge' | 'rebase';
+
 type Mode =
-  { kind: 'pick' } | { kind: 'base' } | { kind: 'name'; start: Branch | null; initial: string };
+  | { kind: 'pick' }
+  | { kind: 'base' }
+  | { kind: 'name'; start: Branch | null; initial: string }
+  | { kind: 'actions'; branch: Branch };
+
+/** The open branch picker: its repository (found again as its status changes) and purpose. */
+export const useBranchPicker = create<{
+  open: { source: FsSource; root: string; purpose: PickPurpose } | null;
+}>()(() => ({ open: null }));
+
+/** Opens the branch picker of `repo`. */
+export function openBranchPicker(repo: Repo, purpose: PickPurpose = 'switch'): void {
+  useBranchPicker.setState({ open: { source: repo.source, root: repo.status.root, purpose } });
+}
+
+/** Mount once near the root: the branch picker while one is open. */
+export function BranchPickerHost() {
+  const open = useBranchPicker((s) => s.open);
+  const repo = useGit((s) => (open ? repoFor(open.source, open.root, s.repos) : null));
+  if (!open || !repo) return null;
+  return (
+    <BranchPicker
+      repo={repo}
+      purpose={open.purpose}
+      onClose={() => useBranchPicker.setState({ open: null })}
+    />
+  );
+}
 
 /** The branches of `list` matching `query`, best first (all, newest first, without one). */
 function filtered(query: string, list: Branch[]) {
@@ -116,11 +171,13 @@ function BranchItem({
   positions,
   now,
   onSelect,
+  onActions,
 }: {
   b: Branch;
   positions: number[];
   now: number;
   onSelect: () => void;
+  onActions: (() => void) | null;
 }) {
   const { t, i18n: i } = useTranslation();
   const detail: string[] = [];
@@ -148,6 +205,22 @@ function BranchItem({
       <span className="text-subtle min-w-0 flex-1 truncate text-right text-[11.5px]">
         {detail.join(' · ')}
       </span>
+      {onActions ? (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={t('git.ops.branchActions', { branch: b.name })}
+          data-git-branch-actions={b.name}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onActions();
+          }}
+          className="text-muted hover:bg-text/[0.08] hover:text-text -mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-md [&>svg]:size-4"
+        >
+          <MoreHorizontal />
+        </button>
+      ) : null}
     </Command.Item>
   );
 }
@@ -211,14 +284,144 @@ function NameForm({
   );
 }
 
-/** The branch picker of repository `repo`. */
-export function BranchPicker({ repo, onClose }: { repo: Repo; onClose: () => void }) {
+/** What can be done with branch `b` of `repo`, as a list to pick from. */
+function BranchActions({
+  repo,
+  b,
+  all,
+  back,
+  close,
+  go,
+  newFrom,
+}: {
+  repo: Repo;
+  b: Branch;
+  all: Branch[];
+  back: () => void;
+  close: () => void;
+  go: (target: SwitchTarget) => void;
+  newFrom: () => void;
+}) {
+  const { t } = useTranslation();
+  const current = repo.status.branch;
+  const actions: {
+    id: string;
+    label: string;
+    icon: ReactNode;
+    danger?: boolean;
+    run: () => void;
+  }[] = [];
+  const later = (fn: () => Promise<unknown>) => () => {
+    close();
+    void fn();
+  };
+  if (!b.current)
+    actions.push({
+      id: 'switch',
+      label: t('git.ops.switchTo', { branch: b.name }),
+      icon: <Check />,
+      run: () => go(switchTargetOf(b, all)),
+    });
+  actions.push({
+    id: 'new',
+    label: t('git.ops.newFrom', { branch: b.name }),
+    icon: <GitBranchPlus />,
+    run: newFrom,
+  });
+  if (!b.current && current) {
+    actions.push({
+      id: 'merge',
+      label: t('git.ops.mergeInto', { branch: b.name, into: current }),
+      icon: <GitMerge />,
+      run: later(() => mergeBranch(repo, b)),
+    });
+    actions.push({
+      id: 'rebase',
+      label: t('git.ops.rebaseOnto', { branch: current, onto: b.name }),
+      icon: <GitPullRequestArrow />,
+      run: later(() => rebaseOnto(repo, b)),
+    });
+  }
+  if (!b.remote) {
+    actions.push({
+      id: 'rename',
+      label: t('git.ops.renameMenu'),
+      icon: <Pencil />,
+      run: later(() => renameBranch(repo, b, all)),
+    });
+    if (!b.current)
+      actions.push({
+        id: 'delete',
+        label: t('git.ops.deleteMenu'),
+        icon: <Trash2 />,
+        danger: true,
+        run: later(() => deleteBranch(repo, b)),
+      });
+  } else if (!b.name.endsWith('/HEAD')) {
+    actions.push({
+      id: 'delete-remote',
+      label: t('git.ops.deleteRemoteMenu'),
+      icon: <CloudOff />,
+      danger: true,
+      run: later(() => deleteRemoteBranch(repo, b)),
+    });
+  }
+  return (
+    <Command
+      label={t('git.ops.branchActions', { branch: b.name })}
+      className="-mx-2"
+      loop
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'Backspace') {
+          e.preventDefault();
+          back();
+        }
+      }}
+    >
+      {/* Focus for the keys; nothing to type. */}
+      <Command.Input autoFocus className="sr-only" aria-label={b.name} />
+      <Command.List className="max-h-[50vh] overflow-y-auto px-2">
+        <Command.Item value="back" onSelect={back} className={itemCls}>
+          <ArrowLeft />
+          <span className="text-text truncate font-semibold">{b.name}</span>
+        </Command.Item>
+        {actions.map((a) => (
+          <Command.Item
+            key={a.id}
+            value={a.id}
+            data-git-branch-op={a.id}
+            onSelect={a.run}
+            className={`${itemCls} ${a.danger ? '[&>svg]:!text-danger text-danger' : ''}`}
+          >
+            {a.icon}
+            <span className="truncate">{a.label}</span>
+          </Command.Item>
+        ))}
+      </Command.List>
+    </Command>
+  );
+}
+
+/**
+ * The branch picker of repository `repo`: picking a branch switches to it, or (`purpose`) merges
+ * it into the current branch or rebases the current branch onto it.
+ */
+export function BranchPicker({
+  repo,
+  purpose = 'switch',
+  onClose,
+}: {
+  repo: Repo;
+  purpose?: PickPurpose;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>({ kind: 'pick' });
+  const [selected, setSelected] = useState('');
   const [query, setQuery] = useState('');
   const [now] = useState(Date.now);
   const list = useQuery({
-    queryKey: ['gitBranches', repo.key, repo.status.branch ?? '', repo.status.commit ?? ''],
+    queryKey: [...branchesKey(repo.key), repo.status.branch ?? '', repo.status.commit ?? ''],
     queryFn: () => commands.gitBranches(repo.source, repo.status.root),
     staleTime: 5_000,
     retry: false,
@@ -239,8 +442,32 @@ export function BranchPicker({ repo, onClose }: { repo: Repo; onClose: () => voi
       ? errorMessage(list.error)
       : t('palette.empty');
 
+  const pick = (b: Branch) => {
+    if (purpose === 'merge') {
+      onClose();
+      void mergeBranch(repo, b);
+    } else if (purpose === 'rebase') {
+      onClose();
+      void rebaseOnto(repo, b);
+    } else {
+      go(switchTargetOf(b, all));
+    }
+  };
+
   let body: ReactNode;
-  if (mode.kind === 'name') {
+  if (mode.kind === 'actions') {
+    body = (
+      <BranchActions
+        repo={repo}
+        b={mode.branch}
+        all={all}
+        back={() => setMode({ kind: 'pick' })}
+        close={onClose}
+        go={go}
+        newFrom={() => setMode({ kind: 'name', start: mode.branch, initial: '' })}
+      />
+    );
+  } else if (mode.kind === 'name') {
     body = (
       <NameForm
         start={mode.start}
@@ -253,27 +480,47 @@ export function BranchPicker({ repo, onClose }: { repo: Repo; onClose: () => voi
     );
   } else {
     const base = mode.kind === 'base';
+    const switching = purpose === 'switch' && !base;
     const exact = all.some((b) => b.name === query.trim());
+    // Merging or rebasing: not the current branch.
+    const choosable = (list: Branch[]) =>
+      purpose === 'switch' || base ? list : list.filter((b) => !b.current);
     const groups: [string, Branch[]][] = [
-      [t('git.localBranches'), local],
-      [t('git.remoteBranches'), remote],
+      [t('git.localBranches'), choosable(local)],
+      [t('git.remoteBranches'), choosable(remote)],
     ];
+    const byRef = new Map(all.map((b) => [b.refname, b]));
     body = (
       <Command
-        label={base ? t('git.createBranchFrom') : t('git.switchBranch')}
+        label={base ? t('git.createBranchFrom') : pickerTitle(purpose)}
         className="-mx-2"
         loop
         shouldFilter={false}
+        value={selected}
+        onValueChange={setSelected}
+        onKeyDown={(e) => {
+          const b = byRef.get(selected);
+          if (e.key === 'ArrowRight' && switching && b) {
+            e.preventDefault();
+            setMode({ kind: 'actions', branch: b });
+          }
+        }}
       >
         <Command.Input
           autoFocus
           value={query}
           onValueChange={setQuery}
-          placeholder={base ? t('git.basePlaceholder') : t('git.branchPlaceholder')}
+          placeholder={
+            base
+              ? t('git.basePlaceholder')
+              : purpose === 'switch'
+                ? t('git.branchPlaceholder')
+                : t('git.ops.pickPlaceholder')
+          }
           className={inputCls}
         />
         <Command.List className="max-h-[50vh] overflow-y-auto px-2">
-          {!base ? (
+          {switching ? (
             <>
               <Command.Item
                 value="create"
@@ -319,8 +566,9 @@ export function BranchPicker({ repo, onClose }: { repo: Repo; onClose: () => voi
                     now={now}
                     onSelect={() => {
                       if (base) setMode({ kind: 'name', start: b, initial: '' });
-                      else go(switchTargetOf(b, all));
+                      else pick(b);
                     }}
+                    onActions={switching ? () => setMode({ kind: 'actions', branch: b }) : null}
                   />
                 ))}
               </Command.Group>
@@ -342,14 +590,24 @@ export function BranchPicker({ repo, onClose }: { repo: Repo; onClose: () => voi
       onOpenChange={(o) => (o ? undefined : onClose())}
       title={
         mode.kind === 'pick'
-          ? t('git.switchBranch')
+          ? pickerTitle(purpose, repo.status.branch)
           : mode.kind === 'base'
             ? t('git.createBranchFrom')
-            : t('git.createBranch')
+            : mode.kind === 'actions'
+              ? t('git.ops.branchActions', { branch: mode.branch.name })
+              : t('git.createBranch')
       }
       className="sm:top-[18%] sm:translate-y-0"
     >
       {body}
     </Dialog>
   );
+}
+
+/** The title of the picker for `purpose`. */
+function pickerTitle(purpose: PickPurpose, current?: string | null): string {
+  const t = i18n.t.bind(i18n);
+  if (purpose === 'merge') return t('git.ops.mergeTitle', { into: current ?? 'HEAD' });
+  if (purpose === 'rebase') return t('git.ops.rebaseTitle', { branch: current ?? 'HEAD' });
+  return t('git.switchBranch');
 }

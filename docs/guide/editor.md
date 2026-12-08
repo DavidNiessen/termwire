@@ -204,7 +204,7 @@ Termwire also looks for the server again when the window gets the focus back, an
 
 ## Git
 
-When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes, switch branches, fetch, pull, push and publish them, and clone repositories. Merging other branches and resolving conflicts stay in the terminal.
+When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes, switch, merge, rebase, rename and delete branches, resolve conflicts, fetch, pull, push and publish them, and clone repositories.
 
 - **Project explorer and file tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
 - **Gutter**: bars next to lines added (green) or changed (blue), and a triangle where lines were deleted, compared with the file's **staged version** (the index, which is the last commit unless you staged changes): what `git diff` shows. The marks follow your typing and update after saving.
@@ -241,11 +241,32 @@ Switching never forces anything. When you have changes that the other branch wou
 
 After switching, the status is read again, and open files show the other branch's text: files without unsaved edits reload, files with unsaved edits are marked as changed on disk. Submodules are not updated. Outside trusted folders, hooks (`post-checkout`) do not run, and with git filters (such as Git LFS) a switch that would write filtered files is refused. Switching needs git 2.23 or newer.
 
+### Merging and rebasing
+
+**Merge Branch…** and **Rebase Branch…** (in the **⋯** menu of the source control view, and in the command palette as **Git: Merge Branch…** and **Git: Rebase Branch…**) open the branch picker to choose the other branch: a merge brings its commits into the current branch (`git merge`, with git's usual message, “Merge branch 'feature'”), a rebase replays the current branch's commits on top of it (`git rebase`). The [branch actions](#branch-actions) have both too. Your git settings apply (`merge.ff`, `merge.conflictStyle`…). Outside [trusted folders](#trusted-folders), hooks do not run, as for committing, and a repository with merge drivers of its own is refused.
+
+When your local changes are in the way, git refuses and Termwire offers **Stash and Go On**: git stashes them, merges or rebases, and puts them back when it is done (`--autostash`; if they no longer apply cleanly, they stay in the stash).
+
+When git stops on conflicts, the notification lists the files, and the source control view shows what is going on, as VS Code does:
+
+- a banner, “Merging.” or “Rebasing main, commit 2 of 5.”, with how many conflicts are left, and **Abort**, plus **Skip** (drop the commit) and **Continue** for a rebase, cherry-pick or revert;
+- the files with conflicts under **Merge Changes**, marked **C**. Click one to compare, or open it and edit out git's `<<<<<<<`, `=======` and `>>>>>>>` markers. Staging a file (+, or **Stage All Resolved** on the group) marks it as resolved; when it still has markers, Termwire asks first.
+
+When nothing is left, commit the merge with **Commit Merge** (the message is git's, which you can change), or **Continue** the rebase: Termwire takes git's message for each commit and never opens an editor. **Abort** asks first, then puts the branch and your files back to how they were before. A merge, rebase, cherry-pick or revert you started in a terminal shows the same way, and while one is going on the command palette has **Git: Abort …** (and **Git: Continue …**, except for a merge, which you finish by committing).
+
+### Branch actions
+
+In the branch picker, the **⋯** button of a branch (or <kbd>→</kbd> on the selected one) opens its actions: **Switch to**, **New Branch From…**, **Merge into** the current branch, **Rebase** the current branch **onto** it, **Rename…** and **Delete…**; for a remote branch, **Delete on Remote…**.
+
+- **Rename…** checks the new name as you type, as for a new branch; the branch keeps its upstream.
+- **Delete…** asks first and is offered for every branch but the current one. A branch with commits that no other branch or its upstream has asks again before it goes (`git branch -D`), since those commits are hard to get back.
+- **Delete on Remote…** deletes the branch on the server, for everyone (`git push origin --delete`), with your [passwords and keys](#pull-push-and-sync); local branches that track it keep their commits.
+
 ### Pull, push and sync
 
 When the branch has an upstream, the source control view shows **Sync Changes** with the commits to pull (↓) and to push (↑): it pulls, then pushes your commits, as VS Code does. A branch without an upstream shows **Publish Branch** instead: it is pushed to the remote under the same name and tracks it from then on (with several remotes, Termwire asks which one; with none, it asks for one to add). The **⋯** menu of the view, and the command palette (**Git: Pull**, **Git: Push**…), have every action:
 
-- **Pull** brings in the upstream's commits as `git pull` would, following your `pull.rebase` and `pull.ff` settings; **Pull (Rebase)** and **Pull (Merge)** choose. When your local changes are in the way, Termwire offers **Stash and Pull**: they are stashed, the pull runs, and they are put back (if they no longer apply cleanly, they stay in the stash). When the pull stops on conflicts, the notification lists the files; resolve them, then commit (merge) or run `git rebase --continue` in a terminal.
+- **Pull** brings in the upstream's commits as `git pull` would, following your `pull.rebase` and `pull.ff` settings; **Pull (Rebase)** and **Pull (Merge)** choose. When your local changes are in the way, Termwire offers **Stash and Pull**: they are stashed, the pull runs, and they are put back (if they no longer apply cleanly, they stay in the stash). When the pull stops on conflicts, the notification lists the files; [resolve them](#merging-and-rebasing) in the source control view.
 - **Push** pushes the branch as `git push` would. When the remote has commits you do not have, the push is refused and the notification offers **Pull**. **Force Push…** asks first and uses `--force-with-lease`: it is refused when the remote changed since you last fetched.
 - **Fetch** gets the upstream's remote, **Fetch From All Remotes** every remote. With **Settings → Editor → Fetch in the background**, the repositories you have open are fetched every 3 minutes, so the view shows what there is to pull; background fetches never ask for passwords.
 - **Add Remote…** and **Remove Remote…** change the repository's remotes (`https://…`, `ssh://…`, `git@host:path` or a folder).

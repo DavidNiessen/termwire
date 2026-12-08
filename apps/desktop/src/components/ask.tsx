@@ -37,6 +37,8 @@ interface TextOptions {
   allowEmpty?: boolean;
   /** Label of a second way to confirm (left of the confirming button), e.g. "Preview". */
   alternative?: string;
+  /** Checks the text as it is typed: a problem to show, which also blocks confirming. */
+  validate?: (value: string) => string | null;
 }
 
 /** An answer of [`askTextOr`]: the text, and whether the alternative button gave it. */
@@ -111,7 +113,8 @@ function TextDialog({
 }) {
   const { t } = useTranslation();
   const [value, setValue] = useState(opts.initial ?? '');
-  const ok = (opts.allowEmpty ?? false) || value.trim().length > 0;
+  const problem = value ? (opts.validate?.(value) ?? null) : null;
+  const ok = problem === null && ((opts.allowEmpty ?? false) || value.trim().length > 0);
   return (
     <Dialog
       open
@@ -148,12 +151,13 @@ function TextDialog({
           if (ok) done({ value, alternative: false });
         }}
       >
-        <Field label={opts.label}>
+        <Field label={opts.label} error={problem ?? undefined}>
           {(id) => (
             <Input
               id={id}
               autoFocus
               value={value}
+              aria-invalid={problem !== null}
               placeholder={opts.placeholder}
               onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => setValue(e.target.value)}

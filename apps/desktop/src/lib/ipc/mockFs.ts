@@ -498,6 +498,15 @@ function gitFiles() {
     ...subtree(localFs, REPO).filter((p) => localFs.nodes.get(p)?.kind === 'file'),
   ]);
   for (const p of [...paths].sort()) {
+    if (mockOp?.conflicts.has(p)) {
+      files.push({
+        path: p.slice(REPO.length + 1),
+        origPath: null,
+        staged: null,
+        unstaged: 'conflicted' as Change,
+      });
+      continue;
+    }
     const h = head.get(p);
     const i = staged.get(p);
     const w = textOf(p);
@@ -963,6 +972,179 @@ const remoteHandlers: Record<string, Handler> = {
   },
 };
 
+// --- Merging and rebasing: `fix/typo` goes in cleanly, `feature/dark-mode` conflicts in app.ts -
+
+interface MockOp {
+  kind: 'merge' | 'rebase';
+  message: string;
+  /** Files with conflicts (absolute paths). */
+  conflicts: Set<string>;
+  /** What to put back on abort: the commit's, the index's and the files' texts. */
+  head: Map<string, string>;
+  staged: Map<string, string>;
+  files: Map<string, string | null>;
+  /** The texts the operation brings in. */
+  theirs: Map<string, string>;
+  /** Local changes stashed by --autostash, put back when the operation ends. */
+  kept: Map<string, string | null>;
+}
+let mockOp: MockOp | null = null;
+
+/** Takes the local changes away (a stash), returning them to put back. */
+function stashAway(): Map<string, string | null> {
+  const kept = new Map<string, string | null>();
+  for (const f of gitFiles()) {
+    const p = repoPath(f.path);
+    kept.set(p, textOf(p));
+    const h = head.get(p);
+    if (h === undefined) localFs.nodes.delete(p);
+    else writeRepoFile(p, h);
+    if (h === undefined) staged.delete(p);
+    else staged.set(p, h);
+  }
+  return kept;
+}
+
+/** Merges or rebases onto branch `refname`, as git would (see the section). */
+function integrate(a: Record<string, unknown>, kind: 'merge' | 'rebase') {
+  checkRepo(a);
+  if (mockOp) throw fail('internal', `git ${kind}: fatal: You have not concluded your merge.`);
+  const target = mockBranches.find((b) => b.refname === a.target);
+  if (!target) throw fail('notFound', `there is no branch ${String(a.target)}`);
+  const name = shortRef(target.refname);
+  const changed = [...new Set([...head.keys(), ...target.tree.keys()])].filter(
+    (p) => head.get(p) !== target.tree.get(p),
+  );
+  if (changed.length === 0) return { updated: false, conflicts: [], stopped: false };
+  if (gitFiles().length > 0 && !a.autostash)
+    throw fail('conflict', 'your local changes would be overwritten');
+  const kept = a.autostash ? stashAway() : new Map<string, string | null>();
+  const before = { head: new Map(head), staged: new Map(staged) };
+  if (name.endsWith('dark-mode')) {
+    const p = join(REPO, 'app.ts');
+    const ours = head.get(p) ?? '';
+    const theirs = target.tree.get(p) ?? '';
+    const files = new Map<string, string | null>([[p, textOf(p)]]);
+    writeRepoFile(p, `<<<<<<< HEAD\n${ours}=======\n${theirs}>>>>>>> ${name}\n`);
+    mockOp = {
+      kind,
+      message: `Merge branch '${name}'\n\n# Conflicts:\n#\tapp.ts`,
+      conflicts: new Set([p]),
+      head: before.head,
+      staged: before.staged,
+      files,
+      theirs: new Map([[p, theirs]]),
+      kept,
+    };
+    return { updated: false, conflicts: ['app.ts'], stopped: true };
+  }
+  for (const p of changed) {
+    const t = target.tree.get(p);
+    if (t === undefined) {
+      localFs.nodes.delete(p);
+      staged.delete(p);
+      head.delete(p);
+    } else {
+      writeRepoFile(p, t);
+      staged.set(p, t);
+      head.set(p, t);
+    }
+  }
+  commits.unshift({
+    commit: hexHash(`${kind}:${name}:${String(mockCommits++)}`),
+    author: 'You',
+    email: 'you@example.com',
+    time: Math.floor(Date.now() / 1000),
+    subject: kind === 'merge' ? `Merge branch '${name}'` : (commits[0]?.subject ?? ''),
+    texts: new Map(head),
+  });
+  putBack(kept);
+  return { updated: true, conflicts: [], stopped: false };
+}
+
+/** Puts back the changes --autostash took away. */
+function putBack(kept: Map<string, string | null>) {
+  for (const [p, t] of kept) if (t !== null) writeRepoFile(p, t);
+}
+
+const branchHandlers: Record<string, Handler> = {
+  git_merge: (a) => integrate(a, 'merge'),
+  git_rebase: (a) => integrate(a, 'rebase'),
+  git_operation_step: (a) => {
+    checkRepo(a);
+    const op = mockOp;
+    if (!op) throw fail('notFound', 'no merge or rebase is in progress');
+    if (a.step === 'abort') {
+      head.clear();
+      for (const [k, v] of op.head) head.set(k, v);
+      staged.clear();
+      for (const [k, v] of op.staged) staged.set(k, v);
+      for (const [p, t] of op.files) if (t !== null) writeRepoFile(p, t);
+      mockOp = null;
+      putBack(op.kept);
+      return { updated: false, conflicts: [], stopped: false };
+    }
+    if (a.step === 'skip') {
+      if (op.kind === 'merge') throw fail('invalid', 'a merge cannot skip: continue or abort it');
+      for (const p of op.files.keys()) {
+        const t = op.theirs.get(p) ?? '';
+        writeRepoFile(p, t);
+        staged.set(p, t);
+        head.set(p, t);
+      }
+      mockOp = null;
+      putBack(op.kept);
+      return { updated: true, conflicts: [], stopped: false };
+    }
+    if (op.conflicts.size > 0)
+      throw fail('conflict', 'resolve the conflicts and stage the files first');
+    for (const [k, v] of staged) head.set(k, v);
+    commits.unshift({
+      commit: hexHash(`continue:${String(mockCommits++)}`),
+      author: 'You',
+      email: 'you@example.com',
+      time: Math.floor(Date.now() / 1000),
+      subject: op.message.split('\n')[0] ?? '',
+      texts: new Map(head),
+    });
+    mockOp = null;
+    putBack(op.kept);
+    return { updated: true, conflicts: [], stopped: false };
+  },
+  git_branch_rename: (a) => {
+    checkRepo(a);
+    const from = mockBranches.find((b) => b.refname === `refs/heads/${String(a.from)}`);
+    if (!from) throw fail('notFound', `there is no branch “${String(a.from)}”`);
+    const to = `refs/heads/${String(a.to)}`;
+    if (mockBranches.some((b) => b.refname === to))
+      throw fail('conflict', `there is a branch named “${String(a.to)}” already`);
+    if (currentRef === from.refname) currentRef = to;
+    from.refname = to;
+    return null;
+  },
+  git_branch_delete: (a) => {
+    checkRepo(a);
+    const refname = `refs/heads/${String(a.name)}`;
+    if (refname === currentRef)
+      throw fail('invalid', `“${String(a.name)}” is checked out: switch to another branch first`);
+    const i = mockBranches.findIndex((b) => b.refname === refname);
+    if (i < 0) throw fail('notFound', `there is no branch “${String(a.name)}”`);
+    if (refname.endsWith('dark-mode') && !a.force)
+      throw fail('conflict', `“${String(a.name)}” has commits that are not merged`);
+    mockBranches.splice(i, 1);
+    return null;
+  },
+  git_remote_branch_delete: async (a) => {
+    checkRepo(a);
+    const i = mockBranches.findIndex((b) => b.refname === a.refname);
+    if (i < 0) throw fail('notFound', `${String(a.refname)} is not a branch of a remote`);
+    await askCredentials();
+    await netProgress(a, ['Deleting']);
+    mockBranches.splice(i, 1);
+    return { rejected: null };
+  },
+};
+
 const gitHandlers: Record<string, Handler> = {
   ...remoteHandlers,
   git_status: (a) => {
@@ -982,6 +1164,15 @@ const gitHandlers: Record<string, Handler> = {
       behind: b ? behindOf(b) : null,
       files: gitFiles(),
       truncated: false,
+      operation: mockOp
+        ? {
+            kind: mockOp.kind,
+            message: mockOp.kind === 'merge' ? mockOp.message : null,
+            step: mockOp.kind === 'rebase' ? 1 : null,
+            total: mockOp.kind === 'rebase' ? 1 : null,
+            branch: mockOp.kind === 'rebase' ? shortRef(currentRef) : null,
+          }
+        : null,
     };
   },
   git_original: (a) => {
@@ -1053,6 +1244,7 @@ const gitHandlers: Record<string, Handler> = {
     checkRepo(a);
     for (const rel of a.paths as string[]) {
       const p = repoPath(rel);
+      mockOp?.conflicts.delete(p);
       const files = filesAt(p);
       if (files.length === 0) staged.delete(p);
       for (const f of files) staged.set(f, textOf(f) ?? '');
@@ -1086,7 +1278,15 @@ const gitHandlers: Record<string, Handler> = {
     const message = (a.message as string).trim();
     const amend = a.amend as boolean;
     if (!message && !amend) throw fail('invalid', 'the commit message is empty');
-    if (!amend && sameMap(head, staged))
+    if (mockOp?.kind === 'merge') {
+      if (mockOp.conflicts.size > 0)
+        throw fail(
+          'internal',
+          'git commit: error: Committing is not possible because you have unmerged files.',
+        );
+      putBack(mockOp.kept);
+      mockOp = null;
+    } else if (!amend && sameMap(head, staged))
       throw fail('internal', 'git commit: nothing to commit, working tree clean');
     const prev = commits[0];
     const entry: MockCommit = {
@@ -1174,6 +1374,7 @@ const gitHandlers: Record<string, Handler> = {
     stashes++;
     return hexHash(`stash:${String(stashes)}`).slice(0, 7);
   },
+  ...branchHandlers,
 };
 
 function toBase64(bytes: Uint8Array): string {

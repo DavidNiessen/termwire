@@ -17,11 +17,14 @@ import {
   FolderOpen,
   FolderTree,
   GitBranch,
+  GitMerge,
+  GitPullRequestArrow,
   RefreshCw,
   CloudDownload,
   Download,
   ListTree,
   PanelLeft,
+  Play,
   Replace,
   Save,
   History,
@@ -48,6 +51,7 @@ import {
   Undo2,
   Upload,
   Wand2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -75,6 +79,8 @@ import { comparableWithHead, compareWithHead, openFileHistory } from '../editor/
 import { fileStatus, repoFor, useGit } from '../editor/git/status';
 import { fetchRepo, publishRepo, pullRepo, pushRepo, syncRepo } from '../editor/git/remoteOps';
 import { openClone } from '../editor/git/clone';
+import { openBranchPicker } from '../editor/git/BranchPicker';
+import { operationStep } from '../editor/git/branchOps';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { docKey, useEditor } from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
@@ -489,6 +495,42 @@ function Palette({ onLock, onImport }: PaletteProps) {
                       'fetch',
                       'remote',
                     ]),
+                    gitRepo.status.branch
+                      ? action(
+                          t('git.ops.paletteMerge'),
+                          <GitMerge />,
+                          () => openBranchPicker(gitRepo, 'merge'),
+                          ['git', 'merge', 'branch', 'integrate'],
+                        )
+                      : null,
+                    gitRepo.status.branch
+                      ? action(
+                          t('git.ops.paletteRebase'),
+                          <GitPullRequestArrow />,
+                          () => openBranchPicker(gitRepo, 'rebase'),
+                          ['git', 'rebase', 'branch', 'onto'],
+                        )
+                      : null,
+                    gitRepo.status.operation
+                      ? action(
+                          t('git.ops.paletteAbort', {
+                            what: t(`git.ops.kind.${gitRepo.status.operation.kind}`),
+                          }),
+                          <X />,
+                          () => void operationStep(gitRepo, 'abort'),
+                          ['git', 'abort', 'merge', 'rebase', 'cancel'],
+                        )
+                      : null,
+                    gitRepo.status.operation && gitRepo.status.operation.kind !== 'merge'
+                      ? action(
+                          t('git.ops.paletteContinue', {
+                            what: t(`git.ops.kind.${gitRepo.status.operation.kind}`),
+                          }),
+                          <Play />,
+                          () => void operationStep(gitRepo, 'continue'),
+                          ['git', 'continue', 'rebase', 'cherry-pick'],
+                        )
+                      : null,
                     gitRepo.status.branch && !gitRepo.status.upstream
                       ? action(
                           t('git.palettePublish'),

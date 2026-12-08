@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 
 import { commands, type FsSource, type GitChange, type GitFile, type GitStatus } from '@/lib/ipc';
+import { queryClient } from '@/lib/queries';
 
 import { sourceKey } from '../store';
 
@@ -252,6 +253,22 @@ export function repoOfFolder(
   const k = s.folders[folderKey(source, dir)];
   if (k === undefined) return undefined;
   return k === null ? null : (s.repos[k] ?? null);
+}
+
+/** The query key of the branches of the repository with key `repoKey`. */
+export function branchesKey(repoKey: string): string[] {
+  return ['gitBranches', repoKey];
+}
+
+/**
+ * Reads `repo` again after a git command of the app ran in it: its status, and its branches
+ * (which commands change without moving HEAD, such as renaming, deleting or fetching).
+ */
+export async function refreshAfterGit(repo: Repo): Promise<void> {
+  await Promise.all([
+    refreshGit(repo.source, repo.status.root, { force: true }),
+    queryClient.invalidateQueries({ queryKey: branchesKey(repo.key) }),
+  ]);
 }
 
 /** Refreshes every known repository of `source` that contains `path` (after a save). */
