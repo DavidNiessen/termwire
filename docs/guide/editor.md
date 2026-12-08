@@ -157,6 +157,15 @@ The editor pane's status line shows the server of the current file and what it i
 
 Language servers work on files on this device. Files on servers get the editor's built-in language features.
 
+### Find usages and rename
+
+With a language server, Termwire finds and renames symbols across the whole project, as IntelliJ does:
+
+- **Find Usages** (<kbd>Alt</kbd>+<kbd>F7</kbd>, the editor's context menu or the command palette) lists every place the variable, function or class at the cursor is used in the project explorer's **Usages** view: its declaration apart, the others grouped by file with each line shown and the symbol marked. Click one to go there; **↻** searches again after you edit.
+- **Rename** (<kbd>F2</kbd>) asks for the new name and renames the symbol everywhere at once: in files that are open (they change in the editor, unsaved, one undo step each), in files that are not (they are changed and saved), and files the server renames along with it. The notification that follows has an **Undo** that puts every file back, except files changed since. **Preview** shows every change in the **Usages** view first, by file: leave out single changes or whole files with their check boxes, then **Do Refactor** (or **Cancel**).
+
+Without a language server for the file, the editor's own features do what they can: a peek of the references in the file, and a rename within the file.
+
 ### Enabling language support
 
 When a file's language has a server Termwire can install, the status line shows **Enable** _Language_ **support** (for example **Enable TypeScript support**). Nothing is downloaded until you click it. Then:

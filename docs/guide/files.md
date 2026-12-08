@@ -7,7 +7,7 @@ description: 'A panel beside the terminal and the editor that follows the folder
 
 The project explorer is a folder tree on the left of your terminal, like the sidebar of a code editor. It shows the folder the terminal is in and follows it as you `cd` around, so the files you are working on are always one click away, on this device for a local shell, and on the server for an SSH session (over the session's own connection, so there is no second login). In a tab without a terminal (an editor on its own) it shows the editor's folder.
 
-Click a file to open it in the [editor](/guide/editor) beside the terminal. Its top bar switches between four views: **Files** (with a search field above the folder), **Source control** (which counts the changed files of the folder's repository), **Problems** (which counts the errors and warnings of the open files) and **Outline**; the **✕** closes it.
+Click a file to open it in the [editor](/guide/editor) beside the terminal. Its top bar switches between four views: **Files** (with a search field above the folder), **Source control** (which counts the changed files of the folder's repository), **Problems** (which counts the errors and warnings of the open files) and **Outline**, and **Usages** once you [find usages](/guide/editor#find-usages-and-rename); the **✕** closes it.
 
 On this page <kbd>Mod</kbd> means <kbd>⌘</kbd> on macOS and <kbd>Ctrl</kbd> on Windows and Linux.
 
@@ -90,6 +90,10 @@ The errors and warnings of the open files, grouped by file: click one to go ther
 ## Outline
 
 The classes, functions and variables of the file the editor pane shows (or the headings of a Markdown file), with the one at the cursor highlighted and a filter; click one to go there.
+
+## Usages
+
+The usages of a symbol you looked for with **Find Usages** (<kbd>Alt</kbd>+<kbd>F7</kbd>), its declaration apart and the others grouped by file, each line shown with the symbol marked: click one (or press <kbd>Enter</kbd>) to go there, **↻** searches again after edits. A rename with **Preview** shows its changes here before they are made. See [Find usages and rename](/guide/editor#find-usages-and-rename).
 
 ## What it can't browse
 

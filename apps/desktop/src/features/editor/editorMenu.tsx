@@ -10,12 +10,42 @@ import type { editor as MonacoEditor } from 'monaco-editor';
 import { create } from 'zustand';
 
 import { PointMenu, type MenuItemDef } from '@/components/ui/overlay';
+import type { PlatformInfo } from '@/lib/ipc';
+import { formatShortcut } from '@/lib/platform';
+import { queryClient } from '@/lib/queries';
+
+import { primaryBinding, useKeymap, type ShortcutId } from '../palette/shortcuts';
+
+/** Termwire's entries whose keys are app shortcuts (the editor pane takes them, not Monaco). */
+const APP_KEYS: Record<string, ShortcutId> = {
+  'termwire.runFile': 'runFile',
+  'termwire.runSelection': 'runSelection',
+  'termwire.findUsages': 'findUsages',
+  'termwire.rename': 'renameSymbol',
+};
+
+/** The app shortcut of entry `id`, as menus show keys. */
+function appKey(id: string): string | undefined {
+  const shortcut = APP_KEYS[id];
+  if (!shortcut) return undefined;
+  const { keymap, apple } = useKeymap.getState();
+  const key = primaryBinding(keymap, shortcut);
+  const platform =
+    queryClient.getQueryData<PlatformInfo>(['platform']) ??
+    ({ kind: apple ? 'macos' : 'linux' } as PlatformInfo);
+  return key ? formatShortcut(platform, key) : undefined;
+}
 
 /** Monaco action ids, by group (separators between groups), in the order Monaco shows them. */
 const GROUPS: string[][] = [
-  ['editor.action.revealDefinition', 'editor.action.goToReferences', 'editor.action.quickOutline'],
   [
-    'editor.action.rename',
+    'editor.action.revealDefinition',
+    'termwire.findUsages',
+    'editor.action.goToReferences',
+    'editor.action.quickOutline',
+  ],
+  [
+    'termwire.rename',
     'editor.action.changeAll',
     'editor.action.formatDocument',
     'editor.action.formatSelection',
@@ -62,7 +92,7 @@ export function editorMenuItems(ed: MonacoEditor.ICodeEditor): MenuItemDef[] {
       if (!action?.isSupported()) continue;
       entries.push({
         label: action.label,
-        shortcut: keyLabel(ed, id),
+        shortcut: keyLabel(ed, id) ?? appKey(id),
         onSelect: () => {
           // After the menu has closed and given the keyboard back.
           setTimeout(() => {

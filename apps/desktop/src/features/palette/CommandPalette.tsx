@@ -39,6 +39,8 @@ import {
   SquarePen,
   SquareTerminal,
   Sun,
+  TextCursorInput,
+  TextSearch,
   Type,
   Undo2,
   Upload,
@@ -71,6 +73,7 @@ import { fileStatus, repoFor } from '../editor/git/status';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { docKey, useEditor } from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
+import { findUsages, renameSymbol } from '../editor/refactor/usages';
 import { compareWithFile, openDiffWithClipboard } from '../editor/diff';
 import { toggleEditorTerminal } from '../editor/terminal';
 import { useExplorer } from '../explorer/store';
@@ -457,6 +460,30 @@ function Palette({ onLock, onImport }: PaletteProps) {
                     'commits',
                     'blame',
                   ])
+                : null}
+              {textDoc && editorOfPane(editorTab.id)
+                ? action(
+                    t('refactor.findUsages'),
+                    <TextSearch />,
+                    () => {
+                      const ed = editorOfPane(editorTab.id);
+                      if (ed) void findUsages(ed, editorTab.id);
+                    },
+                    ['references', 'usages', 'callers', 'where used', 'symbol'],
+                    'findUsages',
+                  )
+                : null}
+              {textDoc && !textDoc.readOnly && editorOfPane(editorTab.id)
+                ? action(
+                    t('refactor.rename'),
+                    <TextCursorInput />,
+                    () => {
+                      const ed = editorOfPane(editorTab.id);
+                      if (ed) void renameSymbol(ed, editorTab.id);
+                    },
+                    ['refactor', 'rename', 'symbol', 'variable', 'function'],
+                    'renameSymbol',
+                  )
                 : null}
               {textDoc?.ref &&
               comparableWithHead(

@@ -74,6 +74,7 @@ import {
 } from './documents';
 import { hasSource, isTextual, viewerFor } from './fileTypes';
 import { comparableWithHead, compareWithHead, openFileHistory } from './git/actions';
+import { findUsages, renameSymbol } from './refactor/usages';
 import { GitLetter } from './git/GitLetter';
 import { useGitGutters } from './git/gutter';
 import { fileStatus, repoFor, useFileDecoration, useGit } from './git/status';
@@ -949,6 +950,15 @@ export function EditorPane({
       case 'askAi':
         void askAi(tab.id);
         break;
+      case 'findUsages':
+      case 'renameSymbol': {
+        // Only where the code editor has the keyboard (other viewers keep the key).
+        const ed = editorOfPane(tab.id);
+        if (!ed?.hasTextFocus()) return;
+        if (action === 'findUsages') void findUsages(ed, tab.id);
+        else void renameSymbol(ed, tab.id);
+        break;
+      }
       default:
         return;
     }

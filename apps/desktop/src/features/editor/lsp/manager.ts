@@ -343,6 +343,13 @@ export async function lspDocumentSymbols(
   }
 }
 
+/** The language server client that serves `model` (running), if any. */
+export function clientFor(model: editor.ITextModel): LanguageClient | null {
+  const key = useLsp.getState().byUri[model.uri.toString()];
+  const client = key ? clients.get(key) : undefined;
+  return client?.ready && client.handles(model) ? client : null;
+}
+
 /** Tells servers that a document was saved. */
 export function notifySaved(model: editor.ITextModel): void {
   const key = useLsp.getState().byUri[model.uri.toString()];

@@ -106,12 +106,33 @@ export interface SymbolInformation {
   containerName?: string;
 }
 
+export interface TextDocumentEdit {
+  textDocument: { uri: string; version?: number | null };
+  edits: TextEdit[];
+}
+export interface FileOptions {
+  overwrite?: boolean;
+  ignoreIfExists?: boolean;
+}
+export interface CreateFile {
+  kind: 'create';
+  uri: string;
+  options?: FileOptions;
+}
+export interface RenameFile {
+  kind: 'rename';
+  oldUri: string;
+  newUri: string;
+  options?: FileOptions;
+}
+export interface DeleteFile {
+  kind: 'delete';
+  uri: string;
+  options?: { recursive?: boolean; ignoreIfNotExists?: boolean };
+}
 export interface WorkspaceEdit {
   changes?: Record<string, TextEdit[]>;
-  documentChanges?: (
-    | { textDocument: { uri: string; version?: number | null }; edits: TextEdit[] }
-    | { kind: 'create' | 'rename' | 'delete' }
-  )[];
+  documentChanges?: (TextDocumentEdit | CreateFile | RenameFile | DeleteFile)[];
 }
 
 export interface CodeAction {

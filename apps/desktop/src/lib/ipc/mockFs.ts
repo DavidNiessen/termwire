@@ -1244,6 +1244,20 @@ export function mockExists(source: Source, path: string): boolean {
   return fsOf(source).nodes.has(norm(path));
 }
 
+/**
+ * The local files under `dir` whose names end in `suffix`, with their text (the mock language
+ * server reads the files of its project that are not open).
+ */
+export function mockTextFiles(dir: string, suffix: string): { path: string; text: string }[] {
+  const d = norm(dir);
+  const found: { path: string; text: string }[] = [];
+  for (const [p, n] of localFs.nodes) {
+    if (n.kind !== 'file' || !p.endsWith(suffix) || !inside(d, p)) continue;
+    found.push({ path: p, text: decoder.decode(bytesOf(n, p)) });
+  }
+  return found;
+}
+
 /** Whether `dir` is a folder of the mock file system of `source`. */
 export function mockIsDir(source: Source, dir: string): boolean {
   return fsOf(source).nodes.get(norm(dir))?.kind === 'dir';

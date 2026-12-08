@@ -3,9 +3,12 @@
  * Language servers for the browser mock: a few known servers (with the user's entries from
  * `editor-lsp`), Termwire's managed installs (progress, cancel, removal, the Node.js runtime) and
  * a tiny server that answers `initialize`, so the editor shows a running server once one is
- * installed. Nothing is ever found on the PATH.
+ * installed, and that knows the words of its project's files: it finds a word's usages (its
+ * first `fn`/`let`/`const`/… is its declaration) and renames it everywhere. Nothing is ever found
+ * on the PATH.
  */
 import type { LspInstallProgress, LspManagedStatus, LspServerInfo, LspServerPref } from './index';
+import { mockTextFiles } from './mockFs';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -197,24 +200,156 @@ async function install(a: Record<string, unknown>): Promise<string> {
   }
 }
 
+interface Pos {
+  line: number;
+  character: number;
+}
+interface Range {
+  start: Pos;
+  end: Pos;
+}
+
+/** A running mock server: where it sends, its project, and the documents opened in it. */
+interface MockSession {
+  ch: MockChannel<unknown>;
+  root: string;
+  docs: Map<string, string>;
+}
+
 /** Mock server sessions, by id. */
-const sessions = new Map<string, MockChannel<unknown>>();
+const sessions = new Map<string, MockSession>();
 let nextSession = 1;
 
+const WORD = /[A-Za-z_][A-Za-z0-9_]*/g;
+const KEYWORDS = new Set(['fn', 'let', 'mut', 'const', 'struct', 'enum', 'pub', 'use', 'mod']);
+const DECLARES = /\b(?:fn|let|let mut|const|static|struct|enum|type|mod)\s+$/;
+
+const pathOf = (uri: string) => decodeURIComponent(uri.replace(/^file:\/\//, ''));
+const uriOf = (path: string) => `file://${path.split('/').map(encodeURIComponent).join('/')}`;
+const extOf = (path: string) => /\.[^./]+$/.exec(path)?.[0] ?? '';
+
+/** The text of every file of the session's project like `uri` (open ones as they are open). */
+function project(s: MockSession, uri: string): Map<string, string> {
+  const texts = new Map<string, string>();
+  for (const f of mockTextFiles(s.root, extOf(pathOf(uri)))) texts.set(uriOf(f.path), f.text);
+  for (const [u, t] of s.docs) texts.set(u, t);
+  return texts;
+}
+
+/** The word at `pos` of `text`, and its range. */
+function wordAt(text: string, pos: Pos): { word: string; range: Range } | null {
+  const line = text.split('\n')[pos.line] ?? '';
+  for (const m of line.matchAll(WORD)) {
+    const end = m.index + m[0].length;
+    if (m.index <= pos.character && pos.character <= end)
+      return {
+        word: m[0],
+        range: {
+          start: { line: pos.line, character: m.index },
+          end: { line: pos.line, character: end },
+        },
+      };
+  }
+  return null;
+}
+
+/** Every place `word` is in `texts`, and whether it is declared there. */
+function places(texts: Map<string, string>, word: string) {
+  const found: { uri: string; range: Range; declares: boolean }[] = [];
+  for (const [uri, text] of texts)
+    text.split('\n').forEach((line, i) => {
+      for (const m of line.matchAll(WORD))
+        if (m[0] === word)
+          found.push({
+            uri,
+            range: {
+              start: { line: i, character: m.index },
+              end: { line: i, character: m.index + word.length },
+            },
+            declares: DECLARES.test(line.slice(0, m.index)),
+          });
+    });
+  return found;
+}
+
+interface Request {
+  id?: number | string;
+  method?: string;
+  params?: {
+    rootUri?: string | null;
+    textDocument?: { uri: string; text?: string };
+    contentChanges?: { text: string }[];
+    position?: Pos;
+    newName?: string;
+    context?: { includeDeclaration?: boolean };
+  };
+}
+
+/** What the mock server answers `msg` with (`undefined`: nothing, a notification). */
+function respond(s: MockSession, msg: Request): unknown {
+  const p = msg.params ?? {};
+  const doc = p.textDocument;
+  switch (msg.method) {
+    case 'initialize':
+      if (p.rootUri) s.root = pathOf(p.rootUri);
+      return {
+        capabilities: {
+          textDocumentSync: 1,
+          referencesProvider: true,
+          definitionProvider: true,
+          renameProvider: { prepareProvider: true },
+        },
+        serverInfo: { name: 'mock', version: '1' },
+      };
+    case 'textDocument/didOpen':
+      if (doc) s.docs.set(doc.uri, doc.text ?? '');
+      return undefined;
+    case 'textDocument/didChange': {
+      const text = p.contentChanges?.at(-1)?.text;
+      if (doc && text !== undefined) s.docs.set(doc.uri, text);
+      return undefined;
+    }
+    case 'textDocument/didClose':
+      if (doc) s.docs.delete(doc.uri);
+      return undefined;
+  }
+  if (!doc || !p.position) return null;
+  const texts = project(s, doc.uri);
+  const at = wordAt(texts.get(doc.uri) ?? '', p.position);
+  if (!at) return null;
+  const all = places(texts, at.word);
+  switch (msg.method) {
+    case 'textDocument/references':
+      return all
+        .filter((x) => p.context?.includeDeclaration !== false || !x.declares)
+        .map(({ uri, range }) => ({ uri, range }));
+    case 'textDocument/definition':
+      return all.filter((x) => x.declares).map(({ uri, range }) => ({ uri, range }));
+    case 'textDocument/prepareRename':
+      return KEYWORDS.has(at.word) ? null : { range: at.range, placeholder: at.word };
+    case 'textDocument/rename': {
+      const changes: Record<string, { range: Range; newText: string }[]> = {};
+      for (const x of all)
+        (changes[x.uri] ??= []).push({ range: x.range, newText: p.newName ?? '' });
+      return { changes };
+    }
+    default:
+      return null;
+  }
+}
+
 function answer(session: string, message: string): void {
-  const ch = sessions.get(session);
-  if (!ch) throw { code: 'notFound', message: 'the language server is not running' };
-  const msg = JSON.parse(message) as { id?: number | string; method?: string };
-  if (msg.id === undefined || msg.method === undefined) return;
-  const result =
-    msg.method === 'initialize'
-      ? { capabilities: { textDocumentSync: 1 }, serverInfo: { name: 'mock', version: '1' } }
-      : null;
+  const s = sessions.get(session);
+  if (!s) throw { code: 'notFound', message: 'the language server is not running' };
+  const msg = JSON.parse(message) as Request;
+  if (msg.method === undefined) return;
+  const result = respond(s, msg);
+  if (msg.id === undefined) return;
   setTimeout(
     () =>
-      ch.onmessage({
+      s.ch.onmessage({
         type: 'message',
-        data: JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }),
+        data: JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: result ?? null }),
       }),
     20,
   );
@@ -227,7 +362,7 @@ export function lspHandlers(prefs: () => { servers?: LspServerPref[] }): Record<
       __mockLspHoldNext: (id: string) => void holdNext.add(id),
       // Every running server reports work in progress, as rust-analyzer does while it builds.
       __mockLspProgress: (title: string, message: string) => {
-        for (const ch of sessions.values()) {
+        for (const { ch } of sessions.values()) {
           const send = (value: Record<string, unknown>) =>
             ch.onmessage({
               type: 'message',
@@ -266,7 +401,7 @@ export function lspHandlers(prefs: () => { servers?: LspServerPref[] }): Record<
           message: `${server?.command ?? String(a.serverId)} is not installed`,
         };
       const id = `mock-lsp-${nextSession++}`;
-      sessions.set(id, a.channel as MockChannel<unknown>);
+      sessions.set(id, { ch: a.channel as MockChannel<unknown>, root: '/', docs: new Map() });
       return id;
     },
     lsp_send: (a) => {
@@ -274,7 +409,7 @@ export function lspHandlers(prefs: () => { servers?: LspServerPref[] }): Record<
       return null;
     },
     lsp_stop: (a) => {
-      const ch = sessions.get(a.session as string);
+      const ch = sessions.get(a.session as string)?.ch;
       sessions.delete(a.session as string);
       ch?.onmessage({ type: 'exit', code: 0 });
       return null;

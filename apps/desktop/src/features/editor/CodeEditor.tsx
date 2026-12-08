@@ -22,6 +22,7 @@ import { autoSaveAll, docOfUri, modelOf } from './documents';
 import { comparableWithHead, compareWithHead, openFileHistory } from './git/actions';
 import { useInlineBlame } from './git/blame';
 import { fileStatus, repoFor, useGit } from './git/status';
+import { findUsages, renameSymbol } from './refactor/usages';
 import { loadMonaco, type MonacoApi } from './monaco/loader';
 import { THEME_NAME } from './monaco/theme';
 import { installEditorMenu } from './editorMenu';
@@ -165,6 +166,26 @@ interface Props {
   className?: string;
   /** Called with the editor once it exists (markdown scroll sync). */
   onEditor?: (ed: MonacoEditor.IStandaloneCodeEditor | null) => void;
+}
+
+/**
+ * "Find Usages" and "Rename…" in the editor's context menu, where the file's language has them
+ * (the keys are app shortcuts): IntelliJ-like, through the language server (see
+ * `refactor/usages.ts`).
+ */
+function addRefactorActions(ed: MonacoEditor.IStandaloneCodeEditor, paneId: string): void {
+  ed.addAction({
+    id: 'termwire.findUsages',
+    label: i18n.t('refactor.findUsages'),
+    precondition: 'editorHasReferenceProvider',
+    run: () => findUsages(ed, paneId),
+  });
+  ed.addAction({
+    id: 'termwire.rename',
+    label: i18n.t('refactor.rename'),
+    precondition: 'editorHasRenameProvider && !editorReadonly',
+    run: () => renameSymbol(ed, paneId),
+  });
 }
 
 /**
@@ -340,6 +361,7 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
       unfollow = followSize(instance, host.current);
       editors.set(paneId, instance);
       addRunActions(instance, paneId);
+      addRefactorActions(instance, paneId);
       addAiActions(m, instance, paneId);
       installImagePaste(instance);
       installEditorMenu(m, instance);

@@ -769,24 +769,9 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
       changedOnDisk: false,
       deleted: false,
     };
-    const newId = docKey(ref);
-    if (newId !== id) {
+    if (docKey(ref) !== id) {
       // A new name: the document moves to its new identity (and model URI).
-      const name = fileName(ref.path);
-      const text = model.getValue();
-      const language = doc.ref ? doc.language : languageFor(name);
-      const viewer = viewerFor(name);
-      renameDoc(id, {
-        ...doc,
-        ...patch,
-        id: newId,
-        ref,
-        name,
-        viewer: viewer === 'markdown' || viewer === 'notebook' ? viewer : 'text',
-      });
-      disposeModel(id);
-      await fillModel(newId, text, language);
-      rememberRecent(ref);
+      await rekeyDoc(id, ref, patch, doc.ref ? doc.language : languageFor(fileName(ref.path)));
     } else {
       updateDoc(id, patch);
     }
@@ -815,6 +800,50 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
     }
     return false;
   }
+}
+
+/**
+ * Gives text document `id` the identity of file `ref` (another path): its tabs, model (with its
+ * text, unsaved changes included) and name follow, with `patch` applied and language `language`.
+ */
+async function rekeyDoc(
+  id: string,
+  ref: FileRef,
+  patch: Partial<EditorDoc>,
+  language: string,
+): Promise<string> {
+  const doc = useEditor.getState().docs[id];
+  const model = models.get(id);
+  const newId = docKey(ref);
+  if (!doc || !model || newId === id) return id;
+  const name = fileName(ref.path);
+  const text = model.getValue();
+  const viewer = viewerFor(name);
+  renameDoc(id, {
+    ...doc,
+    ...patch,
+    id: newId,
+    ref,
+    name,
+    viewer: viewer === 'markdown' || viewer === 'notebook' ? viewer : 'text',
+  });
+  disposeModel(id);
+  await fillModel(newId, text, language);
+  rememberRecent(ref);
+  return newId;
+}
+
+/**
+ * Makes the open document of file `from` (if any) follow it to `to` after it was moved or
+ * renamed on disk (by a refactoring). A new file extension brings its language. Resolves the
+ * document's id then (or `null` when the file was not open).
+ */
+export async function followMove(from: FileRef, to: FileRef): Promise<string | null> {
+  const id = docKey(from);
+  const doc = useEditor.getState().docs[id];
+  if (!doc || !models.has(id)) return null;
+  const sameKind = languageFor(fileName(from.path)) === languageFor(fileName(to.path));
+  return rekeyDoc(id, to, {}, sameKind ? doc.language : languageFor(fileName(to.path)));
 }
 
 /** Whether a save failed because the file (or its folder) may not be written. */

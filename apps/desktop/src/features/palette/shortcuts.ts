@@ -103,6 +103,8 @@ export type ShortcutId =
   | 'runTask'
   | 'problems'
   | 'sourceControl'
+  | 'findUsages'
+  | 'renameSymbol'
   | 'askAi';
 
 const both = (...keys: string[]) => ({ apple: keys, other: keys });
@@ -602,6 +604,22 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'editor',
     scope: 'editor',
     ...both('Mod+Shift+F5'),
+  },
+  // Through the file's language server: Alt+F7 as in IntelliJ; rename on F2 as in VS Code
+  // (IntelliJ's Shift+F6 goes to the previous region here).
+  {
+    id: 'findUsages',
+    label: 'refactor.findUsages',
+    group: 'editor',
+    scope: 'editor',
+    ...both('Alt+F7'),
+  },
+  {
+    id: 'renameSymbol',
+    label: 'refactor.rename',
+    group: 'editor',
+    scope: 'editor',
+    ...both('F2'),
   },
   // The local AI at the selection (as in VS Code's inline chat).
   { id: 'askAi', label: 'shortcuts.askAi', group: 'editor', scope: 'editor', ...both('Mod+I') },
