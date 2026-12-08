@@ -143,7 +143,7 @@ pub enum MergeState {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Type, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum MergeMethod {
     Merge,
@@ -222,6 +222,8 @@ pub struct PullCheck {
 #[serde(rename_all = "camelCase")]
 pub struct PullDetail {
     pub pull: PullSummary,
+    /// Its GraphQL id (marking it ready for review, or a draft again).
+    pub node_id: String,
     /// Markdown.
     pub body: String,
     pub additions: u32,
@@ -236,6 +238,8 @@ pub struct PullDetail {
     pub closed_at: Option<String>,
     /// The author lets maintainers push to the branch of their fork.
     pub maintainer_can_modify: bool,
+    /// Its branch still exists (it is deleted after merging, often).
+    pub head_ref_exists: bool,
     /// The user may edit the pull request (title, description, state).
     pub viewer_can_update: bool,
     pub viewer_did_author: bool,
@@ -285,7 +289,7 @@ query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       ...Pull
       body additions deletions changedFiles
-      headRefOid baseRefOid
+      id headRefOid baseRefOid headRef { id }
       mergeable mergeStateStatus
       mergedAt mergedBy { login } closedAt
       maintainerCanModify viewerCanUpdate viewerDidAuthor
@@ -541,6 +545,7 @@ fn list_of(data: SearchData) -> PullList {
 struct RawDetail {
     #[serde(flatten)]
     pull: RawPull,
+    id: String,
     #[serde(default)]
     body: String,
     additions: u32,
@@ -554,6 +559,8 @@ struct RawDetail {
     merged_by: Option<Login>,
     closed_at: Option<String>,
     maintainer_can_modify: bool,
+    /// Asked for only to see whether it exists.
+    head_ref: Option<serde::de::IgnoredAny>,
     viewer_can_update: bool,
     viewer_did_author: bool,
     review_requests: Option<Nodes<ReviewRequest>>,
@@ -900,6 +907,7 @@ fn detail_of(data: DetailData, number: u32) -> CmdResult<PullDetail> {
 
     Ok(PullDetail {
         pull: d.pull.summary(),
+        node_id: d.id,
         body: d.body,
         additions: d.additions,
         deletions: d.deletions,
@@ -925,6 +933,7 @@ fn detail_of(data: DetailData, number: u32) -> CmdResult<PullDetail> {
         merged_by: d.merged_by.map(|m| m.login),
         closed_at: d.closed_at,
         maintainer_can_modify: d.maintainer_can_modify,
+        head_ref_exists: d.head_ref.is_some(),
         viewer_can_update: d.viewer_can_update,
         viewer_did_author: d.viewer_did_author,
         viewer_can_push: matches!(
@@ -1245,12 +1254,12 @@ mod tests {
     #[test]
     fn reads_a_pull_request() {
         let extra = r#",
-            "body":"Fixes **it**","additions":10,"deletions":2,"changedFiles":3,
+            "id":"PR_kwDOAB","body":"Fixes **it**","additions":10,"deletions":2,"changedFiles":3,
             "headRefOid":"1111111111111111111111111111111111111111",
             "baseRefOid":"2222222222222222222222222222222222222222",
             "mergeable":"CONFLICTING","mergeStateStatus":"DIRTY",
             "mergedAt":null,"mergedBy":null,"closedAt":null,
-            "maintainerCanModify":true,"viewerCanUpdate":true,"viewerDidAuthor":false,
+            "maintainerCanModify":true,"headRef":{"id":"REF_1"},"viewerCanUpdate":true,"viewerDidAuthor":false,
             "reviewRequests":{"nodes":[
                 {"requestedReviewer":{"__typename":"User","login":"bo"}},
                 {"requestedReviewer":{"__typename":"Team","slug":"web","organization":{"login":"acme"}}},
@@ -1285,6 +1294,8 @@ mod tests {
         let d = detail_of(serde_json::from_str(&json).expect("detail"), 7).expect("detail");
         assert_eq!(d.pull.number, 7);
         assert_eq!(d.body, "Fixes **it**");
+        assert_eq!(d.node_id, "PR_kwDOAB");
+        assert!(d.head_ref_exists);
         assert_eq!(d.mergeable, Mergeability::Conflicting);
         assert_eq!(d.merge_state, MergeState::Dirty);
         assert!(d.viewer_can_push);

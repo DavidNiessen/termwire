@@ -23,6 +23,7 @@ use crate::error::{CmdError, CmdResult, ErrorCode};
 
 pub mod create;
 pub mod pulls;
+pub mod review;
 
 /// How long one call of `gh` may take.
 const TIMEOUT: Duration = Duration::from_mins(1);
@@ -417,7 +418,8 @@ fn api_error(host: &str, out: &GhOutput) -> CmdError {
     let code = match status {
         Some(404) => ErrorCode::NotFound,
         Some(409) => ErrorCode::Conflict,
-        Some(403 | 422) => ErrorCode::Invalid,
+        // Refused, not allowed (a pull request that cannot be merged), or not valid.
+        Some(403 | 405 | 422) => ErrorCode::Invalid,
         Some(_) => ErrorCode::Network,
         None if stderr.contains("error connecting") || stderr.contains("dial tcp") => {
             ErrorCode::Network

@@ -682,6 +682,27 @@ export const commands = {
 	githubOpenPullOf: (repo: GitHubRepo, headOwner: string, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<PullRef_Serialize | null>("github_open_pull_of", { repo, headOwner, branch }, options),
 	/**  Opens pull request `pull` in `repo`; its branch must be on GitHub already. */
 	githubCreatePull: (repo: GitHubRepo, pull: NewPull_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PullRef_Serialize>("github_create_pull", { repo, pull }, options),
+	/**  Adds a comment to the conversation of pull request `number`. */
+	githubComment: (repo: GitHubRepo, number: number, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_comment", { repo, number, body }, options),
+	/**  Reviews pull request `number` as of commit `commit` (its head as the user saw it). */
+	githubReview: (repo: GitHubRepo, number: number, event: ReviewEvent, body: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_review", { repo, number, event, body, commit }, options),
+	/**  Up to 20 people who can review pull requests of `repo`, whose login or name contains `text`. */
+	githubReviewerCandidates: (repo: GitHubRepo, text: string, options?: InvokeOptions) => __TAURI_INVOKE<GitHubUser_Serialize[]>("github_reviewer_candidates", { repo, text }, options),
+	/**  Asks the people in `add` to review pull request `number`, and no longer those in `remove`. */
+	githubRequestReviewers: (repo: GitHubRepo, number: number, add: string[], remove: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("github_request_reviewers", { repo, number, add, remove }, options),
+	/**  Merges pull request `number` as `m` says. */
+	githubMerge: (repo: GitHubRepo, number: number, m: MergeRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<MergeOutcome>("github_merge", { repo, number, m }, options),
+	/**  Deletes branch `branch` of `repo` on GitHub. */
+	githubDeleteBranch: (repo: GitHubRepo, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_delete_branch", { repo, branch }, options),
+	/**
+	 *  Merges the base branch into the branch of pull request `number`, which must still be at
+	 *  `head`.
+	 */
+	githubUpdateBranch: (repo: GitHubRepo, number: number, head: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_update_branch", { repo, number, head }, options),
+	/**  Closes pull request `number`, or reopens it with `open`. */
+	githubSetPullOpen: (repo: GitHubRepo, number: number, open: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_set_pull_open", { repo, number, open }, options),
+	/**  Marks the pull request with GraphQL id `node` on `host` a draft, or ready for review. */
+	githubSetDraft: (host: string, node: string, draft: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_set_draft", { host, node, draft }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -2124,6 +2145,21 @@ export type GitHubStatus_Serialize = {
 	accounts: GitHubAccount_Serialize[],
 };
 
+/**  Someone who can be asked to review. */
+export type GitHubUser = GitHubUser_Serialize | GitHubUser_Deserialize;
+
+/**  Someone who can be asked to review. */
+export type GitHubUser_Deserialize = {
+	login: string,
+	name?: string | null,
+};
+
+/**  Someone who can be asked to review. */
+export type GitHubUser_Serialize = {
+	login: string,
+	name: string | null,
+};
+
 /**  A page of the history. */
 export type GitLog = {
 	commits: GitCommit[],
@@ -3320,6 +3356,35 @@ export type LspSource =
 
 export type MergeMethod = "merge" | "squash" | "rebase";
 
+/**  What merging made. */
+export type MergeOutcome = {
+	/**  The commit now on the base branch. */
+	sha: string,
+};
+
+/**  How to merge a pull request. */
+export type MergeRequest = MergeRequest_Serialize | MergeRequest_Deserialize;
+
+/**  How to merge a pull request. */
+export type MergeRequest_Deserialize = {
+	method: MergeMethod,
+	/**  The head commit the user saw: GitHub refuses when the branch moved since. */
+	head: string,
+	/**  The commit's title and message; `None` for the repository's defaults. */
+	title?: string | null,
+	message?: string | null,
+};
+
+/**  How to merge a pull request. */
+export type MergeRequest_Serialize = {
+	method: MergeMethod,
+	/**  The head commit the user saw: GitHub refuses when the branch moved since. */
+	head: string,
+	/**  The commit's title and message; `None` for the repository's defaults. */
+	title: string | null,
+	message: string | null,
+};
+
 /**  Whether the pull request can be merged now, and if not, why. */
 export type MergeState = 
 /**  The base branch moved on and must be merged in first. */
@@ -3768,6 +3833,8 @@ export type PullDetail = PullDetail_Serialize | PullDetail_Deserialize;
 /**  A pull request with its conversation, commits and checks. */
 export type PullDetail_Deserialize = {
 	pull: PullSummary_Deserialize,
+	/**  Its GraphQL id (marking it ready for review, or a draft again). */
+	nodeId: string,
 	/**  Markdown. */
 	body: string,
 	additions: number,
@@ -3782,6 +3849,8 @@ export type PullDetail_Deserialize = {
 	closedAt?: string | null,
 	/**  The author lets maintainers push to the branch of their fork. */
 	maintainerCanModify: boolean,
+	/**  Its branch still exists (it is deleted after merging, often). */
+	headRefExists: boolean,
 	/**  The user may edit the pull request (title, description, state). */
 	viewerCanUpdate: boolean,
 	viewerDidAuthor: boolean,
@@ -3805,6 +3874,8 @@ export type PullDetail_Deserialize = {
 /**  A pull request with its conversation, commits and checks. */
 export type PullDetail_Serialize = {
 	pull: PullSummary_Serialize,
+	/**  Its GraphQL id (marking it ready for review, or a draft again). */
+	nodeId: string,
 	/**  Markdown. */
 	body: string,
 	additions: number,
@@ -3819,6 +3890,8 @@ export type PullDetail_Serialize = {
 	closedAt: string | null,
 	/**  The author lets maintainers push to the branch of their fork. */
 	maintainerCanModify: boolean,
+	/**  Its branch still exists (it is deleted after merging, often). */
+	headRefExists: boolean,
 	/**  The user may edit the pull request (title, description, state). */
 	viewerCanUpdate: boolean,
 	viewerDidAuthor: boolean,
@@ -4082,6 +4155,9 @@ export type ResolvedConfig_Serialize = {
 
 /**  What the reviews decided, as branch protection sees it. */
 export type ReviewDecision = "approved" | "changesRequested" | "reviewRequired";
+
+/**  What a review says. */
+export type ReviewEvent = "approve" | "requestChanges" | "comment";
 
 export type ReviewState = "approved" | "changesRequested" | "commented" | "dismissed" | "pending";
 
