@@ -19,6 +19,7 @@ pub mod agent;
 mod commands;
 mod confirm;
 mod error;
+mod fs_watch;
 mod keystore;
 mod launch;
 mod lsp;
@@ -159,6 +160,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             files::fs_move,
             files::fs_chmod,
             files::fs_remove,
+            files::fs_watch,
+            files::fs_watch_reset,
             files::fs_edit,
             files::fs_download,
             files::transfer_start,
@@ -358,6 +361,7 @@ pub fn run() {
         app.manage(archive::ArchiveState::default());
         app.manage(media::MediaState::default());
         app.manage(lsp::LspState::default());
+        app.manage(fs_watch::FsWatch::default());
         app.manage(lsp::LspInstalls::new(&app.path().app_data_dir()?));
         app.manage(search::SearchState::default());
         app.manage(complete::CompletionState::default());

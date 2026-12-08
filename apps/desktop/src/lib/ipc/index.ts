@@ -183,6 +183,25 @@ export async function onRunbookRun(cb: (run: RunbookRun) => void): Promise<Unlis
   });
 }
 
+/** Folders on this device whose entries changed (paths as given to `fsWatch`). */
+export const FS_CHANGED = 'fs://changed';
+
+/** Subscribes to changes in the folders watched with `commands.fsWatch`. */
+export async function onFsChanged(cb: (dirs: string[]) => void): Promise<UnlistenFn> {
+  return listen<string[]>(FS_CHANGED, (event) => {
+    cb(event.payload);
+  });
+}
+
+/** The commands a machine has changed (a script was put in a folder on `PATH`). */
+export const COMMANDS_CHANGED = 'term://commands-changed';
+
+export async function onCommandsChanged(cb: () => void): Promise<UnlistenFn> {
+  return listen(COMMANDS_CHANGED, () => {
+    cb();
+  });
+}
+
 export const VAULT_LOCKED = 'vault://locked';
 
 /** Subscribes to locks the core performs on its own (e.g. after the computer slept). */

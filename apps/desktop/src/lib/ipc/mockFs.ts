@@ -1239,9 +1239,28 @@ export function mockList(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Whether `path` exists in the mock file system of `source`. */
+export function mockExists(source: Source, path: string): boolean {
+  return fsOf(source).nodes.has(norm(path));
+}
+
 /** Whether `dir` is a folder of the mock file system of `source`. */
 export function mockIsDir(source: Source, dir: string): boolean {
   return fsOf(source).nodes.get(norm(dir))?.kind === 'dir';
+}
+
+/** The folders the UI watches on this device, by owner (`fs_watch`), as it named them. */
+const watched = new Map<string, string[]>();
+
+/**
+ * Tells the UI, as the core's watcher does, that the entries of the folder `path` is in
+ * changed (when another program, such as the shell, changed them).
+ */
+function changedOnDisk(source: Source, path: string): void {
+  if (source.type !== 'local') return;
+  const dir = parent(norm(path));
+  const named = [...watched.values()].flat().filter((d) => norm(d) === dir);
+  if (named.length > 0) setTimeout(() => void emit('fs://changed', [...new Set(named)]), 150);
 }
 
 /** Creates an empty file at `path` (and its folders), as `mktemp` would. */
@@ -1257,6 +1276,7 @@ export function mockCreateFile(source: Source, path: string): void {
     mode: 0o600,
     content: new Uint8Array(),
   });
+  changedOnDisk(source, p);
 }
 
 /** `sudo tee -- to < from`: copies a file's content over another (as root, in the mock shell). */
@@ -1278,6 +1298,7 @@ export function mockCopyContent(source: Source, from: string, to: string): boole
       mode: 0o644,
       content,
     });
+    changedOnDisk(source, to);
   } else return false;
   return true;
 }
@@ -1287,6 +1308,7 @@ export function mockRemoveTree(source: Source, path: string): void {
   const fs = fsOf(source);
   const p = norm(path);
   for (const k of [...fs.nodes.keys()]) if (k === p || k.startsWith(`${p}/`)) fs.nodes.delete(k);
+  changedOnDisk(source, p);
 }
 
 /** Changes a mock file as another program would (for conflict tests). */
@@ -1299,6 +1321,16 @@ function mockTouch(source: Source, path: string, text: string): void {
 
 export const fsHandlers: Record<string, Handler> = {
   ...editorFsHandlers,
+  fs_watch: (a) => {
+    const dirs = a.dirs as string[];
+    if (dirs.length > 0) watched.set(a.owner as string, dirs);
+    else watched.delete(a.owner as string);
+    return null;
+  },
+  fs_watch_reset: () => {
+    watched.clear();
+    return null;
+  },
   fs_list: (a) => {
     const fs = fsOf(a.source as Source);
     const raw = a.path as string | null;

@@ -108,21 +108,40 @@ fn command_name(
 /// that has a name wins, as on `PATH`). Shell builtins depend on the shell, so the completer
 /// adds them. `None` when no directory could be listed in time, so an unreachable machine is
 /// not taken for one without commands.
-pub async fn commands(fs: Arc<dyn FileSystem>, local: bool) -> Option<Vec<KnownCommand>> {
+pub async fn commands(fs: Arc<dyn FileSystem>, local: bool) -> Option<FoundCommands> {
+    // On this device, the PATH of the user's shell (an app started from the Dock or a
+    // launcher has a shorter one); its lookup has a time limit of its own.
+    let path = if local {
+        tokio::task::spawn_blocking(|| {
+            crate::shell_env::login_env()
+                .and_then(|env| env.get("PATH").cloned())
+                .or_else(|| std::env::var("PATH").ok())
+        })
+        .await
+        .ok()
+        .flatten()
+    } else {
+        None
+    };
     // Everything, the home directory lookup included, shares one deadline.
-    tokio::time::timeout(DISCOVER_TIMEOUT, list_commands(fs, local))
+    tokio::time::timeout(DISCOVER_TIMEOUT, list_commands(fs, local, path))
         .await
         .ok()
         .flatten()
 }
 
-async fn list_commands(fs: Arc<dyn FileSystem>, local: bool) -> Option<Vec<KnownCommand>> {
+/// The commands found on a machine, and the folders they were looked for in.
+pub struct FoundCommands {
+    pub commands: Vec<KnownCommand>,
+    pub dirs: Vec<String>,
+}
+
+async fn list_commands(
+    fs: Arc<dyn FileSystem>,
+    local: bool,
+    path: Option<String>,
+) -> Option<FoundCommands> {
     let home = fs.home().await.ok();
-    let path = if local {
-        std::env::var("PATH").ok()
-    } else {
-        None
-    };
     let windows = local && cfg!(windows);
     let dirs = command_dirs(path.as_deref(), home.as_deref());
     let listings = futures_join(dirs.iter().map(|d| {
@@ -134,6 +153,8 @@ async fn list_commands(fs: Arc<dyn FileSystem>, local: bool) -> Option<Vec<Known
     if listings.iter().all(|(_, e)| e.is_none()) {
         return None;
     }
+    // The folders searched, to watch for commands that are added or removed.
+    let searched = dirs.clone();
     let mut out: Vec<KnownCommand> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     // Windows file names ignore case: `git.exe` and `Git.cmd` are one command.
@@ -158,7 +179,10 @@ async fn list_commands(fs: Arc<dyn FileSystem>, local: bool) -> Option<Vec<Known
             }
         }
     }
-    Some(out)
+    Some(FoundCommands {
+        commands: out,
+        dirs: searched,
+    })
 }
 
 /// Runs futures concurrently and collects their results in order.

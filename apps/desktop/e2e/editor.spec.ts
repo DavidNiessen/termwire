@@ -1345,6 +1345,21 @@ test.describe('editor', () => {
     await expect.poll(() => tree.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
   });
 
+  test('the project explorer shows files created outside it at once', async ({ page }) => {
+    await unlock(page);
+    await terminal(page, 'Projects/site');
+    await page.keyboard.press('Control+b');
+    const tree = page
+      .getByRole('complementary', { name: 'Project explorer' })
+      .getByRole('tree', { name: 'Files' });
+    await expect(tree.getByRole('treeitem', { name: 'app.ts' })).toBeVisible();
+    await expect(tree.getByRole('treeitem', { name: 'deploy.sh' })).toHaveCount(0);
+    // Created by a program in the terminal: no refresh, no focus change.
+    await clickTerminal(page);
+    await page.keyboard.type('touch deploy.sh\n');
+    await expect(tree.getByRole('treeitem', { name: 'deploy.sh' })).toBeVisible();
+  });
+
   test('the sidebar keys work with the keyboard in the project explorer', async ({ page }) => {
     await unlock(page);
     await terminal(page, 'Projects/site');

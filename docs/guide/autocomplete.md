@@ -89,7 +89,7 @@ The command line is coloured while you type: only the parts that give a command 
 | Arguments, strings, paths and operators      | normal text colour                  |
 | `#` that starts a question for the AI        | magenta (the question stays normal) |
 
-- A command that is not installed on the machine, and that you have not run there before, gets a **dashed red underline** once you finish typing it (when you type a space, move the cursor away or pause), so typos such as `gti status` stand out before you press <kbd>Enter</kbd>. If you run it anyway, Termwire [offers the right command](/guide/prompt-and-history#mistyped-commands).
+- A command that is not installed on the machine, and that you have not run there before, gets a **dashed red underline** once you finish typing it (when you type a space, move the cursor away or pause), so typos such as `gti status` stand out before you press <kbd>Enter</kbd>. On this device, commands are looked for on your shell's `PATH` (as your login shell sets it, also when Termwire was started from the Dock or a launcher), and a script you put in one of its folders, or make executable there, is known at once; on servers, the list is read again every few minutes. If you run it anyway, Termwire [offers the right command](/guide/prompt-and-history#mistyped-commands).
 - The colours stay on the lines that ran.
 - Highlighting needs shell integration, so the terminal can tell the command line apart from program output.
 - Turn it off with **Highlight the command line** in **Settings → Terminal → Suggestions**.

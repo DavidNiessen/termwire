@@ -51,7 +51,14 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import i18n from '@/lib/i18n';
-import { commands, errorMessage, isTauri, type PathSource, type SessionEvent } from '@/lib/ipc';
+import {
+  commands,
+  errorMessage,
+  isTauri,
+  onCommandsChanged,
+  type PathSource,
+  type SessionEvent,
+} from '@/lib/ipc';
 import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
 import { formatShortcut, isApple, useBreakpoint, usePlatform } from '@/lib/platform';
 import { useFontsLoaded, useTerminalFont } from '@/features/appearance/fonts';
@@ -2721,6 +2728,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   useEffect(() => {
     loadKnownRef.current = loadKnownCommands;
   }, [loadKnownCommands]);
+  // A script put in a folder on `PATH` (or made executable there) is known at once.
+  useEffect(() => {
+    let gone = false;
+    let unlisten: (() => void) | null = null;
+    void onCommandsChanged(() => {
+      if (knownRef.current) void loadKnownRef.current();
+    })
+      .then((u) => {
+        if (gone) u();
+        else unlisten = u;
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
+  }, []);
 
   const refreshContext = async (last?: TermContextView['last']) => {
     const cwd = acRef.current?.cwd() ?? null;

@@ -6,7 +6,14 @@
 import { KEY_SETS, PUT_PART, type IntegrationKeys } from '../../features/terminal/integrationKeys';
 import type { SessionEvent } from './index';
 import { ConPtyScreen } from './mockConpty';
-import { mockCopyContent, mockCreateFile, mockIsDir, mockList, mockRemoveTree } from './mockFs';
+import {
+  mockCopyContent,
+  mockCreateFile,
+  mockExists,
+  mockIsDir,
+  mockList,
+  mockRemoveTree,
+} from './mockFs';
 import { MockTmux } from './mockTmux';
 
 interface MockChannel {
@@ -726,6 +733,13 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
     }
     case 'echo':
       out(s, `${args.join(' ')}\r\n`);
+      break;
+    case 'touch':
+      // New empty files (the project explorer shows them at once).
+      for (const a of args) {
+        const p = absolute(s, a);
+        if (!mockExists(s.files, p)) mockCreateFile(s.files, p);
+      }
       break;
     case 'printf': {
       // Enough of printf for escape sequences: `printf '\e]9;Build done\a'`.

@@ -361,6 +361,14 @@ export const commands = {
 	/**  Deletes a file or (recursively, never following symlinks) a directory. */
 	fsRemove: (source: FsSource, path: string, recursive: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_remove", { source, path, recursive }, options),
 	/**
+	 *  Watches folders on this device for the UI: `owner` (a file tree of the window) wants `dirs`
+	 *  watched, not their subfolders (none: nothing any more). Changes come as the
+	 *  `fs://changed` event, with the paths of the folders as given here.
+	 */
+	fsWatch: (owner: string, dirs: string[], options?: InvokeOptions) => __TAURI_INVOKE<void>("fs_watch", { owner, dirs }, options),
+	/**  Stops the watching the window asked for before (it was loaded again). */
+	fsWatchReset: (options?: InvokeOptions) => __TAURI_INVOKE<void>("fs_watch_reset", undefined, options),
+	/**
 	 *  Opens a file in the default local application. Remote files are downloaded to a private
 	 *  temp folder and watched; when they change an `sftp://edited` event offers to upload them.
 	 *  Remote files that are not text, source or config files open in a plain text editor

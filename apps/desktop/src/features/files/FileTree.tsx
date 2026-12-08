@@ -27,6 +27,7 @@ import { commands, errorMessage, type FileEntry, type FsSource } from '@/lib/ipc
 import { useEditorSettings } from '../editor/settings';
 import { sourceKey } from '../editor/store';
 import { EntryIcon } from './fileIcons';
+import { listingKey, REMOTE_REFRESH, useFolderWatch } from './listing';
 
 const ROW = 26;
 const OVERSCAN = 12;
@@ -67,11 +68,6 @@ const useExpanded = create<{ byTree: Record<string, string[]> }>()(() => ({ byTr
 
 function setExpanded(treeId: string, fn: (open: string[]) => string[]): void {
   useExpanded.setState((s) => ({ byTree: { ...s.byTree, [treeId]: fn(s.byTree[treeId] ?? []) } }));
-}
-
-/** The query key of a folder listing (shared by every tree). */
-export function listingKey(source: FsSource, path: string) {
-  return ['fs', sourceKey(source), path] as const;
 }
 
 /** Collapses every folder of tree `treeId`. */
@@ -177,14 +173,19 @@ export function FileTree({
   const dragRef = useRef<typeof drag>(null);
 
   const dirs = useMemo(() => [root, ...[...open].filter((d) => isUnder(root, d))], [root, open]);
+  const local = source.type === 'local';
   const listings = useQueries({
     queries: dirs.map((d) => ({
       queryKey: listingKey(source, d),
       queryFn: () => commands.fsList(source, d),
       staleTime: 5_000,
       retry: false,
+      // Folders here are watched (below); those on servers are read again now and then.
+      refetchInterval: local ? false : REMOTE_REFRESH,
+      refetchOnWindowFocus: true,
     })),
   });
+  useFolderWatch(source, dirs);
   const byDir = useMemo(() => {
     const m = new Map<string, { entries: FileEntry[] | null; loading: boolean; error: unknown }>();
     dirs.forEach((d, i) => {
