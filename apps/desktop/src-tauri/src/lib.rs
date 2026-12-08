@@ -213,6 +213,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             git::remote::git_push,
             git::remote::git_publish,
             git::remote::git_stop,
+            git::clone::git_clone,
+            git::clone::git_clone_checkout,
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,

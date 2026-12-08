@@ -150,7 +150,7 @@ pub struct GitOps {
 }
 
 /// One network operation while it runs.
-struct NetOp {
+pub(super) struct NetOp {
     events: Channel<GitNetEvent>,
     stop: watch::Receiver<bool>,
     /// Where git's and ssh's questions are asked; `None`: they fail where they would ask
@@ -183,7 +183,7 @@ fn check_op(id: &str) -> CmdResult<()> {
 
 impl NetOp {
     /// Operation `id` (stopped with [`git_stop`]) in the repository at `root`.
-    fn start(
+    pub(super) fn start(
         app: &tauri::AppHandle,
         id: &str,
         root: &str,
@@ -400,7 +400,7 @@ impl Runner {
     /// Runs network call `git <HARDENING> <extra> <args>` for `op`, streaming its progress;
     /// stdout is kept up to [`MAX_SMALL_OUTPUT`], stderr's messages (not its progress) in the
     /// output's `stderr`.
-    async fn network(
+    pub(super) async fn network(
         &self,
         op: &mut NetOp,
         extra: &[String],
@@ -611,7 +611,7 @@ async fn net_ssh(
 // --- What runs ------------------------------------------------------------------------------
 
 /// The transports a network call may use.
-fn protocols(trusted: bool) -> Vec<String> {
+pub(super) fn protocols(trusted: bool) -> Vec<String> {
     let mut allowed = vec!["https", "http", "ssh", "file"];
     if trusted {
         allowed.push("git");
@@ -721,6 +721,13 @@ async fn network_config(r: &Runner, root: &str) -> CmdResult<Vec<String>> {
              not run here: trust the folder or use a terminal",
         ));
     }
+    extra.extend(user_pins(r, root).await?);
+    Ok(extra)
+}
+
+/// [`pinned_network_config`] for the user's own and the system's configuration, as git reads it
+/// in folder `dir` (`includeIf "gitdir:…"` sections apply as there).
+pub(super) async fn user_pins(r: &Runner, dir: &str) -> CmdResult<Vec<String>> {
     let mut user = Vec::new();
     for scope in ["--system", "--global"] {
         let out = r
@@ -728,7 +735,7 @@ async fn network_config(r: &Runner, root: &str) -> CmdResult<Vec<String>> {
                 &[],
                 &[
                     "-C",
-                    root,
+                    dir,
                     "config",
                     scope,
                     "--includes",
@@ -741,13 +748,12 @@ async fn network_config(r: &Runner, root: &str) -> CmdResult<Vec<String>> {
             .await?;
         user.extend(raw_config_pairs(&out.stdout));
     }
-    extra.extend(pinned_network_config(&user));
-    Ok(extra)
+    Ok(pinned_network_config(&user))
 }
 
 /// The arguments that pin the programs started for the transfer itself outside trusted
 /// folders (`--upload-pack` for fetching, `--receive-pack` for pushing).
-fn pack_program(r: &Runner, push: bool) -> Option<&'static str> {
+pub(super) fn pack_program(r: &Runner, push: bool) -> Option<&'static str> {
     (!r.trusted()).then_some(if push {
         "--receive-pack=git-receive-pack"
     } else {
@@ -1376,13 +1382,41 @@ pub fn git_stop(ops: tauri::State<'_, GitOps>, op: String) {
     }
 }
 
+/// The events an operation sent (as JSON), in tests.
+#[cfg(test)]
+pub(super) type Events = std::sync::Arc<Mutex<Vec<String>>>;
+
+/// An operation that never asks, stopped through the returned sender, in tests.
+#[cfg(test)]
+pub(super) fn detached() -> (NetOp, watch::Sender<bool>, Events) {
+    let events: Events = Events::default();
+    let sink = events.clone();
+    let channel = Channel::new(move |body| {
+        if let tauri::ipc::InvokeResponseBody::Json(j) = body {
+            sink.lock().push(j);
+        }
+        Ok(())
+    });
+    let (tx, rx) = watch::channel(false);
+    (
+        NetOp {
+            events: channel,
+            stop: rx,
+            asker: None,
+            target: "test".to_owned(),
+            _running: None,
+        },
+        tx,
+        events,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::find_git;
     use super::super::tests::setup;
     use super::*;
     use std::path::PathBuf;
-    use std::sync::Arc;
 
     #[test]
     fn reads_progress_lines() {
@@ -1578,32 +1612,6 @@ mod tests {
         // Without the user's own: git's defaults.
         let none = pinned_network_config(&[]);
         assert!(none.contains(&"core.sshCommand=ssh".to_owned()));
-    }
-
-    type Events = Arc<Mutex<Vec<String>>>;
-
-    /// An operation that never asks, stopped through the returned sender.
-    fn detached() -> (NetOp, watch::Sender<bool>, Events) {
-        let events: Events = Arc::default();
-        let sink = events.clone();
-        let channel = Channel::new(move |body| {
-            if let tauri::ipc::InvokeResponseBody::Json(j) = body {
-                sink.lock().push(j);
-            }
-            Ok(())
-        });
-        let (tx, rx) = watch::channel(false);
-        (
-            NetOp {
-                events: channel,
-                stop: rx,
-                asker: None,
-                target: "test".to_owned(),
-                _running: None,
-            },
-            tx,
-            events,
-        )
     }
 
     struct Remote {

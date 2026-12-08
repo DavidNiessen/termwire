@@ -4,7 +4,8 @@
 //! ([`git_original`], [`git_original_at`]), who changed which line ([`git_blame`]) and a file's
 //! history ([`git_log_file`]); and the few writes the Changes view offers: staging
 //! ([`git_stage`], [`git_unstage`]), discarding ([`git_discard`]), committing ([`git_commit`])
-//! and switching branches ([`git_branches`], [`git_switch`], [`git_stash_push`]).
+//! and switching branches ([`git_branches`], [`git_switch`], [`git_stash_push`]). Talking to
+//! remotes is in [`remote`], cloning in [`clone`].
 //!
 //! Git runs as the `git` program: on this device as a child process, on hosts (and terminal
 //! sessions) over an exec channel of the existing SSH connection. A repository is someone
@@ -45,6 +46,7 @@
 //!   passphrase here (no terminal); when signing needs one that no agent provides, the commit
 //!   fails with an error that says so, and nothing is committed unsigned.
 
+pub mod clone;
 pub mod remote;
 
 use crate::commands::files::FsSource;

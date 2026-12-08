@@ -555,6 +555,16 @@ export const commands = {
 	 *  running.
 	 */
 	gitStop: (op: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("git_stop", { op }, options),
+	/**
+	 *  Clones the repository at `url` into a new folder `name` in folder `parent` on `source`, as
+	 *  operation `op` (see the module documentation).
+	 */
+	gitClone: (source: FsSource, url: string, parent: string, name: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitCloneResult_Serialize>("git_clone", { source, url, parent, name, op, events }, options),
+	/**
+	 *  Writes the files of the clone at `root` that [`git_clone`] left without them (its folder
+	 *  was not trusted), once the folder is trusted, as operation `op`.
+	 */
+	gitCloneCheckout: (source: FsSource, root: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_clone_checkout", { source, root, op, events }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -1605,6 +1615,45 @@ export type GitBranches_Serialize = {
 
 /**  What happened to a file, in the index (staged) or in the working tree. */
 export type GitChange = "modified" | "typeChanged" | "added" | "deleted" | "renamed" | "copied" | "untracked" | "conflicted";
+
+/**  What a clone did. */
+export type GitCloneResult = GitCloneResult_Serialize | GitCloneResult_Deserialize;
+
+/**  What a clone did. */
+export type GitCloneResult_Deserialize = {
+	/**  The new repository's folder. */
+	root: string,
+	/**
+	 *  The files were written. `false`: some use a filter driver (such as Git LFS) that runs
+	 *  only in trusted folders, and none were written (see [`git_clone_checkout`]).
+	 */
+	checkedOut: boolean,
+	/**
+	 *  How many files use such a filter (`None`: it could not be told which; see
+	 *  [`filtered_files`]).
+	 */
+	filtered?: number | null,
+	/**  Some of them, to name. */
+	filteredPaths: string[],
+};
+
+/**  What a clone did. */
+export type GitCloneResult_Serialize = {
+	/**  The new repository's folder. */
+	root: string,
+	/**
+	 *  The files were written. `false`: some use a filter driver (such as Git LFS) that runs
+	 *  only in trusted folders, and none were written (see [`git_clone_checkout`]).
+	 */
+	checkedOut: boolean,
+	/**
+	 *  How many files use such a filter (`None`: it could not be told which; see
+	 *  [`filtered_files`]).
+	 */
+	filtered: number | null,
+	/**  Some of them, to name. */
+	filteredPaths: string[],
+};
 
 /**  A changed file of a repository. */
 export type GitFile = GitFile_Serialize | GitFile_Deserialize;
