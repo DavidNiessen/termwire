@@ -24,15 +24,21 @@ const { buildRepo, useGit } = await import('./status');
 
 const local = { type: 'local' } as const;
 const files: GitStatus['files'] = [
-  { path: 'src/app.ts', origPath: null, staged: null, unstaged: 'modified' },
-  { path: 'both.ts', origPath: null, staged: 'modified', unstaged: 'modified' },
-  { path: 'css/style.css', origPath: null, staged: 'modified', unstaged: null },
-  { path: 'src/new-name.ts', origPath: 'src/old-name.ts', staged: 'renamed', unstaged: null },
-  { path: 'new.md', origPath: null, staged: 'added', unstaged: null },
-  { path: 'gone.ts', origPath: null, staged: null, unstaged: 'deleted' },
-  { path: 'merge.rs', origPath: null, staged: null, unstaged: 'conflicted' },
-  { path: 'notes/', origPath: null, staged: null, unstaged: 'untracked' },
-  { path: 'todo.md', origPath: null, staged: null, unstaged: 'untracked' },
+  { path: 'src/app.ts', origPath: null, staged: null, unstaged: 'modified', conflict: null },
+  { path: 'both.ts', origPath: null, staged: 'modified', unstaged: 'modified', conflict: null },
+  { path: 'css/style.css', origPath: null, staged: 'modified', unstaged: null, conflict: null },
+  {
+    path: 'src/new-name.ts',
+    origPath: 'src/old-name.ts',
+    staged: 'renamed',
+    unstaged: null,
+    conflict: null,
+  },
+  { path: 'new.md', origPath: null, staged: 'added', unstaged: null, conflict: null },
+  { path: 'gone.ts', origPath: null, staged: null, unstaged: 'deleted', conflict: null },
+  { path: 'merge.rs', origPath: null, staged: null, unstaged: 'conflicted', conflict: null },
+  { path: 'notes/', origPath: null, staged: null, unstaged: 'untracked', conflict: null },
+  { path: 'todo.md', origPath: null, staged: null, unstaged: 'untracked', conflict: null },
 ];
 const repo = buildRepo(local, {
   root: '/home/you/site',

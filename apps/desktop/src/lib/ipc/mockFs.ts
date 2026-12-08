@@ -8,6 +8,7 @@
  */
 import { emit } from '@tauri-apps/api/event';
 
+import type { GitConflict } from './bindings';
 import { readMockArchive } from './mockArchive';
 import { LOCAL_BINARY, LOCAL_FILES, REMOTE_BINARY, REMOTE_FILES } from './mockFiles';
 
@@ -491,6 +492,7 @@ function gitFiles() {
     origPath: null;
     staged: Change | null;
     unstaged: Change | null;
+    conflict: GitConflict | null;
   }[] = [];
   const paths = new Set([
     ...head.keys(),
@@ -524,7 +526,13 @@ function gitFiles() {
             ? null
             : 'modified';
     if (s || u)
-      files.push({ path: p.slice(REPO.length + 1), origPath: null, staged: s, unstaged: u });
+      files.push({
+        path: p.slice(REPO.length + 1),
+        origPath: null,
+        staged: s,
+        unstaged: u,
+        conflict: null,
+      });
   }
   return files;
 }

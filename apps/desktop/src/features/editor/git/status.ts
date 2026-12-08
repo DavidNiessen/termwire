@@ -176,6 +176,7 @@ export function fileStatus(repo: Repo | null, path: string): GitFile | null {
       origPath: null,
       staged: null,
       unstaged: 'untracked',
+      conflict: null,
     };
   return null;
 }
