@@ -21,14 +21,14 @@ import { useTranslation } from 'react-i18next';
 
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
-import { commands, errorMessage, type GitCommit, type GitRef } from '@/lib/ipc';
+import { commands, errorMessage, type GitCommit } from '@/lib/ipc';
 import { queryClient } from '@/lib/queries';
 
 import { EntryIcon } from '../../files/fileIcons';
 import { Group, RowAction, useRowOpen } from './ChangeTree';
 import { relativeTime, shortHash } from './format';
 import { GitLetter } from './GitLetter';
-import { layoutGraph, type GraphRow } from './graph';
+import { layoutGraph, shownRefs, type GraphRow, type ShownRef } from './graph';
 import { branchAtCommit, copyWithToast, graphRowKey, openCommitFile } from './historyOps';
 import { historyKey, type Repo } from './status';
 import { openCreateTag } from './tagOps';
@@ -40,50 +40,53 @@ const LANE = 12;
 const ROW = 28;
 /** Lanes drawn at most (more are cut off at the right). */
 const MAX_LANES = 10;
-const COLORS = ['#4f9cf9', '#f59e0b', '#22c55e', '#a855f7', '#ef4444', '#14b8a6', '#ec4899'];
+/** The most of a row the lanes take: a wide graph is cut off at the right, not the message. */
+const LANES_MAX = '35%';
 
-const laneColor = (lane: number) => COLORS[lane % COLORS.length] ?? '#888';
+/** The colour of a lane: one of the theme's graph colours (`--graph-1…7`, styles/index.css). */
+const laneColor = (lane: number) => `var(--graph-${String((lane % 7) + 1)})`;
 const laneX = (lane: number) => lane * LANE + LANE / 2;
 
 /** The lanes of one row. */
 function Lanes({ row, width, merge }: { row: GraphRow; width: number; merge: boolean }) {
   const mid = ROW / 2;
   return (
-    <svg
-      aria-hidden
-      width={width * LANE}
-      height={ROW}
-      className="shrink-0 overflow-hidden"
-      viewBox={`0 0 ${String(width * LANE)} ${String(ROW)}`}
-    >
-      {row.lines.map((l, i) => {
-        const [y1, y2] = l.half === 'upper' ? [0, mid] : [mid, ROW];
-        const x1 = laneX(l.from);
-        const x2 = laneX(l.to);
-        const ym = (y1 + y2) / 2;
-        return (
-          <path
-            key={i}
-            d={
-              x1 === x2
-                ? `M${String(x1)} ${String(y1)}V${String(y2)}`
-                : `M${String(x1)} ${String(y1)}C${String(x1)} ${String(ym)} ${String(x2)} ${String(ym)} ${String(x2)} ${String(y2)}`
-            }
-            stroke={laneColor(l.lane)}
-            strokeWidth={1.6}
-            fill="none"
-          />
-        );
-      })}
-      <circle
-        cx={laneX(row.lane)}
-        cy={mid}
-        r={merge ? 3 : 3.6}
-        fill={merge ? 'var(--color-surface-1, #1e1e1e)' : laneColor(row.lane)}
-        stroke={laneColor(row.lane)}
-        strokeWidth={1.6}
-      />
-    </svg>
+    <div aria-hidden className="min-w-0 shrink-0 overflow-hidden" style={{ maxWidth: LANES_MAX }}>
+      <svg
+        width={width * LANE}
+        height={ROW}
+        className="block"
+        viewBox={`0 0 ${String(width * LANE)} ${String(ROW)}`}
+      >
+        {row.lines.map((l, i) => {
+          const [y1, y2] = l.half === 'upper' ? [0, mid] : [mid, ROW];
+          const x1 = laneX(l.from);
+          const x2 = laneX(l.to);
+          const ym = (y1 + y2) / 2;
+          return (
+            <path
+              key={i}
+              d={
+                x1 === x2
+                  ? `M${String(x1)} ${String(y1)}V${String(y2)}`
+                  : `M${String(x1)} ${String(y1)}C${String(x1)} ${String(ym)} ${String(x2)} ${String(ym)} ${String(x2)} ${String(y2)}`
+              }
+              stroke={laneColor(l.lane)}
+              strokeWidth={1.6}
+              fill="none"
+            />
+          );
+        })}
+        <circle
+          cx={laneX(row.lane)}
+          cy={mid}
+          r={merge ? 3 : 3.6}
+          fill={merge ? 'var(--bg)' : laneColor(row.lane)}
+          stroke={laneColor(row.lane)}
+          strokeWidth={1.6}
+        />
+      </svg>
+    </div>
   );
 }
 
@@ -97,8 +100,8 @@ function Through({ row, width }: { row: GraphRow; width: number }) {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-y-0"
-      style={{ left: GRAPH_LEFT }}
+      className="pointer-events-none absolute inset-y-0 overflow-hidden"
+      style={{ left: GRAPH_LEFT, width: width * LANE, maxWidth: LANES_MAX }}
     >
       {[...lanes].map(([at, lane]) => (
         <div
@@ -111,21 +114,23 @@ function Through({ row, width }: { row: GraphRow; width: number }) {
   );
 }
 
-/** A branch or tag that points at a commit. */
-function RefBadge({ r }: { r: GitRef }) {
+/** A branch or tag that points at a commit; a branch in sync with its remote branches has a cloud. */
+function RefBadge({ r }: { r: ShownRef }) {
   const icon = r.kind === 'tag' ? <Tag /> : r.kind === 'remote' ? <Cloud /> : <GitBranch />;
   return (
     <span
       data-git-ref={r.name}
+      title={[r.name, ...r.remotes].join(', ')}
       className={cn(
-        'flex h-[18px] max-w-32 min-w-9 shrink-[3] items-center gap-1 rounded-full border px-1.5 text-[11px] [&>svg]:size-3 [&>svg]:shrink-0',
+        'flex h-[18px] max-w-[40%] min-w-0 shrink-0 items-center gap-1 rounded-full border px-1.5 text-[11px] leading-none [&>svg]:size-3 [&>svg]:shrink-0',
         r.current
-          ? 'border-accent/50 bg-accent/15 text-accent-text font-bold'
-          : 'border-text/15 text-muted',
+          ? 'border-accent/50 bg-accent-soft text-accent-text font-bold'
+          : 'border-border-strong text-muted',
       )}
     >
       {icon}
-      <span className="truncate">{r.name}</span>
+      <span className="min-w-0 truncate">{r.name}</span>
+      {r.remotes.length > 0 ? <Cloud className="opacity-70" /> : null}
     </span>
   );
 }
@@ -136,11 +141,14 @@ function CommitDetail({
   c,
   near,
   indent,
+  now,
 }: {
   repo: Repo;
   c: GitCommit;
   near: string | undefined;
-  indent: number;
+  /** Where the text starts (CSS length): after the lanes. */
+  indent: string;
+  now: number;
 }) {
   const { t, i18n } = useTranslation();
   const detail = useQuery({
@@ -165,30 +173,54 @@ function CommitDetail({
       </p>
     );
   }
-  const when = (time: number) => new Date(time * 1000).toLocaleString(i18n.language);
+  const [subject = '', ...rest] = d.message.split('\n');
+  const body = rest.join('\n').trim();
+  const age = (time: number) => relativeTime(time, now, i18n.language);
+  const date = (time: number) => new Date(time * 1000).toLocaleString(i18n.language);
+  const short = shortHash(d.commit);
   return (
     <div role="group" data-git-commit-detail={d.commit}>
-      <div className="flex flex-col gap-1 py-1 pr-2 text-[12px]" style={pad}>
-        <p className="text-text max-h-48 overflow-y-auto break-words whitespace-pre-wrap">
-          {d.message}
-        </p>
-        <p className="text-muted">
-          {t('git.graph.authored', { author: d.author, email: d.email, when: when(d.time) })}
-        </p>
-        {d.committer ? (
-          <p className="text-muted">
-            {t('git.graph.committed', {
-              committer: d.committer,
-              email: d.committerEmail ?? '',
-              when: when(d.commitTime),
-            })}
+      <div className="flex flex-col gap-0.5 py-1.5 pr-2 text-[12px]" style={pad}>
+        <p className="text-text font-semibold break-words">{subject}</p>
+        {body ? (
+          <p className="text-muted max-h-40 overflow-y-auto break-words whitespace-pre-wrap">
+            {body}
           </p>
         ) : null}
-        <p className="text-subtle font-mono text-[11px] break-all">
-          {d.commit}
-          {d.parents.length > 0
-            ? ` · ${t('git.graph.parents', { parents: d.parents.map(shortHash).join(', ') })}`
-            : ''}
+        <p
+          className="text-muted mt-1 break-words"
+          title={`${d.author} <${d.email}>\n${date(d.time)}`}
+        >
+          {t('git.graph.authored', { author: d.author, when: age(d.time) })}
+        </p>
+        {d.committer ? (
+          <p
+            className="text-muted break-words"
+            title={`${d.committer} <${d.committerEmail ?? ''}>\n${date(d.commitTime)}`}
+          >
+            {t('git.graph.committed', { committer: d.committer, when: age(d.commitTime) })}
+          </p>
+        ) : null}
+        <p className="text-subtle flex min-w-0 flex-wrap items-center gap-x-1 font-mono text-[11px]">
+          <span title={d.commit}>{short}</span>
+          <button
+            type="button"
+            aria-label={t('git.graph.copyHash')}
+            title={t('git.graph.copyHash')}
+            onClick={() => copyWithToast(d.commit, t('git.graph.copied', { what: short }))}
+            className="hover:text-text hover:bg-text/[0.08] rounded p-0.5 transition-colors"
+          >
+            <Copy className="size-3" />
+          </button>
+          {d.parents.length > 0 ? (
+            <span className="min-w-0 break-words">
+              ·{' '}
+              {t('git.graph.parents', {
+                count: d.parents.length,
+                parents: d.parents.map(shortHash).join(', '),
+              })}
+            </span>
+          ) : null}
         </p>
       </div>
       {d.files.map((f) => {
@@ -280,7 +312,8 @@ function CommitRow({
       onSelect: () => openCreateTag(repo, { rev: c.commit, label: short }),
     },
   ];
-  const shown = c.refs.slice(0, 3);
+  const [first, ...more] = useMemo(() => shownRefs(c.refs), [c.refs]);
+  const age = relativeTime(c.time, now, i18n.language);
   return (
     <div role="treeitem" aria-expanded={open} aria-selected={false} aria-label={c.subject}>
       <ContextMenu items={items}>
@@ -301,24 +334,28 @@ function CommitRow({
               )}
             />
             <Lanes row={row} width={width} merge={c.parents.length > 1} />
-            {shown.map((r) => (
-              <RefBadge key={`${r.kind}:${r.name}`} r={r} />
-            ))}
-            {c.refs.length > shown.length ? (
-              <span className="text-subtle shrink-0 text-[11px]">
-                +{c.refs.length - shown.length}
+            {first ? <RefBadge r={first} /> : null}
+            {more.length > 0 ? (
+              <span
+                data-git-more-refs
+                title={more.flatMap((r) => [r.name, ...r.remotes]).join('\n')}
+                className="text-subtle shrink-0 text-[11px] tabular-nums"
+              >
+                +{more.length}
               </span>
             ) : null}
             <span
               className={cn(
-                'text-text min-w-16 shrink truncate',
-                c.parents.length > 1 && 'text-muted',
+                'min-w-0 flex-1 truncate',
+                c.parents.length > 1 ? 'text-muted' : 'text-text',
               )}
             >
               {c.subject}
             </span>
-            <span className="text-subtle min-w-0 flex-1 truncate text-right text-[11.5px]">
-              {c.author} · {relativeTime(c.time, now, i18n.language)}
+            {/* As the view grows wider: the age, then who made it. */}
+            <span className="text-subtle hidden shrink-0 pl-1 text-[11.5px] @[20rem]:inline">
+              <span className="hidden @[28rem]:inline">{c.author} · </span>
+              {age}
             </span>
           </button>
         </div>
@@ -326,7 +363,13 @@ function CommitRow({
       {open ? (
         <div className="relative">
           <Through row={row} width={width} />
-          <CommitDetail repo={repo} c={c} near={near} indent={GRAPH_LEFT + width * LANE + 8} />
+          <CommitDetail
+            repo={repo}
+            c={c}
+            near={near}
+            now={now}
+            indent={`calc(${String(GRAPH_LEFT + 8)}px + min(${String(width * LANE)}px, ${LANES_MAX}))`}
+          />
         </div>
       ) : null}
     </div>

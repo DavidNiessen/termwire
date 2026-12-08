@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { layoutGraph, type GraphCommit } from './graph';
+import { layoutGraph, shownRefs, type GraphCommit } from './graph';
 
 const c = (commit: string, ...parents: string[]): GraphCommit => ({ commit, parents });
 
@@ -59,5 +59,41 @@ describe('layoutGraph', () => {
     expect(rows.map((r) => r.lane)).toEqual([0, 0, 0]);
     expect(linesOf(rows[0]!)).toEqual(['lower 0→0', 'lower 0→1']);
     expect(linesOf(rows[2]!)).toEqual(['upper 0→0', 'upper 1→0']);
+  });
+});
+
+describe('shownRefs', () => {
+  const ref = (name: string, kind: 'head' | 'branch' | 'remote' | 'tag', current = false) => ({
+    name,
+    kind,
+    current,
+  });
+
+  it('puts the current branch first, then branches, tags and remote branches', () => {
+    const refs = [
+      ref('origin/release/1.0', 'remote'),
+      ref('v1', 'tag'),
+      ref('fix', 'branch'),
+      ref('main', 'branch', true),
+    ];
+    expect(shownRefs(refs).map((r) => r.name)).toEqual(['main', 'fix', 'v1', 'origin/release/1.0']);
+  });
+
+  it('shows a branch in sync with its remote branches as one', () => {
+    const refs = [
+      ref('origin/feature/x', 'remote'),
+      ref('feature/x', 'branch'),
+      ref('upstream/feature/x', 'remote'),
+      ref('origin/main', 'remote'),
+    ];
+    expect(shownRefs(refs)).toEqual([
+      {
+        name: 'feature/x',
+        kind: 'branch',
+        current: false,
+        remotes: ['origin/feature/x', 'upstream/feature/x'],
+      },
+      { name: 'origin/main', kind: 'remote', current: false, remotes: [] },
+    ]);
   });
 });

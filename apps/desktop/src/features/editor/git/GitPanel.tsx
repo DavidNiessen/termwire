@@ -104,21 +104,23 @@ function RepoCodeNote({ repo }: { repo: Repo }) {
   return (
     <div
       role="note"
-      className="border-warning/30 bg-warning-soft text-muted mx-2 mb-1.5 flex items-start gap-2 rounded-lg border px-2 py-1.5 text-[12px] leading-snug"
+      className="border-warning/30 bg-warning-soft text-muted mx-2 mb-1.5 flex flex-wrap items-start gap-x-2 gap-y-1 rounded-lg border px-2 py-1.5 text-[12px] leading-snug"
     >
-      <ShieldAlert className="text-warning mt-0.5 size-3.5 shrink-0" />
-      <div className="min-w-0 flex-1">
-        {code.hooks.length > 0 ? <p>{t('git.hooksOff', { hooks })}</p> : null}
-        {code.filters.length > 0 ? (
-          <p>{t('git.filtersOff', { filters: code.filters.join(', ') })}</p>
-        ) : null}
-        {code.canTrust ? null : <p className="text-subtle">{t('git.codeOffServer')}</p>}
+      <div className="flex min-w-0 flex-[1_1_12rem] items-start gap-2">
+        <ShieldAlert className="text-warning mt-0.5 size-3.5 shrink-0" />
+        <div className="min-w-0 flex-1">
+          {code.hooks.length > 0 ? <p>{t('git.hooksOff', { hooks })}</p> : null}
+          {code.filters.length > 0 ? (
+            <p>{t('git.filtersOff', { filters: code.filters.join(', ') })}</p>
+          ) : null}
+          {code.canTrust ? null : <p className="text-subtle">{t('git.codeOffServer')}</p>}
+        </div>
       </div>
       {code.canTrust ? (
         <Button
           size="sm"
           variant="ghost"
-          className="shrink-0"
+          className="ml-auto shrink-0"
           onClick={() =>
             void askTrustFolder(repo.status.root).then((ok) => {
               if (ok) void refreshGit(repo.source, repo.status.root);
@@ -697,7 +699,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
           <div
             role="tree"
             aria-label={t('git.changes')}
-            className="min-h-0 flex-1 overflow-y-auto px-1 pb-2"
+            className="@container min-h-0 flex-1 overflow-y-auto px-1 pb-2"
           >
             {conflicted.length > 0 ? (
               <Group

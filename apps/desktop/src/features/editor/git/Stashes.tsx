@@ -129,7 +129,8 @@ function StashRow({
   const busy = useGitBusy((st) => Boolean(st.busy[repo.key]));
   const [open, toggle] = useRowOpen(`${repo.key}\nstash:${s.commit}`, false);
   const title = stashTitle(s);
-  const detail = [s.branch ?? t('git.stash.detached'), relativeTime(s.time, now, i18n.language)];
+  const branch = s.branch ?? t('git.stash.detached');
+  const age = relativeTime(s.time, now, i18n.language);
   const items: MenuItemDef[] = [
     {
       label: t('git.stash.apply'),
@@ -167,7 +168,7 @@ function StashRow({
           <button
             type="button"
             onClick={toggle}
-            title={`${stashName(s)} · ${title}`}
+            title={`${stashName(s)} · ${title}\n${branch} · ${age}`}
             className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch pl-2.5 text-left text-[13px]"
           >
             <ChevronRight
@@ -177,9 +178,11 @@ function StashRow({
               )}
             />
             <Archive className="text-muted size-3.5 shrink-0" />
-            <span className="text-text min-w-0 shrink truncate">{title}</span>
-            <span className="text-subtle min-w-0 flex-1 truncate text-[11.5px]">
-              {detail.join(' · ')}
+            <span className="text-text min-w-0 flex-1 truncate">{title}</span>
+            {/* As the view grows wider: the age, then the branch it was made on. */}
+            <span className="text-subtle hidden shrink-0 pl-1 text-[11.5px] @[16rem]:inline">
+              <span className="hidden @[24rem]:inline">{branch} · </span>
+              {age}
             </span>
           </button>
           <RowAction

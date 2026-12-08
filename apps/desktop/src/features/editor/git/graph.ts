@@ -82,3 +82,34 @@ export function layoutGraph(commits: GraphCommit[]): GraphRow[] {
   }
   return rows;
 }
+
+/** A branch or tag as a row of the graph shows it. */
+export interface ShownRef {
+  name: string;
+  kind: 'head' | 'branch' | 'remote' | 'tag';
+  current: boolean;
+  /** The remote branches of the same name at the same commit (`origin/main` for `main`). */
+  remotes: string[];
+}
+
+const REF_ORDER = { head: 1, branch: 2, tag: 3, remote: 4 } as const;
+
+/**
+ * The refs of a commit as its row shows them, most telling first: the current branch, a
+ * detached HEAD, branches, tags, remote branches. A branch takes in the remote branches of its
+ * name at the same commit (it is in sync with them), as one badge.
+ */
+export function shownRefs(
+  refs: readonly { name: string; kind: ShownRef['kind']; current: boolean }[],
+): ShownRef[] {
+  const branchOf = (remote: string) => remote.slice(remote.indexOf('/') + 1);
+  const shown: ShownRef[] = refs.map((r) => ({ ...r, remotes: [] }));
+  const branches = new Map(shown.filter((r) => r.kind === 'branch').map((r) => [r.name, r]));
+  return shown
+    .filter((r) => {
+      const local = r.kind === 'remote' ? branches.get(branchOf(r.name)) : undefined;
+      local?.remotes.push(r.name);
+      return !local;
+    })
+    .sort((a, b) => (a.current ? 0 : REF_ORDER[a.kind]) - (b.current ? 0 : REF_ORDER[b.kind]));
+}

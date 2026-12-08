@@ -944,15 +944,23 @@ test.describe('git', () => {
     await expect(graph.locator('[data-git-graph-commit]')).toHaveCount(2);
     await expect(graph).toContainText('The current branch and its upstream.');
     await expect(ref('Show the uptime of every check', 'main')).toBeVisible();
-    await expect(ref('Start the status page', 'origin/main')).toBeVisible();
+    // One badge, the most telling; the others in the count after it.
     await expect(ref('Start the status page', 'v0.9.0')).toBeVisible();
+    await expect(commit('Start the status page').locator('[data-git-more-refs]')).toHaveAttribute(
+      'title',
+      'origin/main',
+    );
     await expect(graph.locator('[data-git-ref="fix/typo"]')).toHaveCount(0);
 
     // Every branch, each forked from the first commit.
     await groupAction(graph, 'graph-scope');
     await expect(graph).toContainText('Every branch, remote branch and tag.');
     await expect(ref('Work on fix/typo', 'fix/typo')).toBeVisible();
-    await expect(ref('Work on feature/dark-mode', 'origin/feature/dark-mode')).toBeVisible();
+    // A branch in sync with its remote branch: one badge for both.
+    await expect(ref('Work on feature/dark-mode', 'feature/dark-mode')).toHaveAttribute(
+      'title',
+      'feature/dark-mode, origin/feature/dark-mode',
+    );
     await expect(ref('Work on release/1.0', 'origin/release/1.0')).toBeVisible();
     await expect(graph.locator('[data-git-graph-commit]')).toHaveCount(5);
     await groupAction(graph, 'graph-scope');
@@ -961,8 +969,8 @@ test.describe('git', () => {
     // Opening a commit shows its message, author and files; a file opens the diff.
     await commit('Show the uptime of every check').click();
     const detail = graph.locator('[data-git-commit-detail]');
-    await expect(detail).toContainText('Ada Lovelace <ada@example.com>');
-    await expect(detail).toContainText('parents');
+    await expect(detail).toContainText(/Ada Lovelace · 2 days ago/);
+    await expect(detail).toContainText(/parent [0-9a-f]{7}/);
     await detail.locator('[data-git-commit-file="app.ts"]').getByRole('button').click();
     await expect(docTab(page, 'app.ts (3f2c1ab)')).toBeVisible();
     await expect(page.locator('.monaco-diff-editor:visible')).toBeVisible();

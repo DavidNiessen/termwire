@@ -12,6 +12,7 @@ import { usePlatform } from '@/lib/platform';
 import { useSettings, useSnippets } from '@/lib/queries';
 import { isValidPattern } from '@/features/terminal/highlight';
 import { ProfilesSettings } from '@/features/terminal/ProfilesSettings';
+import { keyPlatform } from '@/features/terminal/keyReplay';
 import { OPTION_KEYS, type OptionKey } from '@/features/terminal/optionKey';
 import { normalizeChips } from '@/features/terminal/promptContext';
 import { PromptSettings } from '@/features/terminal/PromptSettings';
@@ -133,7 +134,8 @@ export function TerminalSection() {
           t('settings.passwordAutofill'),
           t('settings.passwordAutofillHint'),
         )}
-        {platform.kind === 'macos' || platform.kind === 'ios' ? (
+        {/* Only where Option is a key of its own to the terminal: a Mac (or an iPad that says so). */}
+        {keyPlatform().mac ? (
           <Row label={t('settings.optionKey')} description={t('settings.optionKeyHint')}>
             <Select
               aria-label={t('settings.optionKey')}

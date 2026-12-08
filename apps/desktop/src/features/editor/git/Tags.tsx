@@ -47,7 +47,8 @@ function useTags(repo: Repo) {
 function TagRow({ repo, tag, now }: { repo: Repo; tag: GitTag; now: number }) {
   const { t, i18n } = useTranslation();
   const busy = useGitBusy((s) => Boolean(s.busy[repo.key]));
-  const detail = [shortHash(tag.commit), relativeTime(tag.time, now, i18n.language)];
+  const commit = shortHash(tag.commit);
+  const age = relativeTime(tag.time, now, i18n.language);
   const items: MenuItemDef[] = [
     {
       label: t('git.tags.pushMenu'),
@@ -84,14 +85,18 @@ function TagRow({ repo, tag, now }: { repo: Repo; tag: GitTag; now: number }) {
         aria-selected={false}
         aria-label={tag.name}
         data-git-tag={tag.name}
-        title={tag.message ? `${tag.name} · ${tag.message}` : tag.name}
+        title={`${tag.message ? `${tag.name} · ${tag.message}` : tag.name}\n${commit} · ${age}`}
         className="group hover:bg-text/[0.06] flex h-7 items-center gap-1.5 rounded-md pr-1 pl-6 text-[13px]"
       >
         <Tag className="text-muted size-3.5 shrink-0" />
-        <span className="text-text shrink-0 truncate font-semibold">{tag.name}</span>
-        {tag.message ? <span className="text-muted min-w-0 truncate">{tag.message}</span> : null}
-        <span className="text-subtle min-w-0 flex-1 truncate text-right text-[11.5px]">
-          {detail.join(' · ')}
+        <span className="text-text max-w-[60%] min-w-0 shrink-0 truncate font-semibold">
+          {tag.name}
+        </span>
+        <span className="text-muted min-w-0 flex-1 truncate">{tag.message}</span>
+        {/* As the view grows wider: the age, then the commit. */}
+        <span className="text-subtle hidden shrink-0 pl-1 text-[11.5px] @[16rem]:inline">
+          <span className="hidden @[24rem]:inline">{commit} · </span>
+          {age}
         </span>
         <RowAction
           label={t('git.tags.deleteMenu')}
