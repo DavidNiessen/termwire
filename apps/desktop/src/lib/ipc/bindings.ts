@@ -632,6 +632,16 @@ export const commands = {
 	 *  changed.
 	 */
 	gitCommitShow: (source: FsSource, root: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCommitDetail_Serialize>("git_commit_show", { source, root, commit }, options),
+	/**
+	 *  The versions of conflicted file `path` (relative to repository root `root`), and what its
+	 *  sides are called; `None` when it has no conflict.
+	 */
+	gitConflict: (source: FsSource, root: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitConflictFile_Serialize | null>("git_conflict", { source, root, path }, options),
+	/**
+	 *  Resolves conflicted file `path` (relative to repository root `root`) by taking ours or
+	 *  theirs as a whole, or deleting it; it is staged (marked resolved).
+	 */
+	gitResolve: (source: FsSource, root: string, path: string, how: GitResolution, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_resolve", { source, root, path, how }, options),
 	/**  Active tunnels. */
 	forwardStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus[]>("forward_status", undefined, options),
 	/**  Starts a saved rule. */
@@ -1620,6 +1630,21 @@ export type GitBlameLine = {
 	uncommitted: boolean,
 };
 
+/**  One version of a conflicted file. */
+export type GitBlob = GitBlob_Serialize | GitBlob_Deserialize;
+
+/**  One version of a conflicted file. */
+export type GitBlob_Deserialize = {
+	/**  Its text; `None` when it is not text or larger than 4 MiB. */
+	text?: string | null,
+};
+
+/**  One version of a conflicted file. */
+export type GitBlob_Serialize = {
+	/**  Its text; `None` when it is not text or larger than 4 MiB. */
+	text: string | null,
+};
+
 /**  A local or remote-tracking branch ([`git_branches`]). */
 export type GitBranch = GitBranch_Serialize | GitBranch_Deserialize;
 
@@ -1795,6 +1820,51 @@ export type GitCommitFile_Serialize = {
 	change: GitChange,
 };
 
+/**  What a conflict is about: which sides changed, added or deleted the file. */
+export type GitConflict = "bothModified" | "bothAdded" | "addedByUs" | "addedByThem" | "deletedByUs" | "deletedByThem" | "bothDeleted";
+
+/**
+ *  A conflicted file: its versions (`None` where that side has no file) and what the sides
+ *  are called.
+ */
+export type GitConflictFile = GitConflictFile_Serialize | GitConflictFile_Deserialize;
+
+/**
+ *  A conflicted file: its versions (`None` where that side has no file) and what the sides
+ *  are called.
+ */
+export type GitConflictFile_Deserialize = {
+	kind: GitConflict,
+	/**  The version both sides started from (none when both added the file). */
+	base?: GitBlob_Deserialize | null,
+	/**  What is checked out: the current branch (in a rebase, what it rebases onto). */
+	ours?: GitBlob_Deserialize | null,
+	/**  What comes in: the branch merged, or the commit a rebase, cherry-pick or revert applies. */
+	theirs?: GitBlob_Deserialize | null,
+	/**  Ours, named: a branch (`main`) or a commit (`a1b2c3d`). */
+	oursName?: string | null,
+	/**  Theirs, named: a branch, or a commit and its subject (`a1b2c3d Fix the parser`). */
+	theirsName?: string | null,
+};
+
+/**
+ *  A conflicted file: its versions (`None` where that side has no file) and what the sides
+ *  are called.
+ */
+export type GitConflictFile_Serialize = {
+	kind: GitConflict,
+	/**  The version both sides started from (none when both added the file). */
+	base: GitBlob_Serialize | null,
+	/**  What is checked out: the current branch (in a rebase, what it rebases onto). */
+	ours: GitBlob_Serialize | null,
+	/**  What comes in: the branch merged, or the commit a rebase, cherry-pick or revert applies. */
+	theirs: GitBlob_Serialize | null,
+	/**  Ours, named: a branch (`main`) or a commit (`a1b2c3d`). */
+	oursName: string | null,
+	/**  Theirs, named: a branch, or a commit and its subject (`a1b2c3d Fix the parser`). */
+	theirsName: string | null,
+};
+
 /**  A changed file of a repository. */
 export type GitFile = GitFile_Serialize | GitFile_Deserialize;
 
@@ -1808,6 +1878,8 @@ export type GitFile_Deserialize = {
 	staged?: GitChange | null,
 	/**  The change in the working tree (against the index). */
 	unstaged?: GitChange | null,
+	/**  What the conflict is about, for a file with one (`unstaged` is `Conflicted`). */
+	conflict?: GitConflict | null,
 };
 
 /**  A changed file of a repository. */
@@ -1820,6 +1892,8 @@ export type GitFile_Serialize = {
 	staged: GitChange | null,
 	/**  The change in the working tree (against the index). */
 	unstaged: GitChange | null,
+	/**  What the conflict is about, for a file with one (`unstaged` is `Conflicted`). */
+	conflict: GitConflict | null,
 };
 
 /**  A page of the history. */
@@ -2017,6 +2091,15 @@ export type GitRepoCode = {
 	/**  Filter drivers configured (`lfs`…). */
 	filters: string[],
 };
+
+/**  Which side of a conflicted file to take as a whole ([`git_resolve`]). */
+export type GitResolution = 
+/**  Ours (deleting the file when ours deleted it). */
+"ours" | 
+/**  Theirs (deleting the file when theirs deleted it). */
+"theirs" | 
+/**  Neither: the file is deleted. */
+"delete";
 
 /**  Which version of a file [`git_original`] returns. */
 export type GitRev = 

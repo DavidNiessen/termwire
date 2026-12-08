@@ -50,6 +50,7 @@
 
 pub mod branch;
 pub mod clone;
+pub mod conflict;
 pub mod history;
 pub mod remote;
 pub mod stash;
@@ -128,6 +129,8 @@ pub struct GitFile {
     pub staged: Option<GitChange>,
     /// The change in the working tree (against the index).
     pub unstaged: Option<GitChange>,
+    /// What the conflict is about, for a file with one (`unstaged` is `Conflicted`).
+    pub conflict: Option<conflict::GitConflict>,
 }
 
 /// The state of the repository a folder is in.
@@ -355,6 +358,7 @@ pub(crate) fn parse_porcelain(out: &[u8], cut: bool, max_files: usize) -> Porcel
                         orig_path: None,
                         staged: None,
                         unstaged: Some(GitChange::Conflicted),
+                        conflict: conflict::GitConflict::from_xy(xy),
                     }
                 } else {
                     GitFile {
@@ -362,6 +366,7 @@ pub(crate) fn parse_porcelain(out: &[u8], cut: bool, max_files: usize) -> Porcel
                         orig_path,
                         staged: change(x),
                         unstaged: change(y),
+                        conflict: None,
                     }
                 }
             }
@@ -370,6 +375,7 @@ pub(crate) fn parse_porcelain(out: &[u8], cut: bool, max_files: usize) -> Porcel
                 orig_path: None,
                 staged: None,
                 unstaged: Some(GitChange::Untracked),
+                conflict: None,
             },
             _ => continue,
         };
@@ -2532,6 +2538,8 @@ mod tests {
     ) -> GitFile {
         GitFile {
             path: path.into(),
+            conflict: (unstaged == Some(GitChange::Conflicted))
+                .then_some(conflict::GitConflict::BothModified),
             orig_path: orig.map(Into::into),
             staged,
             unstaged,

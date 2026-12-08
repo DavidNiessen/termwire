@@ -504,6 +504,7 @@ function gitFiles() {
         origPath: null,
         staged: null,
         unstaged: 'conflicted' as Change,
+        conflict: 'bothModified',
       });
       continue;
     }
@@ -985,6 +986,11 @@ interface MockOp {
   files: Map<string, string | null>;
   /** The texts the operation brings in. */
   theirs: Map<string, string>;
+  /** The versions of the conflicted files: the common base and ours. */
+  base: Map<string, string>;
+  ours: Map<string, string>;
+  /** What ours and theirs are called. */
+  names: [string, string];
   /** Local changes stashed by --autostash, put back when the operation ends. */
   kept: Map<string, string | null>;
 }
@@ -1022,10 +1028,29 @@ function integrate(a: Record<string, unknown>, kind: 'merge' | 'rebase') {
   const before = { head: new Map(head), staged: new Map(staged) };
   if (name.endsWith('dark-mode')) {
     const p = join(REPO, 'app.ts');
-    const ours = head.get(p) ?? '';
-    const theirs = target.tree.get(p) ?? '';
+    // Both renamed `name` (main to `name` from `title`, the branch to `label`): a conflict. Main
+    // also dropped the fetch option and the branch added the theme: those merge cleanly.
+    const main = head.get(p) ?? '';
+    const base = main
+      .replace('  name: string;\n', '  title: string;\n')
+      .replace(
+        '  const res = await fetch(url);\n',
+        "  const res = await fetch(url, { cache: 'no-store' });\n",
+      );
+    const branch = `${base.replace('  title: string;\n', '  label: string;\n')}\nexport const theme = 'dark';\n`;
+    // A rebase replays main's commit onto the branch: the sides swap.
+    const [ours, theirs] = kind === 'merge' ? [main, branch] : [branch, main];
+    const theirsName =
+      kind === 'merge' ? name : `${hexHash('main').slice(0, 7)} Rename the check's title`;
+    const [oursLine, theirsLine] = [ours, theirs].map((t) =>
+      t.split('\n').find((l) => /^ {2}(name|label): string;$/.test(l)),
+    );
+    const merged = `${main}\nexport const theme = 'dark';\n`.replace(
+      '  name: string;\n',
+      `<<<<<<< HEAD\n${oursLine ?? ''}\n=======\n${theirsLine ?? ''}\n>>>>>>> ${kind === 'merge' ? name : theirsName}\n`,
+    );
     const files = new Map<string, string | null>([[p, textOf(p)]]);
-    writeRepoFile(p, `<<<<<<< HEAD\n${ours}=======\n${theirs}>>>>>>> ${name}\n`);
+    writeRepoFile(p, merged);
     mockOp = {
       kind,
       message: `Merge branch '${name}'\n\n# Conflicts:\n#\tapp.ts`,
@@ -1034,6 +1059,9 @@ function integrate(a: Record<string, unknown>, kind: 'merge' | 'rebase') {
       staged: before.staged,
       files,
       theirs: new Map([[p, theirs]]),
+      base: new Map([[p, base]]),
+      ours: new Map([[p, ours]]),
+      names: [kind === 'merge' ? shortRef(currentRef) : name, theirsName],
       kept,
     };
     return { updated: false, conflicts: ['app.ts'], stopped: true };
@@ -1570,6 +1598,36 @@ const gitHandlers: Record<string, Handler> = {
       );
     }
     return out;
+  },
+  git_conflict: (a) => {
+    checkRepo(a);
+    const p = repoPath(a.path as string);
+    if (!mockOp?.conflicts.has(p)) return null;
+    const blob = (t: string | undefined) => (t === undefined ? null : { text: t });
+    return {
+      kind: 'bothModified',
+      base: blob(mockOp.base.get(p)),
+      ours: blob(mockOp.ours.get(p)),
+      theirs: blob(mockOp.theirs.get(p)),
+      oursName: mockOp.names[0],
+      theirsName: mockOp.names[1],
+    };
+  },
+  git_resolve: (a) => {
+    checkRepo(a);
+    const p = repoPath(a.path as string);
+    if (!mockOp?.conflicts.has(p)) throw fail('invalid', `${String(a.path)} has no conflict`);
+    const t =
+      a.how === 'ours' ? mockOp.ours.get(p) : a.how === 'theirs' ? mockOp.theirs.get(p) : undefined;
+    if (t === undefined) {
+      localFs.nodes.delete(p);
+      staged.delete(p);
+    } else {
+      writeRepoFile(p, t);
+      staged.set(p, t);
+    }
+    mockOp.conflicts.delete(p);
+    return null;
   },
   git_stage: (a) => {
     checkRepo(a);
