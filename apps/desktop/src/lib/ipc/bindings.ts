@@ -682,6 +682,11 @@ export const commands = {
 	githubOpenPullOf: (repo: GitHubRepo, headOwner: string, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<PullRef_Serialize | null>("github_open_pull_of", { repo, headOwner, branch }, options),
 	/**  Opens pull request `pull` in `repo`; its branch must be on GitHub already. */
 	githubCreatePull: (repo: GitHubRepo, pull: NewPull_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PullRef_Serialize>("github_create_pull", { repo, pull }, options),
+	/**
+	 *  The repositories the account logged in on `host` can reach (its own, those it collaborates
+	 *  on and those of its organizations), most recently pushed to first; at most 500.
+	 */
+	githubMyRepos: (host: string, options?: InvokeOptions) => __TAURI_INVOKE<MyRepos_Serialize>("github_my_repos", { host }, options),
 	/**  Adds a comment to the conversation of pull request `number`. */
 	githubComment: (repo: GitHubRepo, number: number, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("github_comment", { repo, number, body }, options),
 	/**  Reviews pull request `number` as of commit `commit` (its head as the user saw it). */
@@ -3453,6 +3458,54 @@ export type MoshConfig_Serialize = {
 	enabled: boolean | null,
 	/**  Remote command used to start the server. */
 	serverCommand: string | null,
+};
+
+/**  A repository the account can reach. */
+export type MyRepo = MyRepo_Serialize | MyRepo_Deserialize;
+
+/**  A repository the account can reach. */
+export type MyRepo_Deserialize = {
+	owner: string,
+	name: string,
+	description?: string | null,
+	private: boolean,
+	fork: boolean,
+	archived: boolean,
+	/**  When it was last pushed to (ISO 8601). */
+	pushedAt?: string | null,
+};
+
+/**  A repository the account can reach. */
+export type MyRepo_Serialize = {
+	owner: string,
+	name: string,
+	description: string | null,
+	private: boolean,
+	fork: boolean,
+	archived: boolean,
+	/**  When it was last pushed to (ISO 8601). */
+	pushedAt: string | null,
+};
+
+/**  The repositories of an account, most recently pushed to first. */
+export type MyRepos = MyRepos_Serialize | MyRepos_Deserialize;
+
+/**  The repositories of an account, most recently pushed to first. */
+export type MyRepos_Deserialize = {
+	/**  Who the GitHub CLI is logged in as on the host. */
+	login: string,
+	repos: MyRepo_Deserialize[],
+	/**  How many there are; more than `repos` holds when there are over [`MAX_REPOS`]. */
+	total: number,
+};
+
+/**  The repositories of an account, most recently pushed to first. */
+export type MyRepos_Serialize = {
+	/**  Who the GitHub CLI is logged in as on the host. */
+	login: string,
+	repos: MyRepo_Serialize[],
+	/**  How many there are; more than `repos` holds when there are over [`MAX_REPOS`]. */
+	total: number,
 };
 
 /**  A pull request to open. */

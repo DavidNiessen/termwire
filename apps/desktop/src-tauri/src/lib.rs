@@ -247,6 +247,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             github::create::github_branches,
             github::create::github_open_pull_of,
             github::create::github_create_pull,
+            github::account::github_my_repos,
             github::review::github_comment,
             github::review::github_review,
             github::review::github_reviewer_candidates,

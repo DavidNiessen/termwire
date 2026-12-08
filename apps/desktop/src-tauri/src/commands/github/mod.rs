@@ -21,6 +21,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
 
+pub mod account;
 pub mod create;
 pub mod pulls;
 pub mod review;
