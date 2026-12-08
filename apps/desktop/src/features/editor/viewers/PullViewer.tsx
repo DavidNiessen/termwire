@@ -8,7 +8,6 @@ import { useQuery } from '@tanstack/react-query';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
-  ArrowLeft,
   CircleCheck,
   CircleDashed,
   CircleMinus,
@@ -23,39 +22,25 @@ import {
   RefreshCw,
   SquareArrowOutUpRight,
 } from 'lucide-react';
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Spinner, Tooltip } from '@/components/ui/controls';
-import { useEdgeFade } from '@/components/ui/edgeFade';
 import { cn } from '@/lib/cn';
 import {
   commands,
   errorMessage,
   type CheckState,
-  type FileChange,
-  type GitChange,
   type PullCheck,
   type PullDetail,
   type PullEvent,
-  type PullFile,
   type ReviewState,
 } from '@/lib/ipc';
 import { queryClient } from '@/lib/queries';
 
-import { EntryIcon } from '../../files/fileIcons';
 import { relativeTime, shortHash } from '../git/format';
-import { GitLetter } from '../git/GitLetter';
 import { useGitBusy } from '../git/ops';
 import { remotesKey, repoFor, useGit } from '../git/status';
 import { checkoutPull, isCheckedOut, remoteOf } from '../github/checkout';
@@ -74,6 +59,7 @@ import {
 } from '../github/pulls';
 import { commitUrl } from '../github/remote';
 import type { EditorDoc, PullTarget } from '../store';
+import { Branch, FileRow, SectionTabs, type SectionTab } from './pullParts';
 
 type Section = 'conversation' | 'commits' | 'checks' | 'files';
 
@@ -189,7 +175,7 @@ function Header({
   const look = pullLook(p);
   const author = p.author ?? t('github.ghost');
   const head = p.crossRepository && p.headOwner ? `${p.headOwner}:${p.headRef}` : p.headRef;
-  const tabs: SectionTab[] = [
+  const tabs: SectionTab<Section>[] = [
     { id: 'conversation', label: t('github.pr.conversation'), icon: <MessageSquare /> },
     {
       id: 'commits',
@@ -284,96 +270,6 @@ function Header({
   );
 }
 
-interface SectionTab {
-  id: Section;
-  label: string;
-  icon: ReactNode;
-  count?: number;
-}
-
-/**
- * The sections of a pull request as tabs: a strip that scrolls sideways when the pane is
- * narrow, its ends fading out while there is more, with the arrow keys, Home and End moving
- * between them.
- */
-function SectionTabs({
-  tabs,
-  section,
-  onSection,
-  ids,
-}: {
-  tabs: SectionTab[];
-  section: Section;
-  onSection: (s: Section) => void;
-  ids: string;
-}) {
-  const { t } = useTranslation();
-  const strip = useRef<HTMLDivElement>(null);
-  const fade = useEdgeFade(strip);
-  // The chosen tab in view, also when chosen with the keyboard past the end of the strip.
-  useEffect(() => {
-    strip.current
-      ?.querySelector(`[data-github-section="${section}"]`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [section]);
-  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    const at = tabs.findIndex((tab) => tab.id === section);
-    const rtl = strip.current ? getComputedStyle(strip.current).direction === 'rtl' : false;
-    const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[e.key];
-    const to =
-      e.key === 'Home'
-        ? 0
-        : e.key === 'End'
-          ? tabs.length - 1
-          : step === undefined
-            ? null
-            : (at + step + tabs.length) % tabs.length;
-    if (to === null) return;
-    e.preventDefault();
-    const id = tabs[to].id;
-    onSection(id);
-    strip.current?.querySelector<HTMLElement>(`[data-github-section="${id}"]`)?.focus();
-  };
-  return (
-    <div
-      ref={strip}
-      aria-label={t('github.pr.sections')}
-      className="-mb-px flex [scrollbar-width:none] gap-1 overflow-x-auto"
-      role="tablist"
-      style={fade}
-    >
-      {tabs.map((tab) => (
-        <button
-          key={tab.id}
-          type="button"
-          role="tab"
-          id={`${ids}-${tab.id}`}
-          aria-selected={section === tab.id}
-          aria-controls={`${ids}-panel`}
-          tabIndex={section === tab.id ? 0 : -1}
-          data-github-section={tab.id}
-          onClick={() => onSection(tab.id)}
-          onKeyDown={onKeyDown}
-          className={cn(
-            'flex h-9 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-[13px] font-semibold transition-colors @max-[30rem]:px-1.5 [&>svg]:size-3.5 @max-[30rem]:[&>svg]:hidden',
-            section === tab.id
-              ? 'border-accent text-text'
-              : 'text-muted hover:text-text border-transparent',
-          )}
-        >
-          {tab.icon}
-          {tab.label}
-          {tab.count === undefined ? null : (
-            <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-bold tabular-nums">
-              {tab.count}
-            </span>
-          )}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /**
  * Checks the pull request out in the repository the tab was opened from; once it is, brings
  * it up to date instead.
@@ -411,15 +307,6 @@ function CheckoutButton({ target, d }: { target: PullTarget; d: PullDetail }) {
         {label}
       </Button>
     </Tooltip>
-  );
-}
-
-/** A branch name in a line of text. */
-function Branch({ children }: { children?: ReactNode }) {
-  return (
-    <span className="bg-text/[0.07] text-text rounded px-1 py-px font-mono text-[11.5px] font-semibold break-all">
-      {children}
-    </span>
   );
 }
 
@@ -937,17 +824,6 @@ function Checks({ d }: { d: PullDetail }) {
   );
 }
 
-/** The letter a changed file shows, as in the source control view. */
-const FILE_LETTER: Record<FileChange, GitChange> = {
-  added: 'added',
-  modified: 'modified',
-  deleted: 'deleted',
-  renamed: 'renamed',
-  copied: 'copied',
-  changed: 'typeChanged',
-  unchanged: 'modified',
-};
-
 function Files({ d, target, paneId }: { d: PullDetail; target: PullTarget; paneId: string }) {
   const { t } = useTranslation();
   const files = usePullFiles(target, d, true);
@@ -989,49 +865,5 @@ function Files({ d, target, paneId }: { d: PullDetail; target: PullTarget; paneI
         </button>
       ) : null}
     </div>
-  );
-}
-
-function FileRow({ f, onOpen }: { f: PullFile; onOpen: () => void }) {
-  const { t } = useTranslation();
-  const name = f.path.split('/').pop() ?? f.path;
-  const dir = f.path.slice(0, f.path.length - name.length).replace(/\/$/, '');
-  return (
-    <li>
-      <button
-        type="button"
-        data-github-file={f.path}
-        onClick={onOpen}
-        title={f.previous ? `${f.previous} → ${f.path}` : f.path}
-        className="hover:bg-text/[0.04] flex w-full min-w-0 items-center gap-2 px-4 py-2 text-left text-[13px]"
-      >
-        <EntryIcon name={name} kind="file" className="size-4 shrink-0" />
-        <span
-          className={cn(
-            'text-text shrink-0 truncate font-semibold',
-            f.change === 'deleted' && 'decoration-text/50 line-through',
-          )}
-        >
-          {name}
-        </span>
-        <span className="text-subtle min-w-0 flex-1 truncate text-[12px]">
-          {dir}
-          {f.previous ? (
-            <>
-              {dir ? ' ' : null}
-              <ArrowLeft className="mr-0.5 inline size-3 align-[-2px]" />
-              {f.previous}
-            </>
-          ) : null}
-        </span>
-        <span className="shrink-0 text-[12px] tabular-nums">
-          {f.additions ? <span className="text-success">+{f.additions}</span> : null}
-          {f.additions && f.deletions ? ' ' : null}
-          {f.deletions ? <span className="text-danger">−{f.deletions}</span> : null}
-        </span>
-        <GitLetter change={FILE_LETTER[f.change]} className="w-4 shrink-0 text-center" />
-        <span className="sr-only">{t('github.pr.compare')}</span>
-      </button>
-    </li>
   );
 }
