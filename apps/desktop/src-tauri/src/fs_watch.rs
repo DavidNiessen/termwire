@@ -53,6 +53,20 @@ struct Folders {
 }
 
 impl Folders {
+    /// Marks the watched folders that are gone lost (for a watcher that does not report that,
+    /// see [`backend::LOSES_SILENTLY`]); those.
+    fn lose_missing(&mut self) -> HashSet<PathBuf> {
+        let mut gone = HashSet::new();
+        for (d, w) in &mut self.watched {
+            if w.live && !d.is_dir() {
+                w.live = false;
+                w.stale = true;
+                gone.insert(d.clone());
+            }
+        }
+        gone
+    }
+
     /// The watched folders a reported path is or is directly in, as owners named them.
     fn named(&self, reported: &Path, out: &mut HashSet<PathBuf>) {
         for candidate in [Some(reported), reported.parent()].into_iter().flatten() {
@@ -224,6 +238,10 @@ mod backend {
     /// How often folders that were lost are looked for while some are (a watched folder whose
     /// parent is not watched, such as a tree's own folder, tells nobody when it is back).
     const REVIVE_POLL: Duration = Duration::from_secs(2);
+    /// The watcher says nothing when a watched folder itself is removed: on Windows, notify
+    /// stops watching it quietly (`ReadDirectoryChangesW` fails with access denied), so only a
+    /// watched parent tells. Watched folders are then looked for as lost ones are.
+    pub(super) const LOSES_SILENTLY: bool = cfg!(windows);
 
     pub struct Backend {
         watcher: notify::RecommendedWatcher,
@@ -326,15 +344,23 @@ mod backend {
             .unwrap_or_else(Instant::now);
         loop {
             // Wait for the first report of a round (the thread ends with the watcher); while
-            // folders are lost, look for them now and then.
-            let lost = folders.lock().watched.values().any(|w| !w.live);
-            let first = if lost {
+            // folders are lost, or may be lost without a word, look for them now and then.
+            let look = {
+                let f = folders.lock();
+                f.watched.values().any(|w| !w.live) || (LOSES_SILENTLY && !f.watched.is_empty())
+            };
+            let first = if look {
                 match rx.recv_timeout(REVIVE_POLL) {
                     Ok(e) => e,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        let back: HashSet<PathBuf> = sink.revive().into_iter().collect();
-                        if !back.is_empty() {
-                            tell(sink, folders, &back);
+                        let mut changed = if LOSES_SILENTLY {
+                            folders.lock().lose_missing()
+                        } else {
+                            HashSet::new()
+                        };
+                        changed.extend(sink.revive());
+                        if !changed.is_empty() {
+                            tell(sink, folders, &changed);
                             last = Instant::now();
                         }
                         continue;
@@ -695,6 +721,22 @@ mod tests {
     }
 
     #[cfg(desktop)]
+    #[test]
+    fn a_watched_folder_that_is_gone_is_lost() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let project = dir.path().join("project");
+        std::fs::create_dir(&project).expect("mkdir");
+        let name = project.to_string_lossy().into_owned();
+        let mut f = folders(&[("ui:main:t", &[name.as_str()], false)]);
+        assert!(f.lose_missing().is_empty());
+        std::fs::remove_dir(&project).expect("rm");
+        assert_eq!(f.lose_missing(), HashSet::from([project.clone()]));
+        let w = &f.watched[&project];
+        assert!(!w.live && w.stale);
+        // Told once: it is lost now.
+        assert!(f.lose_missing().is_empty());
+    }
+
     #[test]
     fn a_removed_or_renamed_folder_is_lost_and_errors_mean_everything() {
         use notify::event::{CreateKind, EventKind, ModifyKind, RemoveKind, RenameMode};
