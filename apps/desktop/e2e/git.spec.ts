@@ -857,6 +857,76 @@ test.describe('git', () => {
     await expect(item('feature/dark-mode')).toHaveCount(0);
   });
 
+  test('creates, pushes and deletes tags', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const toast = (text: string) => page.locator('[data-sonner-toast]').getByText(text);
+    const tags = changes(page).getByRole('treeitem', { name: 'Tags' });
+    const tag = (name: string) => tags.locator(`[data-git-tag="${name}"]`);
+    const credentials = async () => {
+      const git = page.getByRole('dialog', { name: 'Git asks · site' });
+      await git.getByLabel("Username for 'https://github.com':").fill('you');
+      await git.getByRole('button', { name: 'Continue' }).click();
+      await git.getByLabel("Password for 'https://you@github.com':").fill('token');
+      await git.getByRole('button', { name: 'Continue' }).click();
+    };
+
+    // Closed at first, with its count.
+    await expect(tags).toContainText('1');
+    await tags.getByRole('button', { name: 'Tags' }).click();
+    await expect(tag('v0.9.0')).toContainText('First beta');
+
+    // A name is checked as it is typed; a message makes it annotated.
+    await groupAction(tags, 'create-tag');
+    const dialog = page.getByRole('dialog', { name: 'Create Tag' });
+    await expect(dialog).toContainText('The tag points at main.');
+    const create = dialog.getByRole('button', { name: 'Create Tag' });
+    await dialog.getByLabel('Tag name').fill('v0.9.0');
+    await expect(dialog.getByText('A tag with this name already exists.')).toBeVisible();
+    await expect(create).toBeDisabled();
+    await dialog.getByLabel('Tag name').fill('v1.0.0');
+    await dialog.getByLabel('Message').fill('Release 1.0');
+    await create.click();
+    const created = page.locator('[data-sonner-toast]', { hasText: 'Created tag v1.0.0 at main' });
+    await expect(created).toBeVisible();
+    await expect(tag('v1.0.0')).toContainText('Release 1.0');
+    // The notification pushes it.
+    await created.getByRole('button', { name: 'Push' }).click();
+    await credentials();
+    await expect(toast('Pushed v1.0.0 to origin')).toBeVisible();
+
+    // A branch's tip, from the branch actions.
+    await panel(page)
+      .getByRole('button', { name: /^Switch branch/ })
+      .click();
+    await page.locator('[data-git-branch-item="fix/typo"]').hover();
+    await page.locator('[data-git-branch-actions="fix/typo"]').click();
+    await page.locator('[data-git-branch-op="tag"]').click();
+    await expect(dialog).toContainText('The tag points at fix/typo.');
+    await dialog.getByLabel('Tag name').fill('typo-fixed');
+    await dialog.getByLabel('Tag name').press('Enter');
+    await expect(toast('Created tag typo-fixed at fix/typo')).toBeVisible();
+
+    // Deleting asks first; on the remote too.
+    await tag('typo-fixed').hover();
+    await tag('typo-fixed').locator('[data-git-action="delete-tag"]').click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(ask).toContainText('Delete tag typo-fixed?');
+    await ask.getByRole('button', { name: 'Delete' }).click();
+    await expect(toast('Deleted tag typo-fixed')).toBeVisible();
+    await expect(tag('typo-fixed')).toHaveCount(0);
+    await tag('v0.9.0').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete on Remote…' }).click();
+    await expect(ask).toContainText('Delete tag v0.9.0 on origin?');
+    await ask.getByRole('button', { name: 'Delete' }).click();
+    await expect(toast('Deleted tag v0.9.0 on origin')).toBeVisible();
+    await expect(tag('v0.9.0')).toBeVisible();
+
+    await groupAction(tags, 'push-tags');
+    await expect(toast('Pushed all tags to origin')).toBeVisible();
+  });
+
   test('runs the hooks of a repository only once its folder is trusted', async ({ page }) => {
     await unlock(page);
     await inSite(page);

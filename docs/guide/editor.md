@@ -204,7 +204,7 @@ Termwire also looks for the server again when the window gets the focus back, an
 
 ## Git
 
-When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes, switch, merge, rebase, rename and delete branches, resolve conflicts, stash changes, fetch, pull, push and publish them, and clone repositories.
+When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes, switch, merge, rebase, rename and delete branches, resolve conflicts, stash changes, tag commits, fetch, pull, push and publish them, and clone repositories.
 
 - **Project explorer and file tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
 - **Gutter**: bars next to lines added (green) or changed (blue), and a triangle where lines were deleted, compared with the file's **staged version** (the index, which is the last commit unless you staged changes): what `git diff` shows. The marks follow your typing and update after saving.
@@ -256,7 +256,7 @@ When nothing is left, commit the merge with **Commit Merge** (the message is git
 
 ### Branch actions
 
-In the branch picker, the **⋯** button of a branch (or <kbd>→</kbd> on the selected one) opens its actions: **Switch to**, **New Branch From…**, **Merge into** the current branch, **Rebase** the current branch **onto** it, **Rename…** and **Delete…**; for a remote branch, **Delete on Remote…**.
+In the branch picker, the **⋯** button of a branch (or <kbd>→</kbd> on the selected one) opens its actions: **Switch to**, **New Branch From…**, **Merge into** the current branch, **Rebase** the current branch **onto** it, **Tag…** its last commit ([tags](#tags)), **Rename…** and **Delete…**; for a remote branch, **Delete on Remote…**.
 
 - **Rename…** checks the new name as you type, as for a new branch; the branch keeps its upstream.
 - **Delete…** asks first and is offered for every branch but the current one. A branch with commits that no other branch or its upstream has asks again before it goes (`git branch -D`), since those commits are hard to get back.
@@ -272,6 +272,14 @@ A stash puts your changes away and takes the files back to the last commit, to p
 - When your local changes touch the stash's files, git refuses and nothing changes: commit or stash them first. When the stash conflicts with what was committed since, its files show under **Merge Changes**: [resolve them](#merging-and-rebasing) and stage them. A popped stash is then kept, so drop it once you are done.
 
 Termwire checks that a stash is still the one you see before it acts on it, so one made or dropped in a terminal meanwhile is never taken for another. Outside [trusted folders](#trusted-folders), applying a stash that would write files using a git filter (such as Git LFS) is refused, as for switching branches.
+
+### Tags
+
+**Tags**, below the stashes in the source control view, lists the repository's tags, the most recently made first, with their message, commit and age; like **Stashes**, it is closed at first.
+
+- **Create Tag…** (the **+** of the group, the **⋯** menu, the command palette as **Git: Create Tag…**, or **Tag…** in a branch's [actions](#branch-actions)) asks for the name, checked as you type, and an optional message. With a message, the tag is annotated (it has its own author and date, and is signed when you sign tags with `tag.gpgSign`); without, it is lightweight. It points at the current commit, or at the branch's last commit. The notification offers **Push**.
+- Hover a tag for **Push Tag…** and **Delete Tag…**; its context menu also has **Copy Name** and **Delete on Remote…**. **Push All Tags…** (the group's button, the **⋯** menu, or **Git: Push All Tags**) pushes every tag. With several remotes, Termwire asks which one.
+- Deleting a tag here leaves the remotes' alone, and deleting it on a remote leaves yours; both ask first. A remote that has a tag of the same name at another commit refuses the push.
 
 ### Pull, push and sync
 

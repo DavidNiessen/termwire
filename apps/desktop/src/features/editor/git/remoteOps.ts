@@ -16,6 +16,7 @@ import {
   errorMessage,
   isCmdError,
   type GitBranch,
+  type GitTag,
   type GitNetEvent,
   type GitPullMode,
   type GitPullResult,
@@ -292,6 +293,58 @@ export async function deleteRemoteBranch(repo: Repo, b: GitBranch): Promise<bool
     return false;
   }
   toast.success(t('git.ops.deletedRemote', { branch: b.name }));
+  return true;
+}
+
+/**
+ * Pushes tag `tag` (a name) of `repo`, every tag when `null`, to a remote: the only one, or the
+ * one picked.
+ */
+export async function pushTags(repo: Repo, tag: string | null): Promise<boolean> {
+  let remote: string | null;
+  try {
+    remote = await pickRemote(repo, tag ? t('git.tags.pushTo', { tag }) : t('git.tags.pushAllTo'));
+  } catch (e) {
+    toast.error(errorMessage(e));
+    return false;
+  }
+  if (!remote) return false;
+  const to = remote;
+  const o = await withOp(repo, 'push', (run) =>
+    run((op, events) => commands.gitTagPush(repo.source, repo.status.root, to, tag, op, events)),
+  );
+  if (!settled(o, 'push')) return false;
+  toast.success(
+    tag ? t('git.tags.pushed', { tag, remote: to }) : t('git.tags.pushedAll', { remote: to }),
+  );
+  return true;
+}
+
+/** Deletes tag `tag` of `repo` on a remote (the only one, or the one picked), after asking. */
+export async function deleteRemoteTag(repo: Repo, tag: GitTag): Promise<boolean> {
+  let remote: string | null;
+  try {
+    remote = await pickRemote(repo, t('git.tags.deleteRemoteFrom', { tag: tag.name }));
+  } catch (e) {
+    toast.error(errorMessage(e));
+    return false;
+  }
+  if (!remote) return false;
+  const from = remote;
+  const ok = await askConfirm({
+    title: t('git.tags.deleteRemoteTitle', { tag: tag.name, remote: from }),
+    description: t('git.tags.deleteRemoteBody'),
+    confirm: t('common.delete'),
+    danger: true,
+  });
+  if (!ok) return false;
+  const o = await withOp(repo, 'delete', (run) =>
+    run((op, events) =>
+      commands.gitTagDeleteRemote(repo.source, repo.status.root, from, tag.name, op, events),
+    ),
+  );
+  if (!settled(o, 'delete')) return false;
+  toast.success(t('git.tags.deletedRemote', { tag: tag.name, remote: from }));
   return true;
 }
 

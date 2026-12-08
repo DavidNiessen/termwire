@@ -47,6 +47,7 @@ import {
   SquarePen,
   SquareTerminal,
   Sun,
+  Tag,
   TextCursorInput,
   TextSearch,
   Type,
@@ -79,11 +80,19 @@ import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
 import { comparableWithHead, compareWithHead, openFileHistory } from '../editor/git/actions';
 import { fileStatus, repoFor, useGit } from '../editor/git/status';
-import { fetchRepo, publishRepo, pullRepo, pushRepo, syncRepo } from '../editor/git/remoteOps';
+import {
+  fetchRepo,
+  publishRepo,
+  pullRepo,
+  pushRepo,
+  pushTags,
+  syncRepo,
+} from '../editor/git/remoteOps';
 import { openClone } from '../editor/git/clone';
 import { openBranchPicker } from '../editor/git/BranchPicker';
 import { operationStep } from '../editor/git/branchOps';
 import { popLatestStash, stashChanges } from '../editor/git/stashOps';
+import { openCreateTag } from '../editor/git/tagOps';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { docKey, useEditor } from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
@@ -525,6 +534,19 @@ function Palette({ onLock, onImport }: PaletteProps) {
                       <Archive />,
                       () => void stashChanges(gitRepo, true),
                       ['git', 'stash', 'untracked', 'all', 'shelve'],
+                    ),
+                    action(t('git.tags.paletteCreate'), <Tag />, () => openCreateTag(gitRepo), [
+                      'git',
+                      'tag',
+                      'create',
+                      'release',
+                      'version',
+                    ]),
+                    action(
+                      t('git.tags.palettePushAll'),
+                      <Upload />,
+                      () => void pushTags(gitRepo, null),
+                      ['git', 'tags', 'push', 'release'],
                     ),
                     action(
                       t('git.stash.palettePop'),

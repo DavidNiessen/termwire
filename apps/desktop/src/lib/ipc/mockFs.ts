@@ -1204,6 +1204,86 @@ const stashHandlers: Record<string, Handler> = {
   },
 };
 
+// --- Tags: `v0.9.0` (annotated) on the first commit; origin has it too ----------------------
+
+interface MockTag {
+  name: string;
+  commit: string;
+  annotated: boolean;
+  message: string | null;
+  time: number;
+}
+const firstCommit = commits.at(-1);
+const mockTags: MockTag[] = firstCommit
+  ? [
+      {
+        name: 'v0.9.0',
+        commit: firstCommit.commit,
+        annotated: true,
+        message: 'First beta',
+        time: firstCommit.time,
+      },
+    ]
+  : [];
+/** The tags origin has: name → commit. */
+const remoteTags = new Map(mockTags.map((x) => [x.name, x.commit]));
+
+const tagHandlers: Record<string, Handler> = {
+  git_tags: (a) => {
+    checkRepo(a);
+    return { tags: [...mockTags].sort((x, y) => y.time - x.time), truncated: false };
+  },
+  git_tag_create: (a) => {
+    checkRepo(a);
+    const name = a.name as string;
+    if (mockTags.some((x) => x.name === name))
+      throw fail('conflict', `there is a tag named “${name}” already`);
+    const target = a.target as string;
+    const commit =
+      target === 'HEAD' || target === currentRef
+        ? (commits[0]?.commit ?? '')
+        : hexHash(`branch:${target}`);
+    const message = (a.message as string).trim();
+    mockTags.push({
+      name,
+      commit,
+      annotated: message !== '',
+      message: message ? (message.split('\n')[0] ?? null) : null,
+      time: Math.floor(Date.now() / 1000),
+    });
+    return null;
+  },
+  git_tag_delete: (a) => {
+    checkRepo(a);
+    const i = mockTags.findIndex((x) => x.name === a.name);
+    if (i < 0) throw fail('notFound', `there is no tag “${String(a.name)}”`);
+    mockTags.splice(i, 1);
+    return null;
+  },
+  git_tag_push: async (a) => {
+    checkRepo(a);
+    const names = a.name === null ? mockTags.map((x) => x.name) : [a.name as string];
+    await askCredentials();
+    await netProgress(a, ['Writing objects']);
+    for (const name of names) {
+      const tag = mockTags.find((x) => x.name === name);
+      if (!tag) throw fail('internal', `git push: error: src refspec ${name} does not match any`);
+      const there = remoteTags.get(name);
+      if (there !== undefined && there !== tag.commit)
+        throw fail('conflict', `${String(a.remote)} has a tag named “${name}” already`);
+      remoteTags.set(name, tag.commit);
+    }
+    return null;
+  },
+  git_tag_delete_remote: async (a) => {
+    checkRepo(a);
+    await askCredentials();
+    await netProgress(a, ['Deleting']);
+    remoteTags.delete(a.name as string);
+    return null;
+  },
+};
+
 const branchHandlers: Record<string, Handler> = {
   git_merge: (a) => integrate(a, 'merge'),
   git_rebase: (a) => integrate(a, 'rebase'),
@@ -1499,6 +1579,7 @@ const gitHandlers: Record<string, Handler> = {
   },
   ...branchHandlers,
   ...stashHandlers,
+  ...tagHandlers,
 };
 
 function toBase64(bytes: Uint8Array): string {

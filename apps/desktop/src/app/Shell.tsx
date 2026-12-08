@@ -104,8 +104,7 @@ import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { EditorPane } from '../features/editor/EditorPane';
 import { EditorMenuHost } from '../features/editor/editorMenu';
 import { QuickOpen } from '../features/editor/QuickOpen';
-import { BranchPickerHost } from '../features/editor/git/BranchPicker';
-import { CloneHost } from '../features/editor/git/CloneDialog';
+import { GitHosts } from '../features/editor/git/GitHosts';
 import { closeDoc, takeClosedFile } from '../features/editor/documents';
 import { openInEditor } from '../features/editor/open';
 import { watchEditorTabs } from '../features/editor/lifecycle';
@@ -582,8 +581,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <SerialDialog />
       <GlobalPrompts />
-      <CloneHost />
-      <BranchPickerHost />
+      <GitHosts />
       <AgentApprovals />
       <AiOffer />
     </div>
@@ -1005,8 +1003,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <SerialDialog />
       <GlobalPrompts />
-      <CloneHost />
-      <BranchPickerHost />
+      <GitHosts />
       <AgentApprovals />
       <AiOffer />
     </div>

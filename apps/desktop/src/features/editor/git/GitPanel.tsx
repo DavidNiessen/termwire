@@ -26,6 +26,7 @@ import {
   Plus,
   RefreshCw,
   ShieldAlert,
+  Tag,
   Undo2,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -59,12 +60,15 @@ import {
   publishRepo,
   pullRepo,
   pushRepo,
+  pushTags,
   removeRemote,
   stopNet,
   syncRepo,
   useGitNet,
 } from './remoteOps';
 import { StashGroup } from './Stashes';
+import { TagGroup } from './Tags';
+import { openCreateTag } from './tagOps';
 import { popLatestStash, stashChanges } from './stashOps';
 import { joinRepoPath, refreshGit, repoFor, repoOfFolder, useGit, type Repo } from './status';
 
@@ -197,6 +201,18 @@ export function remoteMenu(repo: Repo, busy: boolean, near?: string): MenuItemDe
       icon: <PackageOpen />,
       disabled: busy,
       onSelect: () => void popLatestStash(repo),
+    },
+    { separator: true },
+    {
+      label: t('git.tags.createMenu'),
+      icon: <Tag />,
+      disabled: busy,
+      onSelect: () => openCreateTag(repo),
+    },
+    {
+      label: t('git.tags.pushAllMenu'),
+      disabled: busy,
+      onSelect: () => void pushTags(repo, null),
     },
     { separator: true },
     {
@@ -752,6 +768,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
               </Group>
             ) : null}
             <StashGroup repo={found} near={near} />
+            <TagGroup repo={found} />
             {s?.truncated ? (
               <p className="text-subtle px-3 py-2 text-[12px]">
                 {t('git.truncated', { count: s.files.length })}

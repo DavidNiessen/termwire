@@ -26,6 +26,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -54,6 +55,7 @@ import { branchNameProblem, overwrittenFiles, switchTargetOf, type SwitchTarget 
 import { relativeTime } from './format';
 import { docsOf, setBusy, useGitBusy } from './ops';
 import { deleteRemoteBranch } from './remoteOps';
+import { openCreateTag } from './tagOps';
 import { branchesKey, refreshAfterGit, repoFor, useGit, type Repo } from './status';
 
 /**
@@ -342,6 +344,15 @@ function BranchActions({
       run: later(() => rebaseOnto(repo, b)),
     });
   }
+  actions.push({
+    id: 'tag',
+    label: t('git.tags.tagBranch', { branch: b.name }),
+    icon: <Tag />,
+    run: () => {
+      close();
+      openCreateTag(repo, { rev: b.refname, label: b.name });
+    },
+  });
   if (!b.remote) {
     actions.push({
       id: 'rename',
