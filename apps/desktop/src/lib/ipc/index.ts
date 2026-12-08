@@ -94,6 +94,7 @@ export type GitNetEvent = B.GitNetEvent_Deserialize;
 export type GitPullMode = B.GitPullMode;
 export type GitPullResult = B.GitPullResult;
 export type GitPushResult = B.GitPushResult_Serialize;
+export type GitCloneResult = B.GitCloneResult_Serialize;
 export type GitPushRejection = B.GitPushRejection;
 export type TextFile = B.TextFile_Serialize;
 export type SaveMode = B.SaveMode;

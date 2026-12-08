@@ -204,7 +204,7 @@ Termwire also looks for the server again when the window gets the focus back, an
 
 ## Git
 
-When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes, switch branches, and fetch, pull, push and publish them. Merging other branches and resolving conflicts stay in the terminal.
+When the project explorer's folder, or an open file, is in a git repository, Termwire shows what changed, as in VS Code, and lets you stage, discard and commit changes, switch branches, fetch, pull, push and publish them, and clone repositories. Merging other branches and resolving conflicts stay in the terminal.
 
 - **Project explorer and file tabs**: changed files show a letter in their colour: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **C** conflict. Folders with changes inside get a dot.
 - **Gutter**: bars next to lines added (green) or changed (blue), and a triangle where lines were deleted, compared with the file's **staged version** (the index, which is the last commit unless you staged changes): what `git diff` shows. The marks follow your typing and update after saving.
@@ -253,6 +253,19 @@ When the branch has an upstream, the source control view shows **Sync Changes** 
 While git talks to the remote, the view shows what it is doing (**Receiving objects 45%**) and **×** stops it; open files show the pulled changes afterwards.
 
 **Passwords and keys**: git uses your own setup, as in your terminal: your SSH agent and keys, your credential helpers (the macOS Keychain, Git Credential Manager, `gh auth`…), proxies and certificates from your shell. When git or ssh has to ask (a password, a key passphrase, an unknown host key, touching a security key), the question comes up in Termwire, marked as git's: your answer goes only to that git, and a credential helper may store it as usual. On servers, git uses the server's own credentials and never asks; where it would have to, the action fails.
+
+### Cloning a repository
+
+**Clone Repository…** (in the command palette as **Git: Clone Repository…**, in the Source control view of a folder that is not in a repository, in its **⋯** menu, and as **Clone Repository Here…** in the context menu of a folder in the project explorer) asks for:
+
+- the repository's **URL**: `https://…`, `ssh://…`, `git@github.com:owner/repository.git`, or a folder with a repository;
+- the folder to **clone into**: the folder you started from, else the one you cloned into last, else your home folder; on a server, a folder there (git runs on the server, with its credentials);
+- the new **folder's name**, which follows the URL (`repository` for `…/repository.git`) until you change it;
+- on this device, whether to **trust the new folder**: its git hooks and filters (such as Git LFS) and its language servers run, as for a [trusted folder](#trusted-folders). Not needed in a folder that is trusted already.
+
+The dialog shows git's progress, and **Stop** stops it (git removes what it had cloned). Passwords and keys work as for [pulling and pushing](#pull-push-and-sync). The new folder then opens in the project explorer.
+
+A repository whose files use git filters (Git LFS and the like) needs them to write those files: without them git writes small placeholders instead. When the new folder is not trusted, Termwire writes no files and says which use a filter; **Trust and Write Files** trusts the folder and writes them, with the filters running (Git LFS downloads its files). With **Not Now** the repository is there without its files, which show as deleted; once you trust the folder, discarding those deletions writes them.
 
 ### How git runs
 

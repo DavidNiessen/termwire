@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** The context menu of an entry in the project explorer's file tree. */
 import {
+  CloudDownload,
   Copy,
   Download,
   FileDiff,
@@ -23,6 +24,7 @@ import type { FileRef } from '@/stores/app';
 import { openDiff } from '../editor/diff';
 import { hasSource, viewerFor } from '../editor/fileTypes';
 import { comparableWithHead, compareWithHead } from '../editor/git/actions';
+import { openClone } from '../editor/git/clone';
 import { fileStatus, repoFor } from '../editor/git/status';
 import { openInEditor } from '../editor/open';
 import {
@@ -131,6 +133,11 @@ export function entryMenu(
       label: t('sftp.newFolder'),
       icon: <FolderPlus />,
       onSelect: () => void createFolder(source, dir),
+    },
+    {
+      label: t('git.clone.here'),
+      icon: <CloudDownload />,
+      onSelect: () => openClone({ source, parent: dir, near: opts.near }),
     },
     {
       label: t('sftp.rename'),

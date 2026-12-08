@@ -663,4 +663,98 @@ test.describe('git', () => {
     await expect(page.getByText('This folder is not in a git repository')).toBeVisible();
     await expect(panel(page).locator('[data-git-branch]')).toHaveCount(0);
   });
+  test('clones a repository into a folder that is not one', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+Shift+t');
+    await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+    await page.keyboard.type('cd Documents\n');
+    await page.getByRole('button', { name: 'Project explorer' }).click();
+    await expect(explorer(page)).toContainText('notes.md');
+    await panel(page)
+      .getByRole('tab', { name: /^Source control/ })
+      .click();
+    await panel(page).getByRole('button', { name: 'Clone Repository…' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Clone Repository' });
+    await expect(dialog.getByLabel('Clone into')).toHaveValue(`${HOME}/Documents`);
+    // A URL git cannot find: the dialog stays, with git's message.
+    await dialog.getByLabel('Repository URL').fill('https://github.com/team/missing.git');
+    await expect(dialog.getByLabel('Folder name')).toHaveValue('missing');
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Repository not found');
+
+    // The folder name follows the URL, and says where the repository goes.
+    await dialog.getByLabel('Repository URL').fill('git@github.com:team/tools.git');
+    await expect(dialog.getByLabel('Folder name')).toHaveValue('tools');
+    await expect(dialog).toContainText(`The repository goes in ${HOME}/Documents/tools`);
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await expect(dialog.getByRole('status', { name: 'Cloning' })).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]', { hasText: 'Cloned tools' })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    // The new folder shows in the explorer.
+    await expect(explorer(page)).toContainText('README.md');
+    await expect(explorer(page)).toContainText('src');
+
+    // Again into the same folder: refused, nothing changes.
+    await runPalette(page, 'Git: Clone Repository');
+    await dialog.getByLabel('Clone into').fill(`${HOME}/Documents`);
+    await dialog.getByLabel('Repository URL').fill('https://github.com/team/tools');
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('already a folder named “tools” here');
+    // Stopped while it clones: the dialog stays.
+    await dialog.getByLabel('Folder name').fill('tools-2');
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await dialog
+      .getByRole('status', { name: 'Cloning' })
+      .getByRole('button', { name: 'Stop' })
+      .click();
+    await expect(dialog.getByRole('alert')).toContainText('Cloning stopped');
+  });
+
+  test('writes the filtered files of a clone once its folder is trusted', async ({ page }) => {
+    await unlock(page);
+    await inSite(page);
+    await runPalette(page, 'Git: Clone Repository');
+    const dialog = page.getByRole('dialog', { name: 'Clone Repository' });
+    // Nothing remembered yet: the home folder.
+    await expect(dialog.getByLabel('Clone into')).toHaveValue(HOME);
+    await expect(dialog.getByRole('switch', { name: 'Trust the new folder' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    await dialog.getByLabel('Repository URL').fill('https://github.com/team/assets-lfs.git');
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+
+    const ask = page.getByRole('dialog', { name: 'Trust assets-lfs to write its files?' });
+    await expect(ask).toContainText('2 files of the repository use a git filter');
+    await expect(ask).toContainText('assets/logo.psd');
+    await ask.getByRole('button', { name: 'Trust and Write Files' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Cloned assets-lfs' }),
+    ).toBeVisible();
+    await expect(explorer(page)).toContainText('assets');
+    const trusted = await page.evaluate(async () => {
+      const lsp = (await (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__.invoke('get_settings', { name: 'editor-lsp' })) as {
+        trusted?: string[];
+      } | null;
+      return lsp?.trusted ?? [];
+    });
+    expect(trusted).toEqual([`${HOME}/assets-lfs`]);
+
+    // The next clone starts in the same folder; trusting the new folder up front writes its
+    // files at once.
+    await runPalette(page, 'Git: Clone Repository');
+    await expect(dialog.getByLabel('Clone into')).toHaveValue(HOME);
+    await dialog.getByLabel('Repository URL').fill('https://github.com/team/media-lfs.git');
+    await dialog.getByRole('switch', { name: 'Trust the new folder' }).click();
+    await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'Cloned media-lfs' }),
+    ).toBeVisible();
+    await expect(page.getByRole('dialog', { name: /to write its files/ })).toHaveCount(0);
+  });
 });

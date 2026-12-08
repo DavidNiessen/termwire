@@ -721,6 +721,81 @@ export function mockRepoCode(a: Record<string, unknown>, trusted: readonly strin
   };
 }
 
+// --- Cloning ---------------------------------------------------------------------------------
+
+/** The files of a cloned repository; those of a URL with `lfs` use a git filter. */
+function clonedFiles(url: string): { files: Record<string, string>; filtered: string[] } {
+  const files: Record<string, string> = {
+    'README.md': '# Tools\n\nScripts for the team.\n',
+    'src/main.ts': 'export const answer = 42;\n',
+  };
+  const filtered = url.includes('lfs') ? ['assets/logo.psd', 'assets/intro.mp4'] : [];
+  for (const f of filtered) files[f] = `binary ${f}\n`;
+  return { files, filtered };
+}
+
+/** Clones of URLs with `lfs` that wait for their folder to be trusted, by folder. */
+const unwritten = new Map<string, Record<string, string>>();
+
+function writeClone(fs: MemFs, root: string, files: Record<string, string>): void {
+  for (const [rel, text] of Object.entries(files)) {
+    const p = join(root, rel);
+    mkdirs(fs, parent(p) ?? root);
+    const content = encoder.encode(text);
+    fs.nodes.set(p, {
+      kind: 'file',
+      size: content.length,
+      modified: Date.now(),
+      mode: 0o644,
+      content,
+    });
+  }
+}
+
+/**
+ * `git_clone`: a URL with `missing` is not found; one with `lfs` has filtered files, written
+ * only in a folder in `trusted`.
+ */
+export async function mockClone(a: Record<string, unknown>, trusted: readonly string[]) {
+  const source = a.source as Source;
+  const fs = fsOf(source);
+  const url = (a.url as string).trim();
+  const at = norm(a.parent as string);
+  const name = a.name as string;
+  if (fs.nodes.get(at)?.kind !== 'dir') throw fail('notFound', `there is no folder ${at}`);
+  const root = join(at, name);
+  if (fs.nodes.has(root)) throw fail('conflict', `there is already a folder named “${name}” here`);
+  await netProgress(a, ['Receiving objects', 'Resolving deltas']);
+  if (url.includes('missing'))
+    throw fail(
+      'internal',
+      `git clone: remote: Repository not found.\nfatal: repository '${url}' not found`,
+    );
+  mkdirs(fs, root);
+  const { files, filtered } = clonedFiles(url);
+  const isTrusted = source.type === 'local' && trusted.some((t) => inside(norm(t), root));
+  if (filtered.length && !isTrusted) {
+    unwritten.set(root, files);
+    return { root, checkedOut: false, filtered: filtered.length, filteredPaths: filtered };
+  }
+  writeClone(fs, root, files);
+  return { root, checkedOut: true, filtered: 0, filteredPaths: [] };
+}
+
+/** `git_clone_checkout`: writes a clone's files once its folder is trusted. */
+export async function mockCloneCheckout(a: Record<string, unknown>, trusted: readonly string[]) {
+  const source = a.source as Source;
+  const root = norm(a.root as string);
+  if (!(source.type === 'local' && trusted.some((t) => inside(norm(t), root))))
+    throw fail('unsupported', 'the folder is not trusted: its git filters do not run');
+  const files = unwritten.get(root);
+  if (!files) return null;
+  await netProgress(a, ['Downloading LFS objects']);
+  writeClone(fsOf(source), root, files);
+  unwritten.delete(root);
+  return null;
+}
+
 // --- Remotes: `origin` has a commit on main that was not fetched yet --------------------------
 
 interface MockRemote {

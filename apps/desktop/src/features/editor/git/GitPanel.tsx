@@ -11,8 +11,8 @@
 import {
   Check,
   ChevronDown,
+  CloudDownload,
   CloudUpload,
-  KeyRound,
   MoreHorizontal,
   ChevronRight,
   FileDiff,
@@ -24,7 +24,6 @@ import {
   RefreshCw,
   ShieldAlert,
   Undo2,
-  X,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -41,10 +40,13 @@ import { formatShortcut, usePlatform } from '@/lib/platform';
 import type { FileRef } from '@/stores/app';
 
 import { EntryIcon } from '../../files/fileIcons';
+import { parentPath } from '../open';
 import { askTrustFolder } from '../trust';
 import { comparableWithHead, compareWithHead, openChange, openChangedFile } from './actions';
 import { BranchPicker } from './BranchPicker';
 import { GitLetter } from './GitLetter';
+import { NetProgress } from './NetProgress';
+import { openClone } from './clone';
 import { commitStaged, discardFiles, stageFiles, unstageFiles, useGitBusy } from './ops';
 import {
   addRemote,
@@ -151,8 +153,11 @@ function RepoCodeNote({ repo }: { repo: Repo }) {
   );
 }
 
-/** The remote actions of `repo` (the Changes view's ⋯ menu). */
-export function remoteMenu(repo: Repo, busy: boolean): MenuItemDef[] {
+/**
+ * The remote actions of `repo` (the Changes view's ⋯ menu); a clone goes beside it, and opens
+ * beside pane `near`.
+ */
+export function remoteMenu(repo: Repo, busy: boolean, near?: string): MenuItemDef[] {
   const t = i18n.t.bind(i18n);
   const s = repo.status;
   const onBranch = Boolean(s.branch);
@@ -188,6 +193,13 @@ export function remoteMenu(repo: Repo, busy: boolean): MenuItemDef[] {
     { separator: true },
     { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo) },
     { label: t('git.removeRemoteMenu'), onSelect: () => void removeRemote(repo) },
+    { separator: true },
+    {
+      label: t('git.clone.menu'),
+      icon: <CloudDownload />,
+      onSelect: () =>
+        openClone({ source: repo.source, parent: parentPath(repo.status.root), near }),
+    },
   ];
 }
 
@@ -201,45 +213,15 @@ function SyncBar({ repo }: { repo: Repo }) {
   const busy = useGitBusy((s) => Boolean(s.busy[repo.key]));
   const s = repo.status;
   if (run) {
-    const what = t(`git.net.${run.action}`);
-    const detail = run.phase
-      ? `${run.phase}${run.percent !== null ? ` ${String(run.percent)}%` : ''}`
-      : null;
     return (
-      <div role="status" aria-label={what} className="flex shrink-0 flex-col gap-1 px-2 pb-2">
-        <div className="flex items-center gap-2 text-[12px]">
-          <Spinner className="size-3.5 shrink-0" />
-          <span className="text-text shrink-0 font-semibold">{what}</span>
-          <span className="text-subtle min-w-0 flex-1 truncate" data-git-progress>
-            {detail}
-          </span>
-          <Tooltip content={t('git.stop')}>
-            <button
-              type="button"
-              aria-label={t('git.stop')}
-              onClick={() => stopNet(repo)}
-              className="text-muted hover:bg-text/[0.08] hover:text-text flex size-6 shrink-0 items-center justify-center rounded-md [&>svg]:size-3.5"
-            >
-              <X />
-            </button>
-          </Tooltip>
-        </div>
-        <div className="bg-text/[0.08] h-1 overflow-hidden rounded-full">
-          <div
-            className={cn(
-              'bg-accent h-full rounded-full transition-[width]',
-              run.percent === null && 'w-1/3 animate-pulse',
-            )}
-            style={run.percent !== null ? { width: `${String(run.percent)}%` } : undefined}
-          />
-        </div>
-        {run.notice ? (
-          <p className="text-warning flex items-start gap-1.5 text-[12px]">
-            <KeyRound className="mt-0.5 size-3.5 shrink-0" />
-            <span className="min-w-0 break-words">{run.notice}</span>
-          </p>
-        ) : null}
-      </div>
+      <NetProgress
+        label={t(`git.net.${run.action}`)}
+        phase={run.phase}
+        percent={run.percent}
+        notice={run.notice}
+        onStop={() => stopNet(repo)}
+        className="shrink-0 px-2 pb-2"
+      />
     );
   }
   if (s.branch && !s.upstream) {
@@ -549,7 +531,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
       {found ? (
         <DropdownMenu
           align="end"
-          items={remoteMenu(found, repoBusy)}
+          items={remoteMenu(found, repoBusy, near)}
           trigger={
             <button
               type="button"
@@ -594,7 +576,17 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
       {found === undefined ? (
         <p className="text-subtle px-3 py-2 text-[12.5px]">{t('common.loading')}</p>
       ) : found === null ? (
-        <p className="text-muted px-4 pb-4 text-[13px]">{t('git.notRepo')}</p>
+        <div className="flex flex-col items-start gap-3 px-4 pb-4">
+          <p className="text-muted text-[13px]">{t('git.notRepo')}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => openClone({ source: target.source, parent: target.dir, near })}
+          >
+            <CloudDownload className="size-3.5" />
+            {t('git.clone.menu')}
+          </Button>
+        </div>
       ) : (
         <>
           {s ? (

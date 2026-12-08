@@ -18,6 +18,7 @@ import {
   FolderTree,
   GitBranch,
   RefreshCw,
+  CloudDownload,
   Download,
   ListTree,
   PanelLeft,
@@ -73,6 +74,7 @@ import { newFile, openFolder, openInEditor } from '../editor/open';
 import { comparableWithHead, compareWithHead, openFileHistory } from '../editor/git/actions';
 import { fileStatus, repoFor, useGit } from '../editor/git/status';
 import { fetchRepo, publishRepo, pullRepo, pushRepo, syncRepo } from '../editor/git/remoteOps';
+import { openClone } from '../editor/git/clone';
 import { pickFile, pickFolder } from '../editor/pickers';
 import { docKey, useEditor } from '../editor/store';
 import { insertSnippet } from '../editor/snippets';
@@ -799,6 +801,17 @@ function Palette({ onLock, onImport }: PaletteProps) {
                 });
               },
               ['editor', 'ide', 'project', 'workspace'],
+            )}
+            {action(
+              t('git.clone.palette'),
+              <CloudDownload />,
+              () =>
+                openClone({
+                  source: editorTab?.root?.source ?? localSource,
+                  parent: null,
+                  near: editorTab?.id,
+                }),
+              ['git', 'clone', 'repository', 'github', 'download', 'project'],
             )}
             {current?.kind === 'terminal' ||
             current?.kind === 'workspace' ||
