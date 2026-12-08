@@ -435,6 +435,8 @@ mod tests {
     }
 
     /// A bare repository with `a.txt`, and `big.bin` that uses filter `mark` when `filtered`.
+    /// Its files check out as committed everywhere (Windows' git converts text to CRLF with
+    /// `core.autocrlf`, and the clone is made with the machine's settings).
     fn origin(git: &Path, tmp: &Path, filtered: bool) -> String {
         let work = tmp.join("work");
         std::fs::create_dir_all(&work).expect("mkdir");
@@ -444,9 +446,8 @@ mod tests {
         setup(git, &work, &["config", "commit.gpgsign", "false"]);
         std::fs::write(work.join("a.txt"), "hello\n").expect("write");
         std::fs::write(work.join("big.bin"), "pointer\n").expect("write");
-        if filtered {
-            std::fs::write(work.join(".gitattributes"), "*.bin filter=mark\n").expect("write");
-        }
+        let filter = if filtered { "*.bin filter=mark\n" } else { "" };
+        std::fs::write(work.join(".gitattributes"), format!("* -text\n{filter}")).expect("write");
         setup(git, &work, &["add", "."]);
         setup(git, &work, &["commit", "-q", "-m", "first"]);
         setup(git, tmp, &["clone", "-q", "--bare", "work", "origin.git"]);

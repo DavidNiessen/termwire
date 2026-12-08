@@ -549,6 +549,8 @@ mod tests {
         setup(git, dir, &["config", "user.name", "t"]);
         setup(git, dir, &["config", "user.email", "t@example.com"]);
         setup(git, dir, &["config", "commit.gpgsign", "false"]);
+        // Line endings as written: Windows' git converts to CRLF on checkout (`core.autocrlf`).
+        setup(git, dir, &["config", "core.autocrlf", "false"]);
         std::fs::write(dir.join("f.txt"), "one\ntwo\nthree\n").expect("write");
         setup(git, dir, &["add", "."]);
         setup(git, dir, &["commit", "-q", "-m", "first"]);

@@ -1742,6 +1742,8 @@ mod tests {
                 setup(&git, dir, &["config", "user.name", "t"]);
                 setup(&git, dir, &["config", "user.email", "t@example.com"]);
                 setup(&git, dir, &["config", "commit.gpgsign", "false"]);
+                // Line endings as written: Windows' git converts to CRLF on checkout.
+                setup(&git, dir, &["config", "core.autocrlf", "false"]);
             }
             Self {
                 tmp,
