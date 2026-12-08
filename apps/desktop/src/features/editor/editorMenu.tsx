@@ -56,6 +56,7 @@ const GROUPS: string[][] = [
     'editor.action.clipboardPasteAction',
   ],
   ['termwire.runFile', 'termwire.runSelection', 'termwire.fileHistory', 'termwire.compareWithHead'],
+  ['termwire.openOnGitHub', 'termwire.copyGitHubLink'],
   ['termwire.askAi', 'termwire.explainAi'],
   ['editor.action.quickCommand'],
 ];

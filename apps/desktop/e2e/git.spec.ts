@@ -841,6 +841,60 @@ test.describe('git', () => {
     await expect(editorLines(page)).not.toContainText('<<<<<<<');
   });
 
+  test('opens the repository, a branch, a file and a commit on GitHub', async ({ page }) => {
+    const opened = () =>
+      page.evaluate(() => (window as unknown as { __openedUrls?: string[] }).__openedUrls ?? []);
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+
+    // origin is github.com/you/site; main tracks origin/main.
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Open Repository on GitHub' }).click();
+    await expect.poll(opened).toEqual(['https://github.com/you/site']);
+    await panel(page).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Open Branch on GitHub' }).click();
+    await expect.poll(opened).toContain('https://github.com/you/site/tree/main');
+
+    // A file at the selected lines, from the editor's menu.
+    await panel(page).getByRole('tab', { name: 'Files' }).click();
+    await row(page, 'app.ts').click();
+    await expect(editorLines(page)).toContainText('interface Check');
+    await editorLines(page).getByText('interface Check').click();
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await editorLines(page).getByText('interface Check').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open on GitHub' }).click();
+    await expect.poll(opened).toContain('https://github.com/you/site/blob/main/app.ts#L1-L3');
+
+    // A link to it: main is ahead of origin, so it names the branch, not a commit GitHub lacks.
+    await runPalette(page, 'GitHub: Copy Link to File');
+    await expect(page.locator('[data-sonner-toast]').getByText('Link copied')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (
+            window as unknown as {
+              __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<string> };
+            }
+          ).__TAURI_INTERNALS__.invoke('plugin:clipboard-manager|read_text', {}),
+        ),
+      )
+      .toMatch(/^https:\/\/github\.com\/you\/site\/blob\/main\/app\.ts#L\d+/);
+
+    // A commit, from the graph.
+    await sourceControl(page);
+    const graph = changes(page).getByRole('treeitem', { name: 'Graph' });
+    await graph.getByRole('button', { name: 'Graph' }).click();
+    await graph
+      .locator('[data-git-graph-commit]', { hasText: 'Start the status page' })
+      .click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open Commit on GitHub' }).click();
+    await expect
+      .poll(async () => (await opened()).at(-1) ?? '')
+      .toMatch(/^https:\/\/github\.com\/you\/site\/commit\/[0-9a-f]{40}$/);
+  });
+
   test('aborts a rebase that stopped with conflicts', async ({ page }) => {
     await unlock(page);
     await inSite(page);

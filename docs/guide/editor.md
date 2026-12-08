@@ -332,6 +332,17 @@ The dialog shows git's progress, and **Stop** stops it (git removes what it had 
 
 A repository whose files use git filters (Git LFS and the like) needs them to write those files: without them git writes small placeholders instead. When the new folder is not trusted, Termwire writes no files and says which use a filter; **Trust and Write Files** trusts the folder and writes them, with the filters running (Git LFS downloads its files). With **Not Now** the repository is there without its files, which show as deleted; once you trust the folder, discarding those deletions writes them.
 
+### GitHub
+
+When a repository's remote is on GitHub, Termwire links to it. GitHub here means github.com, GitHub Enterprise Cloud (`*.ghe.com`), and Enterprise servers the GitHub CLI is logged in to. The remote it uses is the one the current branch tracks, else `origin`, else the first one on GitHub. This also works for repositories on servers: the remote says where the repository is.
+
+- **Open on GitHub** and **Copy GitHub Link** are in the editor's right-click menu, at the selected lines (`#L4-L9`), and in the pane's menu (⋮). The explorer's menu has them for files and folders. Files git does not track yet have none, since GitHub does not have them. Links point at the branch as it is on GitHub. A copied link points at the commit instead, once GitHub has it (nothing left to push), so it keeps showing the same lines after the branch moves on.
+- **Open Repository on GitHub** and **Open Branch on GitHub** are in the source control view's **⋯** menu. A branch that was never published has no page yet.
+- **Open Commit on GitHub** is in a commit's menu in the [commit graph](#commit-graph).
+- The command palette has **GitHub: Open Repository**, **GitHub: Open Branch**, **GitHub: Open File** and **GitHub: Copy Link to File**.
+
+Opening pages needs nothing else. Everything else on GitHub goes through the [GitHub CLI](https://cli.github.com) (`gh`) on this device, with the account it is logged in to (`gh auth login`): Termwire never sees a token.
+
 ### How git runs
 
 The status is read when an editor pane or the source control view shows, when the window gets focus, after a save, and every few seconds while they are visible (every ten seconds on servers). Files on a server use git on that server, over the connection that is already open (for a terminal session, the same one its files come from); git must be installed there. Staging, discarding, committing, switching, merging and rebasing branches, stashes, blame and history work on servers the same way.

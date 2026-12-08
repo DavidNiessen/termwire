@@ -32,6 +32,7 @@ import {
   Save,
   History,
   KeyRound,
+  Link,
   ListChecks,
   Lock,
   Equal,
@@ -81,6 +82,14 @@ import { saveAll, saveDoc } from '../editor/documents';
 import { newFile, openFolder, openInEditor } from '../editor/open';
 import { comparableWithHead, compareWithHead, openFileHistory } from '../editor/git/actions';
 import { fileStatus, repoFor, useGit } from '../editor/git/status';
+import {
+  openBranchOnGitHub,
+  openPathOnGitHub,
+  openRepoOnGitHub,
+  selectedLines,
+  useGitHubOf,
+} from '../editor/github/github';
+import { GitHubMark } from '../editor/github/GitHubMark';
 import {
   fetchRepo,
   publishRepo,
@@ -220,6 +229,14 @@ function Palette({ onLock, onImport }: PaletteProps) {
   // The repository of the current file, else of the pane's folder: what the git actions act on.
   const gitAt = doc?.ref ?? group?.root ?? editorTab?.root ?? null;
   const gitRepo = useGit((s) => (gitAt ? repoFor(gitAt.source, gitAt.path, s.repos) : null));
+  const onGitHub = useGitHubOf(gitRepo) !== null;
+  /** The current file on GitHub, at the selected lines (or a link to it, with `copy`). */
+  const fileOnGitHub = (copy: boolean) => {
+    if (!doc?.ref) return;
+    const ed = textDoc && editorTab ? editorOfPane(editorTab.id) : null;
+    const sel = ed?.getSelection();
+    void openPathOnGitHub(doc.ref, { copy, ...(sel ? { lines: selectedLines(sel) } : {}) });
+  };
   // JSON and YAML documents: the data tree and the commands that rewrite them.
   const dataDoc = textDoc?.viewer === 'text' ? textDoc : null;
   const flavour = dataDoc ? dataFlavour(dataDoc.name, dataDoc.language) : null;
@@ -603,6 +620,42 @@ function Palette({ onLock, onImport }: PaletteProps) {
                     'commits',
                     'blame',
                   ])
+                : null}
+              {gitRepo && onGitHub
+                ? [
+                    action(
+                      t('github.paletteOpenRepo'),
+                      <GitHubMark />,
+                      () => void openRepoOnGitHub(gitRepo),
+                      ['github', 'repository', 'browser', 'web', 'open'],
+                    ),
+                    gitRepo.status.upstream
+                      ? action(
+                          t('github.paletteOpenBranch'),
+                          <GitHubMark />,
+                          () => void openBranchOnGitHub(gitRepo),
+                          ['github', 'branch', 'browser', 'web', 'open'],
+                        )
+                      : null,
+                    doc?.ref
+                      ? action(
+                          t('github.paletteOpenFile'),
+                          <GitHubMark />,
+                          () => fileOnGitHub(false),
+                          ['github', 'file', 'browser', 'web', 'open', 'line'],
+                        )
+                      : null,
+                    doc?.ref
+                      ? action(t('github.paletteCopyLink'), <Link />, () => fileOnGitHub(true), [
+                          'github',
+                          'link',
+                          'url',
+                          'copy',
+                          'permalink',
+                          'share',
+                        ])
+                      : null,
+                  ]
                 : null}
               {textDoc && editorOfPane(editorTab.id)
                 ? action(

@@ -2347,6 +2347,21 @@
     "body": "Code from the project in {{folder}} can then run on this device: its git hooks and filters (such as Git LFS) and language servers (build scripts, plugins). Only trust folders whose code you would run yourself.",
     "confirm": "Trust folder"
   },
+  "github": {
+    "openOnGitHub": "Open on GitHub",
+    "copyLink": "Copy GitHub Link",
+    "linkCopied": "Link copied",
+    "openRepo": "Open Repository on GitHub",
+    "openBranch": "Open Branch on GitHub",
+    "openCommit": "Open Commit on GitHub",
+    "notOnGitHub": "This repository has no remote on GitHub",
+    "notInRepo": "This file is not in a git repository",
+    "branchNotPushed": "{{branch}} is not on GitHub yet: publish it first",
+    "paletteOpenRepo": "GitHub: Open Repository",
+    "paletteOpenBranch": "GitHub: Open Branch",
+    "paletteOpenFile": "GitHub: Open File",
+    "paletteCopyLink": "GitHub: Copy Link to File"
+  },
   "merge": {
     "tabName": "{{name}} · Merge",
     "loadFailed": "Couldn't read the conflict",

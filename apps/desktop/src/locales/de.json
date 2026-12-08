@@ -2347,6 +2347,21 @@
     "body": "Code aus dem Projekt in {{folder}} kann dann auf diesem Gerät laufen: seine Git-Hooks und -Filter (etwa Git LFS) und Language-Server (Build-Skripte, Plugins). Vertraue nur Ordnern, deren Code du selbst ausführen würdest.",
     "confirm": "Ordner vertrauen"
   },
+  "github": {
+    "openOnGitHub": "Auf GitHub öffnen",
+    "copyLink": "GitHub-Link kopieren",
+    "linkCopied": "Link kopiert",
+    "openRepo": "Repository auf GitHub öffnen",
+    "openBranch": "Branch auf GitHub öffnen",
+    "openCommit": "Commit auf GitHub öffnen",
+    "notOnGitHub": "Dieses Repository hat kein Remote auf GitHub",
+    "notInRepo": "Diese Datei liegt in keinem Git-Repository",
+    "branchNotPushed": "{{branch}} ist noch nicht auf GitHub: veröffentliche den Branch zuerst",
+    "paletteOpenRepo": "GitHub: Repository öffnen",
+    "paletteOpenBranch": "GitHub: Branch öffnen",
+    "paletteOpenFile": "GitHub: Datei öffnen",
+    "paletteCopyLink": "GitHub: Link zur Datei kopieren"
+  },
   "merge": {
     "tabName": "{{name}} · Zusammenführen",
     "loadFailed": "Der Konflikt ließ sich nicht lesen",

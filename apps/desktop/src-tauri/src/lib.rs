@@ -42,8 +42,8 @@ mod unlock;
 
 use commands::{
     agent as agent_cmd, ai, archive, complete, data, editor, entities, files, fonts, forwarding,
-    git, keys, launch as launch_cmd, logs, platform, runbooks, search, sessions as session_cmd,
-    sync as sync_cmd, update, vault as vault_cmd,
+    git, github, keys, launch as launch_cmd, logs, platform, runbooks, search,
+    sessions as session_cmd, sync as sync_cmd, update, vault as vault_cmd,
 };
 use state::AppState;
 use tauri::Manager;
@@ -235,6 +235,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             git::history::git_commit_show,
             git::conflict::git_conflict,
             git::conflict::git_resolve,
+            github::github_status,
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,

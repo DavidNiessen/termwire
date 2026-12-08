@@ -1621,6 +1621,13 @@ const gitHandlers: Record<string, Handler> = {
       theirsName: mockOp.names[1],
     };
   },
+  // The GitHub CLI, logged in as the owner of the site's origin.
+  github_status: () => ({
+    installed: true,
+    version: '2.89.0',
+    tooOld: false,
+    accounts: [{ host: 'github.com', login: 'you', active: true, ok: true, protocol: 'https' }],
+  }),
   git_resolve: (a) => {
     checkRepo(a);
     const p = repoPath(a.path as string);

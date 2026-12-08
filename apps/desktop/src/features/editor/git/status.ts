@@ -276,10 +276,15 @@ export function historyKey(repoKey: string): string[] {
   return ['gitLog', repoKey];
 }
 
+/** The query key of the remotes of the repository with key `repoKey`. */
+export function remotesKey(repoKey: string): string[] {
+  return ['gitRemotes', repoKey];
+}
+
 /**
  * Reads `repo` again after a git command of the app ran in it: its status, branches, stashes,
- * tags and history (which commands change without moving HEAD, such as renaming, fetching or
- * stashing).
+ * tags, remotes and history (which commands change without moving HEAD, such as renaming,
+ * fetching or stashing).
  */
 export async function refreshAfterGit(repo: Repo): Promise<void> {
   await Promise.all([
@@ -288,6 +293,7 @@ export async function refreshAfterGit(repo: Repo): Promise<void> {
     queryClient.invalidateQueries({ queryKey: stashesKey(repo.key) }),
     queryClient.invalidateQueries({ queryKey: tagsKey(repo.key) }),
     queryClient.invalidateQueries({ queryKey: historyKey(repo.key) }),
+    queryClient.invalidateQueries({ queryKey: remotesKey(repo.key) }),
   ]);
 }
 

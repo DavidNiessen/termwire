@@ -23,6 +23,7 @@ import {
   FolderOpen,
   GitCompare,
   History,
+  Link,
   Pin,
   RefreshCw,
   Rows2,
@@ -74,6 +75,8 @@ import {
 } from './documents';
 import { hasSource, isTextual, viewerFor } from './fileTypes';
 import { comparableWithHead, compareWithHead, openFileHistory } from './git/actions';
+import { openPathOnGitHub, useGitHubOf } from './github/github';
+import { GitHubMark } from './github/GitHubMark';
 import { findUsages, renameSymbol } from './refactor/usages';
 import { GitLetter } from './git/GitLetter';
 import { useGitGutters } from './git/gutter';
@@ -299,6 +302,8 @@ function paneMenu(
   shortcut: ReturnType<typeof useShortcutLabel>,
   /** Whether the file has changes against its last commit. */
   changed: boolean,
+  /** Whether the file is in a repository on GitHub (and tracked there). */
+  onGitHub: boolean,
 ): MenuItemDef[] {
   const docs = useEditor.getState().docs;
   const ref = doc?.ref ?? null;
@@ -416,6 +421,20 @@ function paneMenu(
                   label: t('git.fileHistory'),
                   icon: <History />,
                   onSelect: () => openFileHistory(tab.id),
+                },
+              ]
+            : []),
+          ...(ref && onGitHub
+            ? [
+                {
+                  label: t('github.openOnGitHub'),
+                  icon: <GitHubMark />,
+                  onSelect: () => void openPathOnGitHub(ref),
+                },
+                {
+                  label: t('github.copyLink'),
+                  icon: <Link />,
+                  onSelect: () => void openPathOnGitHub(ref, { copy: true }),
                 },
               ]
             : []),
@@ -561,7 +580,14 @@ function EditorHeader({
   const changed = useGit((s) =>
     ref ? comparableWithHead(fileStatus(repoFor(ref.source, ref.path, s.repos), ref.path)) : false,
   );
-  const items = paneMenu(t, tab, ws, pane, active, shortcut, changed);
+  const repo = useGit((s) => (ref ? repoFor(ref.source, ref.path, s.repos) : null));
+  const tracked = useGit((s) =>
+    ref
+      ? fileStatus(repoFor(ref.source, ref.path, s.repos), ref.path)?.unstaged !== 'untracked'
+      : false,
+  );
+  const onGitHub = useGitHubOf(repo) !== null && tracked;
+  const items = paneMenu(t, tab, ws, pane, active, shortcut, changed, onGitHub);
   const title = active?.name ?? tab.title;
   return (
     <ContextMenu items={items}>

@@ -12,6 +12,7 @@ pub mod files;
 pub mod fonts;
 pub mod forwarding;
 pub mod git;
+pub mod github;
 pub mod keys;
 pub mod launch;
 pub mod logs;
