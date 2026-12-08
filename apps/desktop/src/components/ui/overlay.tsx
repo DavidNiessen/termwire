@@ -65,7 +65,9 @@ export function Dialog({
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
           {footer ? (
-            <div className="border-border flex justify-end gap-2 border-t px-5 py-3.5">
+            // Wraps when its buttons are wider than the dialog (a phone): the last, default one
+            // stays bottom right.
+            <div className="border-border flex flex-wrap justify-end gap-2 border-t px-5 py-3.5">
               {footer}
             </div>
           ) : null}
