@@ -12,6 +12,7 @@ import { usePlatform } from '@/lib/platform';
 import { useSettings, useSnippets } from '@/lib/queries';
 import { isValidPattern } from '@/features/terminal/highlight';
 import { ProfilesSettings } from '@/features/terminal/ProfilesSettings';
+import { OPTION_KEYS, type OptionKey } from '@/features/terminal/optionKey';
 import { normalizeChips } from '@/features/terminal/promptContext';
 import { PromptSettings } from '@/features/terminal/PromptSettings';
 import type { TriggerAction, TriggerRule } from '@/features/terminal/triggers';
@@ -21,6 +22,14 @@ import {
   type TerminalSettings,
 } from '@/features/terminal/settings';
 import { AppearanceLink } from '@/features/appearance/settings/AppearanceLink';
+
+const OPTION_KEY_LABELS = {
+  auto: 'settings.optionKeyAuto',
+  characters: 'settings.optionKeyCharacters',
+  meta: 'settings.optionKeyMeta',
+  left: 'settings.optionKeyLeft',
+  right: 'settings.optionKeyRight',
+} as const satisfies Record<OptionKey, string>;
 
 export function TerminalSection() {
   const { t } = useTranslation();
@@ -124,7 +133,22 @@ export function TerminalSection() {
           t('settings.passwordAutofill'),
           t('settings.passwordAutofillHint'),
         )}
-        {toggle('optionAsMeta', t('settings.optionAsMeta'))}
+        {platform.kind === 'macos' || platform.kind === 'ios' ? (
+          <Row label={t('settings.optionKey')} description={t('settings.optionKeyHint')}>
+            <Select
+              aria-label={t('settings.optionKey')}
+              className="w-40"
+              value={settings.optionKey}
+              onChange={(e) => update({ optionKey: e.target.value as OptionKey })}
+            >
+              {OPTION_KEYS.map((k) => (
+                <option key={k} value={k}>
+                  {t(OPTION_KEY_LABELS[k])}
+                </option>
+              ))}
+            </Select>
+          </Row>
+        ) : null}
         {platform.kind === 'macos' || platform.kind === 'ios'
           ? null
           : toggle('editorShortcuts', t('settings.editorKeys'), t('settings.editorKeysHint'))}

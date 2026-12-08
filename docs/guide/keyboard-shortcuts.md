@@ -85,7 +85,16 @@ While typing a command:
 
 macOS also has the usual line editing keys: <kbd>⌘</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (start / end of line), <kbd>⌥</kbd>+<kbd>←</kbd>/<kbd>→</kbd> (previous / next word), <kbd>⌘</kbd>+<kbd>⌫</kbd> (delete to the start of the line) and <kbd>⌥</kbd>+<kbd>⌫</kbd> (delete a word).
 
-Outside macOS, <kbd>Ctrl</kbd>+<kbd>C</kbd> works as in Windows Terminal: with text selected it copies it and clears the selection, so the next <kbd>Ctrl</kbd>+<kbd>C</kbd> goes to the program again (to interrupt it); without a selection it always goes to the program. A selection of only blank cells (a click that moved a little) does not count, so <kbd>Ctrl</kbd>+<kbd>C</kbd> still interrupts. On macOS <kbd>⌃</kbd>+<kbd>C</kbd> always interrupts. Pasting with <kbd>Ctrl</kbd>+<kbd>V</kbd> uses bracketed paste when the program supports it, so a pasted multi-line command does not run line by line. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**. On macOS, **Use Option as Meta key** (on by default) sends <kbd>⌥ Option</kbd> combinations as Meta/Alt to the shell.
+Outside macOS, <kbd>Ctrl</kbd>+<kbd>C</kbd> works as in Windows Terminal: with text selected it copies it and clears the selection, so the next <kbd>Ctrl</kbd>+<kbd>C</kbd> goes to the program again (to interrupt it); without a selection it always goes to the program. A selection of only blank cells (a click that moved a little) does not count, so <kbd>Ctrl</kbd>+<kbd>C</kbd> still interrupts. On macOS <kbd>⌃</kbd>+<kbd>C</kbd> always interrupts. Pasting with <kbd>Ctrl</kbd>+<kbd>V</kbd> uses bracketed paste when the program supports it, so a pasted multi-line command does not run line by line. You can also enable **Copy on select** and **Right-click to paste** in **Settings → Terminal**.
+
+On macOS, <kbd>⌥ Option</kbd> both types characters (many keyboard layouts keep `|`, `@`, `[`, `]`, `{`, `}`, `\` and `~` on it: <kbd>⌥</kbd>+<kbd>7</kbd> is `|` on a German keyboard) and works as Meta, the Alt of other systems (<kbd>⌥</kbd>+<kbd>B</kbd> / <kbd>⌥</kbd>+<kbd>F</kbd> move by word in the shell). **Settings → Terminal → Option key** decides:
+
+- **Automatic** (the default): <kbd>⌥</kbd> types what your layout puts on it when that is an ASCII symbol or an accent to combine, and is Meta for everything else. A US layout puts `∫ ƒ ∂` there, so <kbd>⌥</kbd> stays Meta; a German one types `| @ [ ] { } \ ~`.
+- **Types characters**: <kbd>⌥</kbd> always types, as in Terminal.app. Pick it for a layout that puts letters on <kbd>⌥</kbd> (such as Polish Pro).
+- **Meta**: <kbd>⌥</kbd> is always Meta.
+- **Left ⌥ is Meta** / **Right ⌥ is Meta**: that key is Meta, the other one types.
+
+Whatever you choose, <kbd>⌥</kbd>+<kbd>←</kbd> / <kbd>⌥</kbd>+<kbd>→</kbd> move by word and <kbd>⌥</kbd>+<kbd>⌫</kbd> deletes a word, as in Terminal.app.
 
 On Windows and Linux, **Text-editor shortcuts** (on by default, in **Settings → Terminal**) make the command at the prompt edit like a text field:
 

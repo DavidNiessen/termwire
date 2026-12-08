@@ -305,7 +305,7 @@ export function decidedOnKeydown(
   ctx: {
     mac: boolean;
     windows: boolean;
-    /** The terminal reads Option as Meta (Settings → Terminal), not as a third character level. */
+    /** Option is Meta for this key (Settings → Terminal → Option key), not a third character level. */
     optionIsMeta: boolean;
   },
 ): boolean {

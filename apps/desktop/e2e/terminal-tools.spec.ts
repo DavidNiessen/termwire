@@ -3332,3 +3332,91 @@ test('PowerShell leaves Ctrl+K and Ctrl+W to the app (Windows)', async ({ page, 
   await page.keyboard.press('Control+k');
   await expect(page.locator('[cmdk-input]')).toBeFocused();
 });
+
+/** Presses a key with Option on a Mac: which Option key, then the key and what it types. */
+async function withOption(
+  page: Page,
+  key: { key: string; code: string; keyCode: number; charCode: number },
+  side: 'AltLeft' | 'AltRight' = 'AltLeft',
+) {
+  await page.evaluate(
+    ({ key, side }) => {
+      const area = document.querySelector('.xterm-helper-textarea');
+      if (!area) throw new Error('no terminal');
+      // With the legacy `keyCode`, `charCode` and `which`, which xterm.js reads.
+      const fire = (type: string, init: Record<string, unknown>) =>
+        area.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init }));
+      const option = { key: 'Alt', code: side, keyCode: 18 };
+      fire('keydown', { ...option, altKey: true });
+      // A key of the layout's third level: the keydown, then (not cancelled) its character.
+      const init = { key: key.key, code: key.code, altKey: true };
+      if (fire('keydown', { ...init, keyCode: key.keyCode }))
+        fire('keypress', { ...init, charCode: key.charCode, which: key.charCode });
+      fire('keyup', option);
+    },
+    { key, side },
+  );
+}
+
+test('Option types the layout’s characters or is Meta, as chosen (macOS)', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  // A Mac, as xterm.js and the app tell (from `navigator.platform`).
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' });
+  });
+  await page.goto('/?platform=macos');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('main')).toBeVisible();
+  await page.keyboard.press('Meta+t');
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('you@localhost:~$');
+  const terminal = page.locator('.xterm-helper-textarea').first();
+  /** The command being typed at the prompt. */
+  const line = async () => {
+    const lines = (await text(page)).split('\n').filter((l) => l.includes('you@localhost:~$'));
+    return (lines.at(-1) ?? '').replace(/^.*?\$ ?/, '').trimEnd();
+  };
+  // German: | is Option+7; US: Option+B is ∫.
+  const pipe = { key: '|', code: 'Digit7', keyCode: 55, charCode: 124 };
+  const integral = { key: '∫', code: 'KeyB', keyCode: 66, charCode: 0x222b };
+
+  // Automatic (the default): the symbol is typed; the rest is Meta: Option+B goes back a word.
+  await terminal.focus();
+  await page.keyboard.type('echo one two');
+  await withOption(page, integral);
+  await page.keyboard.type('X');
+  await withOption(page, pipe);
+  await expect.poll(line).toBe('echo one X|two');
+
+  const choose = async (label: string) => {
+    await page.keyboard.press('Control+c');
+    await page.keyboard.press('Meta+,');
+    await page.getByRole('button', { name: 'Terminal', exact: true }).first().click();
+    await page.getByRole('combobox', { name: 'Option key' }).selectOption({ label });
+    // Back to the terminal's tab (Settings is in Home).
+    await page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab').nth(1).click();
+    await terminal.focus();
+    await expect.poll(line).toBe('');
+  };
+  // Characters: Option+B types ∫.
+  await choose('Types characters');
+  await page.keyboard.type('echo one');
+  await withOption(page, integral);
+  await expect.poll(line).toBe('echo one∫');
+  // Meta: Option+7 is Esc 7, which types nothing.
+  await choose('Meta');
+  await page.keyboard.type('echo one two');
+  await withOption(page, pipe);
+  await withOption(page, integral);
+  await page.keyboard.type('X');
+  await expect.poll(line).toBe('echo one Xtwo');
+  // One Option key is Meta, the other one types.
+  await choose('Right ⌥ is Meta');
+  await page.keyboard.type('echo one two');
+  await withOption(page, integral, 'AltRight');
+  await withOption(page, pipe, 'AltLeft');
+  await expect.poll(line).toBe('echo one |two');
+});

@@ -210,6 +210,7 @@ import {
   stepGrapheme,
   type LineSelection,
 } from './keys';
+import { heldOptionKeys, optionIsMeta } from './optionKey';
 import { actionFor, useKeymap } from '../palette/shortcuts';
 import { requestClose, splitPane } from './tabActions';
 import { handleOpenReport, listingFor, openFromTerminal, registerFileLinks } from './fileLinks';
@@ -798,7 +799,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       cursorInactiveStyle: 'none',
       scrollback: settingsRef.current.scrollback,
       drawBoldTextInBrightColors: settingsRef.current.brightBold,
-      macOptionIsMeta: settingsRef.current.optionAsMeta,
+      // Decided for each key as it is pressed (see the key handler below).
+      macOptionIsMeta: settingsRef.current.optionKey === 'meta',
       screenReaderMode: settingsRef.current.screenReader,
       rightClickSelectsWord: false,
       overviewRuler: { width: 8 },
@@ -998,6 +1000,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     /** Keys that waited, handled now. */
     const replayed = new WeakSet<KeyboardEvent>();
     const keyboard = keyPlatform();
+    // Starts following which Option key is down, before one is (see `optionKey.ts`).
+    if (keyboard.mac) heldOptionKeys();
     // Sends input to the session, or to every terminal of the split when broadcasting.
     const send = (data: string) => keyOrder.inOrder(() => sendNow(data));
     const sendNow = (data: string) => {
@@ -2057,7 +2061,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // After the keys: clearing it drops the line editor's selection too.
       term.clearSelection();
     };
+    /** Whether Option is Meta for a key, decided when it went down (a key that waits keeps it). */
+    const optionMeta = new WeakMap<KeyboardEvent, boolean>();
     term.attachCustomKeyEventHandler((e) => {
+      // Option on a Mac: Meta, or the character the keyboard layout puts on it (`|` on Option+7
+      // in German), for each key by Settings → Terminal → Option key. xterm.js reads it from
+      // its option while it handles this key and the input that follows.
+      if (keyboard.mac && e.type === 'keydown' && e.altKey && !MODIFIER_KEYS.has(e.key)) {
+        let meta = optionMeta.get(e);
+        if (meta === undefined) {
+          meta = optionIsMeta(e, settingsRef.current.optionKey, heldOptionKeys());
+          optionMeta.set(e, meta);
+        }
+        if (term.options.macOptionIsMeta !== meta) term.options.macOptionIsMeta = meta;
+      }
       // Hint mode or copy mode: every key is theirs.
       const modal = modalKeysRef.current;
       if (modal) {
