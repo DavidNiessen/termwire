@@ -15,10 +15,9 @@ import { Field, Input } from '@/components/ui/input';
 import { Dialog } from '@/components/ui/overlay';
 import { commands, errorMessage } from '@/lib/ipc';
 
-import { useGitHubStatus } from './github';
 import { GitHubGate } from './GitHubGate';
 import { addGitHubRemote, repoNameFor, usePublish, validRepoName } from './publish';
-import { cloneUrl, loggedInHosts, myReposKey } from './RepoPicker';
+import { cloneUrl, myReposKey, useGitHubHost } from './RepoPicker';
 import { queryClient } from '@/lib/queries';
 import type { Repo } from '../git/status';
 
@@ -37,14 +36,11 @@ const ownersKey = (host: string) => ['githubOwners', host];
 
 function PublishDialog({ repo, done }: { repo: Repo; done: (remote: string | null) => void }) {
   const { t } = useTranslation();
-  const status = useGitHubStatus();
-  const hosts = loggedInHosts(status.data);
-  const [chosenHost, setHost] = useState<string | null>(null);
-  const host = chosenHost && hosts.includes(chosenHost) ? chosenHost : (hosts[0] ?? 'github.com');
+  const { status, hosts, host, loggedIn, setHost } = useGitHubHost();
   const owners = useQuery({
     queryKey: ownersKey(host),
     queryFn: () => commands.githubOwners(host),
-    enabled: hosts.includes(host),
+    enabled: loggedIn,
     staleTime: 5 * 60_000,
     retry: false,
   });

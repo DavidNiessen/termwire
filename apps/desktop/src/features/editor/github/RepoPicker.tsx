@@ -35,6 +35,27 @@ export function loggedInHosts(status: GitHubStatus | undefined): string[] {
   );
 }
 
+/**
+ * The host a GitHub dialog works on: the one chosen while the CLI is still logged in to it, else
+ * the first logged-in one (github.com when there is none), and whether it is logged in.
+ */
+export function pickHost(
+  hosts: readonly string[],
+  chosen: string | null,
+): { host: string; loggedIn: boolean } {
+  const known = new Set(hosts);
+  const host = chosen !== null && known.has(chosen) ? chosen : (hosts[0] ?? 'github.com');
+  return { host, loggedIn: known.has(host) };
+}
+
+/** The logged-in hosts, the host a dialog works on (see [`pickHost`]) and how to choose another. */
+export function useGitHubHost() {
+  const status = useGitHubStatus();
+  const hosts = loggedInHosts(status.data);
+  const [chosen, setHost] = useState<string | null>(null);
+  return { status, hosts, setHost, ...pickHost(hosts, chosen) };
+}
+
 /** The URL to clone `r` with: over ssh when the account uses ssh for git, else https. */
 export function cloneUrl(status: GitHubStatus | undefined, r: PickedRepo): string {
   const accounts = (status?.accounts ?? []).filter((a) => a.host === r.host);
@@ -62,17 +83,14 @@ export function RepoPicker({
   onPick: (r: PickedRepo) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const status = useGitHubStatus();
-  const hosts = loggedInHosts(status.data);
-  const [chosenHost, setHost] = useState<string | null>(null);
-  const host = chosenHost && hosts.includes(chosenHost) ? chosenHost : (hosts[0] ?? 'github.com');
+  const { hosts, host, loggedIn, setHost } = useGitHubHost();
   const [text, setText] = useState('');
   const [owner, setOwner] = useState<string | null>(null);
   const [now] = useState(Date.now);
   const repos = useQuery({
     queryKey: myReposKey(host),
     queryFn: () => commands.githubMyRepos(host),
-    enabled: hosts.includes(host),
+    enabled: loggedIn,
     staleTime: 5 * 60_000,
     retry: false,
   });

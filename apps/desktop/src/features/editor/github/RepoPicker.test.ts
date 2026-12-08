@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { GitHubStatus, MyRepo } from '@/lib/ipc';
 
-import { cloneUrl, filterRepos, loggedInHosts } from './RepoPicker';
+import { cloneUrl, filterRepos, loggedInHosts, pickHost } from './RepoPicker';
 
 const account = (host: string, protocol: string | null, active = true) => ({
   host,
@@ -38,6 +38,16 @@ describe('picking a repository of the account', () => {
       ),
     ).toEqual(['github.com', 'ghe.acme.dev']);
     expect(loggedInHosts(undefined)).toEqual([]);
+  });
+
+  it('works on the chosen host while it is logged in, else the first one', () => {
+    const hosts = ['github.com', 'ghe.acme.dev'];
+    expect(pickHost(hosts, null)).toEqual({ host: 'github.com', loggedIn: true });
+    expect(pickHost(hosts, 'ghe.acme.dev')).toEqual({ host: 'ghe.acme.dev', loggedIn: true });
+    // A host logged out of meanwhile, or one that only contains a logged-in one, is not kept.
+    expect(pickHost(hosts, 'gone.example')).toEqual({ host: 'github.com', loggedIn: true });
+    expect(pickHost(hosts, 'evil-github.com')).toEqual({ host: 'github.com', loggedIn: true });
+    expect(pickHost([], null)).toEqual({ host: 'github.com', loggedIn: false });
   });
 
   it('clones over the protocol the active account uses for git', () => {
