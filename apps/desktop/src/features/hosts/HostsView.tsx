@@ -30,6 +30,7 @@ import {
   type SubmitEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
 
 import { GroupIcon, OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
@@ -81,7 +82,18 @@ export function HostsView({ onImport }: { onImport: () => void }) {
     setHostView,
     tagFilter,
     setTagFilter,
-  } = useApp();
+  } = useApp(
+    useShallow((s) => ({
+      currentGroup: s.currentGroup,
+      setCurrentGroup: s.setCurrentGroup,
+      selected: s.selected,
+      select: s.select,
+      hostView: s.hostView,
+      setHostView: s.setHostView,
+      tagFilter: s.tagFilter,
+      setTagFilter: s.setTagFilter,
+    })),
+  );
   const saveHost = useSaveHost();
   const saveGroup = useSaveGroup();
   const deleteHost = useDeleteHost();

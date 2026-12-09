@@ -27,7 +27,7 @@ import {
   Radio,
   Settings,
 } from 'lucide-react';
-import { useEffect, type MouseEvent } from 'react';
+import { memo, useEffect, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
@@ -246,7 +246,11 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
   ];
 }
 
-function SessionTab({
+/**
+ * A session tab of the tab bar. It renders again only when its own tab changes (or becomes
+ * active, shows other activity or is renamed), not whenever another tab does.
+ */
+const SessionTab = memo(function SessionTab({
   tab,
   active,
   activity,
@@ -256,7 +260,10 @@ function SessionTab({
   activity: Activity | null;
 }) {
   const { t } = useTranslation();
-  const { activate, renaming, setRenaming, renameTab } = useApp();
+  const activate = useApp((s) => s.activate);
+  const editing = useApp((s) => s.renaming === tab.id);
+  const setRenaming = useApp((s) => s.setRenaming);
+  const renameTab = useApp((s) => s.renameTab);
   const dragging = usePaneDrag((s) => s.source?.id === tab.id);
   // A tab with unsaved files in its editors shows a dot, as the files' own tabs do.
   const editors = tab.kind === 'editor' ? [tab.id] : tab.kind === 'workspace' ? tab.panes : [];
@@ -264,7 +271,6 @@ function SessionTab({
     editors.some((id) => s.panes[id]?.docs.some((d) => s.docs[d]?.dirty) ?? false),
   );
   const dot = unsaved ? 'bg-text' : statusColor(tab);
-  const editing = renaming === tab.id;
   const onAuxClick = (e: MouseEvent) => {
     if (e.button === 1) {
       e.preventDefault();
@@ -375,7 +381,7 @@ function SessionTab({
       </div>
     </ContextMenu>
   );
-}
+});
 
 /**
  * Shows or hides the project explorer on the left of terminal and editor tabs (the
@@ -453,8 +459,12 @@ export function TitleBar() {
   const { t } = useTranslation();
   const platform = usePlatform();
   const controls = useWindowControls(platform);
-  const { tabs, activeTab, setNewTabOpen, setPaletteOpen, sidePanelOpen, setSidePanelOpen } =
-    useApp();
+  const tabs = useApp((s) => s.tabs);
+  const activeTab = useApp((s) => s.activeTab);
+  const setNewTabOpen = useApp((s) => s.setNewTabOpen);
+  const setPaletteOpen = useApp((s) => s.setPaletteOpen);
+  const sidePanelOpen = useApp((s) => s.sidePanelOpen);
+  const setSidePanelOpen = useApp((s) => s.setSidePanelOpen);
   const mac = platform.kind === 'macos';
   const settingsOpen = useApp((s) => s.activeTab === VAULT_TAB && s.section === 'settings');
   // The active tab stays in view when the bar scrolls (a new tab, Ctrl+Tab…).

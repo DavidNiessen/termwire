@@ -22,13 +22,15 @@ import {
 import {
   Suspense,
   lazy,
+  memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useState,
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
 
 import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
@@ -37,7 +39,7 @@ import { DropdownMenu, Sheet, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import type { VaultStatus } from '@/lib/ipc';
-import { isApple, useBreakpoint, usePlatform } from '@/lib/platform';
+import { isApple, useBreakpoint, usePlatform, type Breakpoint } from '@/lib/platform';
 import { useGroups, useHosts, useSettings } from '@/lib/queries';
 import {
   VAULT_TAB,
@@ -461,71 +463,115 @@ function SessionArea({ tabs, activeTab }: { tabs: Tab[]; activeTab: string }) {
         if (isHiddenPane(tab)) return null;
         const active = tab.id === activeTab;
         return (
-          <div
+          <SessionTabView
             key={tab.id}
-            className={cn('absolute inset-0 flex min-h-0', !active && 'invisible')}
-            aria-hidden={!active}
-          >
-            {active &&
-            explorerOpen &&
-            bp !== 'phone' &&
-            (tab.kind === 'terminal' || tab.kind === 'workspace' || tab.kind === 'editor') ? (
-              <ExplorerSidebar />
-            ) : null}
-            {/* The tab's panes: F6 gives the keyboard to the focused one (features/focus). */}
-            <div className="min-w-0 flex-1" data-region="main" data-region-tab={tab.id}>
-              {tab.kind === 'terminal' ? (
-                // A tab or pane dragged onto a plain terminal tab splits it.
-                <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="h-full">
-                  <TerminalSlot id={tab.id} visible={active} className="h-full" />
-                </div>
-              ) : null}
-              {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
-              {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
-              {tab.kind === 'explorer' ? (
-                // A tab or pane dragged onto a plain file explorer tab splits it.
-                <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
-                  <ExplorerPane pane={tab} />
-                </div>
-              ) : null}
-              {tab.kind === 'editor' ? (
-                // A tab or pane dragged onto an editor tab splits it.
-                <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
-                  <EditorPane tab={tab} active={active} />
-                </div>
-              ) : null}
-            </div>
-            {active &&
-            sidePanelOpen &&
-            bp !== 'phone' &&
-            (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
-              // Beside the terminal on wide windows; over it on narrow ones, where the terminal
-              // would otherwise be squeezed to a few columns.
-              <div
-                data-region="sidePanel"
-                className={cn(
-                  'flex',
-                  bp !== 'desktop' && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl',
-                )}
-              >
-                <TerminalSidePanel
-                  tabId={terminalOfTab(tab, all)?.id ?? tab.id}
-                  hostId={tab.kind === 'terminal' ? tab.hostId : null}
-                />
-              </div>
-            ) : null}
-          </div>
+            tab={tab}
+            active={active}
+            explorer={active && explorerOpen && bp !== 'phone'}
+            sidePanel={active && sidePanelOpen && bp !== 'phone'}
+            // Only the active tab shows the side panel: the others need not know its terminal.
+            sidePanelTab={active ? (terminalOfTab(tab, all)?.id ?? tab.id) : null}
+            bp={bp}
+          />
         );
       })}
     </>
   );
 }
 
+/**
+ * One session tab of the session area. It renders again only when its own tab (or what it
+ * shows beside it) changes, not whenever another tab's title, status or activity does.
+ */
+const SessionTabView = memo(function SessionTabView({
+  tab,
+  active,
+  explorer,
+  sidePanel,
+  sidePanelTab,
+  bp,
+}: {
+  tab: Tab;
+  active: boolean;
+  /** The project explorer shows beside it. */
+  explorer: boolean;
+  /** The terminal side panel shows beside it (or over it on narrow windows). */
+  sidePanel: boolean;
+  /** The terminal the side panel is for. */
+  sidePanelTab: string | null;
+  bp: Breakpoint;
+}) {
+  return (
+    <div
+      className={cn('absolute inset-0 flex min-h-0', !active && 'invisible')}
+      aria-hidden={!active}
+    >
+      {explorer &&
+      (tab.kind === 'terminal' || tab.kind === 'workspace' || tab.kind === 'editor') ? (
+        <ExplorerSidebar />
+      ) : null}
+      {/* The tab's panes: F6 gives the keyboard to the focused one (features/focus). */}
+      <div className="min-w-0 flex-1" data-region="main" data-region-tab={tab.id}>
+        {tab.kind === 'terminal' ? (
+          // A tab or pane dragged onto a plain terminal tab splits it.
+          <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="h-full">
+            <TerminalSlot id={tab.id} visible={active} className="h-full" />
+          </div>
+        ) : null}
+        {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
+        {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
+        {tab.kind === 'explorer' ? (
+          // A tab or pane dragged onto a plain file explorer tab splits it.
+          <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
+            <ExplorerPane pane={tab} />
+          </div>
+        ) : null}
+        {tab.kind === 'editor' ? (
+          // A tab or pane dragged onto an editor tab splits it.
+          <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
+            <EditorPane tab={tab} active={active} />
+          </div>
+        ) : null}
+      </div>
+      {sidePanel && sidePanelTab && (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
+        // Beside the terminal on wide windows; over it on narrow ones, where the terminal
+        // would otherwise be squeezed to a few columns.
+        <div
+          data-region="sidePanel"
+          className={cn(
+            'flex',
+            bp !== 'desktop' && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl',
+          )}
+        >
+          <TerminalSidePanel
+            tabId={sidePanelTab}
+            hostId={tab.kind === 'terminal' ? tab.hostId : null}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+});
+
+/** The session tabs of the desktop and tablet layouts. */
+function DesktopSessionArea() {
+  const tabs = useApp((s) => s.tabs);
+  const activeTab = useApp((s) => s.activeTab);
+  return <SessionArea tabs={tabs} activeTab={activeTab} />;
+}
+
+/**
+ * What the desktop shell shows besides the session tabs. It subscribes to these alone, so a
+ * tab opening, closing or changing its title renders the session area and the tab bar, not the
+ * Vault's sections, the dialogs and the rest of the window.
+ */
 function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: ShellProps) {
   const bp = useBreakpoint();
-  const { activeTab, tabs, selected, select } = useApp();
+  const inVault = useApp((s) => s.activeTab === VAULT_TAB);
+  const selected = useApp((s) => s.selected);
+  const select = useApp((s) => s.select);
   const [importOpen, setImportOpen] = useState(false);
-  const inVault = activeTab === VAULT_TAB;
+  const openImport = useCallback(() => setImportOpen(true), []);
   const section = useApp((s) => s.section);
   const showInspector = inVault && selected && section === 'hosts';
   return (
@@ -549,7 +595,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
             <SectionView
               status={status}
               onStatus={onStatus}
-              onImport={() => setImportOpen(true)}
+              onImport={openImport}
               onVaultFlow={onVaultFlow}
             />
           </div>
@@ -562,7 +608,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
             </aside>
           ) : null}
         </div>
-        <SessionArea tabs={tabs} activeTab={activeTab} />
+        <DesktopSessionArea />
         <TerminalLayer />
       </main>
       <PaneDragLayer />
@@ -574,7 +620,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
       ) : null}
       <SidePanelSheet />
       <ExplorerSheet />
-      <CommandPalette onLock={onLock} onImport={() => setImportOpen(true)} />
+      <CommandPalette onLock={onLock} onImport={openImport} />
       <QuickOpen />
       <EditorMenuHost />
       <NewTabDialog />
@@ -674,9 +720,14 @@ function BarButton({
 }
 
 /** The session bar of the phone layout: back, the open tabs, the side panel and tab actions. */
-function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) {
+function PhoneSessionBar({ onBack }: { onBack: () => void }) {
   const { t } = useTranslation();
-  const { activeTab, activate, setNewTabOpen, setPaletteOpen, renameTab } = useApp();
+  const tabs = useApp(useShallow(visibleSessionTabs));
+  const activeTab = useApp((s) => s.activeTab);
+  const activate = useApp((s) => s.activate);
+  const setNewTabOpen = useApp((s) => s.setNewTabOpen);
+  const setPaletteOpen = useApp((s) => s.setPaletteOpen);
+  const renameTab = useApp((s) => s.renameTab);
   const sidePanelOpen = useApp((s) => s.sidePanelOpen);
   const setSidePanelOpen = useApp((s) => s.setSidePanelOpen);
   const explorerOpen = useExplorer((s) => s.open);
@@ -774,24 +825,107 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
   );
 }
 
+/** The session tabs shown in the tab bar (the panes of split tabs are inside those). */
+function visibleSessionTabs(s: { tabs: Tab[] }): Tab[] {
+  return s.tabs.filter((x) => !isHiddenPane(x));
+}
+
+/** Whether a session tab (not the Vault) is the active one. */
+function sessionActive(s: { tabs: Tab[]; activeTab: string }): boolean {
+  return !isPinnedTab(s.activeTab) && s.tabs.some((x) => x.id === s.activeTab && !isHiddenPane(x));
+}
+
+/** The open connections of the phone layout: each tab, to switch to it or close it. */
+function PhoneConnections() {
+  const { t } = useTranslation();
+  const sessionTabs = useApp(useShallow(visibleSessionTabs));
+  const activate = useApp((s) => s.activate);
+  const setNewTabOpen = useApp((s) => s.setNewTabOpen);
+  const hosts = useHosts().data ?? EMPTY;
+  return (
+    <div className="flex h-full flex-col overflow-y-auto px-4 pt-5 pb-4">
+      <div className="mb-4 flex items-center gap-2">
+        <h1 className="font-display min-w-0 flex-1 text-[26px] leading-tight">
+          {t('nav.connections')}
+        </h1>
+        <BarButton label={t('tabs.new')} onClick={() => setNewTabOpen(true)}>
+          <Plus />
+        </BarButton>
+      </div>
+      {sessionTabs.length === 0 ? (
+        <EmptyState
+          icon={<SquareTerminal />}
+          title={t('nav.noConnections')}
+          description={t('nav.noConnectionsHint')}
+        />
+      ) : (
+        <div className="grid gap-2.5">
+          {sessionTabs.map((tab) => {
+            const host =
+              tab.kind === 'terminal' ? hosts.find((h) => h.id === tab.hostId) : undefined;
+            return (
+              <div
+                key={tab.id}
+                className="bg-surface-2 border-border glass-edge flex items-center gap-1 rounded-[var(--radius-card)] border pr-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => activate(tab.id)}
+                  className="flex min-w-0 flex-1 items-center gap-3 p-3.5 text-left"
+                >
+                  {tab.kind === 'workspace' ? (
+                    <LayoutGrid className="text-muted size-5" />
+                  ) : tab.kind === 'editor' ? (
+                    <Code2 className="text-muted size-5" />
+                  ) : tab.kind === 'explorer' ? (
+                    <FolderOpen className="text-muted size-5" />
+                  ) : (
+                    <OsIcon os={host?.os} />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-bold">{tab.title}</span>
+                    <span className="text-subtle block text-xs">
+                      {tab.kind === 'terminal'
+                        ? t(`status.${tab.status}`)
+                        : t(`tabs.kinds.${tab.kind}`)}
+                    </span>
+                  </span>
+                </button>
+                <BarButton
+                  label={t('tabs.close', { title: tab.title })}
+                  onClick={() => requestClose(tab.id)}
+                >
+                  <X />
+                </BarButton>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The session tabs of the phone layout (none is shown while the Vault is). */
+function PhoneSessionArea({ inSession }: { inSession: boolean }) {
+  const sessionTabs = useApp(useShallow(visibleSessionTabs));
+  const activeTab = useApp((s) => s.activeTab);
+  return <SessionArea tabs={sessionTabs} activeTab={inSession ? activeTab : ''} />;
+}
+
 function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: ShellProps) {
   const { t } = useTranslation();
-  const {
-    tabs,
-    activeTab,
-    activate,
-    section,
-    setSection,
-    selected,
-    select,
-    setPaletteOpen,
-    setNewTabOpen,
-  } = useApp();
-  const hosts = useHosts().data ?? EMPTY;
+  const activate = useApp((s) => s.activate);
+  const section = useApp((s) => s.section);
+  const setSection = useApp((s) => s.setSection);
+  const selected = useApp((s) => s.selected);
+  const select = useApp((s) => s.select);
+  const setPaletteOpen = useApp((s) => s.setPaletteOpen);
   const [importOpen, setImportOpen] = useState(false);
+  const openImport = useCallback(() => setImportOpen(true), []);
   const [selectedPhoneTab, setPhoneTab] = useState<PhoneTab>('vault');
-  const sessionTabs = useMemo(() => tabs.filter((x) => !isHiddenPane(x)), [tabs]);
-  const inSession = !isPinnedTab(activeTab) && sessionTabs.some((x) => x.id === activeTab);
+  const inSession = useApp(sessionActive);
+  const sessionCount = useApp((s) => visibleSessionTabs(s).length);
 
   // Opening Settings from elsewhere (palette, shortcuts) switches to that tab.
   const phoneTab: PhoneTab = section === 'settings' ? 'settings' : selectedPhoneTab;
@@ -806,7 +940,6 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
     <div className="flex h-full flex-col">
       {inSession ? (
         <PhoneSessionBar
-          tabs={sessionTabs}
           onBack={() => {
             activate(VAULT_TAB);
             setPhoneTab('connections');
@@ -864,80 +997,19 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                 </div>
                 <div className="min-h-0 flex-1">
                   {section === 'settings' ? (
-                    <HostsView onImport={() => setImportOpen(true)} />
+                    <HostsView onImport={openImport} />
                   ) : (
                     <SectionView
                       status={status}
                       onStatus={onStatus}
-                      onImport={() => setImportOpen(true)}
+                      onImport={openImport}
                       onVaultFlow={onVaultFlow}
                     />
                   )}
                 </div>
               </>
             ) : phoneTab === 'connections' ? (
-              <div className="flex h-full flex-col overflow-y-auto px-4 pt-5 pb-4">
-                <div className="mb-4 flex items-center gap-2">
-                  <h1 className="font-display min-w-0 flex-1 text-[26px] leading-tight">
-                    {t('nav.connections')}
-                  </h1>
-                  <BarButton label={t('tabs.new')} onClick={() => setNewTabOpen(true)}>
-                    <Plus />
-                  </BarButton>
-                </div>
-                {sessionTabs.length === 0 ? (
-                  <EmptyState
-                    icon={<SquareTerminal />}
-                    title={t('nav.noConnections')}
-                    description={t('nav.noConnectionsHint')}
-                  />
-                ) : (
-                  <div className="grid gap-2.5">
-                    {sessionTabs.map((tab) => {
-                      const host =
-                        tab.kind === 'terminal'
-                          ? hosts.find((h) => h.id === tab.hostId)
-                          : undefined;
-                      return (
-                        <div
-                          key={tab.id}
-                          className="bg-surface-2 border-border glass-edge flex items-center gap-1 rounded-[var(--radius-card)] border pr-1"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => activate(tab.id)}
-                            className="flex min-w-0 flex-1 items-center gap-3 p-3.5 text-left"
-                          >
-                            {tab.kind === 'workspace' ? (
-                              <LayoutGrid className="text-muted size-5" />
-                            ) : tab.kind === 'editor' ? (
-                              <Code2 className="text-muted size-5" />
-                            ) : tab.kind === 'explorer' ? (
-                              <FolderOpen className="text-muted size-5" />
-                            ) : (
-                              <OsIcon os={host?.os} />
-                            )}
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate font-bold">{tab.title}</span>
-                              <span className="text-subtle block text-xs">
-                                {tab.kind === 'terminal'
-                                  ? t(`status.${tab.status}`)
-                                  : t(`tabs.kinds.${tab.kind}`)}
-                              </span>
-                            </span>
-                          </button>
-                          <BarButton
-                            label={t('tabs.close', { title: tab.title })}
-                            onClick={() => requestClose(tab.id)}
-                          >
-                            <X />
-                          </BarButton>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              <PhoneConnections />
             ) : (
               <Suspense fallback={null}>
                 <SettingsView status={status} onStatus={onStatus} onVaultFlow={onVaultFlow} />
@@ -945,7 +1017,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
             )}
           </div>
         ) : null}
-        <SessionArea tabs={sessionTabs} activeTab={inSession ? activeTab : ''} />
+        <PhoneSessionArea inSession={inSession} />
         <TerminalLayer />
       </main>
       {!inSession ? (
@@ -975,11 +1047,11 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
               >
                 {icon}
                 {label}
-                {id === 'connections' && sessionTabs.length > 0 ? (
+                {id === 'connections' && sessionCount > 0 ? (
                   <span className="bg-accent text-accent-fg absolute top-1.5 left-[calc(50%+6px)] flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none tabular-nums">
-                    <span aria-hidden>{sessionTabs.length}</span>
+                    <span aria-hidden>{sessionCount}</span>
                     <span className="sr-only">
-                      {t('nav.openConnections', { count: sessionTabs.length })}
+                      {t('nav.openConnections', { count: sessionCount })}
                     </span>
                   </span>
                 ) : null}
@@ -996,7 +1068,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
       <SidePanelSheet />
       <ExplorerSheet />
       <ExplorerGlobals />
-      <CommandPalette onLock={onLock} onImport={() => setImportOpen(true)} />
+      <CommandPalette onLock={onLock} onImport={openImport} />
       <QuickOpen />
       <EditorMenuHost />
       <NewTabDialog />

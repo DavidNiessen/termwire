@@ -170,7 +170,8 @@ export function VaultNav({
   onStatus: (s: VaultStatus) => void;
 }) {
   const { t } = useTranslation();
-  const { section, setSection } = useApp();
+  const section = useApp((s) => s.section);
+  const setSection = useApp((s) => s.setSection);
   const collapsed = useApp((s) => s.navCollapsed);
   const setCollapsed = useApp((s) => s.setNavCollapsed);
   // Tablets always get the rail; on desktop it is the user's choice.

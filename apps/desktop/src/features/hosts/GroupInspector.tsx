@@ -24,7 +24,8 @@ export function GroupInspector({ group }: { group: Group }) {
   const del = useDeleteGroup();
   const hosts = useHosts().data ?? EMPTY;
   const groups = useGroups().data ?? EMPTY;
-  const { select, setCurrentGroup } = useApp();
+  const select = useApp((s) => s.select);
+  const setCurrentGroup = useApp((s) => s.setCurrentGroup);
   const sessions = useSessions();
   const { draft, update, dirty, flush } = useAutoSave(group, (g) => save.mutate(g), { auto });
   const members = hostsInView(hosts, groups, group.id, '', []);
