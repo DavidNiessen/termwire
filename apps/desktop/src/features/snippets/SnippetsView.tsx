@@ -7,7 +7,7 @@ import { askConfirm, askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Badge, Select, TagInput } from '@/components/ui/controls';
-import { Field, Input, Textarea } from '@/components/ui/input';
+import { Field, Input, SearchInput, Textarea } from '@/components/ui/input';
 import { EmptyState, PageHeader } from '@/components/ui/misc';
 import { ContextMenu, Dialog } from '@/components/ui/overlay';
 import { newId, type Snippet, type SnippetPackage } from '@/lib/ipc';
@@ -335,12 +335,12 @@ export function SnippetsView() {
         className="px-4 pt-4 sm:px-8 sm:pt-7"
       />
       <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
-        <Input
-          className="sm:max-w-xs"
+        <SearchInput
+          className="w-full sm:max-w-xs"
           aria-label={t('common.search')}
           placeholder={t('snippets.search')}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onValueChange={setQuery}
         />
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           <Button

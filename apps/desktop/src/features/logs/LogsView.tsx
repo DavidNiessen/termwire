@@ -27,7 +27,7 @@ import { askConfirm, askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/controls';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/input';
 import { EmptyState, PageHeader } from '@/components/ui/misc';
 import { ContextMenu } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
@@ -307,17 +307,13 @@ export function LogsView() {
       />
       <div className="grid gap-2 px-4 pt-6 sm:px-8">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-0 basis-full sm:max-w-md sm:flex-1 sm:basis-auto">
-            <Search className="text-subtle pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-            <Input
-              type="search"
-              className="pl-9"
-              aria-label={t('common.search')}
-              placeholder={t('logs.search')}
-              value={filters.query}
-              onChange={(e) => set({ query: e.target.value })}
-            />
-          </div>
+          <SearchInput
+            className="basis-full sm:max-w-md sm:flex-1 sm:basis-auto"
+            aria-label={t('common.search')}
+            placeholder={t('logs.search')}
+            value={filters.query}
+            onValueChange={(query) => set({ query })}
+          />
           <label className="text-subtle flex min-w-0 flex-1 items-center gap-2 text-xs sm:flex-none">
             {t('logs.sortBy')}
             <Select

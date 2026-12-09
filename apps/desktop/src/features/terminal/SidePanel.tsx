@@ -11,7 +11,7 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/controls';
-import { Input, Textarea } from '@/components/ui/input';
+import { SearchInput, Textarea } from '@/components/ui/input';
 import { Card } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
@@ -134,11 +134,11 @@ function SnippetList({ tabId }: { tabId: string }) {
   };
   return (
     <div className="grid gap-3">
-      <Input
+      <SearchInput
         aria-label={t('common.search')}
         placeholder={t('snippets.search')}
         value={q}
-        onChange={(e) => setQ(e.target.value)}
+        onValueChange={setQ}
       />
       {snippets
         .filter((s) => !q || `${s.label} ${s.script}`.toLowerCase().includes(q.toLowerCase()))

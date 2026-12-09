@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/controls';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/input';
 import { EmptyState, PageHeader } from '@/components/ui/misc';
 import { ContextMenu } from '@/components/ui/overlay';
 import { useDeleteKnownHost, useKnownHosts } from '@/lib/queries';
@@ -36,12 +36,12 @@ export function KnownHostsView({ onImport }: { onImport: () => void }) {
         className="px-4 pt-4 sm:px-8 sm:pt-7"
       />
       <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
-        <Input
-          className="sm:max-w-xs"
+        <SearchInput
+          className="w-full sm:max-w-xs"
           aria-label={t('common.search')}
           placeholder={t('knownHosts.search')}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onValueChange={setQuery}
         />
         <Button variant="secondary" className="sm:ml-auto" onClick={onImport}>
           <Upload className="size-4" />

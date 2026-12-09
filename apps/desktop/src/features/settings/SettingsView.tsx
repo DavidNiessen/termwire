@@ -14,7 +14,6 @@ import {
   Keyboard,
   Monitor,
   Palette,
-  Search,
   Settings2,
   Shield,
   SquareTerminal,
@@ -22,7 +21,7 @@ import {
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/input';
 import { PageHeader, SettingsQueryProvider } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import type { VaultStatus } from '@/lib/ipc';
@@ -195,20 +194,14 @@ export function SettingsView({
                 ],
           )}
         >
-          <div className={cn('relative', bp === 'phone' ? 'w-44 shrink-0' : 'mb-2')}>
-            <Search className="text-subtle pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
-            <Input
-              type="search"
-              aria-label={t('settings.search')}
-              placeholder={t('settings.search')}
-              className="h-9 rounded-full pl-8 text-[13px]"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setQuery('');
-              }}
-            />
-          </div>
+          <SearchInput
+            compact
+            className={bp === 'phone' ? 'w-44 shrink-0' : 'mb-2'}
+            aria-label={t('settings.search')}
+            placeholder={t('settings.search')}
+            value={query}
+            onValueChange={setQuery}
+          />
           {items.map((i, n) => (
             <Fragment key={i.id}>
               {bp !== 'phone' && i.group !== items[n - 1]?.group ? (

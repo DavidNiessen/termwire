@@ -25,7 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Badge, Switch, TagInput } from '@/components/ui/controls';
-import { Field, Input, Textarea } from '@/components/ui/input';
+import { Field, Input, SearchInput, Textarea } from '@/components/ui/input';
 import { EmptyState, PageHeader } from '@/components/ui/misc';
 import { ContextMenu, Dialog } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
@@ -684,12 +684,12 @@ export function RunbooksView() {
         className="px-4 pt-4 sm:px-8 sm:pt-7"
       />
       <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
-        <Input
-          className="sm:max-w-xs"
+        <SearchInput
+          className="w-full sm:max-w-xs"
           aria-label={t('common.search')}
           placeholder={t('runbooks.search')}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onValueChange={setQuery}
         />
         <Button variant="primary" className="sm:ml-auto" onClick={() => setEditing(blank())}>
           <Plus className="size-4" />
