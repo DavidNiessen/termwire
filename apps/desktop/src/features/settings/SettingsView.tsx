@@ -12,7 +12,7 @@ import {
   Cloud,
   Info,
   Keyboard,
-  Monitor,
+  Lock,
   Palette,
   Settings2,
   Shield,
@@ -265,7 +265,7 @@ export function SettingsView({
               sectionContent(section)
             )}
             <p className="text-subtle flex items-center gap-1.5 pt-2 text-xs">
-              <Monitor className="size-3.5" />
+              <Lock aria-hidden className="size-3.5 shrink-0" />
               {t('settings.storedEncrypted')}
             </p>
           </div>
