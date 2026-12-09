@@ -21,6 +21,7 @@ mod commands;
 mod confirm;
 mod error;
 mod fs_watch;
+mod git_watch;
 mod keystore;
 mod launch;
 mod lsp;
@@ -193,6 +194,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             search::fs_search,
             search::fs_search_cancel,
             git::git_status,
+            git::git_watch,
+            git::git_watch_reset,
             git::git_original,
             git::git_original_at,
             git::git_blame,
@@ -300,6 +303,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<agent::tools::editor::AgentEditorRequest>()
         .typ::<runbooks::RunbookRunEvent>()
         .typ::<lsp::LspPrefs>()
+        .typ::<git_watch::GitChanged>()
 }
 
 /// Path of the generated TypeScript bindings, relative to the crate root.
@@ -423,6 +427,7 @@ pub fn run() {
         app.manage(media::MediaState::default());
         app.manage(lsp::LspState::default());
         app.manage(fs_watch::FsWatch::default());
+        app.manage(git_watch::GitWatch::default());
         app.manage(lsp::LspInstalls::new(&app.path().app_data_dir()?));
         app.manage(search::SearchState::default());
         app.manage(complete::CompletionState::default());
