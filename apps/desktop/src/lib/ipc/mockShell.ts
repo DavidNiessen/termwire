@@ -252,9 +252,11 @@ function insert(s: FakeSession, text: string) {
   s.cursor += text.length;
   if (s.sudo !== null) return;
   if (!atEnd) redrawLine(s);
-  else if (text === '\n') {
-    s.row += 1;
-    out(s, `\r\n${continuation(s)}`);
+  else if (text.includes('\n')) {
+    // Each line after the first on a row of its own, after the continuation prompt.
+    const lines = text.split('\n');
+    s.row += lines.length - 1;
+    out(s, lines.join(`\r\n${continuation(s)}`));
   } else out(s, text);
 }
 
@@ -1016,8 +1018,9 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
           `${OSC(`633;E;${cmd.replace(/;/g, '\\x3b').replace(/\n/g, '\\x0a')};${s.nonce}`)}${mark(s, 'C')}`,
         );
       // A command with several lines: bash runs (and reports) them one after the other,
-      // PowerShell as one.
-      const parts = line.split('\n');
+      // PowerShell as one. A line ending in the line continuation (`\` in bash, a backtick in
+      // PowerShell) goes on in the next one.
+      const parts = (s.screen ? line.replace(/`\n/g, ' ') : line.replace(/\\\n/g, '')).split('\n');
       const reported = (i: number) => (s.screen ? i === 0 : (parts[i] ?? '').trim() !== '');
       if (marked && reported(0)) report(s.screen ? line : (parts[0] ?? ''));
       if (/^tmux\s+-CC\b/.test(line.trim())) {
