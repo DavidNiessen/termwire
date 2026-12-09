@@ -14,7 +14,13 @@
  * going back and forth between a few tabs creates nothing.
  */
 
-/** The most terminals that draw with the GPU at once (well under a webview's limit). */
+/** How many WebGL contexts a webview keeps before it loses its oldest (Chromium and WebKit). */
+export const WEBVIEW_CONTEXTS = 16;
+
+/**
+ * The most terminals that draw with the GPU at once: well under a webview's limit, also with the
+ * contexts of closed terminals not freed yet (see `teardown.ts`).
+ */
 export const GPU_RENDERERS = 8;
 
 /** What a terminal does to take the GPU renderer or give it up. */
@@ -32,8 +38,14 @@ export interface GpuRenderer {
 export interface GpuRendererHandle {
   /** The terminal is on screen, or not (any more). */
   show(visible: boolean): void;
-  /** The terminal goes. */
+  /** The terminal goes: its renderer is freed now. */
   dispose(): void;
+  /**
+   * The terminal goes, and frees its renderer itself as it is disposed (xterm disposes its
+   * addons with it, see `teardown.ts`): it no longer counts, so its place goes to another at
+   * once.
+   */
+  release(): void;
 }
 
 interface Entry {
@@ -88,6 +100,11 @@ export class GpuRenderers {
           entry.attached = false;
           entry.renderer.detach();
         }
+        this.assign();
+      },
+      release: () => {
+        if (!this.entries.delete(entry)) return;
+        entry.attached = false;
         this.assign();
       },
     };

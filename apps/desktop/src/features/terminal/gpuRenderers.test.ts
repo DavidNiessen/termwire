@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { GpuRenderers, type GpuRenderer } from './gpuRenderers';
+import { GPU_RENDERERS, GpuRenderers, WEBVIEW_CONTEXTS, type GpuRenderer } from './gpuRenderers';
+import { PENDING_TEARDOWNS } from './teardown';
 
 /** A terminal's renderer as the budget sees it: whether it has the GPU one, and a way to lose it. */
 function terminal(opts: { fails?: boolean } = {}) {
@@ -126,5 +127,29 @@ describe('terminals drawing with the GPU', () => {
     h.show(false);
     h.show(true);
     expect(t.gpu).toBe(false);
+  });
+
+  it('gives the place of a released terminal to another at once, leaving its renderer to it', () => {
+    const budget = new GpuRenderers(2);
+    const tabs = Array.from({ length: 3 }, () => terminal());
+    const handles = tabs.map((t) => budget.add(t.renderer, false));
+    handles[0]?.show(true);
+    handles[0]?.show(false);
+    handles[1]?.show(true);
+    expect(tabs.map((t) => t.gpu)).toEqual([true, true, false]);
+    // Closed: the terminal frees its context as it is disposed, not the budget.
+    handles[1]?.release();
+    expect(tabs[1]?.gpu).toBe(true);
+    handles[2]?.show(true);
+    expect(tabs.map((t) => t.gpu)).toEqual([true, true, true]);
+    expect(budget.attached()).toBe(2);
+    // Released twice or disposed after: nothing more happens.
+    handles[1]?.release();
+    handles[1]?.dispose();
+    expect(tabs[1]?.gpu).toBe(true);
+  });
+
+  it('leaves room for the contexts of closed terminals not disposed yet', () => {
+    expect(GPU_RENDERERS + PENDING_TEARDOWNS).toBeLessThan(WEBVIEW_CONTEXTS);
   });
 });

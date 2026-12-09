@@ -189,6 +189,7 @@ import { compileTriggers, matchLine, type CompiledTrigger, type TriggerHit } fro
 import type { Vitals } from './vitals';
 import { colourScheme, minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
+import { disposeSoon } from './teardown';
 import { broadcastTargets } from '../workspaces/broadcast';
 import {
   cellAt,
@@ -2520,10 +2521,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       acRef.current = null;
       terminalRegistry.delete(tab.id);
       forgetTerminalCwd(tab.id);
-      gpu.dispose();
+      // The terminal is out of the page and its session is closing: disposing the instance
+      // (and its WebGL context with it) waits until the window has painted the tab gone.
+      // Its element leaves the container now (StrictMode mounts the effect again in it).
+      gpu.release();
       gpuRef.current = null;
-      term.dispose();
       termRef.current = null;
+      term.element?.remove();
+      disposeSoon(() => term.dispose());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- created once per tab
   }, [tab.id]);
