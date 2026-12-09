@@ -205,23 +205,27 @@ export function attachInputHighlight(
     clear();
     lastKey = key;
     const red = color('red') ?? '#e05561';
-    // Each line of a command with several on its own (where it starts on screen).
-    const lines = input.line.split('\n');
-    let offset = 0;
-    const parts = lines.map((text, i) => {
-      const part = { text, offset, start: input.starts[i] };
-      offset += text.length + 1;
-      return part;
+    // The whole command read at once (a line continued by the escape character goes on in the
+    // next one), each of its lines painted where it starts on screen.
+    const all = tokenizeLine(input.line, deps.known, settled ? -1 : input.cursor, dialect, {
+      shapes: deps.shapes,
+      aiPrompt,
     });
-    for (const { text, offset: at, start } of parts) {
-      if (!start) continue;
-      const inLine = input.cursor >= at && input.cursor <= at + text.length;
-      const cursor = settled || !inLine ? -1 : input.cursor - at;
-      const tokens = tokenizeLine(text, deps.known, cursor, dialect, {
-        shapes: deps.shapes,
-        aiPrompt,
-      });
-      paintTokens(text, tokens, start.row, start.col, cursorRow, red, color);
+    let at = 0;
+    for (const [i, text] of input.line.split('\n').entries()) {
+      const start = input.starts[i];
+      const end = at + text.length;
+      if (start) {
+        const tokens = all
+          .filter((t) => t.start < end && t.end > at)
+          .map((t) => ({
+            ...t,
+            start: Math.max(t.start, at) - at,
+            end: Math.min(t.end, end) - at,
+          }));
+        paintTokens(text, tokens, start.row, start.col, cursorRow, red, color);
+      }
+      at = end + 1;
     }
   };
 
