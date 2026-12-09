@@ -1275,6 +1275,27 @@ impl Vault {
         self.write_value(SETTINGS_KIND, &record, value, local)
     }
 
+    /// Deletes a settings document. Returns `true` if there was one.
+    pub fn delete_settings(&mut self, name: &str) -> Result<bool, VaultError> {
+        let record = format!("{SETTINGS_KIND}:{name}");
+        self.delete_record(SETTINGS_KIND, &record)
+    }
+
+    /// The names of the settings documents that start with `prefix` (deleted ones left out).
+    pub fn settings_names(&self, prefix: &str) -> Result<Vec<String>, VaultError> {
+        let start = format!("{SETTINGS_KIND}:{prefix}");
+        let mut names: Vec<String> = self
+            .unlocked()?
+            .docs
+            .iter()
+            .filter(|(record, doc)| record.starts_with(&start) && !doc.is_deleted())
+            .filter_map(|(record, _)| record.strip_prefix(SETTINGS_KIND)?.strip_prefix(':'))
+            .map(str::to_owned)
+            .collect();
+        names.sort_unstable();
+        Ok(names)
+    }
+
     /// Reads a settings document.
     pub fn get_settings(&self, name: &str) -> Result<Option<Value>, VaultError> {
         let record = format!("{SETTINGS_KIND}:{name}");
@@ -1631,6 +1652,12 @@ impl Vault {
         }
         let hlc = self.clock.tick();
         doc.apply(hlc, &Change::Delete);
+        // A record of this device only takes no other device's writes (they are ignored, see
+        // `apply_remote`), and this device's own are newer than the tombstone: what it held is
+        // gone for good, so the tombstone keeps none of it. It keeps the record local.
+        if doc.local {
+            doc.fields.clear();
+        }
         let op = Op {
             id: Uuid::now_v7(),
             hlc,
