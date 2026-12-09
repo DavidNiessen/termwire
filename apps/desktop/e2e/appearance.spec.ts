@@ -200,6 +200,20 @@ test('the settings list scrolls when the window is too short for it, on a panel 
   await reachLast();
 });
 
+test('another settings section opens at its top', async ({ page }) => {
+  await openAppearance(page);
+  const content = page.locator('[data-settings-content]');
+  const nav = page.getByRole('navigation', { name: 'Settings', exact: true });
+  await content.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  expect(await content.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await nav.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await expect.poll(() => content.evaluate((el) => el.scrollTop)).toBe(0);
+  // So do the results of a search.
+  await content.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await nav.getByRole('searchbox', { name: 'Search settings' }).fill('font');
+  await expect.poll(() => content.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
 test('a busy background puts the settings list on a panel, with no pad behind the title', async ({
   page,
 }) => {

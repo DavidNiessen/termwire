@@ -19,7 +19,7 @@ import {
   Shield,
   SquareTerminal,
 } from 'lucide-react';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Input } from '@/components/ui/input';
@@ -73,6 +73,7 @@ export function SettingsView({
     () => useSettingsTarget.getState().target?.section ?? 'appearance',
   );
   const [query, setQuery] = useState('');
+  const content = useRef<HTMLDivElement>(null);
   // Asked to show a section (and card) from elsewhere (`openSettings`): go there, then forget
   // the request. One made before this view showed set the first section above.
   useEffect(() => {
@@ -97,6 +98,11 @@ export function SettingsView({
     });
   }, []);
   const q = query.trim().toLowerCase();
+  // Another section, or other search results, start at their top rather than where the last
+  // one was scrolled to. A card asked for (`openSettings`) is scrolled to once this has run.
+  useLayoutEffect(() => {
+    content.current?.scrollTo({ top: 0 });
+  }, [section, q]);
   const items: { id: Section; group: Group; icon: ReactNode; label: string }[] = [
     { id: 'appearance', group: 'personalize', icon: <Palette />, label: t('settings.appearance') },
     { id: 'terminal', group: 'workspace', icon: <SquareTerminal />, label: t('settings.terminal') },
@@ -238,7 +244,11 @@ export function SettingsView({
             </Fragment>
           ))}
         </nav>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-6 pb-8 sm:px-8">
+        <div
+          ref={content}
+          data-settings-content
+          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-6 pb-8 sm:px-8"
+        >
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
             {q ? (
               // Searching: every section, each row and card filtered (see SettingsQueryProvider).
