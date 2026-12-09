@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ArrowDown, ArrowUp, FolderOpen, Play, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, FolderOpen, KeyRound, Play, Plus, Trash2, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -153,8 +153,14 @@ export function ConfigEditor({
                   {identities.length > 0 ? (
                     <DropdownMenu
                       trigger={
-                        <Button size="icon" variant="ghost" aria-label={t('hosts.useIdentity')}>
-                          <Plus className="size-4" />
+                        // The Keychain's icon: an identity is picked from there.
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={t('hosts.useIdentity')}
+                          title={t('hosts.useIdentity')}
+                        >
+                          <KeyRound className="size-4" />
                         </Button>
                       }
                       items={identities.map((i) => ({
