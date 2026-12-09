@@ -173,6 +173,16 @@ export const commands = {
 	getSettings: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<unknown | null>("get_settings", { name }, options),
 	/**  Writes a settings document. */
 	saveSettings: (name: string, value: unknown, deviceOnly: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { name, value, deviceOnly }, options),
+	/**
+	 *  Deletes a settings document (a device-only one leaves nothing of it behind, see
+	 *  [`vault::Vault::delete_settings`]).
+	 */
+	deleteSettings: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_settings", { name }, options),
+	/**
+	 *  The names of the settings documents starting with `prefix` (e.g. the saved output of
+	 *  terminals, to remove those no tab will show again). Those of the core are left out.
+	 */
+	listSettings: (prefix: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("list_settings", { prefix }, options),
 	/**  Opens a terminal session. Events (output, prompts, closure) arrive on `events`. */
 	sessionOpen: (request: OpenSessionRequest_Deserialize, events: Channel<SessionEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<string>("session_open", { request, events }, options),
 	/**  Sends keystrokes / pasted text to a session. */

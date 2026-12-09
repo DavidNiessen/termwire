@@ -551,14 +551,18 @@ export const useApp = create<AppState>()(
 );
 
 let clearing = false;
+/** The tabs the last `clearTabs` took away. */
+let cleared: ReadonlySet<string> = new Set();
 
 /**
  * Empties the tab list because the vault locked or another one opened. Subscribers can tell
- * this from the user closing their tabs with `clearingTabs()` (it holds while they are called).
+ * this from the user closing their tabs with `clearingTabs()` (it holds while they are called),
+ * and the tabs' views as they unmount with `clearedTab`.
  */
 export function clearTabs(): void {
   clearing = true;
   try {
+    cleared = new Set(useApp.getState().tabs.map((t) => t.id));
     useApp.setState({ tabs: [], activeTab: VAULT_TAB, selected: null, closedTabs: [] });
   } finally {
     clearing = false;
@@ -568,4 +572,12 @@ export function clearTabs(): void {
 /** Whether the tab list is being emptied by `clearTabs` (not by the user). */
 export function clearingTabs(): boolean {
   return clearing;
+}
+
+/**
+ * Whether tab `id` went because the vault locked or another one opened (see `clearTabs`), not
+ * because it was closed.
+ */
+export function clearedTab(id: string): boolean {
+  return cleared.has(id);
 }

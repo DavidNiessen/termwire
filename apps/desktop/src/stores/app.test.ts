@@ -6,6 +6,8 @@ import { gridLayout, leaf } from '@/features/workspaces/paneTree';
 
 import {
   VAULT_TAB,
+  clearTabs,
+  clearedTab,
   cloneTerminal,
   setEditorReopener,
   useApp,
@@ -385,5 +387,22 @@ describe('tab store', () => {
     const [a, b] = useApp.getState().tabs;
     expect(a?.kind === 'terminal' && a.activity).toBeUndefined();
     expect(b?.kind === 'terminal' && b.activity).toBe('running');
+  });
+});
+
+describe('clearing the tabs', () => {
+  it('tells the tabs it took away from those closed before', () => {
+    useApp.setState({ tabs: [term('a'), term('b')], activeTab: 'a' });
+    useApp.getState().closeTab('b');
+    clearTabs();
+    expect(useApp.getState().tabs).toEqual([]);
+    expect(clearedTab('a')).toBe(true);
+    expect(clearedTab('b')).toBe(false);
+
+    // Only the last time counts: a tab opened since and closed was closed.
+    useApp.setState({ tabs: [term('c')] });
+    clearTabs();
+    expect(clearedTab('a')).toBe(false);
+    expect(clearedTab('c')).toBe(true);
   });
 });

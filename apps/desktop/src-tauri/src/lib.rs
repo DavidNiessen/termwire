@@ -113,6 +113,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             entities::delete_secret,
             entities::get_settings,
             entities::save_settings,
+            entities::delete_settings,
+            entities::list_settings,
             session_cmd::session_open,
             session_cmd::session_write,
             session_cmd::session_has_password,
