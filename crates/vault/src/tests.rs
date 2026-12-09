@@ -1002,8 +1002,13 @@ fn deleting_a_device_only_document_keeps_nothing_of_it() {
     let transfer = SymmetricKey::generate().unwrap();
     let wrapped = a.export_wrapped_key(&transfer).unwrap();
     let vk = unwrap_exported_key(&transfer, &wrapped, a.vault_id()).unwrap();
-    let mut b =
-        Vault::create_replica(dir.path().join("b.db"), a.vault_id(), &vk, &opts(b"pw-b")).unwrap();
+    let mut b = Vault::create_replica(
+        dir.path().join("b.db"),
+        a.vault_id(),
+        &vk,
+        &opts(OTHER_PW.as_bytes()),
+    )
+    .unwrap();
 
     let big = serde_json::json!({ "cards": ["x".repeat(20_000)], "savedAt": 1 });
     a.put_settings("terminalLog-1", &big, true).unwrap();
@@ -1066,8 +1071,13 @@ fn deleting_a_synced_document_reaches_other_devices() {
     let transfer = SymmetricKey::generate().unwrap();
     let wrapped = a.export_wrapped_key(&transfer).unwrap();
     let vk = unwrap_exported_key(&transfer, &wrapped, a.vault_id()).unwrap();
-    let mut b =
-        Vault::create_replica(dir.path().join("b.db"), a.vault_id(), &vk, &opts(b"pw-b")).unwrap();
+    let mut b = Vault::create_replica(
+        dir.path().join("b.db"),
+        a.vault_id(),
+        &vk,
+        &opts(OTHER_PW.as_bytes()),
+    )
+    .unwrap();
     a.put_settings("app", &serde_json::json!({ "theme": "dark" }), false)
         .unwrap();
     let (ops, cursor) = a.local_ops_since(0).unwrap();
