@@ -195,7 +195,7 @@ export function ThemesTab({ extraActions }: { extraActions?: (theme: ThemeDef) =
       >
         <Segmented<Filter>
           ariaLabel={t('appearance.filter')}
-          className="mb-3 flex-wrap"
+          className="mb-3"
           value={filter}
           onChange={setFilter}
           options={[

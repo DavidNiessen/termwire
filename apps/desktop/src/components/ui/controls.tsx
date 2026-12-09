@@ -112,7 +112,11 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={cn('bg-text/[0.07] inline-flex items-center rounded-full p-1', className)}
+      // Where it does not fit, it scrolls (see `scroll-fade-x`) rather than wrap or squeeze.
+      className={cn(
+        'bg-text/[0.07] scroll-fade-x inline-flex max-w-full [scrollbar-width:none] items-center overflow-x-auto rounded-full p-1',
+        className,
+      )}
     >
       {options.map((o) => (
         <button
@@ -124,7 +128,7 @@ export function Segmented<T extends string>({
           onKeyDown={keys.onKeyDown}
           onClick={() => onChange(o.value)}
           className={cn(
-            'flex h-7 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-colors duration-150 pointer-coarse:h-10 [&>svg]:size-3.5',
+            'flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold whitespace-nowrap transition-colors duration-150 pointer-coarse:h-10 [&>svg]:size-3.5',
             value === o.value ? 'bg-accent text-accent-fg' : 'text-muted hover:text-text',
           )}
         >
