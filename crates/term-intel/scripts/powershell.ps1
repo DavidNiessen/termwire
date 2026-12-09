@@ -62,12 +62,15 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     $branch = ''
     $changes = ''
+    # git leaves its exit code in $LASTEXITCODE, where the user's command left theirs.
+    $code = $global:LASTEXITCODE
     if ((Get-Command git -CommandType Application -ErrorAction Ignore) -and
         ((__VpGit rev-parse --is-inside-work-tree 2>$null) -eq 'true')) {
       $branch = __VpGit symbolic-ref --short -q HEAD 2>$null
       if (-not $branch) { $branch = __VpGit rev-parse --short HEAD 2>$null }
       $changes = __VpGitChanges
     }
+    $global:LASTEXITCODE = $code
     $props = [ordered]@{
       User = $user
       Host = [Environment]::MachineName

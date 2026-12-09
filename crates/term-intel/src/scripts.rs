@@ -1035,6 +1035,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    /// PowerShell keeps the exit code of the user's last program in `$LASTEXITCODE`, where git
+    /// leaves its own: the chips, drawn after each command, must not change it.
+    #[test]
+    fn powershell_chips_keep_the_exit_code() {
+        use std::process::{Command, Stdio};
+        if !usable("pwsh") {
+            return;
+        }
+        let tmp = std::env::temp_dir().join(format!("sshc-si-code-{}", std::process::id()));
+        let repo = tmp.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let init = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&repo)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !init {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return;
+        }
+        let script = tmp.join("pwsh.ps1");
+        std::fs::write(&script, Shell::PowerShell.script()).unwrap();
+        let out = Command::new("pwsh")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &format!(
+                    ". ([scriptblock]::Create([IO.File]::ReadAllText({}))); \
+                     $global:LASTEXITCODE = 3; __VpCtx; \"code=$LASTEXITCODE\"",
+                    ps_quote(&script.to_string_lossy())
+                ),
+            ])
+            .current_dir(&repo)
+            .env(ENABLE_VAR, crate::test_nonce())
+            .env(PROMPT_VAR, "1")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+        let out = String::from_utf8_lossy(&out.stdout);
+        // git ran: in a repository without commits, the branch is still named.
+        assert!(out.contains("\x1b]633;P;Git="), "{out:?}");
+        assert!(out.contains("code=3"), "{out:?}");
+    }
+
     /// The key Termwire sends on Shift+Enter (`OSC 633;P;Newline=key`): bash and zsh put a line
     /// feed into the line being edited instead of running it. Typed into a real terminal (a
     /// pseudo-terminal from util-linux's `script`), since the line editors need one.
