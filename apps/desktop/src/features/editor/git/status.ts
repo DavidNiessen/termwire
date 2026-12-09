@@ -186,6 +186,11 @@ export function fileStatus(repo: Repo | null, path: string): GitFile | null {
 const generation = new Map<string, number>();
 const running = new Map<string, Promise<void>>();
 const lastRun = new Map<string, number>();
+/**
+ * Repositories whose branches, stashes, tags, remotes and history are being read again, and
+ * by how many callers at once.
+ */
+const reloading = new Map<string, number>();
 
 function folderKey(source: FsSource, dir: string): string {
   return `${sourceKey(source)}\n${normPath(dir) || '/'}`;
@@ -224,20 +229,38 @@ export function refreshGit(
   return p;
 }
 
+/**
+ * Whether refs moved between status `old` and `now` of a repository: a commit, a checkout, a
+ * reset, a fetch or pull (the upstream moved), a new upstream. Its history and branches are
+ * then read again too, whoever moved them (a terminal, another program, a server's user).
+ */
+export function refsMoved(old: GitStatus, now: GitStatus): boolean {
+  return (
+    old.branch !== now.branch ||
+    old.commit !== now.commit ||
+    old.upstream !== now.upstream ||
+    old.ahead !== now.ahead ||
+    old.behind !== now.behind
+  );
+}
+
 function applyStatus(key: string, source: FsSource, status: GitStatus | null): void {
-  useGit.setState((s) => {
-    if (!status) {
-      if (s.folders[key] === null) return s;
-      return { folders: { ...s.folders, [key]: null } };
-    }
-    const repo = buildRepo(source, status);
-    const old = s.repos[repo.key];
-    const same = old && JSON.stringify(old.status) === JSON.stringify(status);
-    return {
-      repos: same ? s.repos : { ...s.repos, [repo.key]: repo },
-      folders: s.folders[key] === repo.key ? s.folders : { ...s.folders, [key]: repo.key },
-    };
-  });
+  if (!status) {
+    useGit.setState((s) =>
+      s.folders[key] === null ? s : { folders: { ...s.folders, [key]: null } },
+    );
+    return;
+  }
+  const repo = buildRepo(source, status);
+  const old = useGit.getState().repos[repo.key];
+  const same = old && JSON.stringify(old.status) === JSON.stringify(status);
+  useGit.setState((s) => ({
+    repos: same ? s.repos : { ...s.repos, [repo.key]: repo },
+    folders: s.folders[key] === repo.key ? s.folders : { ...s.folders, [key]: repo.key },
+  }));
+  // Unless the app's own git command reads them again already.
+  if (old && refsMoved(old.status, status) && !reloading.has(repo.key))
+    void reloadQueries(repo.key);
 }
 
 /** Whether folder `dir` was found to be outside any repository. */
@@ -281,20 +304,32 @@ export function remotesKey(repoKey: string): string[] {
   return ['gitRemotes', repoKey];
 }
 
+/** Reads the branches, stashes, tags, remotes and history of repository `repoKey` again. */
+function reloadQueries(repoKey: string): Promise<unknown> {
+  return Promise.all(
+    [branchesKey, stashesKey, tagsKey, historyKey, remotesKey].map((k) =>
+      queryClient.invalidateQueries({ queryKey: k(repoKey) }),
+    ),
+  );
+}
+
 /**
- * Reads `repo` again after a git command of the app ran in it: its status, branches, stashes,
- * tags, remotes and history (which commands change without moving HEAD, such as renaming,
- * fetching or stashing).
+ * Reads `repo` again after a git command ran in it (the app's, or one it was told about): its
+ * status, branches, stashes, tags, remotes and history (which commands change without moving
+ * HEAD, such as renaming, fetching or stashing).
  */
 export async function refreshAfterGit(repo: Repo): Promise<void> {
-  await Promise.all([
-    refreshGit(repo.source, repo.status.root, { force: true }),
-    queryClient.invalidateQueries({ queryKey: branchesKey(repo.key) }),
-    queryClient.invalidateQueries({ queryKey: stashesKey(repo.key) }),
-    queryClient.invalidateQueries({ queryKey: tagsKey(repo.key) }),
-    queryClient.invalidateQueries({ queryKey: historyKey(repo.key) }),
-    queryClient.invalidateQueries({ queryKey: remotesKey(repo.key) }),
-  ]);
+  reloading.set(repo.key, (reloading.get(repo.key) ?? 0) + 1);
+  try {
+    await Promise.all([
+      refreshGit(repo.source, repo.status.root, { force: true }),
+      reloadQueries(repo.key),
+    ]);
+  } finally {
+    const n = (reloading.get(repo.key) ?? 1) - 1;
+    if (n > 0) reloading.set(repo.key, n);
+    else reloading.delete(repo.key);
+  }
 }
 
 /** Refreshes every known repository of `source` that contains `path` (after a save). */
@@ -308,5 +343,6 @@ export function resetGit(): void {
   generation.clear();
   running.clear();
   lastRun.clear();
+  reloading.clear();
   useGit.setState({ repos: {}, folders: {} });
 }

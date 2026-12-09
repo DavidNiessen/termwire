@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { GitStatus } from '@/lib/ipc';
 
-import { buildRepo, decorationFor, fileStatus, joinRepoPath, normPath, repoFor } from './status';
+import {
+  buildRepo,
+  decorationFor,
+  fileStatus,
+  joinRepoPath,
+  normPath,
+  refsMoved,
+  repoFor,
+} from './status';
 
 const local = { type: 'local' } as const;
 
@@ -97,5 +105,26 @@ describe('git status', () => {
     expect(joinRepoPath('/', 'a/b')).toBe('/a/b');
     expect(joinRepoPath('/srv/x', 'dir/')).toBe('/srv/x/dir');
     expect(normPath('C:\\a\\')).toBe('C:/a');
+  });
+});
+
+describe('refs moving', () => {
+  const base = status('/home/you/site', []);
+  it('moves with a commit, a checkout, a fetch or a new upstream', () => {
+    expect(refsMoved(base, { ...base, commit: 'def5678' })).toBe(true);
+    expect(refsMoved(base, { ...base, branch: 'feature' })).toBe(true);
+    expect(refsMoved(base, { ...base, behind: 2 })).toBe(true);
+    expect(refsMoved(base, { ...base, ahead: 1 })).toBe(true);
+    expect(refsMoved(base, { ...base, upstream: 'origin/main' })).toBe(true);
+  });
+  it('stays when only files changed', () => {
+    expect(
+      refsMoved(base, {
+        ...base,
+        files: [
+          { path: 'a.ts', origPath: null, staged: null, unstaged: 'modified', conflict: null },
+        ],
+      }),
+    ).toBe(false);
   });
 });

@@ -2868,6 +2868,7 @@
     "stopped": "{{action}} abgebrochen",
     "stop": "Abbrechen",
     "moreActions": "Weitere Aktionen",
+    "refresh": "Abrufen und aktualisieren",
     "fetch": "Abrufen (Fetch)",
     "fetchAll": "Von allen Remotes abrufen",
     "fetched": "Abgerufen",

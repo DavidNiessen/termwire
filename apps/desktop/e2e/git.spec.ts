@@ -669,6 +669,56 @@ test.describe('git', () => {
     await expect(fetching).toBeHidden();
   });
 
+  test('fetches on refresh and follows what changes the repository outside the app', async ({
+    page,
+  }) => {
+    await unlock(page);
+    await inSite(page);
+    await sourceControl(page);
+    const watched = () =>
+      page.evaluate(() =>
+        (window as unknown as { __mockGitWatched: () => string[] }).__mockGitWatched(),
+      );
+    // The repository on this device is watched while it shows.
+    await expect.poll(watched).toEqual([SITE]);
+
+    // Refresh fetches: the commit origin has shows, without a notification for it.
+    await expect(
+      panel(page).getByRole('button', { name: /^Sync Changes: 0 to pull, 1 to push/ }),
+    ).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Fetch and refresh' }).click();
+    await expect(
+      panel(page).getByRole('button', { name: /^Sync Changes: 1 to pull, 1 to push/ }),
+    ).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]', { hasText: 'Fetched' })).toHaveCount(0);
+
+    // A commit made in a terminal shows in the graph and leaves the changes, unasked.
+    const graph = changes(page).getByRole('treeitem', { name: 'Graph' });
+    await graph.getByRole('button', { name: 'Graph' }).click();
+    await expect(graph.locator('[data-git-graph-commit]').first()).toBeVisible();
+    const told = await page.evaluate(() =>
+      (
+        window as unknown as { __mockGitCommitOutside: (m: string) => Promise<boolean> }
+      ).__mockGitCommitOutside('Commit from the terminal'),
+    );
+    expect(told).toBe(true);
+    await expect(
+      graph.locator('[data-git-graph-commit]', { hasText: 'Commit from the terminal' }),
+    ).toBeVisible();
+    await expect(changes(page).locator('[data-git-file="app.ts"]')).toHaveCount(0);
+    await expect(changes(page).locator('[data-git-file="style.css"]')).toHaveCount(0);
+    await expect(changes(page).locator('[data-git-file="TODO.md"]')).toBeVisible();
+    await expect(
+      panel(page).getByRole('button', { name: /^Sync Changes: 1 to pull, 2 to push/ }),
+    ).toBeVisible();
+
+    // Nothing is watched once the view is gone.
+    await panel(page)
+      .getByRole('tab', { name: /^Files/ })
+      .click();
+    await expect.poll(watched).toEqual([]);
+  });
+
   test('publishes a branch that has no upstream', async ({ page }) => {
     await unlock(page);
     await inSite(page);

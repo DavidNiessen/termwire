@@ -77,6 +77,7 @@ import {
   pullRepo,
   pushRepo,
   pushTags,
+  refreshRepo,
   removeRemote,
   stopNet,
   syncRepo,
@@ -701,12 +702,14 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
   const hostId = target?.source.type === 'remote' ? target.source.hostId : null;
   const sessionId = target?.source.type === 'session' ? target.source.sessionId : null;
 
+  // In a repository: fetches, then reads everything again; elsewhere: looks for one again.
   const refresh = () => {
     if (!target) return;
     setBusy(true);
-    void refreshGit(target.source, found?.status.root ?? target.dir, { force: true }).finally(() =>
-      setBusy(false),
-    );
+    const done = found
+      ? refreshRepo(found)
+      : refreshGit(target.source, target.dir, { force: true });
+    void done.finally(() => setBusy(false));
   };
   // Read the status when the view opens.
   useEffect(() => {
@@ -737,10 +740,11 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
         />
       ) : null}
       {target ? (
-        <Tooltip content={t('sftp.refresh')}>
+        <Tooltip content={t(found ? 'git.refresh' : 'sftp.refresh')}>
           <button
             type="button"
-            aria-label={t('sftp.refresh')}
+            aria-label={t(found ? 'git.refresh' : 'sftp.refresh')}
+            disabled={busy}
             onClick={refresh}
             className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-full transition-colors [&>svg]:size-3.5"
           >

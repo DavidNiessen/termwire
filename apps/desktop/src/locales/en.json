@@ -2868,6 +2868,7 @@
     "stopped": "{{action}} stopped",
     "stop": "Stop",
     "moreActions": "More actions",
+    "refresh": "Fetch and refresh",
     "fetch": "Fetch",
     "fetchAll": "Fetch From All Remotes",
     "fetched": "Fetched",

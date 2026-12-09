@@ -159,6 +159,21 @@ export async function fetchRepo(repo: Repo, all = false): Promise<boolean> {
   return true;
 }
 
+/**
+ * The refresh button: fetches the current branch's remote (every remote without an upstream),
+ * then reads everything again. Only a failure is told; when another action runs there, it
+ * reads again without fetching.
+ */
+export async function refreshRepo(repo: Repo): Promise<void> {
+  const o = await withOp(repo, 'fetch', (run) =>
+    run((op, events) =>
+      commands.gitFetch(repo.source, repo.status.root, upstreamRemote(repo), true, op, events),
+    ),
+  );
+  if (o === null) await refreshAfterGit(repo);
+  else settled(o, 'fetch');
+}
+
 /** Last background fetch per repository key. */
 const lastAutoFetch = new Map<string, number>();
 
