@@ -97,7 +97,11 @@ export function SectionHeader({ children, actions }: { children: ReactNode; acti
   );
 }
 
-/** A label/control row used in settings and inspectors. */
+/**
+ * A label/control row used in settings and inspectors. Where the control leaves the label less
+ * than about 12rem (a phone, a narrow window, a wide select or segmented control), the control
+ * moves under the label instead of squeezing its description into a column of single words.
+ */
 export function Row({
   label,
   description,
@@ -113,13 +117,13 @@ export function Row({
     <div
       data-setting
       hidden={hidden}
-      className="flex min-h-11 items-center justify-between gap-4 py-1.5"
+      className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1.5"
     >
-      <div className="min-w-0">
+      <div className="min-w-0 flex-[1_1_12rem]">
         <div className="text-[13.5px] font-bold">{label}</div>
         {description ? <div className="text-muted mt-0.5 text-xs">{description}</div> : null}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="max-w-full shrink-0">{children}</div>
     </div>
   );
 }
