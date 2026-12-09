@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Badge, Switch } from '@/components/ui/controls';
-import { Card, Row } from '@/components/ui/misc';
+import { Card, CardIntro, Row } from '@/components/ui/misc';
 import { commands, errorMessage } from '@/lib/ipc';
 import { useSettings } from '@/lib/queries';
 
@@ -54,12 +54,7 @@ export function AiSettingsCard() {
   return (
     <>
       <Card title={t('ai.title')}>
-        <div className="flex gap-3">
-          <div className="bg-accent-soft text-accent-text flex size-10 shrink-0 items-center justify-center rounded-xl">
-            <Brain className="size-5" />
-          </div>
-          <p className="text-muted text-[13px]">{t('ai.description')}</p>
-        </div>
+        <CardIntro icon={<Brain />}>{t('ai.description')}</CardIntro>
         <Row label={t('ai.enable')} description={t('ai.enableHint')}>
           <Switch
             label={t('ai.enable')}

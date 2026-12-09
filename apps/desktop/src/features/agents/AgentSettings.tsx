@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Badge, Segmented, Switch } from '@/components/ui/controls';
-import { Card, Row } from '@/components/ui/misc';
+import { Card, CardIntro, Row } from '@/components/ui/misc';
 import {
   commands,
   errorMessage,
@@ -78,12 +78,7 @@ export function AgentSettingsCard() {
   return (
     <>
       <Card title={t('agents.title')}>
-        <div className="flex gap-3">
-          <div className="bg-accent-soft text-accent-text flex size-10 shrink-0 items-center justify-center rounded-xl">
-            <Bot className="size-5" />
-          </div>
-          <p className="text-muted text-[13px]">{t('agents.description')}</p>
-        </div>
+        <CardIntro icon={<Bot />}>{t('agents.description')}</CardIntro>
         <Row
           label={t('agents.enable')}
           description={

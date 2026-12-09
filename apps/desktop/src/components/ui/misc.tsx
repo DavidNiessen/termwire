@@ -128,6 +128,20 @@ export function Row({
   );
 }
 
+/**
+ * What a card is about, at its top: an icon and a short text, set apart from the rows under it.
+ */
+export function CardIntro({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <div className="border-border mb-2 flex gap-3 border-b pb-4">
+      <div className="bg-accent-soft text-accent-text flex size-10 shrink-0 items-center justify-center rounded-xl [&_svg]:size-5">
+        {icon}
+      </div>
+      <p className="text-muted text-[13px]">{children}</p>
+    </div>
+  );
+}
+
 /** Title row at the top of a vault section: heading, optional description and actions. */
 export function PageHeader({
   title,
