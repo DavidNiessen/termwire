@@ -8,6 +8,11 @@ import { overlayRow, type BoxCell } from './inputBox';
 export interface TerminalHandle {
   term: Terminal;
   write: (data: string) => void;
+  /**
+   * Whether a paste reaches it whole (the command edited at its prompt takes it, or its program
+   * uses bracketed paste), not line by line.
+   */
+  pastesWhole?: () => boolean;
   focus: () => void;
   sessionId: () => string | null;
   /** The shell's working directory, when it reports one (OSC 7). */

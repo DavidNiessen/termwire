@@ -276,6 +276,49 @@ for (const shell of ['bash', 'zsh', 'fish']) {
   }
 }
 
+// As PowerShell's PSReadLine, which has none: the command edited at the prompt takes a paste
+// whole all the same, and the shell gets it as one command when Enter runs it.
+test('bash without bracketed paste: several lines pasted run as one command', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  test.skip(!installed('bash'), 'bash is not installed');
+  const log: ShellLog = [];
+  shellLog = log;
+  const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
+  let child: ChildProcessWithoutNullStreams | null = null;
+  try {
+    child = await realShell(page, 'bash', dir, log);
+    const cards = page.getByTestId('block-card');
+    await expect(
+      page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+    ).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.type("bind 'set enable-bracketed-paste off'");
+    await page.keyboard.press('Enter');
+    await expect(cards.filter({ hasText: 'enable-bracketed-paste' })).toHaveCount(1);
+    await page.evaluate((v) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', v);
+      document
+        .querySelector('.terminal-host textarea')
+        ?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    }, 'echo one \\\n  two\necho three');
+    // Nothing to confirm, nothing run before Enter.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(() => text(page)).toContain('echo three');
+    await expect(cards.filter({ hasText: 'echo one' })).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    // Both commands ran, the first one's continued line with it.
+    await expect.poll(() => text(page)).toMatch(/\bone two\n/);
+    await expect.poll(() => text(page)).toMatch(/\nthree\n/);
+    expect(await text(page)).not.toContain('command not found');
+  } finally {
+    if (child) await stop(child);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** The key the scripts of bash, zsh and fish 3 bind to draw the prompt again. */
 const REDRAW_KEY = '\x1b[2431~';
 

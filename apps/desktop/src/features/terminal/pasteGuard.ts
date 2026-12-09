@@ -2,8 +2,9 @@
 /**
  * The paste guard: decides whether pasted text needs a look before it reaches the shell.
  *
- * Two things ask for it: several lines pasted into a program without bracketed paste (every
- * line break runs what is before it), and a command the core rates as high or critical risk
+ * Two things ask for it: several lines pasted where they are taken line by line (a program
+ * without bracketed paste, its command not edited by the app: every line break runs what is
+ * before it), and a command the core rates as high or critical risk
  * (`curl … | sh`, `rm -rf /`, `mkfs`, a force push), pasted at a shell prompt.
  */
 import { isMultiLine } from './sanitize';
@@ -18,7 +19,7 @@ export interface PasteRisk {
 export interface PasteReview {
   /** Lines in the text (without a final line break). */
   lines: number;
-  /** Each line break runs a line (multi-line text without bracketed paste). */
+  /** Each line break runs a line (multi-line text not taken whole). */
   runsLines: boolean;
   /** The risk rating, when the text is going to a shell prompt and is risky. */
   risk: PasteRisk | null;
@@ -35,15 +36,17 @@ export function isRisky(risk: PasteRisk | null | undefined): risk is PasteRisk {
 }
 
 /**
- * What to show before pasting `text`, or `null` to paste right away. `risk` is the core's
- * rating (only asked for at a shell prompt with the guard on).
+ * What to show before pasting `text`, or `null` to paste right away. `whole`: the text reaches
+ * every terminal it goes to as one paste (bracketed paste, or the command edited by the app),
+ * not line by line. `risk` is the core's rating (only asked for at a shell prompt with the
+ * guard on).
  */
 export function reviewPaste(
   text: string,
-  bracketed: boolean,
+  whole: boolean,
   risk: PasteRisk | null,
 ): PasteReview | null {
-  const runsLines = isMultiLine(text) && !bracketed;
+  const runsLines = isMultiLine(text) && !whole;
   const risky = isRisky(risk) ? risk : null;
   if (!runsLines && !risky) return null;
   return { lines: lineCount(text), runsLines, risk: risky };

@@ -29,6 +29,25 @@ export function sanitizePaste(text: string): string {
 }
 
 /**
+ * Pasted `text` (cleaned, see `sanitizePaste`) as the keys of one paste: its line breaks as
+ * Enter (CR), as a terminal sends them, between the bracketed paste marks. The marks say where
+ * the paste is all the way to the session: the command edited at the prompt takes it whole, and
+ * `forProgram` drops them where the program did not ask for them.
+ */
+export function pasteKeys(text: string): string {
+  return `\x1b[200~${text.replace(/\r?\n/g, '\r')}\x1b[201~`;
+}
+
+/**
+ * Keys for the program in the terminal: the bracketed paste marks of a paste (`pasteKeys`) are
+ * dropped unless it asked for them (`bracketed`, its bracketed paste mode), as a terminal does;
+ * a line break in the paste then runs the line before it.
+ */
+export function forProgram(keys: string, bracketed: boolean): string {
+  return bracketed ? keys : keys.replace(PASTE_MARKS, '');
+}
+
+/**
  * Text from outside the shell (a server's pre-login banner) for writing to the screen: no
  * control characters other than tab, line breaks as CR LF.
  */

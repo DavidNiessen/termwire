@@ -377,6 +377,26 @@ test('broadcasts typing to the terminals of a split, not to its other panes', as
           .length - 1,
     );
   await expect.poll(occurrences).toBe(2);
+  // A paste of several lines reaches each terminal as one paste: the command edited at each
+  // prompt takes it whole, nothing runs and nothing asks.
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', ' \\\n  zq8');
+    document
+      .querySelector('.terminal-host textarea')
+      ?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const lines = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __terminalText: () => string })
+          .__terminalText()
+          .split('\n')
+          .filter((l) => /^\s+zq8$/.test(l)).length,
+    );
+  await expect.poll(lines).toBe(2);
+  await expect(page.getByTestId('block-card').filter({ hasText: 'zq7' })).toHaveCount(0);
 
   // The menu of a terminal pane stops it, as does a click on a badge.
   await page
