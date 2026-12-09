@@ -75,9 +75,10 @@ export function AiSettingsCard() {
       <Card title={t('ai.model')}>
         {status ? (
           <div className="grid gap-3">
-            <div className="flex items-center gap-2">
-              <HardDrive className="text-muted size-4" />
-              <span className="text-[13px] font-medium">{status.modelName}</span>
+            {/* On a narrow screen the badge and size go under the name rather than squeeze it. */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <HardDrive className="text-muted size-4 shrink-0" />
+              <span className="min-w-0 text-[13px] font-medium break-all">{status.modelName}</span>
               <Badge
                 tone={
                   status.state === 'ready' || status.state === 'installed'
@@ -89,7 +90,9 @@ export function AiSettingsCard() {
               >
                 {t(`ai.state.${status.state}`)}
               </Badge>
-              <span className="text-subtle ml-auto text-xs">{formatBytes(status.total ?? 0)}</span>
+              <span className="text-subtle ml-auto text-xs whitespace-nowrap">
+                {formatBytes(status.total ?? 0)}
+              </span>
             </div>
             {status.state === 'downloading' ? (
               <div
