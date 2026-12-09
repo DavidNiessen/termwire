@@ -545,7 +545,7 @@ mod tests {
                 },
             );
             assert!(
-                typed.len() < 7200,
+                typed.len() < 7400,
                 "keep scripts small: {sh:?} is {}",
                 typed.len()
             );
@@ -837,7 +837,7 @@ mod tests {
     }
 
     /// bash reports each recorded command line, escaped so the parser restores it exactly, and
-    /// skips commands that bash leaves out of its history.
+    /// skips commands that bash leaves out of its history (also while it is turned off).
     #[test]
     fn bash_reports_command_lines() {
         use crate::{ShellEvent, ShellIntegrationParser};
@@ -867,7 +867,7 @@ mod tests {
                 c.stdin
                     .take()
                     .unwrap()
-                    .write_all(b"echo a; echo 'b\\c'\n echo hidden\necho again\nprintf '\\e]633;E;forged\\a'\nexit\n")?;
+                    .write_all(b"echo a; echo 'b\\c'\n echo hidden\necho again\nprintf '\\e]633;E;forged\\a'\nset +o history\necho off\nset -o history\necho on\nexit\n")?;
                 c.wait_with_output()
             });
         let _ = std::fs::remove_dir_all(&tmp);
@@ -885,6 +885,8 @@ mod tests {
                 "echo a; echo 'b\\c'",
                 "echo again",
                 "printf '\\e]633;E;forged\\a'",
+                "set +o history",
+                "echo on",
                 "exit"
             ]
         );
