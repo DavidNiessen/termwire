@@ -450,8 +450,12 @@ const lastUpdated = computed(() => {
   color: var(--text);
 }
 
-/* Mobile toolbar and drawer */
+/*
+ * The outline button (up to 1280px, where the outline column is gone) and, on small screens,
+ * the menu button: a bar that stays under the site's navigation while the page scrolls.
+ */
 .doc-bar {
+  position: relative;
   display: none;
 }
 .drawer-backdrop {
@@ -516,13 +520,31 @@ const lastUpdated = computed(() => {
   }
 }
 @media (max-width: 1280px) and (min-width: 961px) {
+  /* The sidebar starts at the top, beside the bar rather than under it. */
+  .doc-sidebar {
+    grid-row: 1 / span 2;
+  }
   .doc-bar {
+    position: sticky;
+    top: calc(var(--nav-h) + 12px);
+    z-index: 20;
     display: flex;
     grid-column: 2;
-    justify-content: flex-end;
+    justify-self: end;
+    margin-bottom: calc(-1 * clamp(32px, 4vw, 64px) + 8px);
+  }
+  .doc-main {
+    grid-column: 2;
   }
   .doc-bar .bar-btn:first-child {
     display: none;
+  }
+  /* A pill of its own, readable over the text it floats above. */
+  .doc-bar .bar-btn {
+    border: 1px solid var(--border);
+    background: color-mix(in oklab, var(--bg) 80%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
   }
 }
 @media (max-width: 960px) {
@@ -549,15 +571,9 @@ const lastUpdated = computed(() => {
     -webkit-backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--border);
   }
-  .doc-main {
-    padding-top: 36px;
-  }
   .pager {
     grid-template-columns: 1fr;
   }
-}
-.doc-bar {
-  position: relative;
 }
 .bar-btn {
   display: inline-flex;
