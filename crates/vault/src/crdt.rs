@@ -76,27 +76,41 @@ impl Doc {
     /// Applies an operation. Returns `true` if the visible state may have changed.
     pub fn apply(&mut self, hlc: Hlc, change: &Change) -> bool {
         match change {
-            Change::Set { path, value } => match self.fields.get(path) {
-                Some(reg) if reg.hlc >= hlc => false,
-                _ => {
-                    self.fields.insert(
-                        path.clone(),
-                        Register {
-                            hlc,
-                            value: value.clone(),
-                        },
-                    );
-                    true
-                }
-            },
-            Change::Delete => {
-                if self.deleted.is_some_and(|d| d >= hlc) {
-                    false
-                } else {
-                    self.deleted = Some(hlc);
-                    true
-                }
+            Change::Set { path, value } => self.set(hlc, path, || value.clone()),
+            Change::Delete => self.delete(hlc),
+        }
+    }
+
+    /// [`Self::apply`], moving the value set into the document rather than copying it.
+    pub fn apply_owned(&mut self, hlc: Hlc, change: Change) -> bool {
+        match change {
+            Change::Set { path, value } => self.set(hlc, &path, || value),
+            Change::Delete => self.delete(hlc),
+        }
+    }
+
+    fn set(&mut self, hlc: Hlc, path: &str, value: impl FnOnce() -> Value) -> bool {
+        match self.fields.get(path) {
+            Some(reg) if reg.hlc >= hlc => false,
+            _ => {
+                self.fields.insert(
+                    path.to_owned(),
+                    Register {
+                        hlc,
+                        value: value(),
+                    },
+                );
+                true
             }
+        }
+    }
+
+    fn delete(&mut self, hlc: Hlc) -> bool {
+        if self.deleted.is_some_and(|d| d >= hlc) {
+            false
+        } else {
+            self.deleted = Some(hlc);
+            true
         }
     }
 
@@ -151,24 +165,29 @@ fn unescape(seg: &str) -> String {
 /// Flattens an object into `(path, leaf)` pairs. Arrays, scalars and empty objects are leaves.
 #[must_use]
 pub fn flatten(value: &Value) -> BTreeMap<String, Value> {
+    flatten_refs(value)
+        .into_iter()
+        .map(|(path, leaf)| (path, leaf.clone()))
+        .collect()
+}
+
+/// [`flatten`] without copying the leaves (one may be large: the output of a terminal).
+fn flatten_refs(value: &Value) -> BTreeMap<String, &Value> {
     let mut out = BTreeMap::new();
     flatten_into(value, String::new(), &mut out);
     out
 }
 
-fn flatten_into(value: &Value, prefix: String, out: &mut BTreeMap<String, Value>) {
+fn flatten_into<'a>(value: &'a Value, prefix: String, out: &mut BTreeMap<String, &'a Value>) {
     match value {
         Value::Object(map) if !map.is_empty() => {
             for (k, v) in map {
                 flatten_into(v, format!("{prefix}/{}", escape(k)), out);
             }
         }
-        Value::Object(_) if !prefix.is_empty() => {
-            out.insert(prefix, Value::Object(Map::new()));
-        }
-        Value::Object(_) => {}
+        Value::Object(_) if prefix.is_empty() => {}
         other => {
-            out.insert(prefix, other.clone());
+            out.insert(prefix, other);
         }
     }
 }
@@ -204,14 +223,14 @@ fn insert_path(root: &mut Value, path: &str, value: Value) {
 pub fn diff(old: Option<&Value>, new: &Value) -> Vec<Change> {
     // `null` and "absent" are equivalent: materialized documents omit null leaves, so
     // comparing them literally would re-emit every null and clobber concurrent writes.
-    let strip = |m: BTreeMap<String, Value>| -> BTreeMap<String, Value> {
+    fn strip(m: BTreeMap<String, &Value>) -> BTreeMap<String, &Value> {
         m.into_iter().filter(|(_, v)| !v.is_null()).collect()
-    };
-    let old_flat = strip(old.map(flatten).unwrap_or_default());
-    let new_flat = strip(flatten(new));
+    }
+    let old_flat = strip(old.map(flatten_refs).unwrap_or_default());
+    let new_flat = strip(flatten_refs(new));
     let mut changes = Vec::new();
-    for (path, value) in &new_flat {
-        if old_flat.get(path) != Some(value) {
+    for (path, &value) in &new_flat {
+        if old_flat.get(path).copied() != Some(value) {
             changes.push(Change::Set {
                 path: path.clone(),
                 value: value.clone(),

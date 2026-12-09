@@ -736,6 +736,54 @@ fn records_written_before_the_local_flag_are_still_local() {
     let (_, cursor) = v.local_ops_since(0).unwrap();
     assert!(v.delete_secret(secret).unwrap());
     assert!(v.local_ops_since(cursor).unwrap().0.is_empty());
+    // The operations that told which records were local are gone once they did.
+    assert_eq!(local_ops(&path), 0);
+}
+
+/// Operations kept for this device's own records (`local = 1`) in the vault file at `path`.
+fn local_ops(path: &std::path::Path) -> i64 {
+    Connection::open(path)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM ops WHERE local = 1", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn device_only_records_keep_no_operations() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let ops = |path: &std::path::Path| -> i64 {
+        Connection::open(path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM ops", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = ops(&path);
+    // The output of a terminal, saved again and again, and a secret of this device, changed
+    // and deleted: none of their versions is kept but the last.
+    for i in 0..20 {
+        let log = serde_json::json!({ "cards": [format!("line {i}").repeat(1000)], "savedAt": i });
+        v.put_settings("terminalLog-1", &log, true).unwrap();
+    }
+    let secret = v.put_secret(b"first", true).unwrap();
+    v.update_secret(secret, b"second", true).unwrap();
+    assert!(v.delete_secret(secret).unwrap());
+    assert_eq!(ops(&path), before);
+    assert!(v.local_ops_since(0).unwrap().0.is_empty());
+    let size = std::fs::metadata(&path).unwrap().len()
+        + std::fs::metadata(dir.path().join("v.db-wal")).map_or(0, |m| m.len());
+    assert!(size < 2_000_000, "the vault file grew to {size} bytes");
+    // What is kept is the last version, also after a reopen.
+    drop(v);
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    let last = serde_json::json!({ "cards": ["line 19".repeat(1000)], "savedAt": 19 });
+    assert_eq!(v.get_device_settings("terminalLog-1").unwrap(), Some(last));
+    // A record that syncs still has its operations.
+    v.put_settings("shared", &serde_json::json!({ "a": 1 }), false)
+        .unwrap();
+    assert_eq!(ops(&path), before + 1);
 }
 
 #[test]
