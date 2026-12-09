@@ -22,7 +22,7 @@ export const Switch = forwardRef<
       ref={ref}
       aria-label={label}
       className={cn(
-        'data-[state=checked]:bg-accent bg-surface-4 border-border-strong relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 disabled:opacity-50 data-[state=checked]:border-transparent',
+        'data-[state=checked]:bg-accent bg-surface-4 border-border-strong relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 disabled:cursor-default disabled:opacity-50 data-[state=checked]:border-transparent',
         // Touch: a 44px hit area around the 24px track.
         "pointer-coarse:before:absolute pointer-coarse:before:-inset-x-1 pointer-coarse:before:-inset-y-2.5 pointer-coarse:before:content-['']",
         className,

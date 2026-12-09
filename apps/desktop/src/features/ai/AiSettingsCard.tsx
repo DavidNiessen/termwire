@@ -67,9 +67,11 @@ export function AiSettingsCard() {
             onCheckedChange={(v) => void enable(v)}
           />
         </Row>
-        <Row label={t('ai.useSelection')}>
+        <Row label={t('ai.useSelection')} description={t('ai.useSelectionHint')}>
           <Switch
             label={t('ai.useSelection')}
+            // It only shapes the requests of an AI that is on.
+            disabled={!settings.enabled}
             checked={settings.useSelection}
             onCheckedChange={(v) => update({ useSelection: v })}
           />

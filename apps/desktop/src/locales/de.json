@@ -96,6 +96,7 @@
     },
     "title": "Lokale KI",
     "useSelection": "Markierten Terminaltext als Kontext verwenden",
+    "useSelectionHint": "Anfragen nehmen den im Terminal markierten Text mit, etwa eine Fehlermeldung zum Erklären. Er bleibt auf diesem Gerät.",
     "offerTitle": "Lokale KI einrichten?",
     "offerDescription": "Termwire kann Anfragen in normaler Sprache mit einem kleinen Modell, das auf diesem Gerät läuft, in Shell-Befehle umwandeln.",
     "offerPointAsk": "Tippe # und was du möchtest am Prompt, oder nutze den KI-Tab der Seitenleiste.",

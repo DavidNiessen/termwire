@@ -96,6 +96,7 @@
     },
     "title": "Local AI",
     "useSelection": "Use selected terminal text as context",
+    "useSelectionHint": "Requests take the text you selected in the terminal with them, such as an error to explain. It stays on this device.",
     "offerTitle": "Set up the local AI?",
     "offerDescription": "Termwire can turn plain-language requests into shell commands with a small model that runs on this device.",
     "offerPointAsk": "Type # and what you want at a prompt, or use the AI tab of the side panel.",
