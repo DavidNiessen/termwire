@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { Terminal } from '@xterm/xterm';
 import { describe, expect, it } from 'vitest';
 
-import { changesKeys, KeyOrder } from './keyOrder';
+import { asksTerminal, changesKeys, KeyOrder, watchAnswers } from './keyOrder';
 
 const OSC = (body: string) => `\x1b]${body}\x07`;
 /** The prompt after a command, as the integration marks it. */
@@ -130,5 +131,104 @@ describe('output that changes what keys mean', () => {
     const whole = changesKeys(`x${OSC('133;B')}`, '');
     expect(whole.found).toBe(true);
     expect(changesKeys('plain', whole.carry).found).toBe(false);
+  });
+});
+
+describe('bytes for the session against the terminal’s answers', () => {
+  /** A command sent to PowerShell, as the keys its integration binds. */
+  const KEYS = '\x1b[21;8~\x1b[15;7~\x1b[24;8~';
+
+  it('go at once when nothing asked the terminal', () => {
+    const order = new KeyOrder();
+    order.output(PROMPT);
+    const sent: string[] = [];
+    order.toSession(KEYS, () => sent.push(KEYS));
+    expect(sent).toEqual([KEYS]);
+  });
+
+  it('wait with an escape sequence until the terminal parsed the question before them', () => {
+    const order = new KeyOrder();
+    const before = order.output('\x1b[6n');
+    const after = order.output('more');
+    const sent: string[] = [];
+    order.toSession(KEYS, () => sent.push('keys'));
+    // Typed after them: after them.
+    order.toSession('x', () => sent.push('x'));
+    expect(sent).toEqual([]);
+    expect(order.holding()).toBe(true);
+    // The terminal answers as it parses the question (the answer goes straight to the
+    // session); then they go, not waiting for what came after the question.
+    before();
+    expect(sent).toEqual(['keys', 'x']);
+    expect(order.holding()).toBe(false);
+    after();
+    expect(sent).toEqual(['keys', 'x']);
+  });
+
+  it('go at once without an escape sequence: Ctrl+C is not held up', () => {
+    const order = new KeyOrder();
+    order.output('\x1b[6n');
+    const sent: string[] = [];
+    order.toSession('\x03', () => sent.push('ctrl-c'));
+    expect(sent).toEqual(['ctrl-c']);
+  });
+
+  it('are dropped with the terminal', () => {
+    const order = new KeyOrder();
+    const parsed = order.output('\x1b[6n');
+    const sent: string[] = [];
+    order.toSession(KEYS, () => sent.push('keys'));
+    order.dispose();
+    parsed();
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('output that asks the terminal', () => {
+  const found = (data: string | Uint8Array, carry = '') => asksTerminal(data, carry).found;
+
+  it('is where the cursor is, its status or what terminal it is', () => {
+    expect(found('\x1b[6n')).toBe(true);
+    expect(found('\x1b[?6n')).toBe(true);
+    expect(found('\x1b[5n')).toBe(true);
+    expect(found('\x1b[c')).toBe(true);
+    expect(found('\x1b[0c')).toBe(true);
+    expect(found('\x1b[>c')).toBe(true);
+    expect(found('\x1b[?6n')).toBe(true);
+    expect(found(enc.encode('ok\x1b[6n'))).toBe(true);
+    // Not other sequences ending alike (a cursor move, colours).
+    expect(found('\x1b[2C')).toBe(false);
+    expect(found('\x1b[1;32mn\x1b[0m')).toBe(false);
+  });
+
+  it('is found when it is split between two pieces, and counted once', () => {
+    const first = asksTerminal('text\x1b[', '');
+    expect(first.found).toBe(false);
+    expect(asksTerminal('6n', first.carry).found).toBe(true);
+    const whole = asksTerminal('\x1b[6n', '');
+    expect(asksTerminal('plain', whole.carry).found).toBe(false);
+  });
+
+  it('is answered by the terminal while it parses it, which tells the answer from keys', async () => {
+    const term = new Terminal({ allowProposedApi: true });
+    const answers = watchAnswers(term);
+    const seen: { data: string; answer: boolean }[] = [];
+    term.onData((data) => {
+      seen.push({ data, answer: answers.answer() });
+      // A key that waited for this output, sent while it is parsed: not an answer.
+      if (data.endsWith('R')) seen.push({ data: '\r', answer: answers.answer() });
+    });
+    await new Promise<void>((resolve) => {
+      // Asked twice, and something the terminal does not answer.
+      term.write('\x1b[6n\x1b[7n\x1b[?6n', resolve);
+    });
+    expect(seen).toEqual([
+      { data: '\x1b[1;1R', answer: true },
+      { data: '\r', answer: false },
+      { data: '\x1b[?1;1R', answer: true },
+      { data: '\r', answer: false },
+    ]);
+    answers.dispose();
+    term.dispose();
   });
 });

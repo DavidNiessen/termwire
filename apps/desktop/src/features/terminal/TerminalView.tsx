@@ -172,7 +172,7 @@ import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { commandShapes } from './commandShapes';
 import { gpuRenderers, type GpuRendererHandle } from './gpuRenderers';
-import { KeyOrder } from './keyOrder';
+import { KeyOrder, watchAnswers } from './keyOrder';
 import { keyPlatform, keyReplay } from './keyReplay';
 import { attachInputBox, boxLastRow, boxedSelection, type InputBox } from './inputBox';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
@@ -391,12 +391,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    * Sent once the id is there; `null` when no session is opening.
    */
   const pendingInputRef = useRef<string[] | null>(null);
+  /** Keys read against the output that came before them (see `keyOrder.ts`). */
+  const keyOrderRef = useRef<KeyOrder | null>(null);
   /**
-   * Sends `data` to the session (or holds it while the session opens): the one way keys reach
-   * the program, so a paste's bracketed paste marks are dropped here unless it asked for them
-   * (see `pasteKeys`).
+   * Writes `data` to the session now (or holds it while the session opens). A paste's bracketed
+   * paste marks are dropped here unless the program asked for them (see `pasteKeys`).
    */
-  const toSession = useCallback((data: string) => {
+  const writeNow = useCallback((data: string) => {
     const id = sessionRef.current;
     if (!id) {
       pendingInputRef.current?.push(data);
@@ -405,6 +406,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const keys = forProgram(data, termRef.current?.modes.bracketedPasteMode ?? false);
     if (keys) void commands.sessionWrite(id, keys).catch(() => undefined);
   }, []);
+  /**
+   * Sends `data` to the session: the one way keys reach the program. After the terminal's
+   * answer to what the program asked it before (see `KeyOrder.toSession`).
+   */
+  const toSession = useCallback(
+    (data: string) => {
+      const order = keyOrderRef.current;
+      if (order) order.toSession(data, () => writeNow(data));
+      else writeNow(data);
+    },
+    [writeNow],
+  );
   /** The session's shell integration nonce: command lines the shell reports carry it. */
   const nonceRef = useRef<string | null>(null);
   const [prompt, setPrompt] = useState<PendingPrompt | null>(null);
@@ -722,8 +735,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const lastTypedRef = useRef(0);
   /** The command at a bash or zsh prompt, edited in the app (see `promptEditor.ts`). */
   const promptEditorRef = useRef<PromptEditor | null>(null);
-  /** Keys read against the output that came before them (see `keyOrder.ts`). */
-  const keyOrderRef = useRef<KeyOrder | null>(null);
   /** The terminal's selected text, with the input box over it (see `inputBox.ts`). */
   const selectionTextRef = useRef<() => string>(() => '');
   /** Pastes text from the clipboard (see `safePaste`), to every pane typing here reaches. */
@@ -1028,6 +1039,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
      */
     const keyOrder = new KeyOrder();
     keyOrderRef.current = keyOrder;
+    /** Tells the terminal's answers from keys typed. */
+    const answers = watchAnswers(term);
     /** Handles a key that waited (see `keyReplay.ts`); `null`: keys never wait. */
     const replayKey = keyReplay(term);
     /** Keys that waited, handled now. */
@@ -1839,6 +1852,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onResize(() => promptEditor.refresh());
 
     onTyped(term, (data) => {
+      // The terminal's answer to what the program asked (where the cursor is): for this
+      // session only, at once (keys sent meanwhile wait for it), and not typing. While
+      // integration loads, it waits with the keys (see `typed`).
+      if (!bootRef.current && answers.answer()) {
+        writeNow(data);
+        return;
+      }
       lastTypedRef.current = Date.now();
       // Typing keeps where block rendering is scrolled to: the prompt stays in view at the
       // bottom.
@@ -2543,6 +2563,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Keys still waiting go with the terminal.
       keyOrder.dispose();
       keyOrderRef.current = null;
+      answers.dispose();
       showCaret();
       blockView.dispose();
       blockViewRef.current = null;
