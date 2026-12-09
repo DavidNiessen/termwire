@@ -11,6 +11,10 @@
 //!   lengths.
 //! * terraform-ls: downloaded and hashed, and compared with HashiCorp's
 //!   `terraform-ls_<version>_SHA256SUMS` (they match).
+//! * Kotlin LSP (JetBrains' `kotlin-server`, build 271.3588.0): the standalone archives linked
+//!   from `RELEASES.md` of `github.com/Kotlin/kotlin-lsp`, downloaded and hashed; the digests
+//!   match the `.sha256` file published next to each, and the sizes are their exact lengths.
+//!   The macOS `.sit` archives are zip files.
 //! * Node.js: the SHA-256s are from `https://nodejs.org/dist/<version>/SHASUMS256.txt`; the
 //!   linux-x64 and win-x64 archives were also downloaded and hashed (they match). Sizes are the
 //!   `Content-Length` of each archive.
@@ -25,7 +29,8 @@
 //! # Where files come from
 //!
 //! `github.com` release downloads (and the GitHub asset hosts they redirect to),
-//! `releases.hashicorp.com`, `nodejs.org` and, for npm packages, `registry.npmjs.org`
+//! `releases.hashicorp.com`, `download.jetbrains.com` (and the CDN it redirects to),
+//! `nodejs.org` and, for npm packages, `registry.npmjs.org`
 //! ([`download_policy`], [`NPM_REGISTRY`]).
 
 use verified_download::{GITHUB_RELEASE_HOSTS, UrlPolicy, is_sha256_hex};
@@ -34,7 +39,12 @@ use verified_download::{GITHUB_RELEASE_HOSTS, UrlPolicy, is_sha256_hex};
 pub const NPM_REGISTRY: &str = "https://registry.npmjs.org/";
 
 /// Hosts managed servers and the Node.js runtime are downloaded from, besides GitHub releases.
-const OTHER_HOSTS: &[&str] = &["releases.hashicorp.com", "nodejs.org"];
+const OTHER_HOSTS: &[&str] = &[
+    "releases.hashicorp.com",
+    "download.jetbrains.com",
+    "download-cdn.jetbrains.com",
+    "nodejs.org",
+];
 
 /// The hosts the downloader may fetch catalog files from (HTTPS only, checked on redirects).
 pub fn download_policy() -> UrlPolicy {
@@ -641,6 +651,64 @@ pub const MANAGED: &[Managed] = &[
         ]),
     },
     Managed {
+        id: "kotlin",
+        version: "271.3588.0",
+        args: &["--stdio"],
+        // The repository is Apache-2.0; the server also holds closed parts of JetBrains'
+        // products (its README), and comes with its own Java runtime (JetBrains Runtime).
+        license: "Apache-2.0 and proprietary (JetBrains, free to use)",
+        install: Install::Download(&[
+            Asset {
+                platforms: &[LinuxX64],
+                url: "https://download.jetbrains.com/language-server/kotlin-server/271.3588.0/kotlin-server-271.3588.0.tar.gz",
+                size: 375_052_873,
+                sha256: "0232cf959ff59e138c7ce2e8665018ca4622cad1088d63aa727e5b4f6ce73717",
+                format: Format::TarGz,
+                exec: "kotlin-server-271.3588.0/bin/intellij-server",
+            },
+            Asset {
+                platforms: &[LinuxArm64],
+                url: "https://download.jetbrains.com/language-server/kotlin-server/271.3588.0/kotlin-server-271.3588.0-aarch64.tar.gz",
+                size: 374_031_720,
+                sha256: "a31835754904fb6286a974bb415edbde971a19fb81646fd431601f57cf33ff52",
+                format: Format::TarGz,
+                exec: "kotlin-server-271.3588.0/bin/intellij-server",
+            },
+            Asset {
+                platforms: &[MacosX64],
+                url: "https://download.jetbrains.com/language-server/kotlin-server/271.3588.0/kotlin-server-271.3588.0.sit",
+                size: 367_589_528,
+                sha256: "75685e727b7bb0adcc9d17d9a955d108e4bf6e6c19a6ec838d97315da50cb85a",
+                format: Format::Zip,
+                exec: "kotlin-server-271.3588.0/bin/intellij-server",
+            },
+            Asset {
+                platforms: &[MacosArm64],
+                url: "https://download.jetbrains.com/language-server/kotlin-server/271.3588.0/kotlin-server-271.3588.0-aarch64.sit",
+                size: 365_630_939,
+                sha256: "db72f02b4a70936133d66ffbe7540bbed1da3740ab4822dc6684edd04e51b296",
+                format: Format::Zip,
+                exec: "kotlin-server-271.3588.0/bin/intellij-server",
+            },
+            Asset {
+                platforms: &[WindowsX64],
+                url: "https://download.jetbrains.com/language-server/kotlin-server/271.3588.0/kotlin-server-271.3588.0.win.zip",
+                size: 368_758_361,
+                sha256: "ef08ed2c0453e34a99214e6f1185de300c83a11971ad232762cad745f37f46ec",
+                format: Format::Zip,
+                exec: "bin/intellij-server.exe",
+            },
+            Asset {
+                platforms: &[WindowsArm64],
+                url: "https://download.jetbrains.com/language-server/kotlin-server/271.3588.0/kotlin-server-271.3588.0-aarch64.win.zip",
+                size: 348_255_122,
+                sha256: "854479efc0dca4b79812f44259fce14933346f990cb1187e8edc3ed914590fdd",
+                format: Format::Zip,
+                exec: "bin/intellij-server.exe",
+            },
+        ]),
+    },
+    Managed {
         id: "dockerfile",
         version: "0.15.0",
         args: &["--stdio"],
@@ -910,6 +978,9 @@ mod tests {
         assert!(ok("https://release-assets.githubusercontent.com/x"));
         assert!(ok("https://nodejs.org/dist/v1/x"));
         assert!(ok("https://releases.hashicorp.com/x"));
+        assert!(ok("https://download.jetbrains.com/language-server/x"));
+        assert!(ok("https://download-cdn.jetbrains.com/language-server/x"));
+        assert!(!ok("https://plugins.jetbrains.com/x"));
         assert!(
             !ok("https://registry.npmjs.org/x"),
             "npm downloads its own packages"

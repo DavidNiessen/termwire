@@ -40,7 +40,7 @@ import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from '
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
-import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
+import { ContextMenu, DenseMenusProvider, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { useActiveTheme } from '@/features/appearance/resolve';
 import { useSettings } from '@/lib/queries';
@@ -833,11 +833,20 @@ function useFocusedHere(tab: EditorTab, active: boolean): boolean {
   });
 }
 
+/** An editor pane; its menus are the tool areas' compact ones. */
+export function EditorPane(props: Parameters<typeof EditorPaneBody>[0]) {
+  return (
+    <DenseMenusProvider>
+      <EditorPaneBody {...props} />
+    </DenseMenusProvider>
+  );
+}
+
 /**
  * Editor pane `tab`: a pane of split `ws`, or a tab of its own. `active`: it is on screen (its
  * tab is the active one).
  */
-export function EditorPane({
+function EditorPaneBody({
   tab,
   ws = null,
   active,

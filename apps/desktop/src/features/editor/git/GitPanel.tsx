@@ -10,6 +10,8 @@
  */
 import {
   Archive,
+  ArrowDownToLine,
+  ArrowUpFromLine,
   Check,
   ChevronDown,
   ChevronsLeft,
@@ -23,6 +25,7 @@ import {
   GitFork,
   GitMerge,
   GitPullRequestArrow,
+  Globe,
   Minus,
   MoreHorizontal,
   PackageOpen,
@@ -74,6 +77,7 @@ import {
   pullRepo,
   pushRepo,
   pushTags,
+  refreshRepo,
   removeRemote,
   stopNet,
   syncRepo,
@@ -165,103 +169,165 @@ export function remoteMenu(
   const onBranch = Boolean(s.branch);
   const tracked = onBranch && Boolean(s.upstream);
   // An entry that asks something (a dialog, a confirmation) `takesFocus`: it opens once the
-  // menu has closed, so its first field keeps the keyboard.
+  // menu has closed, so its first field keeps the keyboard. Entries are grouped in submenus by
+  // what they act on, as in VS Code, so the menu stays short.
   return [
-    { label: t('git.pull'), disabled: busy || !tracked, onSelect: () => void pullRepo(repo) },
     {
-      label: t('git.pullRebase'),
-      disabled: busy || !tracked,
-      onSelect: () => void pullRepo(repo, 'rebase'),
+      label: t('git.menu.pull'),
+      icon: <ArrowDownToLine />,
+      items: [
+        { label: t('git.pull'), disabled: busy || !tracked, onSelect: () => void pullRepo(repo) },
+        {
+          label: t('git.pullRebase'),
+          disabled: busy || !tracked,
+          onSelect: () => void pullRepo(repo, 'rebase'),
+        },
+        {
+          label: t('git.pullMerge'),
+          disabled: busy || !tracked,
+          onSelect: () => void pullRepo(repo, 'merge'),
+        },
+      ],
     },
     {
-      label: t('git.pullMerge'),
-      disabled: busy || !tracked,
-      onSelect: () => void pullRepo(repo, 'merge'),
+      label: t('git.menu.push'),
+      icon: <ArrowUpFromLine />,
+      items: [
+        { label: t('git.push'), disabled: busy || !tracked, onSelect: () => void pushRepo(repo) },
+        {
+          label: t('git.forcePushMenu'),
+          disabled: busy || !tracked,
+          danger: true,
+          onSelect: () => void pushRepo(repo, true),
+          takesFocus: true,
+        },
+        {
+          label: t('git.publishMenu'),
+          disabled: busy || !onBranch,
+          onSelect: () => void publishRepo(repo),
+          takesFocus: true,
+        },
+      ],
+    },
+    {
+      label: t('git.menu.fetch'),
+      icon: <RefreshCw />,
+      items: [
+        { label: t('git.fetch'), disabled: busy, onSelect: () => void fetchRepo(repo) },
+        { label: t('git.fetchAll'), disabled: busy, onSelect: () => void fetchRepo(repo, true) },
+      ],
     },
     { separator: true },
-    { label: t('git.push'), disabled: busy || !tracked, onSelect: () => void pushRepo(repo) },
     {
-      label: t('git.forcePushMenu'),
-      disabled: busy || !tracked,
-      danger: true,
-      onSelect: () => void pushRepo(repo, true),
-      takesFocus: true,
+      label: t('git.menu.branch'),
+      icon: <GitBranch />,
+      items: [
+        {
+          label: t('git.ops.mergeMenu'),
+          icon: <GitMerge />,
+          disabled: busy || !onBranch,
+          onSelect: () => openBranchPicker(repo, 'merge'),
+          takesFocus: true,
+        },
+        {
+          label: t('git.ops.rebaseMenu'),
+          icon: <GitPullRequestArrow />,
+          disabled: busy || !onBranch,
+          onSelect: () => openBranchPicker(repo, 'rebase'),
+          takesFocus: true,
+        },
+      ],
     },
     {
-      label: t('git.publishMenu'),
-      disabled: busy || !onBranch,
-      onSelect: () => void publishRepo(repo),
-      takesFocus: true,
+      label: t('git.menu.remote'),
+      icon: <Globe />,
+      items: [
+        { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo), takesFocus: true },
+        ...(onGitHub === null
+          ? [
+              {
+                label: t('github.publish.menu'),
+                icon: <GitHubMark />,
+                disabled: busy,
+                onSelect: () => void publishToGitHub(repo),
+                takesFocus: true,
+              },
+            ]
+          : []),
+        {
+          label: t('git.removeRemoteMenu'),
+          onSelect: () => void removeRemote(repo),
+          takesFocus: true,
+        },
+      ],
     },
-    { separator: true },
-    { label: t('git.fetch'), disabled: busy, onSelect: () => void fetchRepo(repo) },
-    { label: t('git.fetchAll'), disabled: busy, onSelect: () => void fetchRepo(repo, true) },
-    { separator: true },
-    { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo), takesFocus: true },
-    ...(onGitHub === null
+    {
+      label: t('git.menu.stash'),
+      icon: <Archive />,
+      items: [
+        {
+          label: t('git.stash.menu'),
+          disabled: busy,
+          onSelect: () => void stashChanges(repo, false),
+          takesFocus: true,
+        },
+        {
+          label: t('git.stash.menuUntracked'),
+          disabled: busy,
+          onSelect: () => void stashChanges(repo, true),
+          takesFocus: true,
+        },
+        {
+          label: t('git.stash.popLatest'),
+          icon: <PackageOpen />,
+          disabled: busy,
+          onSelect: () => void popLatestStash(repo),
+        },
+      ],
+    },
+    {
+      label: t('git.menu.tags'),
+      icon: <Tag />,
+      items: [
+        {
+          label: t('git.tags.createMenu'),
+          disabled: busy,
+          onSelect: () => openCreateTag(repo),
+          takesFocus: true,
+        },
+        {
+          label: t('git.tags.pushAllMenu'),
+          disabled: busy,
+          onSelect: () => void pushTags(repo, null),
+        },
+      ],
+    },
+    ...(onGitHub
       ? [
           {
-            label: t('github.publish.menu'),
+            label: t('git.menu.github'),
             icon: <GitHubMark />,
-            disabled: busy,
-            onSelect: () => void publishToGitHub(repo),
-            takesFocus: true,
+            items: [
+              {
+                label: t('github.openRepo'),
+                onSelect: () => void openRepoOnGitHub(repo),
+              },
+              {
+                label: t('github.openBranch'),
+                disabled: !tracked,
+                onSelect: () => void openBranchOnGitHub(repo),
+              },
+              {
+                label: t('github.fork.menu'),
+                icon: <GitFork />,
+                disabled: busy,
+                onSelect: () => forkOnGitHub(repo, onGitHub),
+                takesFocus: true,
+              },
+            ],
           },
         ]
       : []),
-    {
-      label: t('git.removeRemoteMenu'),
-      onSelect: () => void removeRemote(repo),
-      takesFocus: true,
-    },
-    { separator: true },
-    {
-      label: t('git.ops.mergeMenu'),
-      icon: <GitMerge />,
-      disabled: busy || !onBranch,
-      onSelect: () => openBranchPicker(repo, 'merge'),
-      takesFocus: true,
-    },
-    {
-      label: t('git.ops.rebaseMenu'),
-      icon: <GitPullRequestArrow />,
-      disabled: busy || !onBranch,
-      onSelect: () => openBranchPicker(repo, 'rebase'),
-      takesFocus: true,
-    },
-    { separator: true },
-    {
-      label: t('git.stash.menu'),
-      icon: <Archive />,
-      disabled: busy,
-      onSelect: () => void stashChanges(repo, false),
-      takesFocus: true,
-    },
-    {
-      label: t('git.stash.menuUntracked'),
-      disabled: busy,
-      onSelect: () => void stashChanges(repo, true),
-      takesFocus: true,
-    },
-    {
-      label: t('git.stash.popLatest'),
-      icon: <PackageOpen />,
-      disabled: busy,
-      onSelect: () => void popLatestStash(repo),
-    },
-    { separator: true },
-    {
-      label: t('git.tags.createMenu'),
-      icon: <Tag />,
-      disabled: busy,
-      onSelect: () => openCreateTag(repo),
-      takesFocus: true,
-    },
-    {
-      label: t('git.tags.pushAllMenu'),
-      disabled: busy,
-      onSelect: () => void pushTags(repo, null),
-    },
     { separator: true },
     {
       label: t('git.clone.menu'),
@@ -270,28 +336,6 @@ export function remoteMenu(
         openClone({ source: repo.source, parent: parentPath(repo.status.root), near }),
       takesFocus: true,
     },
-    ...(onGitHub
-      ? [
-          { separator: true as const },
-          {
-            label: t('github.openRepo'),
-            icon: <GitHubMark />,
-            onSelect: () => void openRepoOnGitHub(repo),
-          },
-          {
-            label: t('github.openBranch'),
-            disabled: !tracked,
-            onSelect: () => void openBranchOnGitHub(repo),
-          },
-          {
-            label: t('github.fork.menu'),
-            icon: <GitFork />,
-            disabled: busy,
-            onSelect: () => forkOnGitHub(repo, onGitHub),
-            takesFocus: true,
-          },
-        ]
-      : []),
   ];
 }
 
@@ -658,12 +702,14 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
   const hostId = target?.source.type === 'remote' ? target.source.hostId : null;
   const sessionId = target?.source.type === 'session' ? target.source.sessionId : null;
 
+  // In a repository: fetches, then reads everything again; elsewhere: looks for one again.
   const refresh = () => {
     if (!target) return;
     setBusy(true);
-    void refreshGit(target.source, found?.status.root ?? target.dir, { force: true }).finally(() =>
-      setBusy(false),
-    );
+    const done = found
+      ? refreshRepo(found)
+      : refreshGit(target.source, target.dir, { force: true });
+    void done.finally(() => setBusy(false));
   };
   // Read the status when the view opens.
   useEffect(() => {
@@ -694,10 +740,11 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
         />
       ) : null}
       {target ? (
-        <Tooltip content={t('sftp.refresh')}>
+        <Tooltip content={t(found ? 'git.refresh' : 'sftp.refresh')}>
           <button
             type="button"
-            aria-label={t('sftp.refresh')}
+            aria-label={t(found ? 'git.refresh' : 'sftp.refresh')}
+            disabled={busy}
             onClick={refresh}
             className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-full transition-colors [&>svg]:size-3.5"
           >

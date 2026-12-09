@@ -2320,6 +2320,35 @@ pub async fn git_status(
     status(&r.for_repo(&app, &path), &path).await
 }
 
+/// Watches repositories on this device for changes made outside Termwire: `owner` (a view of
+/// the window) wants the repositories with working trees `roots` watched (none: nothing any
+/// more). Changes come as the `git://changed` event ([`crate::git_watch::GitChanged`]), with
+/// the roots as given here.
+#[tauri::command]
+#[specta::specta]
+pub fn git_watch(
+    app: AppHandle,
+    window: tauri::Window,
+    watch: tauri::State<'_, crate::git_watch::GitWatch>,
+    owner: String,
+    roots: Vec<String>,
+) {
+    let owner = format!("ui:{}:{owner}", window.label());
+    let roots = roots.into_iter().map(std::path::PathBuf::from).collect();
+    watch.set(&app, &owner, roots);
+}
+
+/// Stops the watching of repositories the window asked for before (it was loaded again).
+#[tauri::command]
+#[specta::specta]
+pub fn git_watch_reset(
+    app: AppHandle,
+    window: tauri::Window,
+    watch: tauri::State<'_, crate::git_watch::GitWatch>,
+) {
+    watch.forget(&app, &format!("ui:{}:", window.label()));
+}
+
 /// The text of file `path` as committed (`head`) or staged (`index`), to compare with; `None`
 /// for files git does not have there (new files, outside a repository). At most 4 MiB.
 #[tauri::command]

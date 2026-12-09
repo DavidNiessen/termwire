@@ -880,6 +880,60 @@ test.describe('editor', () => {
     await expect(trust).toContainText('Start TypeScript?', { timeout: 10_000 });
   });
 
+  test('an outdated server on the PATH is replaced by the current one', async ({ page }) => {
+    await unlock(page);
+    // Only fwcd's kotlin-language-server is installed: it runs in place of JetBrains' server.
+    await page.evaluate(() =>
+      (
+        window as unknown as { __mockLspOnPath: (id: string, command: string) => void }
+      ).__mockLspOnPath('kotlin', 'kotlin-language-server'),
+    );
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/kit/src/Redirects.kt`);
+    await expect(editorLines(page)).toContainText('class Redirects');
+    const notice = page.locator('[data-sonner-toast]', {
+      hasText: 'Kotlin: kotlin-language-server is outdated',
+    });
+    await expect(notice).toContainText('can report errors that are not there');
+    await expect(notice).toContainText('(358 MB)');
+    // Start it from the status line (the folder is not trusted yet).
+    await statusBar(page).getByRole('button', { name: 'Kotlin: not started' }).click();
+    await page.getByRole('menuitem', { name: 'Start Kotlin in this folder' }).click();
+    const trust = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await trust.getByRole('button', { name: 'Trust and start' }).click();
+    const status = statusBar(page).getByRole('button', { name: 'Kotlin: running' });
+    await expect(status).toBeVisible({ timeout: 10_000 });
+    await expect(status.locator('[data-lsp-outdated]')).toHaveText('Outdated');
+    // Its menu offers the current server.
+    await status.click();
+    await expect(
+      page.getByRole('menuitem', { name: 'Install the current Kotlin server (358 MB)' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    // Settings say so too: install it from there.
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    const row = page.locator('[data-lsp-server="kotlin"]');
+    await expect(row).toHaveAttribute('data-lsp-status', 'fallback');
+    await expect(row).toContainText('kotlin-language-server');
+    await expect(row.locator('[data-lsp-fallback-hint]')).toBeVisible();
+    await row.getByRole('button', { name: 'Install Kotlin' }).click();
+    await expect(row).toHaveAttribute('data-lsp-status', 'managed', { timeout: 10_000 });
+    await expect(row.locator('[data-lsp-fallback-hint]')).toHaveCount(0);
+    // The running server is replaced by Termwire's install, in the same folder.
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window as unknown as { __mockLspStarted: () => string[] }).__mockLspStarted(),
+        ),
+      )
+      .toEqual([
+        '/usr/local/bin/kotlin-language-server',
+        '/home/you/.local/share/termwire/lsp/kotlin/271.3588.0/kotlin-lsp',
+      ]);
+    // Said once per run.
+    await expect(notice).toHaveCount(1);
+  });
+
   test('a server that needs a toolchain shows how to install it yourself', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', `${HOME}/Projects/kit/src/worker.go`);

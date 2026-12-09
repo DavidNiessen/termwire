@@ -3,7 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import * as DropdownPrimitive from '@radix-ui/react-dropdown-menu';
 import * as ContextPrimitive from '@radix-ui/react-context-menu';
 import { ChevronRight, X } from 'lucide-react';
-import { useRef, type ReactNode } from 'react';
+import { createContext, useContext, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
@@ -130,8 +130,34 @@ const CONTEXT: MenuKit = {
   Portal: ContextPrimitive.Portal,
 };
 
-/** Long menus (a block's actions) use smaller rows. */
+/** Long menus (a block's actions) and the menus of the tool areas use smaller rows. */
 const denseItem = 'h-7 rounded-[7px] text-[13px] font-medium pointer-coarse:h-10 [&>svg]:size-3.5';
+const denseContent = 'rounded-[12px] p-1';
+
+/**
+ * Menus opened inside it use small rows by default: the editor, the explorer and the git panel,
+ * whose menus are long lists of tool actions (a menu's own `dense` still wins).
+ */
+const DenseMenus = createContext(false);
+
+export function DenseMenusProvider({ children }: { children: ReactNode }) {
+  return <DenseMenus.Provider value>{children}</DenseMenus.Provider>;
+}
+
+/** Whether a menu uses small rows: as asked, else as the area it opens in says. */
+function useDense(dense: boolean | undefined): boolean {
+  const area = useContext(DenseMenus);
+  return dense ?? area;
+}
+
+/** Whether every entry of `items` is disabled (a submenu with nothing to choose). */
+function allDisabled(items: MenuItemDef[]): boolean {
+  return items.every((i) => {
+    if (i.separator) return true;
+    if (i.disabled !== undefined) return i.disabled;
+    return i.items ? allDisabled(i.items) : false;
+  });
+}
 
 /**
  * Runs the action of an entry that `takesFocus` once its menu has closed: a menu gives the
@@ -160,6 +186,13 @@ function renderEntries(
   dense = false,
 ): ReactNode {
   const { Item, Separator: Sep, Sub, SubTrigger, SubContent, Portal } = kit;
+  // Labels line up: where some entries have an icon, the others keep its place.
+  const gutter = items.some((i) => !i.separator && i.icon !== undefined && i.icon !== null);
+  const icon = (item: MenuEntry) =>
+    item.icon ??
+    (gutter ? (
+      <span aria-hidden className={cn('shrink-0', dense ? 'size-3.5' : 'size-4')} />
+    ) : null);
   return items.map((item, i) => {
     if (item.separator) {
       return (
@@ -175,14 +208,17 @@ function renderEntries(
         <Sub key={`sub-${String(i)}`}>
           <SubTrigger
             className={cn(cls, 'data-[state=open]:bg-text/[0.08]')}
-            disabled={item.disabled}
+            disabled={item.disabled ?? allDisabled(item.items)}
           >
-            {item.icon}
+            {icon(item)}
             <span className="flex-1">{item.label}</span>
             <ChevronRight className="text-subtle ml-2" />
           </SubTrigger>
           <Portal>
-            <SubContent sideOffset={6} className={menuContent}>
+            <SubContent
+              sideOffset={dense ? 4 : 6}
+              className={cn(menuContent, dense && denseContent)}
+            >
               {renderEntries(item.items, kit, later, dense)}
             </SubContent>
           </Portal>
@@ -198,7 +234,7 @@ function renderEntries(
           item.takesFocus && item.onSelect ? later.bind(null, item.onSelect) : item.onSelect
         }
       >
-        {item.icon}
+        {icon(item)}
         <span className="flex-1">{item.label}</span>
         {item.shortcut ? <span className="text-subtle text-[11px]">{item.shortcut}</span> : null}
       </Item>
@@ -210,11 +246,15 @@ export function DropdownMenu({
   trigger,
   items,
   align = 'end',
+  dense: denseProp,
 }: {
   trigger: ReactNode;
   items: MenuItemDef[];
   align?: 'start' | 'end' | 'center';
+  /** Smaller rows (default: as the area says, see `DenseMenusProvider`). */
+  dense?: boolean;
 }) {
+  const dense = useDense(denseProp);
   const { later, onCloseAutoFocus } = useAfterClose();
   return (
     <DropdownPrimitive.Root>
@@ -223,24 +263,37 @@ export function DropdownMenu({
         <DropdownPrimitive.Content
           align={align}
           sideOffset={6}
-          className={menuContent}
+          className={cn(menuContent, dense && denseContent)}
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          {renderEntries(items, DROPDOWN, later)}
+          {renderEntries(items, DROPDOWN, later, dense)}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
     </DropdownPrimitive.Root>
   );
 }
 
-export function ContextMenu({ children, items }: { children: ReactNode; items: MenuItemDef[] }) {
+export function ContextMenu({
+  children,
+  items,
+  dense: denseProp,
+}: {
+  children: ReactNode;
+  items: MenuItemDef[];
+  /** Smaller rows (default: as the area says, see `DenseMenusProvider`). */
+  dense?: boolean;
+}) {
+  const dense = useDense(denseProp);
   const { later, onCloseAutoFocus } = useAfterClose();
   return (
     <ContextPrimitive.Root>
       <ContextPrimitive.Trigger asChild>{children}</ContextPrimitive.Trigger>
       <ContextPrimitive.Portal>
-        <ContextPrimitive.Content className={menuContent} onCloseAutoFocus={onCloseAutoFocus}>
-          {renderEntries(items, CONTEXT, later)}
+        <ContextPrimitive.Content
+          className={cn(menuContent, dense && denseContent)}
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
+          {renderEntries(items, CONTEXT, later, dense)}
         </ContextPrimitive.Content>
       </ContextPrimitive.Portal>
     </ContextPrimitive.Root>
@@ -253,15 +306,16 @@ export function PointMenu({
   y,
   items,
   onClose,
-  dense = false,
+  dense: denseProp,
 }: {
   x: number;
   y: number;
   items: MenuItemDef[];
   onClose: () => void;
-  /** Smaller rows, for long menus. */
+  /** Smaller rows, for long menus (default: as the area says, see `DenseMenusProvider`). */
   dense?: boolean;
 }) {
+  const dense = useDense(denseProp);
   // (It gives the keyboard back to no one: it was opened at a point, not from an element.)
   const { later, onCloseAutoFocus } = useAfterClose(false);
   return (
@@ -275,7 +329,7 @@ export function PointMenu({
       </DropdownPrimitive.Trigger>
       <DropdownPrimitive.Portal>
         <DropdownPrimitive.Content
-          className={menuContent}
+          className={cn(menuContent, dense && denseContent)}
           align="start"
           side="bottom"
           sideOffset={2}

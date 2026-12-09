@@ -4,10 +4,15 @@
  * when the language has a known server that is not installed, "Enable <Language> support"
  * (Termwire installs it into its own folder, with inline progress, and starts it for the pane),
  * or, for servers Termwire does not install, how to install one yourself (`LspInstall`).
+ * A server that runs an outdated program in place of the known one (`'fallback'`) says so once
+ * and offers Termwire's install of the current server, which then replaces it.
  */
-import { Braces, Loader2, X } from 'lucide-react';
-import { useState } from 'react';
+import { Braces, Download, Loader2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+
+import type { LspServerInfo } from '@/lib/ipc';
 
 import { Dialog, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
@@ -18,14 +23,84 @@ import {
   formatBytes,
   installServer,
   languageName,
+  offersReplacement,
   percent,
   serverStatus,
   useLspInstalls,
+  type InstallState,
 } from './installs';
 import { restartServer, serverLog, stopServer, trustAndStart, useLsp } from './manager';
 
 const ITEM =
   'hover:bg-text/[0.08] hover:text-text flex h-5 min-w-0 shrink items-center gap-1.5 truncate rounded-md px-1.5 transition-colors';
+
+/** An install of server `id` that runs, as `<name> support… 42%` with a stop button. */
+function InstallProgress({
+  id,
+  name,
+  progress,
+}: {
+  id: string;
+  name: string;
+  progress: InstallState | undefined;
+}) {
+  const { t } = useTranslation();
+  const pct = percent(progress);
+  return (
+    <span className="flex h-5 min-w-0 shrink items-center gap-1.5 px-1.5" data-lsp-installing>
+      <Loader2 className="size-3.5 shrink-0 animate-spin" />
+      <span
+        className="truncate"
+        role="progressbar"
+        aria-label={t('lsp.installing', { name })}
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        title={t(`lsp.steps.${progress?.step ?? 'download'}`)}
+      >
+        {t('lsp.installingPct', { name, pct })}
+      </span>
+      <button
+        type="button"
+        className="hover:bg-text/[0.08] hover:text-text flex size-4 shrink-0 items-center justify-center rounded"
+        aria-label={t('lsp.cancelInstall', { name })}
+        title={t('lsp.cancelInstall', { name })}
+        onClick={() => cancelInstall(id)}
+      >
+        <X className="size-3" />
+      </button>
+    </span>
+  );
+}
+
+/** Servers whose outdated program was pointed out in this run (once each). */
+const noticed = new Set<string>();
+
+/** The size of `s`'s download as ` (358 MB)`, or nothing for npm packages (unknown). */
+function downloadSize(s: LspServerInfo): string {
+  return !s.managed || s.managed.needsNode ? '' : ` (${formatBytes(s.managed.downloadSize)})`;
+}
+
+/** Installs Termwire's server for `language` in place of the outdated program of `server`. */
+function replace(server: LspServerInfo, language: string): void {
+  void installServer(server, { label: languageName(language) });
+}
+
+/** Says once per run that `server` runs an outdated program, offering the current server. */
+function useFallbackNotice(server: LspServerInfo | undefined, language: string): void {
+  const { t } = useTranslation();
+  const offer = offersReplacement(server) ? server : undefined;
+  useEffect(() => {
+    if (!offer || noticed.has(offer.id)) return;
+    noticed.add(offer.id);
+    const name = languageName(language);
+    toast.warning(t('lsp.fallbackTitle', { language: name, command: offer.command }), {
+      description: t('lsp.fallbackBody', { language: name, size: downloadSize(offer) }),
+      duration: 30_000,
+      action: { label: t('lsp.installButton'), onClick: () => replace(offer, language) },
+    });
+  }, [offer, language, t]);
+}
 
 export function LspStatus({
   uri,
@@ -45,45 +120,22 @@ export function LspStatus({
       ? undefined
       : s.servers?.find((x) => x.enabled && x.path === null && x.languages.includes(language)),
   );
-  const progress = useLspInstalls((s) => (missing ? s[missing.id] : undefined));
+  // The server that serves this document, as installed.
+  const running = useLsp((s) => (st ? s.servers?.find((x) => x.id === st.serverId) : undefined));
+  const installId = missing?.id ?? running?.id;
+  const progress = useLspInstalls((s) => (installId ? s[installId] : undefined));
   const [log, setLog] = useState<string[] | null>(null);
   const [install, setInstall] = useState(false);
   useRecheckOnFocus(Boolean(missing) && !progress);
+  useFallbackNotice(running, language);
   if (missing) {
     const name = languageName(language);
     const status = serverStatus(missing);
     if (progress || missing.managed?.installing) {
-      const pct = percent(progress);
-      return (
-        <span className="flex h-5 min-w-0 shrink items-center gap-1.5 px-1.5" data-lsp-installing>
-          <Loader2 className="size-3.5 shrink-0 animate-spin" />
-          <span
-            className="truncate"
-            role="progressbar"
-            aria-label={t('lsp.installing', { name })}
-            aria-valuenow={pct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            title={t(`lsp.steps.${progress?.step ?? 'download'}`)}
-          >
-            {t('lsp.installingPct', { name, pct })}
-          </span>
-          <button
-            type="button"
-            className="hover:bg-text/[0.08] hover:text-text flex size-4 shrink-0 items-center justify-center rounded"
-            aria-label={t('lsp.cancelInstall', { name })}
-            title={t('lsp.cancelInstall', { name })}
-            onClick={() => cancelInstall(missing.id)}
-          >
-            <X className="size-3" />
-          </button>
-        </span>
-      );
+      return <InstallProgress id={missing.id} name={name} progress={progress} />;
     }
     if (status === 'available' && missing.managed) {
-      const size = missing.managed.needsNode
-        ? ''
-        : ` (${formatBytes(missing.managed.downloadSize)})`;
+      const size = downloadSize(missing);
       return (
         <button
           type="button"
@@ -121,10 +173,32 @@ export function LspStatus({
     );
   }
   if (!key || !st) return null;
+  // The current server is being installed in place of an outdated one.
+  if (running && (progress || (running.fallback && running.managed?.installing))) {
+    return <InstallProgress id={running.id} name={languageName(language)} progress={progress} />;
+  }
+  const outdated = offersReplacement(running) ? running : undefined;
+  const replacement: MenuItemDef[] = outdated
+    ? [
+        {
+          label: t('lsp.replaceServer', {
+            language: languageName(language),
+            size: downloadSize(outdated),
+          }),
+          icon: <Download />,
+          onSelect: () => replace(outdated, language),
+        },
+        { separator: true },
+      ]
+    : [];
   const items: MenuItemDef[] =
     st.status === 'untrusted'
-      ? [{ label: t('lsp.startIn', { server: st.name }), onSelect: () => void trustAndStart(key) }]
+      ? [
+          ...replacement,
+          { label: t('lsp.startIn', { server: st.name }), onSelect: () => void trustAndStart(key) },
+        ]
       : [
+          ...replacement,
           { label: t('lsp.restart'), onSelect: () => void restartServer(key) },
           ...(st.status === 'running' || st.status === 'starting'
             ? [{ label: t('lsp.stop'), onSelect: () => void stopServer(key) }]
@@ -155,7 +229,18 @@ export function LspStatus({
           <button
             type="button"
             aria-label={t('lsp.status', { server: st.name, status: t(`lsp.states.${st.status}`) })}
-            title={[st.root, st.message].filter(Boolean).join('\n')}
+            title={[
+              outdated
+                ? t('lsp.fallbackTitle', {
+                    language: languageName(language),
+                    command: outdated.command,
+                  })
+                : null,
+              st.root,
+              st.message,
+            ]
+              .filter(Boolean)
+              .join('\n')}
             className="hover:bg-text/[0.08] hover:text-text flex h-5 max-w-72 min-w-0 shrink items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap transition-colors"
           >
             {st.progress ? (
@@ -163,6 +248,11 @@ export function LspStatus({
             ) : (
               <Braces className="size-3.5 shrink-0" />
             )}
+            {outdated ? (
+              <span className="text-warning shrink-0 font-semibold" data-lsp-outdated>
+                {t('lsp.badge.fallback')}
+              </span>
+            ) : null}
             <span className="min-w-0 truncate">{label}</span>
             <span className={cn('size-1.5 shrink-0 rounded-full', dot)} aria-hidden />
           </button>

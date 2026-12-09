@@ -93,6 +93,7 @@ export type GitRemote = B.GitRemote_Serialize;
 export type GitNetEvent = B.GitNetEvent_Deserialize;
 export type GitPullMode = B.GitPullMode;
 export type GitPullResult = B.GitPullResult;
+export type GitChanged = B.GitChanged;
 export type GitPushResult = B.GitPushResult_Serialize;
 export type GitCloneResult = B.GitCloneResult_Serialize;
 export type GitMergeResult = B.GitMergeResult;
@@ -253,6 +254,16 @@ export const FS_CHANGED = 'fs://changed';
 /** Subscribes to changes in the folders watched with `commands.fsWatch`. */
 export async function onFsChanged(cb: (dirs: string[]) => void): Promise<UnlistenFn> {
   return listen<string[]>(FS_CHANGED, (event) => {
+    cb(event.payload);
+  });
+}
+
+/** A repository on this device changed outside Termwire (root as given to `gitWatch`). */
+export const GIT_CHANGED = 'git://changed';
+
+/** Subscribes to changes in the repositories watched with `commands.gitWatch`. */
+export async function onGitChanged(cb: (e: B.GitChanged) => void): Promise<UnlistenFn> {
+  return listen<B.GitChanged>(GIT_CHANGED, (event) => {
     cb(event.payload);
   });
 }

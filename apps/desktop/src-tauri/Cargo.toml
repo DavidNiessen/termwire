@@ -94,7 +94,8 @@ tauri-plugin-updater = "2"
 window-vibrancy = "0.8"
 # Installed font families for the appearance settings (commands/fonts.rs).
 fontdb = "0.23"
-# Watching the folders the project explorer shows and the folders on PATH (fs_watch.rs).
+# Watching the folders the project explorer shows and the folders on PATH (fs_watch.rs), and
+# the repositories the git views show (git_watch.rs).
 notify = "8.2"
 
 # Per-user registration as a terminal / ssh:// handler (HKCU only), and the agent pipe's

@@ -189,6 +189,17 @@ func (w Worker) Run(job string) {
 	fmt.Println(w.Name, "runs", job)
 }
 `,
+  'Projects/kit/src/Redirects.kt': `package kit
+
+/** Follows redirects to where they end. */
+class Redirects(private val hops: Map<String, String>) {
+    fun resolve(from: String): List<String> {
+        val path = mutableListOf(from)
+        while (true) path += hops[path.last()] ?: break
+        return path.mapNotNull { it.takeIf(String::isNotBlank) }
+    }
+}
+`,
   'Projects/site/app.ts': `interface Check {
   name: string;
   ok: boolean;

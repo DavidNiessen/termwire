@@ -47,7 +47,12 @@ import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
+import {
+  ContextMenu,
+  DenseMenusProvider,
+  DropdownMenu,
+  type MenuItemDef,
+} from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import { commands, errorMessage, type FileEntry } from '@/lib/ipc';
@@ -1189,11 +1194,20 @@ export function ExplorerGlobals() {
   );
 }
 
+/** A file explorer pane; its menus are the compact ones of the tool areas. */
+export function ExplorerPane(props: { pane: ExplorerTab; header?: boolean }) {
+  return (
+    <DenseMenusProvider>
+      <ExplorerPaneBody {...props} />
+    </DenseMenusProvider>
+  );
+}
+
 /**
  * A file explorer: a tab of its own, or a pane of a split. `header`: the split draws a pane
  * header with the split and close buttons, so the explorer leaves its own out.
  */
-export function ExplorerPane({ pane, header = false }: { pane: ExplorerTab; header?: boolean }) {
+function ExplorerPaneBody({ pane, header = false }: { pane: ExplorerTab; header?: boolean }) {
   const hosts = useHosts();
   const dir = dirOn(
     pane.place,

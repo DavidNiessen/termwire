@@ -39,7 +39,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
-import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
+import { DenseMenusProvider, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import i18n from '@/lib/i18n';
 import { commands, type FileEntry, type FsSource } from '@/lib/ipc';
@@ -505,8 +505,17 @@ function useBadges(root: Root | null): { problems: number; changes: number } {
   return { problems, changes };
 }
 
+/** The project explorer (files, git, search, usages); its menus are the compact ones. */
+export function ProjectExplorer(props: { className?: string }) {
+  return (
+    <DenseMenusProvider>
+      <ProjectExplorerBody {...props} />
+    </DenseMenusProvider>
+  );
+}
+
 /** The explorer's panel: its views, for the active terminal (or editor). */
-export function ProjectExplorer({ className }: { className?: string }) {
+function ProjectExplorerBody({ className }: { className?: string }) {
   const { t } = useTranslation();
   const { term, editor } = useExplorerOwner();
   const view = useExplorer((s) => s.view);

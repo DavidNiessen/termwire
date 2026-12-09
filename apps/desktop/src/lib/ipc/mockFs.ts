@@ -4,7 +4,9 @@
  * listing, mkdir, rename, move, delete, chmod and a transfer queue that copies between them.
  * `window.__mockOsDrop(paths, x, y)` simulates files dropped from the OS at a viewport point;
  * `window.__mockTouch(source, path, text)` changes a file as another program would;
- * `window.__mockMakeDir(source, path, parents)` makes a folder as another program would.
+ * `window.__mockMakeDir(source, path, parents)` makes a folder as another program would;
+ * `window.__mockGitWatched()` lists the repositories the app watches, and
+ * `window.__mockGitCommitOutside(message)` commits in the repository as a terminal would.
  */
 import { emit } from '@tauri-apps/api/event';
 
@@ -138,6 +140,7 @@ const localFs = build('/home/you', {
   'Projects/kit/src/main.rs': 3_300,
   'Projects/kit/src/server.py': 2_700,
   'Projects/kit/src/worker.go': 2_050,
+  'Projects/kit/src/Redirects.kt': 1_120,
   'Projects/kit/src/theme.scss': 1_100,
   'Projects/kit/src/schema.graphql': 890,
   'Projects/kit/src/queries.sql': 1_320,
@@ -1620,8 +1623,21 @@ const branchHandlers: Record<string, Handler> = {
   },
 };
 
+/** The repositories the app watches, by owner (`git_watch`). */
+const gitWatched = new Map<string, string[]>();
+
 const gitHandlers: Record<string, Handler> = {
   ...remoteHandlers,
+  git_watch: (a) => {
+    const roots = a.roots as string[];
+    if (roots.length > 0) gitWatched.set(a.owner as string, roots);
+    else gitWatched.delete(a.owner as string);
+    return null;
+  },
+  git_watch_reset: () => {
+    gitWatched.clear();
+    return null;
+  },
   git_status: (a) => {
     const source = a.source as Source;
     const p = norm(a.path as string);
@@ -3017,13 +3033,38 @@ async function mockOsDrop(paths: string[], x: number, y: number): Promise<void> 
   await emit('tauri://drag-drop', { paths, position });
 }
 
+/** The roots of the repositories the app watches, sorted. */
+function mockGitWatched(): string[] {
+  return [...new Set([...gitWatched.values()].flat())].sort();
+}
+
+/**
+ * Commits the changed tracked files of the repository as `git commit -am` in a terminal would,
+ * and tells the app when it watches the repository; `true` when it did.
+ */
+async function mockGitCommitOutside(message: string): Promise<boolean> {
+  for (const p of head.keys()) {
+    const text = textOf(p);
+    if (text === null) staged.delete(p);
+    else staged.set(p, text);
+  }
+  gitHandlers.git_commit?.({ source: { type: 'local' }, root: REPO, message, amend: false });
+  if (!mockGitWatched().includes(REPO)) return false;
+  await emit('git://changed', { root: REPO, refs: true });
+  return true;
+}
+
 export function installMockFs(): void {
   const w = window as unknown as {
     __mockOsDrop: typeof mockOsDrop;
     __mockTouch: typeof mockTouch;
     __mockMakeDir: typeof mockMakeDir;
+    __mockGitWatched: typeof mockGitWatched;
+    __mockGitCommitOutside: typeof mockGitCommitOutside;
   };
   w.__mockOsDrop = mockOsDrop;
   w.__mockTouch = mockTouch;
   w.__mockMakeDir = mockMakeDir;
+  w.__mockGitWatched = mockGitWatched;
+  w.__mockGitCommitOutside = mockGitCommitOutside;
 }

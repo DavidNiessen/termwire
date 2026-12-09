@@ -465,6 +465,15 @@ export const commands = {
 	 */
 	gitStatus: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStatus_Serialize | null>("git_status", { source, path }, options),
 	/**
+	 *  Watches repositories on this device for changes made outside Termwire: `owner` (a view of
+	 *  the window) wants the repositories with working trees `roots` watched (none: nothing any
+	 *  more). Changes come as the `git://changed` event ([`crate::git_watch::GitChanged`]), with
+	 *  the roots as given here.
+	 */
+	gitWatch: (owner: string, roots: string[], options?: InvokeOptions) => __TAURI_INVOKE<void>("git_watch", { owner, roots }, options),
+	/**  Stops the watching of repositories the window asked for before (it was loaded again). */
+	gitWatchReset: (options?: InvokeOptions) => __TAURI_INVOKE<void>("git_watch_reset", undefined, options),
+	/**
 	 *  The text of file `path` as committed (`head`) or staged (`index`), to compare with; `None`
 	 *  for files git does not have there (new files, outside a repository). At most 4 MiB.
 	 */
@@ -1818,6 +1827,17 @@ export type GitBranches_Serialize = {
 
 /**  What happened to a file, in the index (staged) or in the working tree. */
 export type GitChange = "modified" | "typeChanged" | "added" | "deleted" | "renamed" | "copied" | "untracked" | "conflicted";
+
+/**  What changed in a watched repository. */
+export type GitChanged = {
+	/**  The repository's root, as the UI named it. */
+	root: string,
+	/**
+	 *  Refs changed (a commit, a checkout, a branch, tag or stash, a fetch, the config): more
+	 *  than what `git status` shows.
+	 */
+	refs: boolean,
+};
 
 /**  What a clone did. */
 export type GitCloneResult = GitCloneResult_Serialize | GitCloneResult_Deserialize;
@@ -3342,6 +3362,11 @@ export type LspServerInfo_Deserialize = {
 	 *  come with one.
 	 */
 	needs?: string | null,
+	/**
+	 *  It starts with one of the known server's alternatives (an older program found on the
+	 *  `PATH`, named in [`Self::command`]) because the known server is not installed.
+	 */
+	fallback: boolean,
 };
 
 /**  A server as the editor sees it. */
@@ -3368,6 +3393,11 @@ export type LspServerInfo_Serialize = {
 	 *  come with one.
 	 */
 	needs: string | null,
+	/**
+	 *  It starts with one of the known server's alternatives (an older program found on the
+	 *  `PATH`, named in [`Self::command`]) because the known server is not installed.
+	 */
+	fallback: boolean,
 };
 
 /**  The user's settings for one server (overrides a known one with the same id, or adds one). */
