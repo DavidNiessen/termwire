@@ -3,7 +3,14 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import * as DropdownPrimitive from '@radix-ui/react-dropdown-menu';
 import * as ContextPrimitive from '@radix-ui/react-context-menu';
 import { ChevronRight, X } from 'lucide-react';
-import { createContext, useContext, useRef, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
@@ -154,14 +161,19 @@ function allDisabled(items: MenuItemDef[]): boolean {
 }
 
 /**
- * Runs an entry's action once its menu has closed and given the keyboard back to where it was.
+ * Runs an entry's action as its menu goes, and leaves the keyboard to whatever the action gives it.
  *
- * Run at once, an action that puts the keyboard somewhere of its own would lose it: the open menu
- * keeps the keyboard inside itself, so a dialog the action opens falls back to its close button
- * instead of its field, and the menu then hands the keyboard back to where it was opened from (in
- * a task after it is gone), which also ends a field that ends on blur (a tab's name). Run after
- * that, the action's dialog, field or tab keeps the keyboard, and an action that puts it nowhere
- * (Copy path) leaves it where it was.
+ * Run while the menu is still open, an action that puts the keyboard somewhere of its own would lose
+ * it: the open menu keeps the keyboard inside itself, so a dialog the action opens falls back to its
+ * close button instead of its field. Run as the menu's content goes (`gone`, rendered inside it),
+ * the menu no longer holds the keyboard, and the action still runs in the same task as the choice:
+ * a key pressed right after it (a shortcut, typing) comes after the action, as it was pressed, not
+ * before it.
+ *
+ * The menu then hands the keyboard back to where it was opened from, in a task after it is gone.
+ * Where something has taken the keyboard by then (the action's dialog, field or tab), it keeps it:
+ * handed back, a field that ends on blur (a tab's name) would end. An action that puts the keyboard
+ * nowhere (Copy path) leaves it where the menu was opened from.
  */
 function useAfterClose(returnFocus = true) {
   const pending = useRef<(() => void) | null>(null);
@@ -169,14 +181,25 @@ function useAfterClose(returnFocus = true) {
     later: (action: () => void) => {
       pending.current = action;
     },
+    gone: <RunWhenGone pending={pending} />,
     onCloseAutoFocus: (e: Event) => {
-      const action = pending.current;
-      pending.current = null;
-      if (!returnFocus) e.preventDefault();
-      // The menu gives the keyboard back right after this handler, in the same task.
-      if (action) queueMicrotask(action);
+      const now = document.activeElement;
+      if (!returnFocus || (now !== null && now !== document.body)) e.preventDefault();
     },
   };
+}
+
+/** Runs the action chosen in a menu when the menu's content (which renders this) goes. */
+function RunWhenGone({ pending }: { pending: RefObject<(() => void) | null> }) {
+  useEffect(
+    () => () => {
+      const action = pending.current;
+      pending.current = null;
+      action?.();
+    },
+    [pending],
+  );
+  return null;
 }
 
 function renderEntries(
@@ -253,7 +276,7 @@ export function DropdownMenu({
   dense?: boolean;
 }) {
   const dense = useDense(denseProp);
-  const { later, onCloseAutoFocus } = useAfterClose();
+  const { later, gone, onCloseAutoFocus } = useAfterClose();
   return (
     <DropdownPrimitive.Root>
       <DropdownPrimitive.Trigger asChild>{trigger}</DropdownPrimitive.Trigger>
@@ -265,6 +288,7 @@ export function DropdownMenu({
           onCloseAutoFocus={onCloseAutoFocus}
         >
           {renderEntries(items, DROPDOWN, later, dense)}
+          {gone}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
     </DropdownPrimitive.Root>
@@ -282,7 +306,7 @@ export function ContextMenu({
   dense?: boolean;
 }) {
   const dense = useDense(denseProp);
-  const { later, onCloseAutoFocus } = useAfterClose();
+  const { later, gone, onCloseAutoFocus } = useAfterClose();
   return (
     <ContextPrimitive.Root>
       <ContextPrimitive.Trigger asChild>{children}</ContextPrimitive.Trigger>
@@ -292,6 +316,7 @@ export function ContextMenu({
           onCloseAutoFocus={onCloseAutoFocus}
         >
           {renderEntries(items, CONTEXT, later, dense)}
+          {gone}
         </ContextPrimitive.Content>
       </ContextPrimitive.Portal>
     </ContextPrimitive.Root>
@@ -315,7 +340,7 @@ export function PointMenu({
 }) {
   const dense = useDense(denseProp);
   // (It gives the keyboard back to no one: it was opened at a point, not from an element.)
-  const { later, onCloseAutoFocus } = useAfterClose(false);
+  const { later, gone, onCloseAutoFocus } = useAfterClose(false);
   return (
     <DropdownPrimitive.Root open modal={false} onOpenChange={(o) => (o ? undefined : onClose())}>
       <DropdownPrimitive.Trigger asChild>
@@ -335,6 +360,7 @@ export function PointMenu({
           onCloseAutoFocus={onCloseAutoFocus}
         >
           {renderEntries(items, DROPDOWN, later, dense)}
+          {gone}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
     </DropdownPrimitive.Root>

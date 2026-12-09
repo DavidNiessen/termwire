@@ -80,6 +80,40 @@ describe('a menu entry that takes the keyboard', () => {
     expect(screen.getByRole('textbox', { name: 'New name' })).toHaveFocus();
   });
 
+  it('runs in the same task as the choice, before a key pressed right after it', async () => {
+    const order: string[] = [];
+    const items: MenuItemDef[] = [{ label: 'Open tab', onSelect: () => order.push('action') }];
+    render(<DropdownMenu trigger={<button type="button">Open</button>} items={items} />);
+    await openMenu();
+    const item = screen.getByRole('menuitem', { name: 'Open tab' });
+    fireEvent.pointerDown(item, { pointerType: 'mouse' });
+    fireEvent.pointerUp(item, { pointerType: 'mouse' });
+    fireEvent.click(item);
+    // (The next key, as a browser hands input on before timers: no task in between.)
+    order.push('key');
+    expect(order).toEqual(['action', 'key']);
+    expect(screen.queryByRole('menu')).toBeNull();
+    await tasks();
+    expect(order).toEqual(['action', 'key']);
+  });
+
+  it('runs a submenu entry’s action once, as the whole menu goes', async () => {
+    let runs = 0;
+    render(
+      <DropdownMenu
+        trigger={<button type="button">Open</button>}
+        items={[{ label: 'More', items: [{ label: 'Inner', onSelect: () => (runs += 1) }] }]}
+      />,
+    );
+    await openMenu();
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'More' }), { key: 'ArrowRight' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Inner' }));
+    expect(runs).toBe(1);
+    await tasks();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(runs).toBe(1);
+  });
+
   it('other entries give the keyboard back to where the menu was opened from', async () => {
     render(<Tab menu="context" />);
     const tab = screen.getByRole('tab');
