@@ -64,7 +64,7 @@ import { formatShortcut, isApple, useBreakpoint, usePlatform } from '@/lib/platf
 import { useFontsLoaded, useTerminalFont } from '@/features/appearance/fonts';
 import { useActiveTheme } from '@/features/appearance/resolve';
 import { useGroups, useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
-import { useApp, type TerminalTab } from '@/stores/app';
+import { clearedTab, useApp, type TerminalTab } from '@/stores/app';
 
 import { AccessoryBar } from './AccessoryBar';
 import { InlineAi, type AiRequest, type InlineKeys } from './InlineAi';
@@ -189,6 +189,7 @@ import { compileTriggers, matchLine, type CompiledTrigger, type TriggerHit } fro
 import type { Vitals } from './vitals';
 import { colourScheme, minimumContrast, terminalBackdrop, themeColors } from './themes';
 import { terminalRegistry, type TerminalAction } from './registry';
+import { disposeSoon } from './teardown';
 import { broadcastTargets } from '../workspaces/broadcast';
 import {
   cellAt,
@@ -2520,10 +2521,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       acRef.current = null;
       terminalRegistry.delete(tab.id);
       forgetTerminalCwd(tab.id);
-      gpu.dispose();
+      // The terminal is out of the page and its session is closing: disposing the instance
+      // (and its WebGL context with it) waits until the window has painted the tab gone.
+      // Its element leaves the container now (StrictMode mounts the effect again in it).
+      gpu.release();
       gpuRef.current = null;
-      term.dispose();
       termRef.current = null;
+      term.element?.remove();
+      disposeSoon(() => term.dispose());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- created once per tab
   }, [tab.id]);
@@ -2989,7 +2994,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (loadingSettings) return;
     const doc = logDoc(tab.id);
     if (!settings.restoreTabs || !settings.restoreOutput) {
-      void commands.saveSettings(doc, null, true).catch(() => undefined);
+      void commands.deleteSettings(doc).catch(() => undefined);
       return;
     }
     const save = () => {
@@ -3000,7 +3005,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const from = restoredLogRef.current;
           if (from && from !== tab.id) {
             restoredLogRef.current = tab.id;
-            void commands.saveSettings(logDoc(from), null, true).catch(() => undefined);
+            void commands.deleteSettings(logDoc(from)).catch(() => undefined);
           }
         })
         .catch(() => undefined);
@@ -3010,14 +3015,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   }, [cards, tab.id, loadingSettings, settings.restoreTabs, settings.restoreOutput]);
   useEffect(
     () => () => {
-      if (useApp.getState().tabs.some((x) => x.id === tab.id)) return;
-      // Closed, not taken away by locking the vault (it reopens from the saved tabs then).
-      void commands
-        .vaultStatus()
-        .then((v) => {
-          if (!v.locked) return commands.saveSettings(logDoc(tab.id), null, true);
-        })
-        .catch(() => undefined);
+      // Closed, not taken away by locking the vault or opening another (it reopens from the
+      // saved tabs then); its output was only saved while the option is on.
+      if (useApp.getState().tabs.some((x) => x.id === tab.id) || clearedTab(tab.id)) return;
+      const { restoreTabs, restoreOutput } = settingsRef.current;
+      if (restoreTabs && restoreOutput) {
+        void commands.deleteSettings(logDoc(tab.id)).catch(() => undefined);
+      }
     },
     [tab.id],
   );

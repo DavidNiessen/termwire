@@ -37,7 +37,7 @@ import {
   type SavedLayout,
 } from '../workspaces/paneTree';
 import { terminalRegistry } from './registry';
-import { logDoc } from './savedLog';
+import { LOG_DOC_PREFIX, logDoc } from './savedLog';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 
 export const OPEN_TABS_DOC = 'openTabs';
@@ -292,6 +292,39 @@ export function savedLogs(saved: SavedTabs | null): string[] {
   return terminals.flatMap((p) => (!('kind' in p) && typeof p.log === 'string' ? [p.log] : []));
 }
 
+/** How long after unlocking the saved output no tab shows any more is looked for. */
+const PRUNE_DELAY_MS = 5000;
+
+/**
+ * Deletes the saved output of terminals (see `savedLog.ts`) that no tab will show: all but
+ * that of the open terminal tabs, the output they were reopened with, and the output the saved
+ * tabs will reopen with. Earlier versions left it behind whenever a tab closed, and every
+ * unlock decrypts all of it.
+ */
+export async function pruneSavedLogs(): Promise<void> {
+  const names = await commands.listSettings(LOG_DOC_PREFIX);
+  if (names.length === 0) return;
+  const saved = (await commands.getSettings(OPEN_TABS_DOC)) as SavedTabs | null;
+  const keep = new Set(savedLogs(saved).map(logDoc));
+  for (const t of useApp.getState().tabs) {
+    if (t.kind !== 'terminal') continue;
+    keep.add(logDoc(t.id));
+    if (t.log) keep.add(logDoc(t.log));
+  }
+  // One at a time: each is a write to the vault.
+  for (const name of names) {
+    if (!keep.has(name)) await commands.deleteSettings(name).catch(() => undefined);
+  }
+}
+
+/** Prunes the saved output (see `pruneSavedLogs`) once the app has started. */
+function pruneSoon(): void {
+  setTimeout(() => {
+    // The vault may have been locked meanwhile (the commands then fail): next time.
+    void pruneSavedLogs().catch(() => undefined);
+  }, PRUNE_DELAY_MS);
+}
+
 /** Which tabs are open (their ids), to tell opening and closing from other changes. */
 function opened(tabs: Tab[]): string {
   return tabs.map((t) => t.id).join(' ');
@@ -323,25 +356,20 @@ export function useTabRestore(): void {
           activeTab: active ?? s.activeTab,
         }));
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      // Once the reopened tabs have started.
+      .finally(() => pruneSoon());
   }, [loading, enabled]);
 
   // Save on changes (debounced), and clear the document when the option is turned off.
   useEffect(() => {
     if (loading) return;
     if (!enabled) {
-      // The output kept for the tabs goes with them.
+      // The saved tabs go, and the output kept for them with them.
       void commands
-        .getSettings(OPEN_TABS_DOC)
-        .then((v) => {
-          for (const id of savedLogs(v as SavedTabs | null)) {
-            void commands.saveSettings(logDoc(id), null, true).catch(() => undefined);
-          }
-        })
+        .deleteSettings(OPEN_TABS_DOC)
         .catch(() => undefined)
-        .finally(() => {
-          void commands.saveSettings(OPEN_TABS_DOC, null, true).catch(() => undefined);
-        });
+        .finally(() => pruneSoon());
       return;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;

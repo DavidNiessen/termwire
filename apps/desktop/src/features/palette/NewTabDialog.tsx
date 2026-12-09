@@ -28,7 +28,9 @@ import { gridLayout } from '../workspaces/paneTree';
 export function NewTabDialog() {
   const { t } = useTranslation();
   const platform = usePlatform();
-  const { newTabOpen, setNewTabOpen, openTab } = useApp();
+  const newTabOpen = useApp((s) => s.newTabOpen);
+  const setNewTabOpen = useApp((s) => s.setNewTabOpen);
+  const openTab = useApp((s) => s.openTab);
   const hosts = useHosts().data ?? EMPTY;
   const sessions = useSessions();
   const profiles = visibleProfiles(useProfiles());

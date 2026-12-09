@@ -166,7 +166,7 @@ export function useEditorRestore(): void {
   useEffect(() => {
     if (loading || (enabled && !read)) return;
     if (!enabled) {
-      void commands.saveSettings(OPEN_FILES_DOC, null, true).catch(() => undefined);
+      void commands.deleteSettings(OPEN_FILES_DOC).catch(() => undefined);
       return;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;

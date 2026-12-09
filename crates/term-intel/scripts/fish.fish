@@ -59,11 +59,25 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null \
             -c protocol.allow=never -c diff.external= -c status.submoduleSummary=false $argv
     end
+    # Whether git may find a work tree from here: GIT_DIR, or a .git in this folder or one above.
+    # Elsewhere the chips start no git at all.
+    function __sshc_repo
+        set -l d $PWD/
+        while string match -q '*/*' $d
+            set d (string replace -r '/[^/]*$' '' $d)
+            test -e $d/.git; and return
+        end
+        test -n "$GIT_DIR"
+    end
+    # The changes, unless that might run a filter driver: when the filters cannot be listed (git
+    # before 2.6 has no --name-only) or turned off by name, nothing is counted.
     function __sshc_gitc
         set -l off
-        for f in (__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)
+        set -l names (__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)
+        or test $status -eq 1; or return
+        for f in $names
             set f (string replace -r -- '^filter\.(.*)\.[^.]*$' '$1' $f)
-            string match -qr -- '[="\s]' $f; and return 0
+            string match -qr -- '[="\s]' $f; and return 1
             set -a off -c "filter.$f.clean=" -c "filter.$f.smudge=" -c "filter.$f.process=" \
                 -c "filter.$f.required=false"
         end
@@ -86,9 +100,9 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         __sshc_prop Kube "$kube"
         set -l branch
         set -l changes
-        if command -q git; and __sshc_git rev-parse --is-inside-work-tree >/dev/null 2>&1
+        if __sshc_repo; and command -q git
             set branch (__sshc_git symbolic-ref --short -q HEAD 2>/dev/null; or __sshc_git rev-parse --short HEAD 2>/dev/null)
-            set changes (__sshc_gitc)
+            test -n "$branch"; and set changes (__sshc_gitc)
         end
         __sshc_prop Git "$branch"
         __sshc_prop GitChanges "$changes"

@@ -11,17 +11,33 @@ use tauri::{AppHandle, Manager, State};
 const MAX_INPUT: usize = 1024 * 1024;
 
 /// Opens a terminal session. Events (output, prompts, closure) arrive on `events`.
+///
+/// Async, so that it never runs on the main thread: starting a local shell forks the app and
+/// writes the shell integration's files (on Windows it starts a console host), and the session
+/// reads the vault for its host, profile and log key. On the main thread that held up the
+/// window and every other command meanwhile, and tabs reopened on start opened one by one.
 #[tauri::command]
 #[specta::specta]
-pub fn session_open(
+pub async fn session_open(
     app: AppHandle,
-    manager: State<'_, SessionManager>,
     request: OpenSessionRequest,
     events: Channel<SessionEvent>,
 ) -> CmdResult<String> {
     if request.cols == 0 || request.rows == 0 || request.cols > 1000 || request.rows > 1000 {
         return Err(CmdError::invalid("invalid terminal size"));
     }
+    tauri::async_runtime::spawn_blocking(move || open(&app, request, events))
+        .await
+        .map_err(|e| CmdError::internal(e.to_string()))?
+}
+
+/// Opens a session (see [`session_open`]), on a thread that may block.
+fn open(
+    app: &AppHandle,
+    request: OpenSessionRequest,
+    events: Channel<SessionEvent>,
+) -> CmdResult<String> {
+    let manager = app.state::<SessionManager>();
     let host_label = match &request.target {
         sessions::SessionTarget::Host { host_id } => uuid::Uuid::parse_str(host_id)
             .ok()
@@ -44,14 +60,14 @@ pub fn session_open(
     let mut info = sessions::SessionInfo::for_target(&request.target, host_label);
     #[cfg(desktop)]
     if let sessions::SessionTarget::Local { profile_id, .. } = &request.target {
-        sessions::local::describe(&app, profile_id.as_deref(), &mut info);
+        sessions::local::describe(app, profile_id.as_deref(), &mut info);
     }
     let (id, input, sink) = manager.register(events, info);
-    if let Err(e) = sessions::spawn(&app, id.clone(), request, input, sink) {
+    if let Err(e) = sessions::spawn(app, id.clone(), request, input, sink) {
         manager.remove(&id);
         return Err(e);
     }
-    crate::mobile::update_keep_alive(&app);
+    crate::mobile::update_keep_alive(app);
     Ok(id)
 }
 

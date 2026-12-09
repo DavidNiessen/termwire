@@ -471,8 +471,9 @@ fn spawn_pty(
                     } else {
                         buf[..n].to_vec()
                     };
-                    reader_rec.output(&data);
+                    // Shown before it is recorded: the log never holds up the screen.
                     out.output(&data);
+                    reader_rec.output(&data);
                 }
             }
         }

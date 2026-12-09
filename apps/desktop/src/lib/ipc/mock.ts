@@ -1379,10 +1379,20 @@ const handlers: Record<string, Handler> = {
   git_clone: (a) => mockClone(a, trustedFolders()),
   git_clone_checkout: (a) => mockCloneCheckout(a, trustedFolders()),
   save_settings: (a) => {
+    // Like the core: a settings document is an object.
+    if (typeof a.value !== 'object' || a.value === null || Array.isArray(a.value)) {
+      throw { code: 'invalid', message: 'settings must be an object' };
+    }
     db.settings.set(a.name as string, a.value);
     emit('settings');
     return null;
   },
+  delete_settings: (a) => {
+    if (db.settings.delete(a.name as string)) emit('settings');
+    return null;
+  },
+  list_settings: (a) =>
+    [...db.settings.keys()].filter((name) => name.startsWith(a.prefix as string)).sort(),
 };
 
 const agent = {

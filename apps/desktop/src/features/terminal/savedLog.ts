@@ -18,9 +18,12 @@ export interface SavedLog {
   cards: Card[];
 }
 
+/** What the names of the documents of saved output start with. */
+export const LOG_DOC_PREFIX = 'terminalLog-';
+
 /** The vault document a tab's output is saved in. */
 export function logDoc(tabId: string): string {
-  return `terminalLog-${tabId}`.slice(0, 64);
+  return `${LOG_DOC_PREFIX}${tabId}`.slice(0, 64);
 }
 
 const withoutImages = (lines: StyledLine[]): StyledLine[] =>

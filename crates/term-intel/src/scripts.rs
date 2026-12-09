@@ -545,7 +545,7 @@ mod tests {
                 },
             );
             assert!(
-                typed.len() < 7200,
+                typed.len() < 7400,
                 "keep scripts small: {sh:?} is {}",
                 typed.len()
             );
@@ -837,7 +837,7 @@ mod tests {
     }
 
     /// bash reports each recorded command line, escaped so the parser restores it exactly, and
-    /// skips commands that bash leaves out of its history.
+    /// skips commands that bash leaves out of its history (also while it is turned off).
     #[test]
     fn bash_reports_command_lines() {
         use crate::{ShellEvent, ShellIntegrationParser};
@@ -867,7 +867,7 @@ mod tests {
                 c.stdin
                     .take()
                     .unwrap()
-                    .write_all(b"echo a; echo 'b\\c'\n echo hidden\necho again\nprintf '\\e]633;E;forged\\a'\nexit\n")?;
+                    .write_all(b"echo a; echo 'b\\c'\n echo hidden\necho again\nprintf '\\e]633;E;forged\\a'\nset +o history\necho off\nset -o history\necho on\nexit\n")?;
                 c.wait_with_output()
             });
         let _ = std::fs::remove_dir_all(&tmp);
@@ -885,9 +885,207 @@ mod tests {
                 "echo a; echo 'b\\c'",
                 "echo again",
                 "printf '\\e]633;E;forged\\a'",
+                "set +o history",
+                "echo on",
                 "exit"
             ]
         );
+    }
+
+    /// The git chips run in whatever repository the user is in: none of its filter drivers may
+    /// run, and where git cannot list them (it has no `--name-only` before 2.6), the changes are
+    /// not counted. Outside of any repository, no chip shows. Each installed shell.
+    #[cfg(unix)]
+    #[test]
+    fn git_chips_never_run_a_repositorys_filters() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::{Command, Stdio};
+        let tmp = std::env::temp_dir().join(format!("sshc-si-git-{}", std::process::id()));
+        let (home, repo, outside, old) = (
+            tmp.join("home"),
+            tmp.join("repo"),
+            tmp.join("outside"),
+            tmp.join("old"),
+        );
+        for d in [&home, &repo, &outside, &old] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let git = |args: &[&str]| {
+            Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .env("HOME", &home)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@t")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@t")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        if !git(&["init", "-q"]) {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return;
+        }
+        let ran = tmp.join("ran");
+        std::fs::write(repo.join("a"), "a\n").unwrap();
+        assert!(git(&["symbolic-ref", "HEAD", "refs/heads/main"]));
+        assert!(git(&["add", "a"]));
+        assert!(git(&["commit", "-qm", "a"]));
+        let filter = format!("touch {}; cat", sh_quote(&ran.to_string_lossy()));
+        assert!(git(&["config", "filter.evil.clean", &filter]));
+        // Changed, at the same size: only the content (through the filter) tells.
+        std::fs::write(repo.join(".gitattributes"), "* filter=evil\n").unwrap();
+        std::fs::write(repo.join("a"), "b\n").unwrap();
+        // git before 2.6: no `--name-only`.
+        std::fs::write(
+            old.join("git"),
+            "#!/bin/sh\nfor a do [ \"$a\" = --name-only ] && exit 129; done\nPATH=${PATH#*:} exec git \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(old.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::var("PATH").unwrap_or_default();
+        let old_path = format!("{}:{path}", old.display());
+        for sh in [Shell::Bash, Shell::Zsh, Shell::Fish, Shell::PowerShell] {
+            let bin = if sh == Shell::PowerShell {
+                "pwsh".to_owned()
+            } else {
+                format!("{sh:?}").to_lowercase()
+            };
+            if !usable(&bin) {
+                continue;
+            }
+            let script = tmp.join(&bin);
+            std::fs::write(&script, sh.script()).unwrap();
+            let quoted = sh_quote(&script.to_string_lossy());
+            let (args, input) = match sh {
+                Shell::Bash => {
+                    let rc = tmp.join("bashrc");
+                    std::fs::write(&rc, format!(". {quoted}\n")).unwrap();
+                    let rc = rc.to_string_lossy().into_owned();
+                    (
+                        vec!["--rcfile".to_owned(), rc, "-i".to_owned()],
+                        "__sshc_ctx\n".to_owned(),
+                    )
+                }
+                Shell::Zsh => (
+                    vec!["-f".to_owned(), "-i".to_owned()],
+                    format!(". {quoted}\n__sshc_ctx\n"),
+                ),
+                Shell::Fish => (
+                    vec![
+                        "-i".to_owned(),
+                        "--init-command".to_owned(),
+                        format!("source {}", fish_quote(&script.to_string_lossy())),
+                    ],
+                    "__sshc_ctx\n".to_owned(),
+                ),
+                _ => (
+                    vec![
+                        "-NoProfile".to_owned(),
+                        "-NonInteractive".to_owned(),
+                        "-Command".to_owned(),
+                        format!(
+                            ". ([scriptblock]::Create([IO.File]::ReadAllText({}))); __VpCtx",
+                            ps_quote(&script.to_string_lossy())
+                        ),
+                    ],
+                    String::new(),
+                ),
+            };
+            let run = |dir: &Path, path: &str| {
+                let out = Command::new(&bin)
+                    .args(&args)
+                    .current_dir(dir)
+                    .env(ENABLE_VAR, crate::test_nonce())
+                    .env(PROMPT_VAR, "1")
+                    .env("HOME", &home)
+                    .env("XDG_CONFIG_HOME", home.join(".config"))
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("PATH", path)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .and_then(|mut c| {
+                        use std::io::Write;
+                        let mut stdin = c.stdin.take().unwrap();
+                        stdin.write_all(input.as_bytes())?;
+                        stdin.write_all(b"exit\n")?;
+                        drop(stdin);
+                        c.wait_with_output()
+                    })
+                    .unwrap();
+                String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned()
+            };
+            let out = run(&repo, &path);
+            assert!(out.contains("\x1b]633;P;Git=main\x07"), "{bin}: {out:?}");
+            assert!(
+                out.contains("\x1b]633;P;GitChanges=2\x07"),
+                "{bin}: {out:?}"
+            );
+            let out = run(&repo, &old_path);
+            assert!(out.contains("\x1b]633;P;Git=main\x07"), "{bin}: {out:?}");
+            assert!(out.contains("\x1b]633;P;GitChanges=\x07"), "{bin}: {out:?}");
+            let out = run(&outside, &path);
+            assert!(out.contains("\x1b]633;P;Git=\x07"), "{bin}: {out:?}");
+            assert!(!ran.exists(), "{bin} ran the repository's filter");
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// PowerShell keeps the exit code of the user's last program in `$LASTEXITCODE`, where git
+    /// leaves its own: the chips, drawn after each command, must not change it.
+    #[test]
+    fn powershell_chips_keep_the_exit_code() {
+        use std::process::{Command, Stdio};
+        if !usable("pwsh") {
+            return;
+        }
+        let tmp = std::env::temp_dir().join(format!("sshc-si-code-{}", std::process::id()));
+        let repo = tmp.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let init = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&repo)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !init {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return;
+        }
+        let script = tmp.join("pwsh.ps1");
+        std::fs::write(&script, Shell::PowerShell.script()).unwrap();
+        let out = Command::new("pwsh")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &format!(
+                    ". ([scriptblock]::Create([IO.File]::ReadAllText({}))); \
+                     $global:LASTEXITCODE = 3; __VpCtx; \"code=$LASTEXITCODE\"",
+                    ps_quote(&script.to_string_lossy())
+                ),
+            ])
+            .current_dir(&repo)
+            .env(ENABLE_VAR, crate::test_nonce())
+            .env(PROMPT_VAR, "1")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+        let out = String::from_utf8_lossy(&out.stdout);
+        // git ran: in a repository without commits, the branch is still named.
+        assert!(out.contains("\x1b]633;P;Git="), "{out:?}");
+        assert!(out.contains("code=3"), "{out:?}");
     }
 
     /// The key Termwire sends on Shift+Enter (`OSC 633;P;Newline=key`): bash and zsh put a line

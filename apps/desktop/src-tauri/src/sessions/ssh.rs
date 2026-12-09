@@ -138,8 +138,9 @@ async fn run(
     };
     if !early.is_empty() {
         let early = shown(&early);
-        rec.output(&early);
+        // Shown before it is recorded: the log never holds up the screen.
         sink.output(&early);
+        rec.output(&early);
     }
     if let Some(script) = &plan.startup_script {
         let mut s = script.clone();
@@ -153,8 +154,9 @@ async fn run(
             ev = events.recv() => match ev {
                 Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. }) => {
                     let d = shown(&d);
-                    rec.output(&d);
+                    // Shown before it is recorded: the log never holds up the screen.
                     sink.output(&d);
+                    rec.output(&d);
                 }
                 Some(ShellEvent::ExitStatus(code)) => {
                     if code != 0 {
@@ -330,8 +332,9 @@ async fn run_mosh(
         tokio::select! {
             ev = events.recv() => match ev {
                 Some(mosh_proto::Event::Output(d)) => {
-                    rec.output(&d);
+                    // Shown before it is recorded: the log never holds up the screen.
                     sink.output(&d);
+                    rec.output(&d);
                 }
                 // The server's screen took a new size: the output after it is drawn for that
                 // size, so the log resizes here rather than when the window was resized.

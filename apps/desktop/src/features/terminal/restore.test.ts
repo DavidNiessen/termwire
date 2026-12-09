@@ -1,11 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Tab, TerminalTab } from '@/stores/app';
+import type * as Ipc from '@/lib/ipc';
+import { useApp, type Tab, type TerminalTab } from '@/stores/app';
 
 import { useShownDirs } from '../sftp/store';
 import { leaf } from '../workspaces/paneTree';
-import { restoreTabs, snapshot } from './restore';
+import { OPEN_TABS_DOC, pruneSavedLogs, restoreTabs, snapshot, type SavedTabs } from './restore';
+import { logDoc } from './savedLog';
+
+/** The settings documents of the vault, for `pruneSavedLogs`. */
+const docs = new Map<string, unknown>();
+
+vi.mock('@/lib/ipc', async (original) => ({
+  ...(await original<typeof Ipc>()),
+  commands: {
+    listSettings: (prefix: string) =>
+      Promise.resolve([...docs.keys()].filter((n) => n.startsWith(prefix)).sort()),
+    getSettings: (name: string) => Promise.resolve(docs.get(name) ?? null),
+    deleteSettings: (name: string) => {
+      docs.delete(name);
+      return Promise.resolve(null);
+    },
+  },
+}));
 
 const term = (id: string, extra: Partial<TerminalTab> = {}): TerminalTab => ({
   id,
@@ -267,5 +285,49 @@ describe('restoring editor panes of splits', () => {
         saved: expect.objectContaining({ files: [{ source: local, path: '/p/app.ts' }] }),
       },
     ]);
+  });
+});
+
+describe('pruning saved output', () => {
+  beforeEach(() => {
+    docs.clear();
+    useApp.setState({ tabs: [] });
+  });
+
+  const saved = (...logs: string[]): SavedTabs => ({
+    tabs: [
+      { kind: 'terminal', tab: { title: 't', hostId: 'h', protocol: 'ssh', log: logs[0] } },
+      {
+        kind: 'workspace',
+        title: 'w',
+        panes: logs.slice(1).map((log) => ({ title: 'p', hostId: 'h', protocol: 'ssh', log })),
+      },
+    ],
+    active: null,
+  });
+
+  it('deletes the output no tab shows and keeps that of the open and saved tabs', async () => {
+    for (const id of ['open', 'reopened', 'saved', 'pane', 'closed', 'gone']) {
+      docs.set(logDoc(id), { lines: [], cards: [] });
+    }
+    docs.set(OPEN_TABS_DOC, saved('saved', 'pane'));
+    docs.set('editor', { theme: 'x' });
+    // A terminal open now, and one reopened with the output of an earlier session.
+    useApp.setState({ tabs: [term('open'), term('new', { log: 'reopened' })] });
+
+    await pruneSavedLogs();
+
+    expect([...docs.keys()].sort()).toEqual(
+      [OPEN_TABS_DOC, 'editor', ...['open', 'pane', 'reopened', 'saved'].map(logDoc)].sort(),
+    );
+  });
+
+  it('deletes all saved output when no tab will show it', async () => {
+    docs.set(logDoc('a'), { lines: [], cards: [] });
+    docs.set(logDoc('b'), { lines: [], cards: [] });
+
+    await pruneSavedLogs();
+
+    expect([...docs.keys()]).toEqual([]);
   });
 });

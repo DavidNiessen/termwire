@@ -36,9 +36,25 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       foreach ($n in $vars.Keys) { [Environment]::SetEnvironmentVariable($n, $old[$n]) }
     }
   }
+  # Whether git may find a work tree from here (the file system location, where git starts):
+  # GIT_DIR, or a .git in this folder or one above. Elsewhere the chips start no git at all.
+  function Global:__VpRepo {
+    if ($env:GIT_DIR) { return $true }
+    $d = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+    while ($d) {
+      $g = [IO.Path]::Combine($d, '.git')
+      if ([IO.File]::Exists($g) -or [IO.Directory]::Exists($g)) { return $true }
+      $d = [IO.Path]::GetDirectoryName($d)
+    }
+    $false
+  }
+  # The changes, unless that might run a filter driver: when the filters cannot be listed (git
+  # before 2.6 has no --name-only) or turned off by name, nothing is counted.
   function Global:__VpGitChanges {
     $off = @()
-    foreach ($key in @(__VpGit config --name-only --get-regexp '^filter\.' 2>$null)) {
+    $names = @(__VpGit config --name-only --get-regexp '^filter\.' 2>$null)
+    if ($LASTEXITCODE -gt 1) { return '' }
+    foreach ($key in $names) {
       $f = $key -replace '^filter\.(.*)\.[^.]*$', '$1'
       if ($f -match '[="\s]') { return '' }
       $off += '-c', "filter.$f.clean=", '-c', "filter.$f.smudge=", '-c', "filter.$f.process=", '-c', "filter.$f.required=false"
@@ -58,12 +74,15 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     }
     $branch = ''
     $changes = ''
-    if ((Get-Command git -CommandType Application -ErrorAction Ignore) -and
-        ((__VpGit rev-parse --is-inside-work-tree 2>$null) -eq 'true')) {
+    # git leaves its exit code in $LASTEXITCODE, where the user's command left theirs.
+    $code = $global:LASTEXITCODE
+    if ((__VpRepo) -and (Get-Command git -CommandType Application -ErrorAction Ignore)) {
       $branch = __VpGit symbolic-ref --short -q HEAD 2>$null
-      if (-not $branch) { $branch = __VpGit rev-parse --short HEAD 2>$null }
-      $changes = __VpGitChanges
+      # 1: HEAD is a commit (detached); more: git finds no repository it may read here.
+      if ($LASTEXITCODE -eq 1) { $branch = __VpGit rev-parse --short HEAD 2>$null }
+      if ($branch) { $changes = __VpGitChanges }
     }
+    $global:LASTEXITCODE = $code
     $props = [ordered]@{
       User = $user
       Host = [Environment]::MachineName

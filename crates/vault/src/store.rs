@@ -712,6 +712,7 @@ impl Vault {
         }
         drop(stmt);
         self.mark_local_docs(&key, &mut docs)?;
+        self.drop_local_ops()?;
         self.clock.observe(max_hlc);
         self.state = Some(Unlocked { key, docs });
         // Check the header as stored now, undo foreign changes and seal it. If that fails,
@@ -1275,6 +1276,27 @@ impl Vault {
         self.write_value(SETTINGS_KIND, &record, value, local)
     }
 
+    /// Deletes a settings document. Returns `true` if there was one.
+    pub fn delete_settings(&mut self, name: &str) -> Result<bool, VaultError> {
+        let record = format!("{SETTINGS_KIND}:{name}");
+        self.delete_record(SETTINGS_KIND, &record)
+    }
+
+    /// The names of the settings documents that start with `prefix` (deleted ones left out).
+    pub fn settings_names(&self, prefix: &str) -> Result<Vec<String>, VaultError> {
+        let start = format!("{SETTINGS_KIND}:{prefix}");
+        let mut names: Vec<String> = self
+            .unlocked()?
+            .docs
+            .iter()
+            .filter(|(record, doc)| record.starts_with(&start) && !doc.is_deleted())
+            .filter_map(|(record, _)| record.strip_prefix(SETTINGS_KIND)?.strip_prefix(':'))
+            .map(str::to_owned)
+            .collect();
+        names.sort_unstable();
+        Ok(names)
+    }
+
     /// Reads a settings document.
     pub fn get_settings(&self, name: &str) -> Result<Option<Value>, VaultError> {
         let record = format!("{SETTINGS_KIND}:{name}");
@@ -1328,7 +1350,7 @@ impl Vault {
             kind: SECRET_KIND.into(),
             change,
         };
-        self.persist(&[op], &record, &doc, local_only, false)?;
+        self.persist(&[op], &record, doc, local_only, false)?;
         Ok(())
     }
 
@@ -1478,7 +1500,8 @@ impl Vault {
         Ok(events)
     }
 
-    /// Makes the vault file look as if written before [`Doc::local`] existed.
+    /// Makes the vault file look as if written before [`Doc::local`] existed: the records of
+    /// this device's own are known by their operations (kept then, see [`Self::persist`]).
     #[cfg(test)]
     pub(crate) fn forget_local_flags(&mut self) -> Result<(), VaultError> {
         let vault_id = self.header.vault_id;
@@ -1492,6 +1515,23 @@ impl Vault {
             let Some(mut doc) = read_doc_raw(&self.conn, &key, vault_id, &record)? else {
                 continue;
             };
+            if doc.local {
+                let op = Op {
+                    id: Uuid::now_v7(),
+                    hlc: doc.latest(),
+                    record: record.clone(),
+                    kind: doc.kind.clone(),
+                    change: Change::Delete,
+                };
+                let blob = key.seal(
+                    op_aad(vault_id, op.id).as_bytes(),
+                    &serde_json::to_vec(&op)?,
+                )?;
+                self.conn.execute(
+                    "INSERT INTO ops (id, local, remote, blob) VALUES (?1, 1, 0, ?2)",
+                    params![op.id.to_string(), blob],
+                )?;
+            }
             doc.local = false;
             let blob = key.seal(
                 doc_aad(vault_id, &record).as_bytes(),
@@ -1502,8 +1542,10 @@ impl Vault {
                 params![blob, record],
             )?;
         }
-        self.conn
-            .execute("DELETE FROM meta WHERE key = 'localDocs'", [])?;
+        self.conn.execute(
+            "DELETE FROM meta WHERE key IN ('localDocs', 'localOpsDropped')",
+            [],
+        )?;
         Ok(())
     }
 
@@ -1573,6 +1615,26 @@ impl Vault {
         Ok(())
     }
 
+    /// Once per vault file, after [`Self::mark_local_docs`] (the last to read them): removes
+    /// the operations that earlier versions kept of this device's own records (see
+    /// [`Self::persist`]). With `secure_delete`, what they held is overwritten.
+    fn drop_local_ops(&self) -> Result<(), VaultError> {
+        const DONE: &str = "localOpsDropped";
+        let done: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM meta WHERE key = ?1)",
+            [DONE],
+            |r| r.get(0),
+        )?;
+        if done {
+            return Ok(());
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM ops WHERE local = 1", [])?;
+        tx.execute("INSERT INTO meta (key, value) VALUES (?1, '1')", [DONE])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     fn read_doc(&self, record: &str) -> Result<Option<Doc>, VaultError> {
         let state = self.unlocked()?;
         if let Some(d) = state.docs.get(record) {
@@ -1607,8 +1669,13 @@ impl Vault {
         } else {
             changes
         };
-        let mut ops = Vec::with_capacity(changes.len());
+        let mut ops = Vec::new();
         for change in changes {
+            // A record of this device's own has no operations (see `persist`).
+            if local {
+                doc.apply_owned(hlc, change);
+                continue;
+            }
             doc.apply(hlc, &change);
             ops.push(Op {
                 id: Uuid::now_v7(),
@@ -1618,7 +1685,7 @@ impl Vault {
                 change,
             });
         }
-        self.persist(&ops, record, &doc, local, true)?;
+        self.persist(&ops, record, doc, local, true)?;
         Ok(true)
     }
 
@@ -1631,6 +1698,12 @@ impl Vault {
         }
         let hlc = self.clock.tick();
         doc.apply(hlc, &Change::Delete);
+        // A record of this device only takes no other device's writes (they are ignored, see
+        // `apply_remote`), and this device's own are newer than the tombstone: what it held is
+        // gone for good, so the tombstone keeps none of it. It keeps the record local.
+        if doc.local {
+            doc.fields.clear();
+        }
         let op = Op {
             id: Uuid::now_v7(),
             hlc,
@@ -1640,31 +1713,35 @@ impl Vault {
         };
         let cache = !record.starts_with("secret:");
         let local = doc.local;
-        self.persist(&[op], record, &doc, local, cache)?;
+        self.persist(&[op], record, doc, local, cache)?;
         Ok(true)
     }
 
+    /// Stores `doc` and, for a record that syncs, its new operations. A record of this
+    /// device's own keeps none: they are never sent anywhere, its document is all there is of
+    /// it, and each of its versions kept as an operation (the output of a terminal, saved again
+    /// and again) would only grow the file and keep what was overwritten or deleted.
     fn persist(
         &mut self,
         ops: &[Op],
         record: &str,
-        doc: &Doc,
+        doc: Doc,
         local: bool,
         cache: bool,
     ) -> Result<(), VaultError> {
         let vault_id = self.header.vault_id;
         let key = self.unlocked()?.key.clone();
         let tx = self.conn.unchecked_transaction()?;
-        for op in ops {
+        for op in if local { &[] } else { ops } {
             let blob = key.seal(op_aad(vault_id, op.id).as_bytes(), &serde_json::to_vec(op)?)?;
             tx.execute(
-                "INSERT INTO ops (id, local, remote, blob) VALUES (?1, ?2, 0, ?3)",
-                params![op.id.to_string(), i64::from(local), blob],
+                "INSERT INTO ops (id, local, remote, blob) VALUES (?1, 0, 0, ?2)",
+                params![op.id.to_string(), blob],
             )?;
         }
         let blob = key.seal(
             doc_aad(vault_id, record).as_bytes(),
-            &serde_json::to_vec(doc)?,
+            &serde_json::to_vec(&doc)?,
         )?;
         tx.execute(
             "INSERT INTO docs (record, blob) VALUES (?1, ?2)
@@ -1673,7 +1750,7 @@ impl Vault {
         )?;
         tx.commit()?;
         if cache && let Some(state) = self.state.as_mut() {
-            state.docs.insert(record.to_owned(), doc.clone());
+            state.docs.insert(record.to_owned(), doc);
         }
         Ok(())
     }

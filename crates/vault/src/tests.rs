@@ -736,6 +736,54 @@ fn records_written_before_the_local_flag_are_still_local() {
     let (_, cursor) = v.local_ops_since(0).unwrap();
     assert!(v.delete_secret(secret).unwrap());
     assert!(v.local_ops_since(cursor).unwrap().0.is_empty());
+    // The operations that told which records were local are gone once they did.
+    assert_eq!(local_ops(&path), 0);
+}
+
+/// Operations kept for this device's own records (`local = 1`) in the vault file at `path`.
+fn local_ops(path: &std::path::Path) -> i64 {
+    Connection::open(path)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM ops WHERE local = 1", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn device_only_records_keep_no_operations() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let ops = |path: &std::path::Path| -> i64 {
+        Connection::open(path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM ops", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = ops(&path);
+    // The output of a terminal, saved again and again, and a secret of this device, changed
+    // and deleted: none of their versions is kept but the last.
+    for i in 0..20 {
+        let log = serde_json::json!({ "cards": [format!("line {i}").repeat(1000)], "savedAt": i });
+        v.put_settings("terminalLog-1", &log, true).unwrap();
+    }
+    let secret = v.put_secret(b"first", true).unwrap();
+    v.update_secret(secret, b"second", true).unwrap();
+    assert!(v.delete_secret(secret).unwrap());
+    assert_eq!(ops(&path), before);
+    assert!(v.local_ops_since(0).unwrap().0.is_empty());
+    let size = std::fs::metadata(&path).unwrap().len()
+        + std::fs::metadata(dir.path().join("v.db-wal")).map_or(0, |m| m.len());
+    assert!(size < 2_000_000, "the vault file grew to {size} bytes");
+    // What is kept is the last version, also after a reopen.
+    drop(v);
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    let last = serde_json::json!({ "cards": ["line 19".repeat(1000)], "savedAt": 19 });
+    assert_eq!(v.get_device_settings("terminalLog-1").unwrap(), Some(last));
+    // A record that syncs still has its operations.
+    v.put_settings("shared", &serde_json::json!({ "a": 1 }), false)
+        .unwrap();
+    assert_eq!(ops(&path), before + 1);
 }
 
 #[test]
@@ -944,6 +992,102 @@ fn settings_roundtrip() {
     v.put_settings("app", &s, false).unwrap();
     assert_eq!(v.get_settings("app").unwrap(), Some(s));
     assert!(v.put_settings("app", &serde_json::json!(1), false).is_err());
+}
+
+#[test]
+fn deleting_a_device_only_document_keeps_nothing_of_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.db");
+    let mut a = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let transfer = SymmetricKey::generate().unwrap();
+    let wrapped = a.export_wrapped_key(&transfer).unwrap();
+    let vk = unwrap_exported_key(&transfer, &wrapped, a.vault_id()).unwrap();
+    let mut b = Vault::create_replica(
+        dir.path().join("b.db"),
+        a.vault_id(),
+        &vk,
+        &opts(OTHER_PW.as_bytes()),
+    )
+    .unwrap();
+
+    let big = serde_json::json!({ "cards": ["x".repeat(20_000)], "savedAt": 1 });
+    a.put_settings("terminalLog-1", &big, true).unwrap();
+    assert!(a.delete_settings("terminalLog-1").unwrap());
+    assert!(!a.delete_settings("terminalLog-1").unwrap());
+    assert!(!a.delete_settings("never-written").unwrap());
+    assert_eq!(a.get_settings("terminalLog-1").unwrap(), None);
+    // The tombstone left behind holds none of the document (it was 20 kB).
+    let stored: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT length(blob) FROM docs WHERE record = 'settings:terminalLog-1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(stored < 1_000, "tombstone of {stored} bytes");
+    // Its deletion stays on this device, like the document did.
+    assert!(a.local_ops_since(0).unwrap().0.is_empty());
+
+    // Still this device's own: another device's synced writes under the name are ignored.
+    let theirs = serde_json::json!({ "cards": ["injected"] });
+    b.put_settings("terminalLog-1", &theirs, false).unwrap();
+    let (ops, _) = b.local_ops_since(0).unwrap();
+    a.apply_remote(&ops).unwrap();
+    assert_eq!(a.get_settings("terminalLog-1").unwrap(), None);
+
+    // Written again, it comes back whole, and all of it stays deleted or written after a
+    // reopen.
+    let again = serde_json::json!({ "cards": ["y"], "savedAt": 2 });
+    a.put_settings("terminalLog-1", &again, true).unwrap();
+    a.put_settings("openTabs", &serde_json::json!({ "tabs": [] }), true)
+        .unwrap();
+    assert!(a.delete_settings("openTabs").unwrap());
+    drop(a);
+    let mut a = Vault::open(&path).unwrap();
+    a.unlock_with_password(PW.as_bytes()).unwrap();
+    assert_eq!(a.get_device_settings("terminalLog-1").unwrap(), Some(again));
+    assert_eq!(a.get_settings("openTabs").unwrap(), None);
+    // Listed by name, deleted ones left out.
+    let some = serde_json::json!({ "cards": [] });
+    a.put_settings("terminalLog-0", &some, true).unwrap();
+    a.put_settings("terminal", &some, false).unwrap();
+    assert_eq!(
+        a.settings_names("terminalLog-").unwrap(),
+        vec!["terminalLog-0".to_owned(), "terminalLog-1".to_owned()]
+    );
+    assert!(a.delete_settings("terminalLog-0").unwrap());
+    assert_eq!(
+        a.settings_names("terminalLog-").unwrap(),
+        vec!["terminalLog-1".to_owned()]
+    );
+    assert_eq!(a.settings_names("open").unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn deleting_a_synced_document_reaches_other_devices() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = Vault::create(dir.path().join("a.db"), &opts(PW.as_bytes())).unwrap();
+    let transfer = SymmetricKey::generate().unwrap();
+    let wrapped = a.export_wrapped_key(&transfer).unwrap();
+    let vk = unwrap_exported_key(&transfer, &wrapped, a.vault_id()).unwrap();
+    let mut b = Vault::create_replica(
+        dir.path().join("b.db"),
+        a.vault_id(),
+        &vk,
+        &opts(OTHER_PW.as_bytes()),
+    )
+    .unwrap();
+    a.put_settings("app", &serde_json::json!({ "theme": "dark" }), false)
+        .unwrap();
+    let (ops, cursor) = a.local_ops_since(0).unwrap();
+    b.apply_remote(&ops).unwrap();
+    assert!(b.get_settings("app").unwrap().is_some());
+    assert!(a.delete_settings("app").unwrap());
+    let (ops, _) = a.local_ops_since(cursor).unwrap();
+    assert_eq!(ops.len(), 1);
+    b.apply_remote(&ops).unwrap();
+    assert_eq!(b.get_settings("app").unwrap(), None);
 }
 
 #[test]

@@ -142,16 +142,24 @@ export function titlePane(ws: WorkspaceTab, tabs: Tab[]): TerminalTab | undefine
  */
 export function tabTooltip(tab: Tab, tabs: Tab[], cwds: Record<string, string>): string {
   const pane = tab.kind === 'workspace' ? titlePane(tab, tabs) : tab;
+  return paneTooltip(tab, pane, pane ? cwds[pane.id] : undefined);
+}
+
+/** The tooltip of `tab` called after `pane`, whose shell reported working directory `cwd`. */
+function paneTooltip(tab: Tab, pane: Tab | null | undefined, cwd: string | undefined): string {
   if (pane?.kind !== 'terminal') return tab.title;
-  const detail = [pane.shellTitle?.trim(), cwds[pane.id], pane.cwd].find(Boolean);
+  const detail = [pane.shellTitle?.trim(), cwd, pane.cwd].find(Boolean);
   return detail && detail !== tab.title ? `${tab.title} — ${detail}` : tab.title;
 }
 
-/** The tooltip of `tab` (see `tabTooltip`), kept up to date. */
+/**
+ * The tooltip of `tab` (see `tabTooltip`), kept up to date. Only the pane it is called after
+ * and that pane's working directory render it again, not every other tab's change.
+ */
 export function useTabTooltip(tab: Tab): string {
-  const tabs = useApp((s) => s.tabs);
-  const cwds = useTerminalCwd((s) => s.byTab);
-  return tabTooltip(tab, tabs, cwds);
+  const pane = useApp((s) => (tab.kind === 'workspace' ? titlePane(tab, s.tabs) : tab));
+  const cwd = useTerminalCwd((s) => (pane ? s.byTab[pane.id] : undefined));
+  return paneTooltip(tab, pane, cwd);
 }
 
 /**
@@ -185,16 +193,40 @@ export function useTabTitles(): void {
   const mode = settings.tabTitle;
   const hosts = useHosts().data;
   const profiles = useProfiles();
-  const cwds = useTerminalCwd((s) => s.byTab);
-  const tabs = useApp((s) => s.tabs);
+  // The tabs and working directories are followed outside React: the component calling this
+  // (the shell) does not render again with every tab's change.
   useEffect(() => {
     const byId = new Map((hosts ?? []).map((h) => [h.id, h]));
-    const current = useApp.getState().tabs;
-    const next = retitle(current, mode, (t) => ({
-      host: t.hostId ? byId.get(t.hostId) : undefined,
-      profile: tabProfile(profiles, t),
-      cwd: cwds[t.id] ?? t.cwd,
-    }));
-    if (next !== current) useApp.setState({ tabs: next });
-  }, [tabs, mode, hosts, profiles, cwds]);
+    const apply = () => {
+      const current = useApp.getState().tabs;
+      const cwds = useTerminalCwd.getState().byTab;
+      const next = retitle(current, mode, (t) => ({
+        host: t.hostId ? byId.get(t.hostId) : undefined,
+        profile: tabProfile(profiles, t),
+        cwd: cwds[t.id] ?? t.cwd,
+      }));
+      if (next !== current) useApp.setState({ tabs: next });
+    };
+    let gone = false;
+    // Once the change that called for it is through (all subscribers have seen it).
+    let queued = false;
+    const soon = () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (!gone) apply();
+      });
+    };
+    apply();
+    const offTabs = useApp.subscribe((s, prev) => {
+      if (s.tabs !== prev.tabs) soon();
+    });
+    const offCwds = useTerminalCwd.subscribe(soon);
+    return () => {
+      gone = true;
+      offTabs();
+      offCwds();
+    };
+  }, [mode, hosts, profiles]);
 }

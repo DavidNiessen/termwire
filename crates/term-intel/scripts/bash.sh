@@ -22,12 +22,19 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     done
     printf '\e]7;file://%s%s\a' "${HOSTNAME-}" "$out"
   }
-  # Number of the newest history entry, so __sshc_preexec can tell a new command from one
-  # bash did not record (HISTCONTROL=ignorespace, set +o history).
+  # Number of the newest history entry (in __sshc_hn), so __sshc_preexec can tell a new command
+  # from one bash did not record (HISTCONTROL=ignorespace, set +o history). From bash 5.1, while
+  # history is on, it is one less than HISTCMD, which takes no process (before, HISTCMD is 1 at
+  # a prompt).
   __sshc_histno() {
-    local h
-    h=$(HISTTIMEFORMAT= builtin history 1)
-    [[ $h =~ ^[[:space:]]*([0-9]+) ]] && printf '%s' "${BASH_REMATCH[1]}"
+    if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501)) &&
+      [[ -o history && ${HISTCMD:-x} != *[!0-9]* ]]; then
+      __sshc_hn=$((HISTCMD - 1))
+    else
+      local h
+      h=$(HISTTIMEFORMAT= builtin history 1)
+      [[ $h =~ ^[[:space:]]*([0-9]+) ]] && __sshc_hn=${BASH_REMATCH[1]} || __sshc_hn=
+    fi
   }
   # Runs from PS0 in a subshell, after a command is read and before it runs.
   __sshc_preexec() {
@@ -107,19 +114,38 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
       --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null \
       -c protocol.allow=never -c diff.external= -c status.submoduleSummary=false "$@"
   }
+  # Whether git may find a work tree from here: GIT_DIR, or a .git in this folder or one above.
+  # Elsewhere the chips start no git at all.
+  __sshc_repo() {
+    [[ ${GIT_DIR-} ]] && return
+    local d=$PWD/
+    while [[ $d == */* ]]; do
+      d=${d%/*}
+      [[ -e $d/.git ]] && return
+    done
+    return 1
+  }
+  # The changes (in REPLY), unless that might run a filter driver: when the filters cannot be
+  # listed (git before 2.6 has no --name-only) or turned off by name, nothing is counted.
   __sshc_gitc() {
     local -a off=()
-    local f
-    while IFS= read -r f; do
+    local f names
+    names=$(__sshc_git config --name-only --get-regexp '^filter\.')
+    (($? <= 1)) || return
+    names+=${names:+$'\n'}
+    while [[ $names ]]; do
+      f=${names%%$'\n'*} names=${names#*$'\n'}
       f=${f#filter.} f=${f%.*}
-      [[ $f == *[=\"[:space:]]* ]] && return 0
+      [[ $f == *[=\"[:space:]]* ]] && return 1
       off+=(-c "filter.$f.clean=" -c "filter.$f.smudge=" -c "filter.$f.process=" \
         -c "filter.$f.required=false")
-    done < <(__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)
-    __sshc_git "${off[@]}" status --porcelain --ignore-submodules=all 2>/dev/null | wc -l
+    done
+    REPLY=$(__sshc_git "${off[@]}" status --porcelain --ignore-submodules=all | wc -l)
+    REPLY=${REPLY//[^0-9]/}
   }
   __sshc_ctx() {
     [[ ${TERMWIRE_PROMPT-} == 1 ]] || return 0
+    local REPLY
     [[ -n ${__sshc_user-} ]] || __sshc_user=${USER:-$(id -un 2>/dev/null)}
     __sshc_prop User "$__sshc_user"
     __sshc_prop Host "${HOSTNAME%%.*}"
@@ -133,11 +159,13 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
       kube=${kube%%$'\n'*} kube=${kube//\"/}
     fi
     __sshc_prop Kube "$kube"
-    if command -v git >/dev/null 2>&1 && __sshc_git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-      branch=$(__sshc_git symbolic-ref --short -q HEAD 2>/dev/null || __sshc_git rev-parse --short HEAD 2>/dev/null)
-      changes=$(__sshc_gitc)
-      changes=${changes//[^0-9]/}
-    fi
+    # Errors hidden around all of it: a $(…) with its own redirection takes a process more.
+    if __sshc_repo && command -v git >/dev/null; then
+      branch=$(__sshc_git symbolic-ref --short -q HEAD)
+      # 1: HEAD is a commit (detached); more: git finds no repository it may read here.
+      (($? == 1)) && branch=$(__sshc_git rev-parse --short HEAD)
+      [[ $branch ]] && __sshc_gitc && changes=$REPLY
+    fi 2>/dev/null
     __sshc_prop Git "$branch"
     __sshc_prop GitChanges "$changes"
   }
@@ -154,8 +182,10 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   }
   # The background jobs still running (their process group ids), for Termwire to pin.
   __sshc_jobs() {
-    local p q=
-    for p in $(jobs -p); do kill -0 "$p" 2>/dev/null && q+=${q:+,}$p; done
+    local p q= n='\j'
+    # \j: how many jobs there are. With none, there is nothing to look up (a process less).
+    n=${n@P}
+    ((n)) && for p in $(jobs -p); do kill -0 "$p" 2>/dev/null && q+=${q:+,}$p; done
     printf '\e]633;P;Jobs=%s\a' "$q"
   }
   # The key that stops a background job (it sets __sshc_left), then data keys: ESC [2440~ to
@@ -190,7 +220,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     [[ -n ${__sshc_nl-} ]] && printf '\e]633;P;Newline=key\a'
     [[ $PS1 == *'\e]133;B'* ]] || PS1+='\[\e]133;B\a\]'
     # Slow (git): after the prompt mark, not holding up the card of the command.
-    __sshc_hn=$(__sshc_histno)
+    __sshc_histno
     __sshc_list
     __sshc_ctx
     return "$ec"

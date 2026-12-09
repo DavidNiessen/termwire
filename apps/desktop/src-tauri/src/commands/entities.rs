@@ -484,6 +484,40 @@ pub fn save_settings(
     Ok(())
 }
 
+/// Deletes a settings document (a device-only one leaves nothing of it behind, see
+/// [`vault::Vault::delete_settings`]).
+#[tauri::command]
+#[specta::specta]
+pub fn delete_settings(app: AppHandle, state: State<'_, AppState>, name: String) -> CmdResult<()> {
+    validate_settings_name(&name)?;
+    let changed = state.with_vault(|v| Ok(v.delete_settings(&name)?))?;
+    if changed {
+        notify(&app, "settings");
+    }
+    Ok(())
+}
+
+/// The names of the settings documents starting with `prefix` (e.g. the saved output of
+/// terminals, to remove those no tab will show again). Those of the core are left out.
+#[tauri::command]
+#[specta::specta]
+pub fn list_settings(state: State<'_, AppState>, prefix: String) -> CmdResult<Vec<String>> {
+    // A prefix of a name the UI may use (see `validate_settings_name`).
+    if prefix.is_empty()
+        || prefix.len() > 64
+        || !prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(CmdError::invalid("invalid settings name"));
+    }
+    let names = state.with_vault(|v| Ok(v.settings_names(&prefix)?))?;
+    Ok(names
+        .into_iter()
+        .filter(|n| !core_owned_settings(n))
+        .collect())
+}
+
 /// Settings documents only the core reads and writes: they hold secret references or decide
 /// where secrets go, so the UI's settings commands cannot touch them.
 fn core_owned_settings(name: &str) -> bool {

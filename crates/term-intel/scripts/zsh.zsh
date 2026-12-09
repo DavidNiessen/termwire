@@ -62,16 +62,32 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
       --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null \
       -c protocol.allow=never -c diff.external= -c status.submoduleSummary=false "$@"
   }
+  # Whether git may find a work tree from here: GIT_DIR, or a .git in this folder or one above.
+  # Elsewhere the chips start no git at all.
+  __sshc_repo() {
+    [[ -n ${GIT_DIR-} ]] && return
+    local d=$PWD/
+    while [[ $d == */* ]]; do
+      d=${d%/*}
+      [[ -e $d/.git ]] && return
+    done
+    return 1
+  }
+  # The changes (in REPLY), unless that might run a filter driver: when the filters cannot be
+  # listed (git before 2.6 has no --name-only) or turned off by name, nothing is counted.
   __sshc_gitc() {
     local -a off
-    local f
-    for f in ${(f)"$(__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)"}; do
+    local f names
+    names=$(__sshc_git config --name-only --get-regexp '^filter\.')
+    (( $? <= 1 )) || return
+    for f in ${(f)names}; do
       f=${f#filter.} f=${f%.*}
-      [[ $f == *[=\"[:space:]]* ]] && return 0
+      [[ $f == *[=\"[:space:]]* ]] && return 1
       off+=(-c "filter.$f.clean=" -c "filter.$f.smudge=" -c "filter.$f.process=" \
         -c "filter.$f.required=false")
     done
-    __sshc_git "${off[@]}" status --porcelain --ignore-submodules=all 2>/dev/null | wc -l
+    REPLY=$(__sshc_git "${off[@]}" status --porcelain --ignore-submodules=all | wc -l)
+    REPLY=${REPLY//[^0-9]/}
   }
   __sshc_ctx() {
     emulate -L zsh
@@ -81,17 +97,19 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     __sshc_prop Shell zsh
     __sshc_prop Venv "${VIRTUAL_ENV:t}"
     __sshc_prop Conda "${CONDA_DEFAULT_ENV-}"
-    local cfg=${KUBECONFIG%%:*} kube= branch= changes=
+    local cfg=${KUBECONFIG%%:*} kube= branch= changes= REPLY
     cfg=${cfg:-${HOME-}/.kube/config}
     if [[ -r $cfg ]]; then
       kube=$(sed -n 's/^current-context:[[:space:]]*//p' "$cfg" 2>/dev/null)
       kube=${${kube%%$'\n'*}//\"/}
     fi
     __sshc_prop Kube "$kube"
-    if (( $+commands[git] )) && __sshc_git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-      branch=$(__sshc_git symbolic-ref --short -q HEAD 2>/dev/null || __sshc_git rev-parse --short HEAD 2>/dev/null)
-      changes=${$(__sshc_gitc)//[^0-9]/}
-    fi
+    if (( $+commands[git] )) && __sshc_repo; then
+      branch=$(__sshc_git symbolic-ref --short -q HEAD)
+      # 1: HEAD is a commit (detached); more: git finds no repository it may read here.
+      (( $? == 1 )) && branch=$(__sshc_git rev-parse --short HEAD)
+      [[ -n $branch ]] && __sshc_gitc && changes=$REPLY
+    fi 2>/dev/null
     __sshc_prop Git "$branch"
     __sshc_prop GitChanges "$changes"
   }
