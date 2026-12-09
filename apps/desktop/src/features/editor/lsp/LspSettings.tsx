@@ -38,6 +38,7 @@ const BADGE: Record<ServerStatus, 'success' | 'warning' | 'info' | 'neutral'> = 
   managed: 'success',
   update: 'warning',
   path: 'success',
+  fallback: 'warning',
   custom: 'info',
   needs: 'neutral',
   unsupported: 'neutral',
@@ -248,6 +249,11 @@ function ServerRow({
             <span> · {managedLine}</span>
           ) : null}
         </div>
+        {status === 'fallback' && m?.available && !m.installed ? (
+          <div className="text-warning mt-0.5 text-xs" data-lsp-fallback-hint>
+            {t('lsp.fallbackHint')}
+          </div>
+        ) : null}
       </div>
       <ManagedActions server={s} status={status} />
       {!s.path && status !== 'available' ? (

@@ -4,8 +4,9 @@
  * `editor-lsp`), Termwire's managed installs (progress, cancel, removal, the Node.js runtime) and
  * a tiny server that answers `initialize`, so the editor shows a running server once one is
  * installed, and that knows the words of its project's files: it finds a word's usages (its
- * first `fn`/`let`/`const`/… is its declaration) and renames it everywhere. Nothing is ever found
- * on the PATH.
+ * first `fn`/`let`/`const`/… is its declaration) and renames it everywhere. Nothing is found on
+ * the PATH, except an older program a test puts there (`window.__mockLspOnPath`): it runs in
+ * place of the known server until that is installed, as Kotlin's fwcd server does.
  */
 import type { LspInstallProgress, LspManagedStatus, LspServerInfo, LspServerPref } from './index';
 import { mockTextFiles } from './mockFs';
@@ -53,7 +54,20 @@ const KNOWN: [
   ],
   ['pyright', 'Pyright', ['python'], 'pyright-langserver', ['--stdio'], '1.1.414', 0, 19_000_000],
   ['gopls', 'gopls', ['go'], 'gopls', [], null, 0, 0, 'Go'],
+  [
+    'kotlin',
+    'Kotlin',
+    ['kotlin'],
+    'kotlin-lsp',
+    ['--stdio'],
+    '271.3588.0',
+    375_052_873,
+    1_217_000_000,
+  ],
 ];
+
+/** Older programs on the mock PATH, by server id: their command (`__mockLspOnPath`). */
+const onPath = new Map<string, string>();
 
 /** Installed managed servers (and `node`), by id: their version. */
 const installed = new Map<string, string>();
@@ -75,19 +89,23 @@ function servers(prefs: { servers?: LspServerPref[] }): LspServerInfo[] {
     ([id, name, languages, command, args, version, size, disk, needs]) => {
       const have = installed.get(id) ?? null;
       const node = id === 'typescript' || id === 'pyright';
+      const older = have ? undefined : onPath.get(id);
       return {
         id,
         name,
         languages: [...languages],
-        command,
-        args: [...args],
+        command: older ?? command,
+        args: older ? [] : [...args],
         enabled: true,
         path: have
           ? node
             ? `${FOLDER}/node/${NODE.version}/bin/node`
             : `${FOLDER}/${id}/${have}/${command}`
-          : null,
-        source: have ? 'managed' : null,
+          : older
+            ? `/usr/local/bin/${older}`
+            : null,
+        source: have ? 'managed' : older ? 'path' : null,
+        fallback: !!older,
         builtin: true,
         managed: version
           ? {
@@ -121,6 +139,7 @@ function servers(prefs: { servers?: LspServerPref[] }): LspServerInfo[] {
         builtin: false,
         managed: null,
         needs: null,
+        fallback: false,
       };
       list.push(s);
     }
@@ -215,6 +234,9 @@ interface MockSession {
   root: string;
   docs: Map<string, string>;
 }
+
+/** The program of every server started, in order (`__mockLspStarted`). */
+const started: string[] = [];
 
 /** Mock server sessions, by id. */
 const sessions = new Map<string, MockSession>();
@@ -360,6 +382,9 @@ export function lspHandlers(prefs: () => { servers?: LspServerPref[] }): Record<
     Object.assign(window, {
       __mockLspFailNext: (id: string) => void failNext.add(id),
       __mockLspHoldNext: (id: string) => void holdNext.add(id),
+      __mockLspOnPath: (id: string, command: string) => void onPath.set(id, command),
+      // The programs the running servers were started with, in order.
+      __mockLspStarted: () => started.slice(),
       // Every running server reports work in progress, as rust-analyzer does while it builds.
       __mockLspProgress: (title: string, message: string) => {
         for (const { ch } of sessions.values()) {
@@ -400,6 +425,7 @@ export function lspHandlers(prefs: () => { servers?: LspServerPref[] }): Record<
           code: 'notFound',
           message: `${server?.command ?? String(a.serverId)} is not installed`,
         };
+      started.push(server.path);
       const id = `mock-lsp-${nextSession++}`;
       sessions.set(id, { ch: a.channel as MockChannel<unknown>, root: '/', docs: new Map() });
       return id;

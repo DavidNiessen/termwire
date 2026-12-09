@@ -3342,6 +3342,11 @@ export type LspServerInfo_Deserialize = {
 	 *  come with one.
 	 */
 	needs?: string | null,
+	/**
+	 *  It starts with one of the known server's alternatives (an older program found on the
+	 *  `PATH`, named in [`Self::command`]) because the known server is not installed.
+	 */
+	fallback: boolean,
 };
 
 /**  A server as the editor sees it. */
@@ -3368,6 +3373,11 @@ export type LspServerInfo_Serialize = {
 	 *  come with one.
 	 */
 	needs: string | null,
+	/**
+	 *  It starts with one of the known server's alternatives (an older program found on the
+	 *  `PATH`, named in [`Self::command`]) because the known server is not installed.
+	 */
+	fallback: boolean,
 };
 
 /**  The user's settings for one server (overrides a known one with the same id, or adds one). */

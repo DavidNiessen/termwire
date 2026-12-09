@@ -2219,6 +2219,10 @@
       "packages": "Pakete werden installiert"
     },
     "installFailed": "{{name}}-Unterstützung konnte nicht installiert werden",
+    "fallbackTitle": "{{language}}: {{command}} ist veraltet",
+    "fallbackBody": "Er kennt aktuelle {{language}}-Versionen nicht und kann Fehler melden, die es nicht gibt. Termwire kann den aktuellen Server{{size}} in seinen eigenen Ordner installieren und ihn damit ersetzen.",
+    "fallbackHint": "Veraltet: kann Fehler melden, die es nicht gibt. Installieren ersetzt ihn.",
+    "replaceServer": "Aktuellen {{language}}-Server installieren{{size}}",
     "retry": "Erneut versuchen",
     "needsToolchain": "Benötigt {{toolchain}}",
     "needsBody": "{{server}} gehört zu {{toolchain}}, das Termwire nicht installiert. Installiere {{toolchain}} und {{server}} auf diesem Gerät; Termwire findet den Server im PATH.",
@@ -2238,6 +2242,7 @@
       "managed": "Von Termwire installiert",
       "update": "Update verfügbar",
       "path": "Im PATH",
+      "fallback": "Veraltet",
       "custom": "Eigener Befehl",
       "needs": "Benötigt {{toolchain}}",
       "unsupported": "Hier nicht verfügbar",

@@ -41,8 +41,15 @@ vi.mock('./manager', () => ({
   startWhenInstalled: (...a: unknown[]) => startWhenInstalled(...a),
 }));
 
-const { formatBytes, installServer, languageName, percent, serverStatus, useLspInstalls } =
-  await import('./installs');
+const {
+  formatBytes,
+  installServer,
+  languageName,
+  offersReplacement,
+  percent,
+  serverStatus,
+  useLspInstalls,
+} = await import('./installs');
 
 function server(patch: Partial<LspServerInfo> = {}): LspServerInfo {
   return {
@@ -66,6 +73,7 @@ function server(patch: Partial<LspServerInfo> = {}): LspServerInfo {
       license: 'Apache-2.0',
     },
     needs: null,
+    fallback: false,
     ...patch,
   };
 }
@@ -90,6 +98,33 @@ describe('server status', () => {
     ).toBe('custom');
     expect(serverStatus(server({ id: 'gopls', managed: null, needs: 'Go' }))).toBe('needs');
     expect(serverStatus(server({ id: 'mine', managed: null, builtin: false }))).toBe('missing');
+  });
+
+  it('offers the current server in place of an outdated one it can install', () => {
+    const managed = server().managed;
+    if (!managed) throw new Error('managed');
+    const fwcd = server({
+      id: 'kotlin',
+      command: 'kotlin-language-server',
+      args: [],
+      source: 'path',
+      path: '/usr/local/bin/kotlin-language-server',
+      fallback: true,
+      managed: { ...managed, needsNode: false, downloadSize: 375_052_873 },
+    });
+    expect(serverStatus(fwcd)).toBe('fallback');
+    expect(offersReplacement(fwcd)).toBe(true);
+    // Not when Termwire cannot install it here, or it is installed (then it runs), or the user
+    // chose the program.
+    expect(offersReplacement({ ...fwcd, managed: { ...managed, available: false } })).toBe(false);
+    expect(
+      offersReplacement({ ...fwcd, source: 'managed', managed: { ...managed, installed: '1' } }),
+    ).toBe(false);
+    expect(offersReplacement({ ...fwcd, source: 'custom' })).toBe(false);
+    expect(offersReplacement({ ...fwcd, managed: null })).toBe(false);
+    // The known server on the PATH is no fallback.
+    expect(offersReplacement({ ...fwcd, fallback: false })).toBe(false);
+    expect(offersReplacement(undefined)).toBe(false);
   });
 
   it('names languages and sizes', () => {

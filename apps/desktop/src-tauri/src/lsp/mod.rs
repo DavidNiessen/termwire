@@ -199,10 +199,14 @@ const KNOWN: &[Known] = &[
         id: "kotlin",
         name: "Kotlin",
         languages: &["kotlin"],
-        // JetBrains' server; fwcd's older one (deprecated in its favour) where it is missing.
+        // JetBrains' server (Termwire installs it, with its own Java runtime). fwcd's older one,
+        // deprecated in its favour, where only that is installed: it is built with the Kotlin
+        // 2.1 compiler, which cannot read the standard library of Kotlin 2.3 and later (every
+        // `listOf`, `map`, `it`… is then "unresolved"), so the UI offers JetBrains' server in
+        // its place (`LspServerInfo::fallback`).
         command: "kotlin-lsp",
         args: &["--stdio"],
-        needs: Some("Java"),
+        needs: None,
         alternatives: &[("kotlin-language-server", &[])],
     },
     Known {
@@ -277,6 +281,9 @@ pub struct LspServerInfo {
     /// What it needs that Termwire does not install (a toolchain such as Go), for servers that
     /// come with one.
     pub needs: Option<String>,
+    /// It starts with one of the known server's alternatives (an older program found on the
+    /// `PATH`, named in [`Self::command`]) because the known server is not installed.
+    pub fallback: bool,
 }
 
 /// Where a server's program comes from, in the order they are tried: the user's own command
@@ -584,6 +591,7 @@ fn effective(prefs: &LspPrefs) -> Vec<LspServerInfo> {
             builtin: true,
             managed: None,
             needs: k.needs.map(str::to_owned),
+            fallback: false,
         })
         .collect();
     for p in &prefs.servers {
@@ -603,6 +611,7 @@ fn effective(prefs: &LspPrefs) -> Vec<LspServerInfo> {
                 builtin: false,
                 managed: None,
                 needs: None,
+                fallback: false,
             });
             out.len() - 1
         });
@@ -719,6 +728,28 @@ fn alternative_name(server: &LspServerInfo, program: &Path) -> Option<&'static s
         .find(|c| *c == stem && *c != server.command)
 }
 
+/// `server` with where its program is (`managed`: Termwire's install, if any; `find` looks on
+/// the `PATH`): its path and source, and, when one of its alternatives runs, which one and how.
+fn locate(
+    mut server: LspServerInfo,
+    managed: Option<ManagedCommand>,
+    find: impl Fn(&str) -> Option<PathBuf>,
+) -> LspServerInfo {
+    let resolved = resolve(&server, managed, find);
+    server.path = resolved
+        .as_ref()
+        .map(|r| r.program.to_string_lossy().into_owned());
+    if let Some(r) = resolved.as_ref().filter(|r| r.source == LspSource::Path)
+        && let Some(name) = alternative_name(&server, &r.program)
+    {
+        server.command = name.to_owned();
+        server.args.clone_from(&r.args);
+        server.fallback = true;
+    }
+    server.source = resolved.map(|r| r.source);
+    server
+}
+
 /// The managed command of `id`, if it is installed.
 fn managed_command(installer: Option<&Installer>, id: &str) -> Option<ManagedCommand> {
     installer
@@ -762,19 +793,8 @@ pub async fn lsp_servers(
                 if s.builtin {
                     s.managed = managed_info(installer, &s.id);
                 }
-                let resolved = resolve(&s, managed_command(installer, &s.id), find_server);
-                s.path = resolved
-                    .as_ref()
-                    .map(|r| r.program.to_string_lossy().into_owned());
-                // An alternative program found: say which one runs, and how.
-                if let Some(r) = resolved.as_ref().filter(|r| r.source == LspSource::Path)
-                    && let Some(name) = alternative_name(&s, &r.program)
-                {
-                    s.command = name.to_owned();
-                    s.args.clone_from(&r.args);
-                }
-                s.source = resolved.map(|r| r.source);
-                s
+                let managed = managed_command(installer, &s.id);
+                locate(s, managed, find_server)
             })
             .collect()
     })
@@ -1428,5 +1448,56 @@ mod tests {
         let mine = effective(&prefs);
         let mine = mine.iter().find(|s| s.id == "kotlin").expect("kotlin");
         assert!(resolve(mine, None, only("kotlin-language-server")).is_none());
+    }
+
+    #[test]
+    fn an_alternative_that_runs_is_a_fallback_until_termwire_installs_the_server() {
+        let list = effective(&LspPrefs::default());
+        let kotlin = list.into_iter().find(|s| s.id == "kotlin").expect("kotlin");
+        assert!(!kotlin.fallback);
+        let fwcd = |c: &str| {
+            (c == "kotlin-language-server").then(|| PathBuf::from(format!("/usr/local/bin/{c}")))
+        };
+        // Only fwcd's server: it runs, and says it is a fallback.
+        let s = locate(kotlin.clone(), None, fwcd);
+        assert!(s.fallback);
+        assert_eq!(s.command, "kotlin-language-server");
+        assert!(s.args.is_empty());
+        assert_eq!(s.source, Some(LspSource::Path));
+        assert_eq!(
+            s.path.as_deref(),
+            Some("/usr/local/bin/kotlin-language-server")
+        );
+        // Termwire's install wins over it.
+        let managed = ManagedCommand {
+            program: PathBuf::from("/data/lsp/kotlin/271.3588.0/bin/intellij-server"),
+            args: vec!["--stdio".into()],
+            version: "271.3588.0".into(),
+        };
+        let s = locate(kotlin.clone(), Some(managed), fwcd);
+        assert!(!s.fallback);
+        assert_eq!(s.command, "kotlin-lsp");
+        assert_eq!(s.source, Some(LspSource::Managed));
+        // JetBrains' server on the PATH is no fallback.
+        let s = locate(kotlin.clone(), None, |c: &str| {
+            Some(PathBuf::from(format!("/opt/homebrew/bin/{c}")))
+        });
+        assert!(!s.fallback);
+        assert_eq!(s.command, "kotlin-lsp");
+        // Nothing installed.
+        let s = locate(kotlin, None, |_: &str| None);
+        assert!(!s.fallback);
+        assert!(s.path.is_none() && s.source.is_none());
+    }
+
+    #[test]
+    fn termwire_installs_kotlin_lsp_with_its_own_java() {
+        let k = known("kotlin").expect("kotlin");
+        assert!(
+            k.needs.is_none(),
+            "the managed server brings its Java runtime"
+        );
+        let m = catalog::managed("kotlin").expect("managed kotlin");
+        assert_eq!(m.args, k.args);
     }
 }

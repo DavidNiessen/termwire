@@ -2219,6 +2219,10 @@
       "packages": "Installing packages"
     },
     "installFailed": "{{name}} support could not be installed",
+    "fallbackTitle": "{{language}}: {{command}} is outdated",
+    "fallbackBody": "It does not know current {{language}} versions and can report errors that are not there. Termwire can install the current server{{size}} into its own folder to replace it.",
+    "fallbackHint": "Outdated: can report errors that are not there. Install replaces it.",
+    "replaceServer": "Install the current {{language}} server{{size}}",
     "retry": "Retry",
     "needsToolchain": "Needs {{toolchain}}",
     "needsBody": "{{server}} comes with {{toolchain}}, which Termwire does not install. Install {{toolchain}} and {{server}} on this device; Termwire finds the server on the PATH.",
@@ -2238,6 +2242,7 @@
       "managed": "Installed by Termwire",
       "update": "Update available",
       "path": "On PATH",
+      "fallback": "Outdated",
       "custom": "Your command",
       "needs": "Needs {{toolchain}}",
       "unsupported": "Not available here",

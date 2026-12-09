@@ -107,7 +107,32 @@ export async function refreshServers(): Promise<void> {
   }
   const m = monacoRef;
   if (!m) return;
+  await restartMoved();
   await Promise.all(m.editor.getModels().map((model) => consider(model)));
+}
+
+/** Whether server `now` starts another program, or another way, than `then` did. */
+export function startsDifferently(then: LspServerInfo, now: LspServerInfo): boolean {
+  return (
+    then.path !== now.path ||
+    then.command !== now.command ||
+    then.args.length !== now.args.length ||
+    then.args.some((a, i) => a !== now.args[i])
+  );
+}
+
+/**
+ * Restarts the running servers whose program changed (Termwire installed the server in place of
+ * the one on the PATH, updated it, the user set another command…), so the new one serves their
+ * documents; those that are gone or turned off are left to `consider`.
+ */
+async function restartMoved(): Promise<void> {
+  const servers = useLsp.getState().servers ?? [];
+  const moved = [...clients].filter(([, c]) => {
+    const now = servers.find((s) => s.id === c.server.id);
+    return !!now && now.enabled && now.path !== null && startsDifferently(c.server, now);
+  });
+  await Promise.all(moved.map(([key]) => restartServer(key)));
 }
 
 /**

@@ -41,6 +41,11 @@ export type ServerStatus =
   | 'update'
   /** Found on the PATH. */
   | 'path'
+  /**
+   * An older program found on the PATH in place of the known server (one of its alternatives,
+   * such as fwcd's kotlin-language-server for Kotlin), while that is not installed.
+   */
+  | 'fallback'
   /** Needs a toolchain Termwire does not install (Go, Java…). */
   | 'needs'
   /** Termwire installs it, but not on this system. */
@@ -54,11 +59,21 @@ export function serverStatus(s: LspServerInfo): ServerStatus {
   if (s.source === 'custom') return 'custom';
   const m = s.managed;
   if (m?.installed) return m.installed === m.version ? 'managed' : 'update';
-  if (s.source === 'path') return 'path';
+  if (s.source === 'path') return s.fallback ? 'fallback' : 'path';
   if (s.path) return 'custom';
   if (s.needs) return 'needs';
   if (m) return m.available ? 'available' : 'unsupported';
   return 'missing';
+}
+
+/**
+ * Whether Termwire can install the known server of `s` in place of the older program it runs
+ * now (`'fallback'`): offered in the status line and the settings.
+ */
+export function offersReplacement(s: LspServerInfo | undefined): s is LspServerInfo & {
+  managed: NonNullable<LspServerInfo['managed']>;
+} {
+  return !!s && serverStatus(s) === 'fallback' && !!s.managed?.available && !s.managed.installed;
 }
 
 /** Display names of Monaco language ids (for "Enable <Language> support"). */

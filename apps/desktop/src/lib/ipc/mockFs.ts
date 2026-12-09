@@ -138,6 +138,7 @@ const localFs = build('/home/you', {
   'Projects/kit/src/main.rs': 3_300,
   'Projects/kit/src/server.py': 2_700,
   'Projects/kit/src/worker.go': 2_050,
+  'Projects/kit/src/Redirects.kt': 1_120,
   'Projects/kit/src/theme.scss': 1_100,
   'Projects/kit/src/schema.graphql': 890,
   'Projects/kit/src/queries.sql': 1_320,
