@@ -31,10 +31,12 @@ use serde::Serialize;
 use specta::Type;
 
 /// The event the UI gets when a watched repository changed ([`GitChanged`]).
+#[cfg_attr(mobile, allow(dead_code))]
 pub const CHANGED_EVENT: &str = "git://changed";
 /// Most repositories watched at once.
 const MAX_REPOS: usize = 32;
 /// Most folders of one working tree watched (more are left to the UI's polling).
+#[cfg_attr(mobile, allow(dead_code))]
 const MAX_DIRS: usize = 20_000;
 
 /// What changed in a watched repository.
@@ -50,6 +52,7 @@ pub struct GitChanged {
 
 /// Where a repository keeps what is watched.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(mobile, allow(dead_code))]
 struct Layout {
     /// The working tree (without symlinks).
     root: PathBuf,
@@ -61,6 +64,7 @@ struct Layout {
     common_dir: PathBuf,
 }
 
+#[cfg_attr(mobile, allow(dead_code))]
 impl Layout {
     /// The layout of the repository with working tree `root`; `None` when it is none.
     fn of(root: &Path) -> Option<Self> {
@@ -88,6 +92,7 @@ impl Layout {
 
 /// What a report touched.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(mobile, allow(dead_code))]
 struct Touched {
     /// What `git status` shows.
     status: bool,
@@ -106,6 +111,7 @@ impl std::ops::BitOrAssign for Touched {
 }
 
 /// What a change of `rel` in a git directory touches.
+#[cfg_attr(mobile, allow(dead_code))]
 fn in_git_dir(rel: &Path) -> Touched {
     let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
     // A lock is taken and renamed into place: the rename tells.
@@ -144,6 +150,7 @@ fn in_git_dir(rel: &Path) -> Touched {
 
 /// What a report about `path` touches in repository `l`, whose watched working tree folders
 /// are `dirs`. `structural`: an entry appeared, went away or was renamed.
+#[cfg_attr(mobile, allow(dead_code))]
 fn classify(l: &Layout, dirs: &HashSet<PathBuf>, path: &Path, structural: bool) -> Touched {
     for base in [&l.git_dir, &l.common_dir] {
         if let Ok(rel) = path.strip_prefix(base) {
@@ -172,6 +179,7 @@ fn classify(l: &Layout, dirs: &HashSet<PathBuf>, path: &Path, structural: bool) 
 
 /// The folders of the working tree at `root` that git does not ignore (`root` included), at
 /// most `max`.
+#[cfg_attr(mobile, allow(dead_code))]
 fn worktree_dirs(root: &Path, max: usize) -> HashSet<PathBuf> {
     let mut out = HashSet::new();
     let walker = ignore::WalkBuilder::new(root)
@@ -197,22 +205,11 @@ fn worktree_dirs(root: &Path, max: usize) -> HashSet<PathBuf> {
     out
 }
 
-/// What the thread of a watched repository gets.
-enum Msg {
-    Report(notify::Result<notify::Event>),
-    Stop,
-}
-
-/// A repository being watched: its thread stops when this is dropped.
-struct Running {
-    tx: std::sync::mpsc::Sender<Msg>,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.tx.send(Msg::Stop);
-    }
-}
+#[cfg(desktop)]
+use backend::Running;
+/// On phones nothing is watched.
+#[cfg(not(desktop))]
+type Running = ();
 
 #[derive(Default)]
 struct Inner {
@@ -291,7 +288,24 @@ mod backend {
     use notify::event::EventKind;
     use notify::{RecursiveMode, Watcher};
 
-    use super::{GitChanged, Layout, MAX_DIRS, Msg, Running, Touched, classify, worktree_dirs};
+    use super::{GitChanged, Layout, MAX_DIRS, Touched, classify, worktree_dirs};
+
+    /// What the thread of a watched repository gets.
+    pub(super) enum Msg {
+        Report(notify::Result<notify::Event>),
+        Stop,
+    }
+
+    /// A repository being watched: its thread stops when this is dropped.
+    pub(super) struct Running {
+        tx: mpsc::Sender<Msg>,
+    }
+
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.tx.send(Msg::Stop);
+        }
+    }
 
     /// How long reports are collected after the first one (a checkout changes many files).
     const SETTLE: Duration = Duration::from_millis(200);
