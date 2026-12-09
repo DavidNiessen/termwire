@@ -713,6 +713,12 @@ mod tests {
         assert!(git(d, &["branch", "feature/x"]));
         assert!(next().is_some_and(|c| c.refs));
         while quiet().is_some() {}
+        std::fs::write(d.join("a.txt"), "to stash").expect("write");
+        assert!(next().is_some());
+        while quiet().is_some() {}
+        assert!(git(d, &["stash", "-q"]));
+        assert!(next().is_some_and(|c| c.refs));
+        while quiet().is_some() {}
         // Stopped: nothing more.
         drop(running);
         std::thread::sleep(Duration::from_millis(100));
