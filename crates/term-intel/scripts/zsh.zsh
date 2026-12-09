@@ -62,10 +62,14 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
       --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null \
       -c protocol.allow=never -c diff.external= -c status.submoduleSummary=false "$@"
   }
+  # The changes, unless that might run a filter driver: when the filters cannot be listed (git
+  # before 2.6 has no --name-only) or turned off by name, nothing is counted.
   __sshc_gitc() {
     local -a off
-    local f
-    for f in ${(f)"$(__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)"}; do
+    local f names
+    names=$(__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)
+    (( $? <= 1 )) || return 0
+    for f in ${(f)names}; do
       f=${f#filter.} f=${f%.*}
       [[ $f == *[=\"[:space:]]* ]] && return 0
       off+=(-c "filter.$f.clean=" -c "filter.$f.smudge=" -c "filter.$f.process=" \

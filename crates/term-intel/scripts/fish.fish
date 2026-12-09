@@ -59,9 +59,13 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null \
             -c protocol.allow=never -c diff.external= -c status.submoduleSummary=false $argv
     end
+    # The changes, unless that might run a filter driver: when the filters cannot be listed (git
+    # before 2.6 has no --name-only) or turned off by name, nothing is counted.
     function __sshc_gitc
         set -l off
-        for f in (__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)
+        set -l names (__sshc_git config --name-only --get-regexp '^filter\.' 2>/dev/null)
+        or test $status -eq 1; or return
+        for f in $names
             set f (string replace -r -- '^filter\.(.*)\.[^.]*$' '$1' $f)
             string match -qr -- '[="\s]' $f; and return 0
             set -a off -c "filter.$f.clean=" -c "filter.$f.smudge=" -c "filter.$f.process=" \

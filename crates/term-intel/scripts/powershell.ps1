@@ -36,9 +36,13 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       foreach ($n in $vars.Keys) { [Environment]::SetEnvironmentVariable($n, $old[$n]) }
     }
   }
+  # The changes, unless that might run a filter driver: when the filters cannot be listed (git
+  # before 2.6 has no --name-only) or turned off by name, nothing is counted.
   function Global:__VpGitChanges {
     $off = @()
-    foreach ($key in @(__VpGit config --name-only --get-regexp '^filter\.' 2>$null)) {
+    $names = @(__VpGit config --name-only --get-regexp '^filter\.' 2>$null)
+    if ($LASTEXITCODE -gt 1) { return '' }
+    foreach ($key in $names) {
       $f = $key -replace '^filter\.(.*)\.[^.]*$', '$1'
       if ($f -match '[="\s]') { return '' }
       $off += '-c', "filter.$f.clean=", '-c', "filter.$f.smudge=", '-c', "filter.$f.process=", '-c', "filter.$f.required=false"
