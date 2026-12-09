@@ -190,23 +190,16 @@ impl Inner {
         }
     }
 
-    /// Lists the log as recording.
+    /// Lists the log as recording. The index is a vault document: it is saved on a blocking
+    /// thread of its own, so the session's output (read on the thread calling this, or on an
+    /// async task) does not wait for the vault.
     fn index_start(&mut self) {
         self.listed = true;
-        let state = self.app.state::<AppState>();
-        let saved = state.with_vault(|v| {
-            let mut idx = load_index(v)?;
-            // The index repair leaves logs being recorded alone, so it is not there yet.
-            if !idx.logs.iter().any(|m| m.id == self.id) {
-                idx.logs.push(self.metadata(None, 0));
-            }
-            save_index(v, &idx)
-        });
-        match saved {
-            Ok(()) => notify_changed(&self.app),
-            // Listed when the session ends (see `finish`).
-            Err(e) => tracing::warn!(error = %e, "could not list a new session log"),
-        }
+        let app = self.app.clone();
+        let metadata = self.metadata(None, 0);
+        drop(tauri::async_runtime::spawn_blocking(move || {
+            list_recording(&app, metadata);
+        }));
     }
 
     fn output(&mut self, data: &[u8]) {
@@ -310,6 +303,25 @@ impl Inner {
                 notify_changed(&self.app);
             }
         }
+    }
+}
+
+/// Adds a log being recorded to the index. Should the session have ended first, its end is
+/// there already (see [`Inner::finish`]) and stays.
+fn list_recording(app: &AppHandle, metadata: LogMetadata) {
+    let state = app.state::<AppState>();
+    let saved = state.with_vault(|v| {
+        let mut idx = load_index(v)?;
+        // The index repair leaves logs being recorded alone, so it is not there yet.
+        if !idx.logs.iter().any(|m| m.id == metadata.id) {
+            idx.logs.push(metadata);
+        }
+        save_index(v, &idx)
+    });
+    match saved {
+        Ok(()) => notify_changed(app),
+        // Listed when the session ends (see `finish`).
+        Err(e) => tracing::warn!(error = %e, "could not list a new session log"),
     }
 }
 

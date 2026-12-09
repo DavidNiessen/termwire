@@ -62,8 +62,9 @@ pub fn spawn(
             tokio::select! {
                 ev = events.recv() => match ev {
                     Some(Event::Output(data)) => {
-                        rec.output(&data);
+                        // Shown before it is recorded: the log never holds up the screen.
                         sink.output(&data);
+                        rec.output(&data);
                     }
                     Some(Event::Status(_)) => {}
                     Some(Event::Closed { reason }) => {

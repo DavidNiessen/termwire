@@ -183,7 +183,14 @@ export const commands = {
 	 *  terminals, to remove those no tab will show again). Those of the core are left out.
 	 */
 	listSettings: (prefix: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("list_settings", { prefix }, options),
-	/**  Opens a terminal session. Events (output, prompts, closure) arrive on `events`. */
+	/**
+	 *  Opens a terminal session. Events (output, prompts, closure) arrive on `events`.
+	 * 
+	 *  Async, so that it never runs on the main thread: starting a local shell forks the app and
+	 *  writes the shell integration's files (on Windows it starts a console host), and the session
+	 *  reads the vault for its host, profile and log key. On the main thread that held up the
+	 *  window and every other command meanwhile, and tabs reopened on start opened one by one.
+	 */
 	sessionOpen: (request: OpenSessionRequest_Deserialize, events: Channel<SessionEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<string>("session_open", { request, events }, options),
 	/**  Sends keystrokes / pasted text to a session. */
 	sessionWrite: (id: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_write", { id, data }, options),
