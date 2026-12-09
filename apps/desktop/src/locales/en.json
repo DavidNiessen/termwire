@@ -202,6 +202,7 @@
     "autoStart": "Start automatically when the vault unlocks",
     "chooseHost": "Choose a host…",
     "description": "Tunnels through SSH. Double-click a rule to start or stop it.",
+    "descriptionTouch": "Tunnels through SSH. Start or stop a rule with its button.",
     "destination": "Destination address",
     "dynamic": "Dynamic",
     "dynamicHint": "Turn this device into a SOCKS5 proxy for any destination",

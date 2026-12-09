@@ -202,6 +202,7 @@
     "autoStart": "Automatisch starten, wenn der Tresor entsperrt wird",
     "chooseHost": "Host wählen …",
     "description": "Tunnel über SSH. Doppelklick auf eine Regel startet oder stoppt sie.",
+    "descriptionTouch": "Tunnel über SSH. Starte oder stoppe eine Regel mit ihrer Schaltfläche.",
     "destination": "Zieladresse",
     "dynamic": "Dynamisch",
     "dynamicHint": "Dieses Gerät wird zum SOCKS5-Proxy für beliebige Ziele",
