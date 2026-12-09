@@ -28,6 +28,11 @@ elif shell == 'zsh':
     env['ZDOTDIR'] = tmp; argv = ['zsh', '-i']
 elif shell == 'fish':
     argv = ['fish', '--init-command', f'source {SCRIPTS}/fish.fish']
+elif shell == 'pwsh':
+    # As the app starts it: the script read and run, not dot-sourced (see `local_launch`).
+    script = os.path.join(SCRIPTS, 'powershell.ps1').replace("'", "''")
+    argv = ['pwsh', '-NoLogo', '-NoExit', '-Command',
+            f". ([scriptblock]::Create([IO.File]::ReadAllText('{script}')))"]
 else:
     sys.exit(f'unknown shell: {shell}')
 pid, fd = pty.fork()

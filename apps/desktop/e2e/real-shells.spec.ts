@@ -116,8 +116,9 @@ async function realShell(
     if (!out) return;
     log.push({ at: Date.now() - start, to: false, data: out });
     written += out;
-    // The end of the prompt (OSC 133;B): the shell reads the command line from here on.
-    const prompt = written.includes('\x1b]133;B\x07');
+    // The end of the prompt (OSC 133;B, 633;B from PowerShell): the shell reads the command line
+    // from here on.
+    const prompt = ['\x1b]133;B\x07', '\x1b]633;B\x07'].some((mark) => written.includes(mark));
     void page
       .evaluate(
         (t) => (window as unknown as { __real: { write: (t: string) => void } }).__real.write(t),
@@ -313,6 +314,50 @@ test('bash without bracketed paste: several lines pasted run as one command', as
     await expect.poll(() => text(page)).toMatch(/\bone two\n/);
     await expect.poll(() => text(page)).toMatch(/\nthree\n/);
     expect(await text(page)).not.toContain('command not found');
+  } finally {
+    if (child) await stop(child);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// PowerShell's PSReadLine has no bracketed paste, and the app hands it a command as data keys:
+// a long command of many lines pasted goes in whole, and Enter runs it as one, its continued
+// lines with it, in good time.
+test('pwsh: a long command of continued lines pasted runs as one command', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  test.skip(!installed('pwsh'), 'pwsh is not installed');
+  const log: ShellLog = [];
+  shellLog = log;
+  const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
+  let child: ChildProcessWithoutNullStreams | null = null;
+  try {
+    child = await realShell(page, 'pwsh', dir, log);
+    const cards = page.getByTestId('block-card');
+    await expect(
+      page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+    ).toBeVisible({ timeout: 20_000 });
+    const names = Array.from({ length: 20 }, (_, i) => `topic-${String(i + 1)}`);
+    const items = names.map((n, i) => `  '${n}'${i < names.length - 1 ? ',' : ''} \``);
+    const command = `Write-Output (@( \`\n${items.join('\n')}\n) -join ',')`;
+    await page.evaluate((v) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', v);
+      document
+        .querySelector('.terminal-host textarea')
+        ?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    }, command);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(() => text(page)).toContain("'topic-20'");
+    const card = cards.filter({ hasText: 'Write-Output' });
+    await expect(card).toHaveCount(0);
+    const start = Date.now();
+    await page.keyboard.press('Enter');
+    await expect(card).toHaveCount(1, { timeout: 20_000 });
+    await expect(card).toContainText(names.join(','), { timeout: 20_000 });
+    expect(Date.now() - start).toBeLessThan(10_000);
   } finally {
     if (child) await stop(child);
     rmSync(dir, { recursive: true, force: true });
