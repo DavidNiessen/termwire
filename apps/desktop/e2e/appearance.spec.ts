@@ -200,6 +200,38 @@ test('the settings list scrolls when the window is too short for it, on a panel 
   await reachLast();
 });
 
+test('in a narrow window the settings sections are a strip above the settings', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'a phone always has the strip');
+  await openAppearance(page);
+  const nav = page.getByRole('navigation', { name: 'Settings', exact: true });
+  const content = page.locator('[data-settings-content]');
+  const box = async () => ({
+    nav: (await nav.boundingBox())!,
+    content: (await content.boundingBox())!,
+  });
+  // Wide: a column beside the settings.
+  let b = await box();
+  expect(b.nav.x + b.nav.width).toBeLessThanOrEqual(b.content.x + 1);
+  // Narrow: a strip above them, which leaves them the width of the view.
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect
+    .poll(async () => (await box()).nav.y + (await box()).nav.height)
+    .toBeLessThanOrEqual((await box()).content.y + 1);
+  b = await box();
+  expect(b.content.width).toBeGreaterThan(560);
+  expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  // A section past the end of the strip comes into view when it opens.
+  const about = nav.getByRole('button', { name: 'About', exact: true });
+  await expect(about).not.toBeInViewport();
+  await about.focus();
+  await page.keyboard.press('Enter');
+  await expect(about).toHaveAttribute('aria-current', 'page');
+  await expect(about).toBeInViewport();
+});
+
 test('another settings section opens at its top', async ({ page }) => {
   await openAppearance(page);
   const content = page.locator('[data-settings-content]');
