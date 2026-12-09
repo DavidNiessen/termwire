@@ -120,6 +120,35 @@ describe('splitMarks', () => {
     expect(splitMarks(`${rest}C\x07`).pieces).toEqual([{ mark: 'C', raw: C }]);
   });
 
+  it('goes on past a long report cut off at the end, its rest hidden in the next writes', () => {
+    const names = Array.from({ length: 600 }, (_, i) => `Get-Thing${String(i)}`).join(',');
+    const report = OSC(`633;P;TermwireCommands=${names}`);
+    const first = splitMarks(`out${report.slice(0, 2000)}`);
+    expect(first.rest).toBe('');
+    expect(first.open).toBe(true);
+    expect(first.pieces).toEqual([{ text: 'out' }, { text: report.slice(0, 2000) }]);
+    expect(visible(report.slice(0, 2000))).toBe(false);
+    const middle = splitMarks(report.slice(2000, 4000), true);
+    expect(middle).toEqual({
+      pieces: [{ text: report.slice(2000, 4000), hidden: true }],
+      rest: '',
+      open: true,
+    });
+    const last = splitMarks(`${report.slice(4000)}after${A}`, true);
+    expect(last.open).toBe(false);
+    expect(last.pieces).toEqual([
+      { text: report.slice(4000), hidden: true },
+      { text: 'after' },
+      { mark: 'A', raw: A },
+    ]);
+  });
+
+  it('ends a report it went on past at an escape that starts something else', () => {
+    const { pieces, open } = splitMarks(`tail of it\x1b[31mred`, true);
+    expect(open).toBe(false);
+    expect(pieces).toEqual([{ text: 'tail of it', hidden: true }, { text: '\x1b[31mred' }]);
+  });
+
   it('reads the line the shell reports', () => {
     expect(splitMarks(OSC(`633;P;Line=${NONCE};ls`)).pieces).toEqual([
       { mark: 'line', raw: OSC(`633;P;Line=${NONCE};ls`), value: `${NONCE};ls` },
@@ -261,6 +290,18 @@ describe('attachPromptEditor', () => {
     await settle();
     expect(moves).toEqual([{ line: 1, input: 1, background: true }]);
     expect(movedAtReport).toEqual([1]);
+  });
+
+  it('keeps a long report that comes in several writes out of the background', async () => {
+    const { editor, moves, screen } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    const names = Array.from({ length: 300 }, (_, i) => `Get-Thing${String(i)}`).join(',');
+    const report = OSC(`633;P;TermwireCommands=${names}`);
+    for (let i = 0; i < report.length; i += 1000) editor.write(report.slice(i, i + 1000));
+    await settle();
+    expect(moves).toEqual([]);
+    expect(screen()).toEqual(['me$ ']);
   });
 
   it('takes output that comes before the prompt is drawn as background output', async () => {
