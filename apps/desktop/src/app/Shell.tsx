@@ -113,6 +113,7 @@ import { useEditor } from '../features/editor/store';
 import { SerialDialog } from '../features/terminal/SerialDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 import { GlobalPrompts } from './GlobalPrompts';
+import { WindowBar } from './WindowControls';
 import { TitleBar, useTabMenu } from './TitleBar';
 import { SECTIONS, VaultBadge, VaultNav } from './VaultNav';
 
@@ -804,6 +805,12 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
 
   return (
     <div className="flex h-full flex-col">
+      {/*
+       * A desktop window made narrower than a tablet shows this layout too. Its frame is drawn by
+       * the app (decorations are off), so it keeps a bar to move, resize and close the window
+       * by, which also keeps the vault switcher clear of the macOS traffic lights.
+       */}
+      <WindowBar className="bg-surface-1 glass relative z-10" />
       {inSession ? (
         <PhoneSessionBar
           tabs={sessionTabs}

@@ -326,9 +326,11 @@ async function capture(options, scene) {
   try {
     await context.clock.install({ time: NOW });
     const page = await context.newPage();
-    // `platform=macos` shows ⌘ shortcuts and no Windows or Linux window buttons;
+    // `platform=macos` shows ⌘ shortcuts and no Windows or Linux window buttons; phones are
+    // iPhones (a narrow macOS window keeps a bar to move it by, which a phone does not have).
     // `prompt=termwire` has the mock shell use Termwire's prompt, as the app does by default.
-    await page.goto(`${BASE}/?platform=macos&prompt=termwire`);
+    const platform = options.isMobile ? 'ios' : 'macos';
+    await page.goto(`${BASE}/?platform=${platform}&prompt=termwire`);
     await page.getByLabel('Master password').fill('password');
     await page.getByRole('button', { name: 'Unlock', exact: true }).click();
     await page

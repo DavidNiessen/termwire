@@ -1350,3 +1350,19 @@ test('keeps the window from scrolling past the app', async ({ page }) => {
   });
   expect(offsets).toEqual({ window: 0, document: 0, body: 0, root: 0 });
 });
+
+test('a desktop window as narrow as a phone keeps its window controls', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 640 });
+  await unlock(page);
+  // The phone layout, with the bar the window is moved and closed by above it.
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await expect(page.locator('header.drag-region')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Minimize' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+  // A phone draws its own frame: no such bar there.
+  await page.goto('/?platform=android');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await expect(page.locator('header.drag-region')).toHaveCount(0);
+});
