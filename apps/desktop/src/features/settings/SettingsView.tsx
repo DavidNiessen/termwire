@@ -21,6 +21,7 @@ import {
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useEdgeFadeOf } from '@/components/ui/edgeFade';
 import { SearchInput } from '@/components/ui/input';
 import { PageHeader, SettingsQueryProvider } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
@@ -64,6 +65,8 @@ export function SettingsView({
 }) {
   const { t } = useTranslation();
   const bp = useBreakpoint();
+  const [nav, setNav] = useState<HTMLElement | null>(null);
+  const navFade = useEdgeFadeOf(bp === 'phone' ? nav : null);
   const platform = usePlatform();
   // Over an effect or a picture the list sits on a panel, like the cards beside it. Its corners
   // are as round as the pills inside (18px) plus its padding (8px), so they nest evenly.
@@ -178,12 +181,15 @@ export function SettingsView({
         {/* The arrow keys move between the sections (Enter or Space opens one). */}
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
         <nav
+          ref={setNav}
+          // On a phone the sections are a strip that scrolls sideways (see `ScrollStrip`).
+          style={navFade}
           aria-label={t('nav.settings')}
           onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[data-settings-section]', 'both')}
           className={cn(
             'on-backdrop',
             bp === 'phone'
-              ? 'scroll-fade-x flex gap-1 overflow-x-auto px-4 pt-4'
+              ? 'flex [scrollbar-width:none] gap-1 overflow-x-auto px-4 pt-4'
               : // A column of its own that scrolls when the window is too short for every
                 // section, on a panel or not.
                 [

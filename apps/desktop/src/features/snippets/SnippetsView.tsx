@@ -10,6 +10,7 @@ import { Badge, Select, TagInput } from '@/components/ui/controls';
 import { Field, Input, SearchInput, Textarea } from '@/components/ui/input';
 import { EmptyState, PageHeader } from '@/components/ui/misc';
 import { ContextMenu, Dialog } from '@/components/ui/overlay';
+import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { newId, type Snippet, type SnippetPackage } from '@/lib/ipc';
 import { EMPTY } from '@/lib/empty';
 import {
@@ -365,7 +366,7 @@ export function SnippetsView() {
         </div>
       </div>
       {packages.length > 0 ? (
-        <div className="scroll-fade-x flex [scrollbar-width:none] gap-1.5 overflow-x-auto px-4 pt-4 sm:px-8">
+        <ScrollStrip className="flex gap-1.5 px-4 pt-4 sm:px-8">
           <button
             type="button"
             aria-pressed={pkg === null}
@@ -424,7 +425,7 @@ export function SnippetsView() {
               </Button>
             </div>
           ) : null}
-        </div>
+        </ScrollStrip>
       ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8">
         {filtered.length === 0 ? (

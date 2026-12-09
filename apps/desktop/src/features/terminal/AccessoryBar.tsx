@@ -7,6 +7,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Plus } from 'lucide-r
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { cn } from '@/lib/cn';
 
 const ESC = '\x1b';
@@ -129,10 +130,10 @@ export function AccessoryBar({
   );
 
   return (
-    <div
+    <ScrollStrip
       role="toolbar"
       aria-label={t('terminal.keyboardBar')}
-      className="border-border bg-surface-1 safe-bottom scroll-fade-x flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto border-t px-2 py-1.5"
+      className="border-border bg-surface-1 safe-bottom flex items-center gap-1.5 border-t px-2 py-1.5"
     >
       {btn({ label: 'esc', aria: 'Escape', seq: ESC, wide: true })}
       {btn({ label: 'tab', aria: 'Tab', seq: '\t', wide: true })}
@@ -175,6 +176,6 @@ export function AccessoryBar({
       >
         <Plus className="size-4" />
       </button>
-    </div>
+    </ScrollStrip>
   );
 }

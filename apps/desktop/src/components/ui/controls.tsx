@@ -13,6 +13,8 @@ import {
 
 import { cn } from '@/lib/cn';
 
+import { ScrollStrip } from './ScrollStrip';
+
 export const Switch = forwardRef<
   HTMLButtonElement,
   SwitchPrimitive.SwitchProps & { label?: string }
@@ -109,12 +111,12 @@ export function Segmented<T extends string>({
     onChange,
   );
   return (
-    <div
+    <ScrollStrip
       role="radiogroup"
       aria-label={ariaLabel}
-      // Where it does not fit, it scrolls (see `scroll-fade-x`) rather than wrap or squeeze.
+      // Where it does not fit, it scrolls (see `ScrollStrip`) rather than wrap or squeeze.
       className={cn(
-        'bg-text/[0.07] scroll-fade-x inline-flex max-w-full [scrollbar-width:none] items-center overflow-x-auto rounded-full p-1',
+        'bg-text/[0.07] inline-flex max-w-full items-center rounded-full p-1',
         className,
       )}
     >
@@ -136,7 +138,7 @@ export function Segmented<T extends string>({
           {o.label}
         </button>
       ))}
-    </div>
+    </ScrollStrip>
   );
 }
 

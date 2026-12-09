@@ -34,6 +34,7 @@ import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { EmptyState } from '@/components/ui/misc';
 import { DropdownMenu, Sheet, type MenuItemDef } from '@/components/ui/overlay';
+import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import type { VaultStatus } from '@/lib/ipc';
@@ -703,10 +704,10 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
       <BarButton label={t('common.back')} onClick={onBack}>
         <ArrowLeft />
       </BarButton>
-      <div
+      <ScrollStrip
         role="tablist"
         aria-label={t('tabs.label')}
-        className="scroll-fade-x flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-1.5 overflow-x-auto py-1"
+        className="flex min-w-0 flex-1 items-center gap-1.5 py-1"
       >
         {tabs.map((tab) => {
           const selected = tab.id === activeTab;
@@ -740,7 +741,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
             </div>
           );
         })}
-      </div>
+      </ScrollStrip>
       {explorerHere ? (
         <BarButton
           label={t('explorer.toggle')}
@@ -845,10 +846,10 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
           <div className="absolute inset-0 flex flex-col">
             {phoneTab === 'vault' ? (
               <>
-                <div
+                <ScrollStrip
                   role="tablist"
                   aria-label={t('nav.label')}
-                  className="scroll-fade-x flex shrink-0 [scrollbar-width:none] gap-2 overflow-x-auto px-4 pt-3 pb-1"
+                  className="flex shrink-0 gap-2 px-4 pt-3 pb-1"
                 >
                   {SECTIONS.map((s) => (
                     <button
@@ -868,7 +869,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                       {t(s.key)}
                     </button>
                   ))}
-                </div>
+                </ScrollStrip>
                 <div className="min-h-0 flex-1">
                   {section === 'settings' ? (
                     <HostsView onImport={() => setImportOpen(true)} />

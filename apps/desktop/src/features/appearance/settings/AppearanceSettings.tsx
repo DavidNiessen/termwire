@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
 import { Card, useSettingsMatch } from '@/components/ui/misc';
+import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/ipc';
 import { useSettings } from '@/lib/queries';
@@ -176,22 +177,21 @@ export function AppearanceSettings() {
         onValueChange={(v) => useAppearanceTab.setState({ tab: v as AppearanceTab })}
         className="flex flex-col gap-3"
       >
-        <Tabs.List
-          aria-label={t('settings.appearance')}
-          className="bg-text/[0.07] scroll-fade-x flex max-w-full [scrollbar-width:none] gap-0.5 self-start overflow-x-auto rounded-full p-1"
-        >
-          {TABS.map((id) => (
-            <Tabs.Trigger
-              key={id}
-              value={id}
-              className={cn(
-                'text-muted hover:text-text h-7 shrink-0 rounded-full px-3.5 text-[13px] font-bold whitespace-nowrap transition-colors',
-                'data-[state=active]:bg-accent data-[state=active]:text-accent-fg pointer-coarse:h-10',
-              )}
-            >
-              {t(`appearance.tab.${id}`)}
-            </Tabs.Trigger>
-          ))}
+        <Tabs.List aria-label={t('settings.appearance')} asChild>
+          <ScrollStrip className="bg-text/[0.07] flex max-w-full gap-0.5 self-start rounded-full p-1">
+            {TABS.map((id) => (
+              <Tabs.Trigger
+                key={id}
+                value={id}
+                className={cn(
+                  'text-muted hover:text-text h-7 shrink-0 rounded-full px-3.5 text-[13px] font-bold whitespace-nowrap transition-colors',
+                  'data-[state=active]:bg-accent data-[state=active]:text-accent-fg pointer-coarse:h-10',
+                )}
+              >
+                {t(`appearance.tab.${id}`)}
+              </Tabs.Trigger>
+            ))}
+          </ScrollStrip>
         </Tabs.List>
         {TABS.map((id) => (
           <Tabs.Content key={id} value={id} className="flex flex-col gap-3 focus:outline-none">
