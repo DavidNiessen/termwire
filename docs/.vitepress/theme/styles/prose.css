@@ -241,6 +241,54 @@
   color: var(--text);
   font-weight: 500;
 }
+@media (max-width: 640px) {
+  .prose th,
+  .prose td {
+    padding: 10px 12px;
+  }
+}
+
+/* A table wider than the page fades out at the side it scrolls to, so it is plain that there is
+   more of it (browsers without scroll-driven animations show it as it is). */
+@property --table-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --table-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes table-fade {
+  0% {
+    --table-fade-start: 0px;
+    --table-fade-end: 40px;
+  }
+  12% {
+    --table-fade-start: 40px;
+  }
+  88% {
+    --table-fade-end: 40px;
+  }
+  100% {
+    --table-fade-start: 40px;
+    --table-fade-end: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  .prose table {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--table-fade-start),
+      #000 calc(100% - var(--table-fade-end)),
+      transparent
+    );
+    animation: table-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
 
 /* Code blocks (Shiki output with both themes as CSS variables) */
 .prose div[class*='language-'] {
