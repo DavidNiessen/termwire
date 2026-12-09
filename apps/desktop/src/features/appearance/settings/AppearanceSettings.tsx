@@ -39,7 +39,9 @@ function ThemeName() {
   const { theme, builtin, change } = useThemeEditor();
   const [draft, setDraft] = useState<string | null>(null);
   if (builtin) {
-    return <h3 className="font-display truncate text-[18px] font-extrabold">{theme.name}</h3>;
+    return (
+      <h3 className="font-display max-w-full truncate text-[18px] font-extrabold">{theme.name}</h3>
+    );
   }
   const commit = () => {
     const name = draft?.trim();
@@ -76,7 +78,9 @@ function Preview({ actions }: { actions?: ReactNode }) {
         className="h-52 rounded-[calc(var(--radius-card)-6px)]"
       />
       <div className="flex flex-wrap items-center gap-2 px-1">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        {/* Narrow: the badges go under the name, and the actions under both, before the name
+            is cut short. */}
+        <div className="flex min-w-0 flex-[1_1_12rem] flex-wrap items-center gap-x-2 gap-y-1">
           <ThemeName />
           <Badge tone={builtin ? 'neutral' : 'accent'}>
             {builtin ? t('appearance.builtin') : t('appearance.custom')}
