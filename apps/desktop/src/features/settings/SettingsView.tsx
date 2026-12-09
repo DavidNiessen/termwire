@@ -183,7 +183,7 @@ export function SettingsView({
           className={cn(
             'on-backdrop',
             bp === 'phone'
-              ? 'flex gap-1 overflow-x-auto px-4 pt-4'
+              ? 'scroll-fade-x flex gap-1 overflow-x-auto px-4 pt-4'
               : // A column of its own that scrolls when the window is too short for every
                 // section, on a panel or not.
                 [

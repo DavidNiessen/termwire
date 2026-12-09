@@ -365,7 +365,7 @@ export function SnippetsView() {
         </div>
       </div>
       {packages.length > 0 ? (
-        <div className="flex [scrollbar-width:none] gap-1.5 overflow-x-auto px-4 pt-4 sm:px-8">
+        <div className="scroll-fade-x flex [scrollbar-width:none] gap-1.5 overflow-x-auto px-4 pt-4 sm:px-8">
           <button
             type="button"
             aria-pressed={pkg === null}

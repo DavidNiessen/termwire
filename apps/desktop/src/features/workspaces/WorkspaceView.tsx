@@ -497,7 +497,7 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
     <div
       role="tablist"
       aria-label={t('panes.label')}
-      className="border-border flex shrink-0 [scrollbar-width:none] gap-1.5 overflow-x-auto border-b px-2 py-1.5"
+      className="border-border scroll-fade-x flex shrink-0 [scrollbar-width:none] gap-1.5 overflow-x-auto border-b px-2 py-1.5"
     >
       {panes.map((p) => (
         <button

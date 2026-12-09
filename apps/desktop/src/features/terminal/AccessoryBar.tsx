@@ -132,7 +132,7 @@ export function AccessoryBar({
     <div
       role="toolbar"
       aria-label={t('terminal.keyboardBar')}
-      className="border-border bg-surface-1 safe-bottom flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto border-t px-2 py-1.5"
+      className="border-border bg-surface-1 safe-bottom scroll-fade-x flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto border-t px-2 py-1.5"
     >
       {btn({ label: 'esc', aria: 'Escape', seq: ESC, wide: true })}
       {btn({ label: 'tab', aria: 'Tab', seq: '\t', wide: true })}

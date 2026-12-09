@@ -174,7 +174,7 @@ export function AppearanceSettings() {
       >
         <Tabs.List
           aria-label={t('settings.appearance')}
-          className="bg-text/[0.07] flex gap-0.5 self-start overflow-x-auto rounded-full p-1"
+          className="bg-text/[0.07] scroll-fade-x flex max-w-full [scrollbar-width:none] gap-0.5 self-start overflow-x-auto rounded-full p-1"
         >
           {TABS.map((id) => (
             <Tabs.Trigger

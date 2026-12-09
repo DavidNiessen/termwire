@@ -706,7 +706,7 @@ function PhoneSessionBar({ tabs, onBack }: { tabs: Tab[]; onBack: () => void }) 
       <div
         role="tablist"
         aria-label={t('tabs.label')}
-        className="flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-1.5 overflow-x-auto py-1"
+        className="scroll-fade-x flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-1.5 overflow-x-auto py-1"
       >
         {tabs.map((tab) => {
           const selected = tab.id === activeTab;
@@ -848,7 +848,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                 <div
                   role="tablist"
                   aria-label={t('nav.label')}
-                  className="flex shrink-0 [scrollbar-width:none] gap-2 overflow-x-auto px-4 pt-3 pb-1"
+                  className="scroll-fade-x flex shrink-0 [scrollbar-width:none] gap-2 overflow-x-auto px-4 pt-3 pb-1"
                 >
                   {SECTIONS.map((s) => (
                     <button
