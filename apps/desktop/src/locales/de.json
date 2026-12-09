@@ -2757,6 +2757,16 @@
     "markResolved": "Als gelöst markieren"
   },
   "git": {
+    "menu": {
+      "pull": "Pull",
+      "push": "Push",
+      "fetch": "Abrufen",
+      "branch": "Branch",
+      "remote": "Remote",
+      "stash": "Stash",
+      "tags": "Tags",
+      "github": "GitHub"
+    },
     "changes": "Änderungen",
     "shortcut": "Änderungen zeigen (Quellcodeverwaltung)",
     "staged": "Vorgemerkte Änderungen",

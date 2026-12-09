@@ -243,7 +243,7 @@ After switching, the status is read again, and open files show the other branch'
 
 ### Merging and rebasing
 
-**Merge Branch…** and **Rebase Branch…** (in the **⋯** menu of the source control view, and in the command palette as **Git: Merge Branch…** and **Git: Rebase Branch…**) open the branch picker to choose the other branch: a merge brings its commits into the current branch (`git merge`, with git's usual message, “Merge branch 'feature'”), a rebase replays the current branch's commits on top of it (`git rebase`). The [branch actions](#branch-actions) have both too. Your git settings apply (`merge.ff`, `merge.conflictStyle`…). Outside [trusted folders](#trusted-folders), hooks do not run, as for committing, and a repository with merge drivers of its own is refused.
+**Merge Branch…** and **Rebase Branch…** (in the **⋯** menu of the source control view, under **Branch**, and in the command palette as **Git: Merge Branch…** and **Git: Rebase Branch…**) open the branch picker to choose the other branch: a merge brings its commits into the current branch (`git merge`, with git's usual message, “Merge branch 'feature'”), a rebase replays the current branch's commits on top of it (`git rebase`). The [branch actions](#branch-actions) have both too. Your git settings apply (`merge.ff`, `merge.conflictStyle`…). Outside [trusted folders](#trusted-folders), hooks do not run, as for committing, and a repository with merge drivers of its own is refused.
 
 When your local changes are in the way, git refuses and Termwire offers **Stash and Go On**: git stashes them, merges or rebases, and puts them back when it is done (`--autostash`; if they no longer apply cleanly, they stay in the stash).
 
@@ -281,9 +281,9 @@ In the branch picker, the **⋯** button of a branch (or <kbd>→</kbd> on the s
 
 A stash puts your changes away and takes the files back to the last commit, to pick them up later, on this branch or another.
 
-- **Stash Changes…** and **Stash Including Untracked…** (in the **⋯** menu of the source control view, and in the command palette as **Git: Stash Changes…** and **Git: Stash Including Untracked…**) ask for a message, which you can leave empty for git's (“Work in progress on 1a2b3c4 …”). The first leaves untracked files where they are; neither touches ignored files.
+- **Stash Changes…** and **Stash Including Untracked…** (in the **⋯** menu of the source control view, under **Stash**, and in the command palette as **Git: Stash Changes…** and **Git: Stash Including Untracked…**) ask for a message, which you can leave empty for git's (“Work in progress on 1a2b3c4 …”). The first leaves untracked files where they are; neither touches ignored files.
 - **Stashes**, below the changes, lists them newest first, with the branch each was made on and its age; it is closed at first and stays as you leave it. Open a stash to list its files, and click a file to compare it as it was stashed (right) with the version it was changed from (left); both sides are read-only.
-- Hover a stash for **Pop Stash** (apply it, then drop it), **Apply Stash** (keep it) and **Drop Stash…**, which asks first; the group header has **Drop All Stashes…**. Its context menu has the same. **Pop Latest Stash** (in the **⋯** menu and the command palette) pops the newest.
+- Hover a stash for **Pop Stash** (apply it, then drop it), **Apply Stash** (keep it) and **Drop Stash…**, which asks first; the group header has **Drop All Stashes…**. Its context menu has the same. **Pop Latest Stash** (**⋯** › **Stash**, and the command palette) pops the newest.
 - When your local changes touch the stash's files, git refuses and nothing changes: commit or stash them first. When the stash conflicts with what was committed since, its files show under **Merge Changes**: [resolve them](#merging-and-rebasing) and stage them. A popped stash is then kept, so drop it once you are done.
 
 Termwire checks that a stash is still the one you see before it acts on it, so one made or dropped in a terminal meanwhile is never taken for another. Outside [trusted folders](#trusted-folders), applying a stash that would write files using a git filter (such as Git LFS) is refused, as for switching branches.
@@ -292,8 +292,8 @@ Termwire checks that a stash is still the one you see before it acts on it, so o
 
 **Tags**, below the stashes in the source control view, lists the repository's tags, the most recently made first, with their message, commit and age; like **Stashes**, it is closed at first.
 
-- **Create Tag…** (the **+** of the group, the **⋯** menu, the command palette as **Git: Create Tag…**, or **Tag…** in a branch's [actions](#branch-actions)) asks for the name, checked as you type, and an optional message. With a message, the tag is annotated (it has its own author and date, and is signed when you sign tags with `tag.gpgSign`); without, it is lightweight. It points at the current commit, or at the branch's last commit. The notification offers **Push**.
-- Hover a tag for **Push Tag…** and **Delete Tag…**; its context menu also has **Copy Name** and **Delete on Remote…**. **Push All Tags…** (the group's button, the **⋯** menu, or **Git: Push All Tags**) pushes every tag. With several remotes, Termwire asks which one.
+- **Create Tag…** (the **+** of the group, **⋯** › **Tags**, the command palette as **Git: Create Tag…**, or **Tag…** in a branch's [actions](#branch-actions)) asks for the name, checked as you type, and an optional message. With a message, the tag is annotated (it has its own author and date, and is signed when you sign tags with `tag.gpgSign`); without, it is lightweight. It points at the current commit, or at the branch's last commit. The notification offers **Push**.
+- Hover a tag for **Push Tag…** and **Delete Tag…**; its context menu also has **Copy Name** and **Delete on Remote…**. **Push All Tags…** (the group's button, **⋯** › **Tags**, or **Git: Push All Tags**) pushes every tag. With several remotes, Termwire asks which one.
 - Deleting a tag here leaves the remotes' alone, and deleting it on a remote leaves yours; both ask first. A remote that has a tag of the same name at another commit refuses the push.
 
 ### Commit graph
@@ -308,7 +308,7 @@ The graph follows the repository: it is read again when you commit, switch branc
 
 ### Pull, push and sync
 
-When the branch has an upstream, the source control view shows **Sync Changes** with the commits to pull (↓) and to push (↑): it pulls, then pushes your commits, as VS Code does. A branch without an upstream shows **Publish Branch** instead: it is pushed to the remote under the same name and tracks it from then on (with several remotes, Termwire asks which one; with none, it offers a new repository on GitHub or another remote to add). The **⋯** menu of the view, and the command palette (**Git: Pull**, **Git: Push**…), have every action:
+When the branch has an upstream, the source control view shows **Sync Changes** with the commits to pull (↓) and to push (↑): it pulls, then pushes your commits, as VS Code does. A branch without an upstream shows **Publish Branch** instead: it is pushed to the remote under the same name and tracks it from then on (with several remotes, Termwire asks which one; with none, it offers a new repository on GitHub or another remote to add). The **⋯** menu of the view, with the actions grouped as in VS Code (**Pull**, **Push**, **Fetch**, **Branch**, **Remote**, **Stash**, **Tags** and, for a repository on GitHub, **GitHub**), and the command palette (**Git: Pull**, **Git: Push**…), have every action:
 
 - **Pull** brings in the upstream's commits as `git pull` would, following your `pull.rebase` and `pull.ff` settings; **Pull (Rebase)** and **Pull (Merge)** choose. When your local changes are in the way, Termwire offers **Stash and Pull**: they are stashed, the pull runs, and they are put back (if they no longer apply cleanly, they stay in the [stash](#stashes)). When the pull stops on conflicts, the notification lists the files; [resolve them](#merging-and-rebasing) in the source control view.
 - **Push** pushes the branch as `git push` would. When the remote has commits you do not have, the push is refused and the notification offers **Pull**. **Force Push…** asks first and uses `--force-with-lease`: it is refused when the remote changed since you last fetched.
@@ -339,7 +339,7 @@ A repository whose files use git filters (Git LFS and the like) needs them to wr
 When a repository's remote is on GitHub, Termwire links to it. GitHub here means github.com, GitHub Enterprise Cloud (`*.ghe.com`), and Enterprise servers the GitHub CLI is logged in to. The remote it uses is the one the current branch tracks, else `origin`, else the first one on GitHub. This also works for repositories on servers: the remote says where the repository is.
 
 - **Open on GitHub** and **Copy GitHub Link** are in the editor's right-click menu, at the selected lines (`#L4-L9`), and in the pane's menu (⋮). The explorer's menu has them for files and folders. Files git does not track yet have none, since GitHub does not have them. Links point at the branch as it is on GitHub. A copied link points at the commit instead, once GitHub has it (nothing left to push), so it keeps showing the same lines after the branch moves on.
-- **Open Repository on GitHub** and **Open Branch on GitHub** are in the source control view's **⋯** menu. A branch that was never published has no page yet.
+- **Open Repository on GitHub** and **Open Branch on GitHub** are in the source control view's **⋯** menu, under **GitHub**. A branch that was never published has no page yet.
 - **Open Commit on GitHub** is in a commit's menu in the [commit graph](#commit-graph).
 - The command palette has **GitHub: Open Repository**, **GitHub: Open Branch**, **GitHub: Open File** and **GitHub: Copy Link to File**.
 

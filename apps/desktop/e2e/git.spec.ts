@@ -48,6 +48,17 @@ async function paletteOpen(page: Page, command: 'Open file', path: string) {
 const docTab = (page: Page, name: string) =>
   page.locator('[data-doc-tab]:visible', { hasText: name });
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Project explorer' });
+
+/**
+ * Opens the git panel's More actions menu and, through the submenus of `path` (Pull, Stash…),
+ * chooses its last entry (a submenu's name last: it stays open, to look at its entries).
+ */
+async function gitMenu(page: Page, ...path: string[]) {
+  await panel(page).getByRole('button', { name: 'More actions' }).click();
+  // Each name in the menu that opened last (the Fetch submenu has a Fetch entry).
+  for (const name of path)
+    await page.getByRole('menu').last().getByRole('menuitem', { name, exact: true }).click();
+}
 const explorer = (page: Page) => panel(page).getByRole('tree', { name: 'Files' });
 const changes = (page: Page) => page.getByRole('tree', { name: 'Changes' });
 const terminalText = (page: Page) =>
@@ -568,14 +579,10 @@ test.describe('git', () => {
       await stash(i).hover();
       await stash(i).locator(`[data-git-action="${action}"]`).click();
     };
-    const menu = async (item: string) => {
-      await panel(page).getByRole('button', { name: 'More actions' }).click();
-      await page.getByRole('menuitem', { name: item }).click();
-    };
     await expect(stashes).toHaveCount(0);
 
     // Without untracked files: TODO.md stays.
-    await menu('Stash Changes…');
+    await gitMenu(page, 'Stash', 'Stash Changes…');
     const ask = page.getByRole('dialog', { name: 'Stash your changes' });
     await ask.getByLabel('Message').fill('half done');
     await ask.getByRole('button', { name: 'Stash' }).click();
@@ -595,7 +602,7 @@ test.describe('git', () => {
     await expect(docTab(page, 'app.ts (stash@{0})')).toBeVisible();
 
     // With untracked files, and git's message.
-    await menu('Stash Including Untracked…');
+    await gitMenu(page, 'Stash', 'Stash Including Untracked…');
     await page
       .getByRole('dialog', { name: 'Stash your changes and untracked files' })
       .getByRole('button', { name: 'Stash' })
@@ -651,8 +658,7 @@ test.describe('git', () => {
     await expect(sync).toBeHidden();
 
     // A fetch can be stopped while it runs.
-    await panel(page).getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Fetch', exact: true }).click();
+    await gitMenu(page, 'Fetch', 'Fetch');
     const fetching = panel(page).getByRole('status', { name: 'Fetching' });
     await expect(fetching).toBeVisible();
     await expect(fetching.locator('[data-git-progress]')).toContainText(/Counting objects \d+%/);
@@ -698,12 +704,9 @@ test.describe('git', () => {
     await inSite(page);
     await sourceControl(page);
     const toast = (text: string) => page.locator('[data-sonner-toast]', { hasText: text });
-    const more = async () => {
-      await panel(page).getByRole('button', { name: 'More actions' }).click();
-    };
 
     // With its remote on GitHub, nothing to publish there.
-    await more();
+    await gitMenu(page, 'Remote');
     await expect(page.getByRole('menuitem', { name: 'Publish to GitHub…' })).toHaveCount(0);
     await page.getByRole('menuitem', { name: 'Remove Remote…' }).click();
     await page
@@ -711,8 +714,10 @@ test.describe('git', () => {
       .getByRole('button', { name: 'Remove' })
       .click();
     await expect(toast('Removed remote origin')).toBeVisible();
-    await more();
+    await gitMenu(page, 'Remote');
     await expect(page.getByRole('menuitem', { name: 'Publish to GitHub…' })).toBeVisible();
+    // No GitHub remote any more: no GitHub submenu.
+    await expect(page.getByRole('menuitem', { name: 'GitHub', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
 
     // Publishing the branch asks where to: a new repository on GitHub.
@@ -745,9 +750,10 @@ test.describe('git', () => {
     await ask.getByLabel("Password for 'https://you@github.com':").fill('token');
     await ask.getByRole('button', { name: 'Continue' }).click();
     await expect(toast('Published main to origin')).toBeVisible();
-    await more();
+    await gitMenu(page, 'Remote');
     await expect(page.getByRole('menuitem', { name: 'Publish to GitHub…' })).toHaveCount(0);
-    await page.getByRole('menuitem', { name: 'Open Repository on GitHub' }).click();
+    await page.keyboard.press('Escape');
+    await gitMenu(page, 'GitHub', 'Open Repository on GitHub');
     await expect
       .poll(() =>
         page.evaluate(
@@ -805,16 +811,14 @@ test.describe('git', () => {
     ).toBeVisible();
 
     // origin is the fork now, upstream the original.
-    await panel(page).getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Remove Remote…' }).click();
+    await gitMenu(page, 'Remote', 'Remove Remote…');
     const which = page.getByRole('dialog', { name: 'Remove which remote?' });
     await expect(which.getByRole('button', { name: 'origin' })).toBeVisible();
     await expect(which.getByRole('button', { name: 'upstream' })).toBeVisible();
     await page.keyboard.press('Escape');
 
     // Again, from the menu: with an upstream already, the fork goes beside the others.
-    await panel(page).getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Fork on GitHub…' }).click();
+    await gitMenu(page, 'GitHub', 'Fork on GitHub…');
     const again = page.getByRole('dialog', { name: 'Fork acme/site' });
     await expect(again).toContainText('There is an upstream remote already.');
     await expect(again.getByRole('radio', { name: 'Your fork as you' })).toBeChecked();
@@ -829,8 +833,7 @@ test.describe('git', () => {
     await sourceControl(page);
     const view = changes(page);
 
-    await panel(page).getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Merge Branch…' }).click();
+    await gitMenu(page, 'Branch', 'Merge Branch…');
     const picker = page.getByRole('dialog', { name: 'Merge into main' });
     // The current branch is not offered.
     await expect(picker.locator('[data-git-branch-item="main"]')).toHaveCount(0);
@@ -986,11 +989,9 @@ test.describe('git', () => {
     await sourceControl(page);
 
     // origin is github.com/you/site; main tracks origin/main.
-    await panel(page).getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Open Repository on GitHub' }).click();
+    await gitMenu(page, 'GitHub', 'Open Repository on GitHub');
     await expect.poll(opened).toEqual(['https://github.com/you/site']);
-    await panel(page).getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Open Branch on GitHub' }).click();
+    await gitMenu(page, 'GitHub', 'Open Branch on GitHub');
     await expect.poll(opened).toContain('https://github.com/you/site/tree/main');
 
     // A file at the selected lines, from the editor's menu.
@@ -1471,8 +1472,7 @@ test.describe('git', () => {
     await sourceControl(page);
     const banner = panel(page).getByRole('region', { name: 'Operation in progress' });
 
-    await panel(page).getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Rebase Branch…' }).click();
+    await gitMenu(page, 'Branch', 'Rebase Branch…');
     await page
       .getByRole('dialog', { name: 'Rebase main onto' })
       .locator('[data-git-branch-item="feature/dark-mode"]')

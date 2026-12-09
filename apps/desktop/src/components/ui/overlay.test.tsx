@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
-import { ContextMenu, DropdownMenu, type MenuItemDef } from './overlay';
+import { ContextMenu, DenseMenusProvider, DropdownMenu, type MenuItemDef } from './overlay';
 
 const tasks = () => act(() => new Promise((r) => setTimeout(r, 20)));
 
@@ -66,5 +66,76 @@ describe('a menu entry that takes the keyboard', () => {
     await tasks();
     expect(screen.queryByRole('menu')).toBeNull();
     expect(tab).toHaveFocus();
+  });
+});
+
+/** Opens the dropdown menu of the button named Open. */
+async function openMenu() {
+  const trigger = screen.getByRole('button', { name: 'Open' });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  await screen.findByRole('menu');
+}
+
+describe('menu layout', () => {
+  const items: MenuItemDef[] = [
+    { label: 'With icon', icon: <svg data-testid="icon" /> },
+    { label: 'Without icon' },
+  ];
+
+  it('uses the small rows of the area it opens in, unless it says otherwise', async () => {
+    const { unmount } = render(
+      <DenseMenusProvider>
+        <DropdownMenu trigger={<button type="button">Open</button>} items={items} />
+      </DenseMenusProvider>,
+    );
+    await openMenu();
+    expect(screen.getByRole('menuitem', { name: 'With icon' }).className).toContain('h-7');
+    unmount();
+    render(
+      <DenseMenusProvider>
+        <DropdownMenu trigger={<button type="button">Open</button>} items={items} dense={false} />
+      </DenseMenusProvider>,
+    );
+    await openMenu();
+    expect(screen.getByRole('menuitem', { name: 'With icon' }).className).not.toContain('h-7');
+  });
+
+  it('keeps an icon’s place in entries without one, so labels line up', async () => {
+    render(<DropdownMenu trigger={<button type="button">Open</button>} items={items} />);
+    await openMenu();
+    const plain = screen.getByRole('menuitem', { name: 'Without icon' });
+    const spacer = plain.firstElementChild;
+    expect(spacer?.tagName).toBe('SPAN');
+    expect(spacer?.getAttribute('aria-hidden')).toBe('true');
+    expect(spacer?.textContent).toBe('');
+  });
+
+  it('adds no space where no entry has an icon', async () => {
+    render(
+      <DropdownMenu
+        trigger={<button type="button">Open</button>}
+        items={[{ label: 'One' }, { label: 'Two' }]}
+      />,
+    );
+    await openMenu();
+    expect(screen.getByRole('menuitem', { name: 'One' }).firstElementChild?.textContent).toBe(
+      'One',
+    );
+  });
+
+  it('disables a submenu with nothing to choose in it', async () => {
+    render(
+      <DropdownMenu
+        trigger={<button type="button">Open</button>}
+        items={[
+          { label: 'Pull', items: [{ label: 'Pull (Rebase)', disabled: true }] },
+          { label: 'Stash', items: [{ label: 'Stash Changes…' }] },
+        ]}
+      />,
+    );
+    await openMenu();
+    expect(screen.getByRole('menuitem', { name: 'Pull' })).toHaveAttribute('data-disabled');
+    expect(screen.getByRole('menuitem', { name: 'Stash' })).not.toHaveAttribute('data-disabled');
   });
 });
