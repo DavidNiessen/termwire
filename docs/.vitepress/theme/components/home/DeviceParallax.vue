@@ -61,6 +61,7 @@ const tags = [
         v-for="t in tags"
         :key="t.name"
         class="tag"
+        :class="{ 'edge-l': t.x < 15, 'edge-r': t.x > 85 }"
         :style="{ left: `${t.x}%`, top: `${t.y}%`, '--depth': t.depth }"
         aria-hidden="true"
         >{{ t.name }}</span
@@ -151,13 +152,18 @@ const tags = [
   padding: 8px 16px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: color-mix(in oklab, var(--bg) 55%, transparent);
+  /* Frosted, so the name reads over the screenshots it floats above. */
+  background: color-mix(in oklab, var(--bg) 72%, transparent);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
   font-size: 14px;
   font-weight: 560;
   color: var(--text-2);
   white-space: nowrap;
   box-shadow: var(--shadow-md);
-  transform: translate(-50%, -50%) translate3d(0, calc(var(--c) * var(--depth) * -120px), 0);
+  /* Centred on its spot; on small screens the tags at the sides keep inside the stage. */
+  --ax: -50%;
+  transform: translate(var(--ax), -50%) translate3d(0, calc(var(--c) * var(--depth) * -120px), 0);
 }
 @media (max-width: 760px) {
   .stage {
@@ -176,13 +182,24 @@ const tags = [
     font-size: 12px;
     padding: 6px 12px;
   }
+  .tag.edge-l {
+    --ax: 0%;
+    left: 0 !important;
+  }
+  .tag.edge-r {
+    --ax: -100%;
+    left: 100% !important;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .desk,
   .phone-l,
-  .phone-r,
-  .tag {
+  .phone-r {
     transform: none;
+  }
+  /* Still centred on their spot, only without the parallax. */
+  .tag {
+    transform: translate(var(--ax), -50%);
   }
 }
 </style>
