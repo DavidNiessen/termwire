@@ -26,6 +26,7 @@ import { useApp } from '@/stores/app';
 
 import { AiGenerateButton } from '../ai/AiGenerateButton';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
+import { textKeys } from '../terminal/sanitize';
 import { protocolFor } from '../terminal/sessions';
 
 /** Extracts `{{name:default}}` placeholders (mirrors `Snippet::variables` in the core). */
@@ -206,7 +207,8 @@ export function RunSnippetDialog({
         sessionId: null,
         status: 'connecting',
         unread: false,
-        initialInput: `${script}\r`,
+        // Several lines stay one script, as pasted (see `textKeys`).
+        initialInput: `${textKeys(script)}\r`,
       });
     }
     save.mutate({ ...snippet, targets, runCount: snippet.runCount + 1 });

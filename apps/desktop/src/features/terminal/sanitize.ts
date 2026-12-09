@@ -39,6 +39,15 @@ export function pasteKeys(text: string): string {
 }
 
 /**
+ * `text` (a snippet, a command from the history or an answer) as keys to type into a terminal:
+ * several lines as one paste (cleaned, see `pasteKeys`), so they stay one command; one line as
+ * it is.
+ */
+export function textKeys(text: string): string {
+  return isMultiLine(text) ? pasteKeys(sanitizePaste(text)) : text;
+}
+
+/**
  * Keys for the program in the terminal: the bracketed paste marks of a paste (`pasteKeys`) are
  * dropped unless it asked for them (`bracketed`, its bracketed paste mode), as a terminal does;
  * a line break in the paste then runs the line before it.

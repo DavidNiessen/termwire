@@ -24,7 +24,7 @@ import { arrowFocus } from '../focus/arrowFocus';
 import { inheritedTerminal } from '../hosts/model';
 import { renderSnippet, snippetVariables } from '../snippets/SnippetsView';
 import { setProfileTheme, tabProfile, useProfiles } from './profiles';
-import { sendInput, terminalRegistry } from './registry';
+import { terminalRegistry, typeText } from './registry';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { TERMINAL_THEMES, findTheme, themePreviewBackground } from './themes';
 
@@ -126,11 +126,10 @@ function SnippetList({ tabId }: { tabId: string }) {
       toast.error(t('snippets.needsVariables'));
       return;
     }
-    const text = renderSnippet(script, {}) + (execute ? '\r' : '');
     const targets = all
       ? tabs.filter((x) => x.kind === 'terminal' && x.status === 'connected').map((x) => x.id)
       : [tabId];
-    sendInput(targets, text);
+    typeText(targets, renderSnippet(script, {}), execute);
     terminalRegistry.get(tabId)?.focus();
   };
   return (
@@ -190,8 +189,8 @@ function HistoryList({ tabId, hostId }: { tabId: string; hostId: string | null }
           key={`${h.command}-${String(i)}`}
           type="button"
           className="hover:bg-surface-3 flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-mono text-[12px]"
-          onClick={() => sendInput([tabId], h.command)}
-          onDoubleClick={() => sendInput([tabId], `${h.command}\r`)}
+          onClick={() => typeText([tabId], h.command)}
+          onDoubleClick={() => typeText([tabId], h.command, true)}
         >
           <span className="line-clamp-2 min-w-0 flex-1 break-all">{h.command}</span>
           {h.count > 1 ? <Badge className="shrink-0">{h.count}×</Badge> : null}
@@ -402,7 +401,7 @@ function AiPrompt({ tabId }: { tabId: string }) {
           >
             {t(`ai.risk.${result.risk}`)}
           </Badge>
-          <Button size="sm" onClick={() => sendInput([tabId], result.command)}>
+          <Button size="sm" onClick={() => typeText([tabId], result.command)}>
             {t('ai.insert')}
           </Button>
           <p className="text-subtle text-[11px]">{t('ai.neverAutoRun')}</p>

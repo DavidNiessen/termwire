@@ -2592,7 +2592,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    */
   const replaceLine = useCallback(
     (raw: string, run: boolean) => {
-      const term = termRef.current;
       // A line still waiting to be typed (cmd) is replaced by this one: only its clearing went out.
       if (typingRef.current !== null) {
         clearTimeout(typingRef.current);
@@ -2610,12 +2609,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       writeSession(clearLineKeys(dialect));
       const type = () => {
         if (text.includes('\n')) {
-          // Bracketed paste keeps a multi-line command together.
-          term?.paste(sanitizePaste(text));
-          setTimeout(() => {
-            writeSession('\r');
-            jumpToPromptRef.current();
-          }, 30);
+          // As one paste, which keeps a multi-line command together where the shell uses
+          // bracketed paste (see `pasteKeys`); to this terminal only, Enter right after it.
+          writeSession(`${pasteKeys(sanitizePaste(text))}\r`);
+          jumpToPromptRef.current();
         } else {
           const line = stripControls(text);
           writeSession(run ? `${line}\r` : line);

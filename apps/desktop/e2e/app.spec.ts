@@ -423,6 +423,46 @@ test('creates a snippet', async ({ page, isMobile }) => {
   await expect(page.getByText('Show uptime').first()).toBeVisible();
 });
 
+test('runs a snippet of several lines from the side panel as one command', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'the phone layout has no side panel');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Snippets', exact: true }).click();
+  await page.getByRole('button', { name: 'New snippet' }).first().click();
+  await page.getByLabel('Description').fill('Greet');
+  await page
+    .getByRole('textbox', { name: 'Script', exact: true })
+    .fill('echo hello \\\n  world\necho bye');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Hosts', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await expect.poll(activeTerminalText(page), { timeout: 10_000 }).toContain('Welcome to router');
+  await page.getByRole('button', { name: 'Side panel', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Side panel' });
+  const snippet = panel.locator('section').filter({ hasText: 'Greet' });
+  // Pasted: the whole script on the prompt, nothing run.
+  await snippet.getByRole('button', { name: 'Paste' }).click();
+  await expect.poll(activeTerminalText(page)).toContain('echo bye');
+  const cards = page.getByTestId('block-card');
+  await expect(cards.filter({ hasText: 'echo hello' })).toHaveCount(0);
+  // Enter runs it: the continued line with the first, then the next line.
+  const hello = cards.filter({ hasText: /echo hello[\s\S]*world[\s\S]*hello world/ });
+  const bye = cards.filter({ hasText: 'echo bye' });
+  await page.keyboard.press('Enter');
+  await expect(hello).toHaveCount(1);
+  await expect(bye).toHaveCount(1);
+  // Run types and runs it the same way.
+  await snippet.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(hello).toHaveCount(2);
+  await expect(bye).toHaveCount(2);
+  expect(await activeTerminalText(page)()).not.toContain('command not found');
+});
+
 test('deletes a snippet package and keeps its snippets', async ({ page, isMobile }) => {
   test.skip(isMobile, 'covered by the desktop layout');
   await unlock(page);
