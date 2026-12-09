@@ -129,6 +129,8 @@ async function realShell(
       .catch(() => undefined);
   });
   await page.exposeFunction('__toShell', (keys: string) => {
+    // The page still answers the shell (where the cursor is) as the test stops it.
+    if (child.stdin.writableEnded) return;
     log.push({ at: Date.now() - start, to: true, data: keys });
     child.stdin.write(`${JSON.stringify({ keys })}\n`);
   });
