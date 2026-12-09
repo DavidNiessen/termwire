@@ -420,3 +420,61 @@ for (const shell of ['bash', 'zsh', 'fish']) {
     }
   });
 }
+
+/**
+ * Started, then writes once it was interrupted and the prompt is back: a process the command
+ * started that outlives it (cargo's report that the program it ran was ended, after `cmd.exe`
+ * asked whether to end the batch job).
+ */
+const LATE = `sh -c 'echo STA""RTED; (trap "" INT; sleep 1.5; echo LA""TE error: process did not exit) & sleep 30'`;
+
+for (const shell of ['bash', 'zsh', 'fish', 'pwsh']) {
+  for (const platform of ['linux', 'windows'] as const) {
+    test(`${shell}${platform === 'windows' ? ' through ConPTY' : ''}: output after Ctrl+C goes above the prompt`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, 'needs a hardware keyboard');
+      // PowerShell on Linux keeps where it thinks the cursor is, past output it did not write,
+      // and draws its prompt again there; through ConPTY on Windows the console tells it.
+      test.skip(platform === 'windows' && shell === 'pwsh', 'ConPTY is played by a Linux PTY');
+      test.skip(!installed(shell), `${shell} is not installed`);
+      const log: ShellLog = [];
+      shellLog = log;
+      const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
+      let child: ChildProcessWithoutNullStreams | null = null;
+      try {
+        child = await realShell(page, shell, dir, log, undefined, platform);
+        const cards = page.getByTestId('block-card');
+        const surface = page.getByTestId('prompt-surface');
+        await expect(surface.getByTestId('prompt-chips')).toBeVisible({ timeout: 20_000 });
+        await page.keyboard.type(LATE);
+        await page.keyboard.press('Enter');
+        await expect.poll(() => text(page), { timeout: 10_000 }).toContain('STARTED');
+        await page.keyboard.press('Control+c');
+        await expect(cards.filter({ hasText: 'STARTED' })).toHaveCount(1, { timeout: 10_000 });
+        await expect(surface.getByTestId('prompt-chips')).toBeVisible();
+        // A block of its own between the commands, not hidden under the prompt.
+        const late = page.locator('[data-testid="block-card"][data-kind="background"]', {
+          hasText: 'LATE error',
+        });
+        await expect(late).toHaveCount(1, { timeout: 10_000 });
+        await expect(late).toBeVisible();
+        await expect(surface).not.toContainText('LATE');
+        await expect(cards.filter({ hasText: 'STARTED' })).not.toContainText('LATE');
+        await page.screenshot({ path: `test-results/real-${shell}-${platform}-late.png` });
+        // The next command runs at the prompt under it, its block without it.
+        await page.keyboard.type('echo hi');
+        await page.keyboard.press('Enter');
+        const next = cards.filter({ hasText: 'echo hi' });
+        await expect(next).toHaveCount(1, { timeout: 10_000 });
+        await expect(next).toContainText(/echo hi.*hi/);
+        await expect(next).not.toContainText('LATE');
+        await expect(late).toHaveCount(1);
+      } finally {
+        if (child) await stop(child);
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+}

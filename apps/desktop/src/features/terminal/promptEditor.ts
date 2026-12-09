@@ -293,6 +293,17 @@ export function visible(text: string): boolean {
   return /\S/.test(bare.replace(/\p{Cc}/gu, ' '));
 }
 
+/**
+ * Whether keys that went to the shell while a command ran can be in its line at its next
+ * prompt, after `data` (`before`: they could before it). Ctrl+C is not one of them: it
+ * interrupts the command and puts nothing into a line, so after Ctrl+C alone the next prompt is
+ * edited at once, without asking the shell for its line (which a program still reading keys
+ * could answer in its place, as `cmd.exe` asking whether to end a batch job).
+ */
+function typedIntoLine(data: string, before: boolean): boolean {
+  return before || data.replaceAll('\x03', '') !== '';
+}
+
 export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): PromptEditor {
   const editor = new LineEditor({ history: () => deps.history?.() ?? [] });
   const disposables: IDisposable[] = [];
@@ -319,6 +330,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let echo: { text: string; at: Spot; timer: ReturnType<typeof setTimeout> | null } | null = null;
   /** Keys went to the shell since its last prompt (it may have them in its line). */
   let typedAhead = false;
+  /** A command runs: between its start and end marks (`OSC 133;C` and `133;D`). */
+  let running = false;
   /** After Enter, the shell drew its prompt again (see the `P` mark). */
   let redrawnAfterSend = false;
   /**
@@ -410,6 +423,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   } | null = null;
   /** The shell did not draw its prompt again when asked: not asked again at this prompt. */
   let redrawFailed = false;
+  /**
+   * Where the output starts that the shell was asked to draw its prompt under and did not (a
+   * program still reading keys took the key, as `cmd.exe` asking whether to end a batch job):
+   * it is asked once more before a command runs, else the shell shows the command where its
+   * prompt still is, over that output.
+   */
+  let unanswered: Spot | null = null;
   /** What shows on the row the command starts on after it, as the prompt was painted. */
   let besideInput = '';
   /** Where another program paints the screen: the prompt's first row, as shown. */
@@ -692,12 +712,17 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     deps.onRedraw?.(from);
     toShell(keys.redraw);
     if (bgOut.timer) clearTimeout(bgOut.timer);
-    // No answer: the output stays where it is, as where the shell binds no such key.
+    // No answer: the output stays where it is, as where the shell binds no such key (the
+    // command edited goes under it), until a command runs (see `submit`).
     const asked = bgOut;
     asked.timer = setTimeout(() => {
       enqueue(() => {
         if (bgOut !== asked) return;
         redrawFailed = true;
+        if (state === 'editing') {
+          drop(unanswered);
+          unanswered = { row: markerAt(asked.from.row.line), col: asked.from.col };
+        }
         dropBackground();
         deps.onChange?.();
       });
@@ -891,6 +916,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (lookTimer) clearTimeout(lookTimer);
     lookTimer = null;
     redrawFailed = false;
+    drop(unanswered);
+    unanswered = null;
     placing = null;
     bgBeforeDraw = null;
     bgAfterSend = null;
@@ -972,6 +999,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             restore = `${sent.text}\n`;
           }
           dropEcho();
+          running = false;
           // The command is edited where the shell's cursor waits after this prompt, not after
           // the last one (through ConPTY it shows there once the frame is painted).
           drop(anchor);
@@ -1094,6 +1122,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           break;
         }
         case 'C':
+          running = true;
           sinceSend = '';
           dropBackground();
           bgAfterSend = null;
@@ -1113,6 +1142,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           deps.onChange?.();
           break;
         case 'D':
+          running = false;
           write(p.raw);
           break;
         case 'keys': {
@@ -1185,6 +1215,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           awaitingTake = false;
           takeLate = true;
           startEditing();
+          // Output that came meanwhile, after the command's start, was not looked at (the shell
+          // was to draw its line again): now it is.
+          await settled();
+          lookForBackground();
           await draw();
         } else if (awaitingTake) passOn('');
       });
@@ -1356,7 +1390,21 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     lastSent = text;
     sentFrom = at(firstPin);
     // Output of a process in the background shows after the command's start (see `bgOut`): the
-    // prompt goes under it first, and the command shows there.
+    // prompt goes under it first, and the command shows there. Asked once more if the shell did
+    // not answer before: whatever read the keys in its place may be gone.
+    const retry = at(unanswered);
+    drop(unanswered);
+    unanswered = null;
+    if (!bgOut && retry) {
+      const now = Date.now();
+      bgOut = {
+        from: { row: markerAt(retry.line), col: retry.col },
+        at: now,
+        last: now,
+        asked: false,
+        timer: null,
+      };
+    }
     if (bgOut && !bgOut.asked) sendRedraw();
     sendCommand(text);
     deps.onSubmit?.(text);
@@ -1427,7 +1475,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (state !== 'editing') {
       // For the command running, or ahead into the shell's line (taken at its prompt); after
       // the command, while it still goes in parts.
-      typedAhead = true;
+      typedAhead = running ? typedIntoLine(data, typedAhead) : true;
       if (sending) {
         sendHeld += data;
         return true;
@@ -1631,6 +1679,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       keys = null;
       drawing = null;
       typedAhead = false;
+      running = false;
       takeLate = false;
       awaitingTake = false;
       heldRuns = '';
