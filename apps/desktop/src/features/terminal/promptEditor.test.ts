@@ -1062,6 +1062,26 @@ describe('attachPromptEditor', () => {
     }
   });
 
+  it('through ConPTY after Ctrl+C takes output before the prompt is drawn as background output', async () => {
+    const { editor, moves } = setup({ repaints: true });
+    editor.write(REDRAW_PROMPT);
+    await settle();
+    editor.input('cargo run\r');
+    await settle();
+    editor.write(`cargo run\r\n${C}`);
+    await settle();
+    expect(editor.input('\x03')).toBe(false);
+    // cmd.exe asks, PowerShell starts its prompt, and cargo reports the end of the program it
+    // ran before the prompt is drawn.
+    editor.write(`Terminate batch job (Y/N)? ${OSC('133;D;1')}${A}${keysReport('csi')}`);
+    editor.write(OSC(`633;P;Editor=${NONCE};redraw`));
+    editor.write("\r\nerror: process didn't exit successfully\r\n");
+    editor.write(`${P}me$ ${B}`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(moves.at(-1)).toMatchObject({ background: true });
+  });
+
   it('through ConPTY leaves a right prompt beside the command alone', async () => {
     const { editor, sent } = setup({ repaints: true });
     editor.write(REDRAW_PROMPT);
