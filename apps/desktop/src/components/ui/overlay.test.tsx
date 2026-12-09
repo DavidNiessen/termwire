@@ -3,15 +3,20 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
-import { ContextMenu, DenseMenusProvider, DropdownMenu, type MenuItemDef } from './overlay';
+import { ContextMenu, DenseMenusProvider, Dialog, DropdownMenu, type MenuItemDef } from './overlay';
 
 const tasks = () => act(() => new Promise((r) => setTimeout(r, 20)));
 
-/** A tab whose name is edited in a field that, as a tab's, ends the editing when it blurs. */
+/**
+ * A tab whose name is edited in a field that, as a tab's, ends the editing when it blurs, or in
+ * a dialog.
+ */
 function Tab({ menu }: { menu: 'context' | 'dropdown' }) {
   const [editing, setEditing] = useState(false);
+  const [asking, setAsking] = useState(false);
   const items: MenuItemDef[] = [
-    { label: 'Rename', onSelect: () => setEditing(true), takesFocus: true },
+    { label: 'Rename', onSelect: () => setEditing(true) },
+    { label: 'Rename…', onSelect: () => setAsking(true) },
     { label: 'Close', onSelect: () => undefined },
   ];
   const tab = (
@@ -23,12 +28,19 @@ function Tab({ menu }: { menu: 'context' | 'dropdown' }) {
       )}
     </div>
   );
-  return menu === 'context' ? (
-    <ContextMenu items={items}>{tab}</ContextMenu>
-  ) : (
+  return (
     <>
-      {tab}
-      <DropdownMenu trigger={<button type="button">Tab menu</button>} items={items} />
+      {menu === 'context' ? (
+        <ContextMenu items={items}>{tab}</ContextMenu>
+      ) : (
+        <>
+          {tab}
+          <DropdownMenu trigger={<button type="button">Tab menu</button>} items={items} />
+        </>
+      )}
+      <Dialog open={asking} onOpenChange={setAsking} title="Rename tab">
+        <input aria-label="New name" autoFocus />
+      </Dialog>
     </>
   );
 }
@@ -55,6 +67,17 @@ describe('a menu entry that takes the keyboard', () => {
     await tasks();
     expect(screen.queryByRole('menu')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+  });
+
+  it('keeps it in the field of the dialog it opens, not the dialog’s close button', async () => {
+    render(<Tab menu="context" />);
+    const tab = screen.getByRole('tab');
+    tab.focus();
+    fireEvent.contextMenu(tab);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+    await tasks();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'New name' })).toHaveFocus();
   });
 
   it('other entries give the keyboard back to where the menu was opened from', async () => {

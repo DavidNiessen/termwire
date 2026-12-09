@@ -92,12 +92,6 @@ export interface MenuEntry {
   separator?: false;
   /** Opens a submenu with these entries instead of running an action. */
   items?: MenuItemDef[];
-  /**
-   * Its action puts the keyboard somewhere of its own (a field it shows): it runs once the menu
-   * has closed, and the menu does not give the keyboard back to where it was, so nothing takes
-   * it from the field again.
-   */
-  takesFocus?: boolean;
 }
 
 export type MenuItemDef = MenuEntry | { separator: true };
@@ -160,9 +154,14 @@ function allDisabled(items: MenuItemDef[]): boolean {
 }
 
 /**
- * Runs the action of an entry that `takesFocus` once its menu has closed: a menu gives the
- * keyboard back to where it was when it closes, in a task after it is gone, which would take it
- * from the field the action showed (and end what it is for: a field that ends on blur).
+ * Runs an entry's action once its menu has closed and given the keyboard back to where it was.
+ *
+ * Run at once, an action that puts the keyboard somewhere of its own would lose it: the open menu
+ * keeps the keyboard inside itself, so a dialog the action opens falls back to its close button
+ * instead of its field, and the menu then hands the keyboard back to where it was opened from (in
+ * a task after it is gone), which also ends a field that ends on blur (a tab's name). Run after
+ * that, the action's dialog, field or tab keeps the keyboard, and an action that puts it nowhere
+ * (Copy path) leaves it where it was.
  */
 function useAfterClose(returnFocus = true) {
   const pending = useRef<(() => void) | null>(null);
@@ -173,8 +172,9 @@ function useAfterClose(returnFocus = true) {
     onCloseAutoFocus: (e: Event) => {
       const action = pending.current;
       pending.current = null;
-      if (action || !returnFocus) e.preventDefault();
-      action?.();
+      if (!returnFocus) e.preventDefault();
+      // The menu gives the keyboard back right after this handler, in the same task.
+      if (action) queueMicrotask(action);
     },
   };
 }
@@ -230,9 +230,7 @@ function renderEntries(
         key={`item-${String(i)}`}
         className={cls}
         disabled={item.disabled}
-        onSelect={
-          item.takesFocus && item.onSelect ? later.bind(null, item.onSelect) : item.onSelect
-        }
+        onSelect={item.onSelect ? later.bind(null, item.onSelect) : undefined}
       >
         {icon(item)}
         <span className="flex-1">{item.label}</span>

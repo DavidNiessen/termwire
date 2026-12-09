@@ -188,8 +188,6 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
       icon: <Pencil className="size-4" />,
       shortcut: hint('renameTab'),
       onSelect: onRename,
-      // Its name field (or dialog) takes the keyboard.
-      takesFocus: true,
     },
     ...(tab.kind === 'terminal' || tab.kind === 'explorer' || tab.kind === 'workspace'
       ? [
@@ -325,8 +323,8 @@ function SessionTab({
           <TabIcon tab={tab} />
           {editing ? (
             <input
-              // (Started from the tab's menu, it is shown once the menu has closed: see
-              // `takesFocus`.)
+              // (Started from the tab's menu, it is shown once the menu has closed and given
+              // the keyboard back to the tab: see `useAfterClose`.)
               autoFocus
               aria-label={t('tabs.rename')}
               defaultValue={tab.title}
