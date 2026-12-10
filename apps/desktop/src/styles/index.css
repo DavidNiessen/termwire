@@ -745,8 +745,12 @@
   column-gap: 1ch;
   min-width: 0;
   /* Opaque (mixed with the background, not see-through): see-through text is drawn without
-     ClearType, which looks blurred next to the rest. */
-  color: color-mix(in srgb, var(--vp-fg, var(--text)) 55%, var(--vp-bg, var(--bg)));
+     ClearType, which looks blurred next to the rest. At the terminal's minimum contrast
+     (`--vp-muted`, see `mutedText`). */
+  color: var(
+    --vp-muted,
+    color-mix(in srgb, var(--vp-fg, var(--text)) 55%, var(--vp-bg, var(--bg)))
+  );
   white-space: nowrap;
 }
 /* At the prompt, the line being typed stays at the bottom while the blocks scroll under it. */

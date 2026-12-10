@@ -106,6 +106,19 @@ export function readableText(fg: string, bg: string, minimum: number, dim = fals
   return ensureTextContrast(dimmed(fg, bg), bg, dimContrast(minimum));
 }
 
+/**
+ * Text the app draws dimmer than the terminal's own, beside it (the cards' prompt chips, a
+ * suggestion to complete the command): `fg` `share` of the way from `bg`, opaque, then made
+ * readable at `minimum` contrast as the terminal draws text (nothing is enforced at 1).
+ */
+export function mutedText(fg: string, bg: string, minimum: number, share: number): string {
+  const [fr, fg2, fb] = channels(fg);
+  const [br, bg2, bb] = channels(bg);
+  const part = (f: number, b: number) => b + Math.round((f - b) * share);
+  const mixed = hexOf([part(fr, br), part(fg2, bg2), part(fb, bb)]);
+  return minimum <= 1 ? mixed : ensureTextContrast(mixed, bg, minimum);
+}
+
 /** WCAG contrast of what `readableText` draws (for checks and tests). */
 export function drawnContrast(fg: string, bg: string, minimum: number, dim = false): number {
   const drawn = readableText(fg, bg, minimum, dim) ?? (dim ? dimmed(fg, bg) : fg);

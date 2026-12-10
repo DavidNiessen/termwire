@@ -168,6 +168,7 @@ export function GhostText({
   fontFamily,
   fontSize,
   color,
+  dimmed = false,
 }: {
   text: string;
   left: number;
@@ -175,7 +176,10 @@ export function GhostText({
   height: number;
   fontFamily: string;
   fontSize: number;
+  /** Its colour, readable on the terminal (see `mutedText`). */
   color: string;
+  /** `color` is the terminal's text colour, to be drawn see-through (dimmer than it). */
+  dimmed?: boolean;
 }) {
   return (
     <div
@@ -190,7 +194,7 @@ export function GhostText({
         fontFamily,
         fontSize,
         color,
-        opacity: 0.45,
+        opacity: dimmed ? 0.45 : undefined,
         maxWidth: `calc(100% - ${left}px)`,
       }}
     >
