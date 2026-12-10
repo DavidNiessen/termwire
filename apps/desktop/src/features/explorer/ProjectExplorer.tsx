@@ -40,10 +40,10 @@ import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
 import { DenseMenusProvider, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
+import { ResizablePanel } from '@/components/ui/ResizablePanel';
 import { cn } from '@/lib/cn';
 import i18n from '@/lib/i18n';
 import { commands, type FileEntry, type FsSource } from '@/lib/ipc';
-import { beginLayoutDrag } from '@/lib/layoutDrag';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { useApp, type EditorTab, type FileRef, type TerminalTab } from '@/stores/app';
 
@@ -71,7 +71,7 @@ import { explorerOwner } from './context';
 import { entryMenu } from './entryMenu';
 import { ExplorerSearch } from './ExplorerSearch';
 import { relativeTo } from './relative';
-import { clampExplorerWidth, useExplorer, type ExplorerView } from './store';
+import { EXPLORER_LIMITS, useExplorer, type ExplorerView } from './store';
 
 /**
  * What the explorer follows: the terminal of the active tab (the focused pane of a split, or
@@ -682,50 +682,22 @@ function ProjectExplorerBody({ className }: { className?: string }) {
 
 /** The explorer as a resizable column on the left of a terminal or editor tab. */
 export function ExplorerSidebar() {
+  const { t } = useTranslation();
   const width = useExplorer((s) => s.width);
-  const ref = useRef<HTMLDivElement>(null);
-  const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
-    const column = ref.current;
-    if (ev.button !== 0 || !column) return;
-    ev.preventDefault();
-    ev.currentTarget.setPointerCapture(ev.pointerId);
-    const startX = ev.clientX;
-    const startWidth = useExplorer.getState().width;
-    let next = startWidth;
-    // While dragging only the column's own width changes (on the DOM): the stored width
-    // re-renders the explorer and is written to disk, so it is set once, on release.
-    const move = (m: PointerEvent) => {
-      next = clampExplorerWidth(startWidth + m.clientX - startX);
-      column.style.width = `${String(next)}px`;
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      if (next !== startWidth) useExplorer.getState().setWidth(next);
-      endDrag();
-    };
-    // Terminals beside it fit their new size (and editors lay out) once, when the drag ends.
-    const endDrag = beginLayoutDrag('x');
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-  };
+  const setWidth = useExplorer((s) => s.setWidth);
   return (
-    <div
-      ref={ref}
+    <ResizablePanel
+      side="right"
+      width={width}
+      limits={EXPLORER_LIMITS}
+      onWidth={setWidth}
+      label={t('panels.explorer')}
       // F6 comes here (features/focus): back to where the keyboard was in it, else the tree.
       data-region="explorer"
       data-region-target='[role="tree"] [role="treeitem"][tabindex="0"], [role="tree"], [role="tab"][aria-selected="true"]'
-      className="relative flex shrink-0 border-r border-[var(--border)]"
-      style={{ width }}
+      className="flex border-r border-[var(--border)]"
     >
       <ProjectExplorer className="min-w-0 flex-1" />
-      {/* A pointer-only splitter (the width is also kept between sessions). */}
-      <div
-        onPointerDown={onPointerDown}
-        className="hover:bg-accent/40 absolute inset-y-0 -right-[3px] z-10 w-[6px] cursor-col-resize transition-colors"
-      />
-    </div>
+    </ResizablePanel>
   );
 }

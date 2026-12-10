@@ -512,8 +512,9 @@ const SessionTabView = memo(function SessionTabView({
       (tab.kind === 'terminal' || tab.kind === 'workspace' || tab.kind === 'editor') ? (
         <ExplorerSidebar />
       ) : null}
-      {/* The tab's panes: F6 gives the keyboard to the focused one (features/focus). */}
-      <div className="min-w-0 flex-1" data-region="main" data-region-tab={tab.id}>
+      {/* The tab's panes: F6 gives the keyboard to the focused one (features/focus). The
+          columns beside them give way before they get narrower than this. */}
+      <div className="min-w-[min(20rem,50%)] flex-1" data-region="main" data-region-tab={tab.id}>
         {tab.kind === 'terminal' ? (
           // A tab or pane dragged onto a plain terminal tab splits it.
           <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="h-full">
