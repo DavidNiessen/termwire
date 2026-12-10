@@ -429,6 +429,40 @@ for (const [how, link] of [
   });
 }
 
+// A command typed while another runs goes to PowerShell's own line; Enter there has the app run
+// it (PSReadLine reports the line, and the app sends it back as data keys): it runs once, whole,
+// also where the shell's questions come late.
+test('pwsh: a command typed ahead while another runs runs after it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  test.skip(!installed('pwsh'), 'pwsh is not installed');
+  const log: ShellLog = [];
+  shellLog = log;
+  const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
+  let child: ChildProcessWithoutNullStreams | null = null;
+  try {
+    child = await realShell(page, 'pwsh', dir, log, { lateQuestions: true });
+    const cards = page.getByTestId('block-card');
+    await expect(
+      page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+    ).toBeVisible({ timeout: 20_000 });
+    await page.keyboard.type('Start-Sleep 2; "SL" + "EPT"');
+    await page.keyboard.press('Enter');
+    // Once it runs (no prompt to edit at), typed into PowerShell's own line.
+    await expect(page.getByTestId('prompt-surface')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await page.keyboard.type('"AHE" + "AD"');
+    await page.keyboard.press('Enter');
+    await expect(cards.filter({ hasText: 'SLEPT' })).toHaveCount(1, { timeout: 20_000 });
+    const ahead = cards.filter({ hasText: '"AHE" + "AD"' });
+    await expect(ahead).toHaveCount(1, { timeout: 20_000 });
+    await expect(ahead).toContainText('AHEAD', { timeout: 20_000 });
+    await expect(page.getByText('Oops, something went wrong')).toHaveCount(0);
+  } finally {
+    if (child) await stop(child);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** The key the scripts of bash, zsh and fish 3 bind to draw the prompt again. */
 const REDRAW_KEY = '\x1b[2431~';
 
