@@ -36,6 +36,7 @@ import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { EmptyState } from '@/components/ui/misc';
 import { DropdownMenu, Sheet, type MenuItemDef } from '@/components/ui/overlay';
+import { ResizablePanel } from '@/components/ui/ResizablePanel';
 import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
@@ -50,6 +51,7 @@ import {
   type Tab,
   type VaultSection,
 } from '@/stores/app';
+import { PANEL_LIMITS, usePanelWidth, usePanelWidths } from '@/stores/panelWidths';
 
 import { GuideHost } from '../features/guide/GuideHost';
 import { GroupInspector } from '../features/hosts/GroupInspector';
@@ -563,6 +565,27 @@ function DesktopSessionArea() {
   return <SessionArea tabs={tabs} activeTab={activeTab} />;
 }
 
+/** The selected host's or group's details, in a column on the right that the user can resize. */
+function InspectorColumn() {
+  const { t } = useTranslation();
+  const width = usePanelWidth('inspector');
+  const setWidth = usePanelWidths((s) => s.setWidth);
+  return (
+    <ResizablePanel
+      as="aside"
+      side="left"
+      width={width}
+      limits={PANEL_LIMITS.inspector}
+      onWidth={(w) => setWidth('inspector', w)}
+      label={t('panels.inspector')}
+      data-region="inspector"
+      className="border-border bg-surface-1 glass animate-slide-in-right border-l"
+    >
+      <Inspector />
+    </ResizablePanel>
+  );
+}
+
 /**
  * What the desktop shell shows besides the session tabs. It subscribes to these alone, so a
  * tab opening, closing or changing its title renders the session area and the tab bar, not the
@@ -593,8 +616,13 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
             onVaultFlow={onVaultFlow}
             onStatus={onStatus}
           />
-          {/* The section (F6 and the Home tab give it the keyboard; Tab moves on into it). */}
-          <div className="min-w-0 flex-1 outline-none" data-region="main" tabIndex={-1}>
+          {/* The section (F6 and the Home tab give it the keyboard; Tab moves on into it). The
+              details beside it give way before it gets narrower than this. */}
+          <div
+            className="min-w-[min(20rem,50%)] flex-1 outline-none"
+            data-region="main"
+            tabIndex={-1}
+          >
             <SectionView
               status={status}
               onStatus={onStatus}
@@ -602,14 +630,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
               onVaultFlow={onVaultFlow}
             />
           </div>
-          {showInspector && bp === 'desktop' ? (
-            <aside
-              data-region="inspector"
-              className="border-border bg-surface-1 glass animate-slide-in-right w-[380px] shrink-0 border-l"
-            >
-              <Inspector />
-            </aside>
-          ) : null}
+          {showInspector && bp === 'desktop' ? <InspectorColumn /> : null}
         </div>
         <DesktopSessionArea />
         <TerminalLayer />
