@@ -48,7 +48,7 @@ To rebuild an existing tag by hand, run **Actions → Release → Run workflow**
 
 The desktop jobs use [`tauri-action`](https://github.com/tauri-apps/tauri-action), which uploads the bundles to the release under the names above. When updater signing is configured they also produce updater bundles with `.sig` files (for example `termwire_universal.app.tar.gz.sig`) and a `latest.json` manifest; the Windows entries in `latest.json` point to the NSIS installer.
 
-Before anything is built, a `verify` job checks that the tag is `v<version>` and exists, and a `draft` job finds the release (drafts included) or creates a draft, and hands its id to the build jobs. The build jobs check out `refs/tags/<tag>`, build without caches, and record the SHA-256 digest of every file they produce as a workflow artifact.
+Before anything is built, a `verify` job checks that the tag is `v<version>` and exists, and a `draft` job finds the release (drafts included) or creates a draft, and hands its id to the build jobs. The build jobs check out `refs/tags/<tag>`, build without caches, and record the SHA-256 digest of every file they produce as a workflow artifact. Without caches the Android build downloads every Gradle plugin and library, and Maven Central now and then turns the runner away (`429 Too Many Requests`): such a failure, or a 5xx or a timeout, is tried again after a pause, up to three times (`apps/desktop/scripts/retry-transient.mjs`, taken from the workflow's own commit so that older tags build the same way); any other failure fails the job at once.
 
 The provenance job runs once the desktop builds succeed (mobile failures do not block it). It downloads every release asset, refuses to continue if any asset (other than `latest.json`) has a digest no build job of this run recorded, then:
 
@@ -60,7 +60,7 @@ The provenance job runs once the desktop builds succeed (mobile failures do not 
 
 The [download page](/download) recognizes exactly these file names, so keep them stable. Users verify a download as described in [Verify your download](/download#verify-your-download).
 
-Last, a `publish` job publishes the draft, once every build job and the provenance job succeeded. It marks the release as latest unless a release with a higher version is already published (a rebuilt older tag). If a build fails, the release stays a draft: re-run the failed jobs, and the provenance and publish jobs run again after them. To publish without a platform, publish the draft by hand on the releases page.
+Last, a `publish` job publishes the draft, once every build job and the provenance job succeeded. It marks the release as latest unless a release with a higher version is already published (a rebuilt older tag). If a build fails, the release stays a draft: re-run the failed jobs, and the provenance and publish jobs run again after them. A re-run uses the workflow as it was when the release started; to build a tag with a workflow fixed since, run **Release** by hand from `main` with the tag and version (every platform is built and uploaded again). To publish without a platform, publish the draft by hand on the releases page.
 
 ## Repository secrets
 

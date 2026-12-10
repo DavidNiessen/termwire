@@ -9,18 +9,19 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 import type { FsSource } from '@/lib/ipc';
+import { clampWidth, type PanelLimits } from '@/stores/panelWidths';
 import type { FileRef } from '@/stores/app';
 
 export type ExplorerView = 'files' | 'git' | 'problems' | 'outline' | 'usages';
 
 export const EXPLORER_VIEWS: ExplorerView[] = ['files', 'git', 'problems', 'outline', 'usages'];
 
-export const EXPLORER_MIN_WIDTH = 200;
-export const EXPLORER_MAX_WIDTH = 600;
+/** How wide the explorer beside terminals and editors may be, and starts. */
+export const EXPLORER_LIMITS: PanelLimits = { min: 200, max: 600, initial: 280 };
 
 /** `width` as a width the explorer may have (whole pixels within the limits). */
 export function clampExplorerWidth(width: number): number {
-  return Math.round(Math.max(EXPLORER_MIN_WIDTH, Math.min(EXPLORER_MAX_WIDTH, width)));
+  return clampWidth(width, EXPLORER_LIMITS);
 }
 
 /** A folder shown instead of the terminal's working directory, until it changes directory. */
@@ -69,7 +70,7 @@ export const useExplorer = create<ExplorerState>()(
   persist(
     (set, get) => ({
       open: false,
-      width: 280,
+      width: EXPLORER_LIMITS.initial,
       view: 'files',
       pinned: null,
       reveal: null,
@@ -117,7 +118,7 @@ export const useExplorer = create<ExplorerState>()(
         const view = s.view && EXPLORER_VIEWS.includes(s.view) ? s.view : 'files';
         return {
           open: s.open ?? false,
-          width: s.width ?? 280,
+          width: clampExplorerWidth(s.width ?? EXPLORER_LIMITS.initial),
           view,
         };
       },

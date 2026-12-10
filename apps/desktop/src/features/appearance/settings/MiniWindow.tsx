@@ -166,8 +166,10 @@ export function MiniWindow({
             </span>
           </span>
         </div>
+        {/* Wraps long lines as a terminal does; in a narrow window the picture grows taller
+            rather than cut off a line (so the caller gives it a least height, not a height). */}
         <div
-          className="flex-1 overflow-hidden rounded-lg px-2.5 py-2 text-[11.5px] leading-[1.45] whitespace-pre"
+          className="flex-1 rounded-lg px-2.5 py-2 text-[11.5px] leading-[1.45] break-all whitespace-pre-wrap"
           style={{ background: backdrop, color: c.foreground, fontFamily: mono }}
         >
           <div>

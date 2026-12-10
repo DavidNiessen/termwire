@@ -1356,7 +1356,6 @@
     "disconnected": "Disconnected",
     "fontLarger": "Larger text",
     "fontSmaller": "Smaller text",
-    "history": "History",
     "keyboardBar": "Terminal keys",
     "moreKeys": "More keys",
     "next": "Next match",
@@ -1633,6 +1632,13 @@
     "splitDownExplorer": "Split down with file explorer",
     "unread": "Unread output",
     "moveHere": "Move here"
+  },
+  "panels": {
+    "resizeHint": "Drag to resize, double-click to reset",
+    "explorer": "Resize the explorer",
+    "inspector": "Resize the details",
+    "sidePanel": "Resize the side panel",
+    "settingsNav": "Resize the settings sections"
   },
   "unlock": {
     "windowsHello": "Windows Hello",

@@ -36,6 +36,7 @@ import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { EmptyState } from '@/components/ui/misc';
 import { DropdownMenu, Sheet, type MenuItemDef } from '@/components/ui/overlay';
+import { ResizablePanel } from '@/components/ui/ResizablePanel';
 import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
@@ -50,6 +51,7 @@ import {
   type Tab,
   type VaultSection,
 } from '@/stores/app';
+import { PANEL_LIMITS, usePanelWidth, usePanelWidths } from '@/stores/panelWidths';
 
 import { GuideHost } from '../features/guide/GuideHost';
 import { GroupInspector } from '../features/hosts/GroupInspector';
@@ -512,8 +514,9 @@ const SessionTabView = memo(function SessionTabView({
       (tab.kind === 'terminal' || tab.kind === 'workspace' || tab.kind === 'editor') ? (
         <ExplorerSidebar />
       ) : null}
-      {/* The tab's panes: F6 gives the keyboard to the focused one (features/focus). */}
-      <div className="min-w-0 flex-1" data-region="main" data-region-tab={tab.id}>
+      {/* The tab's panes: F6 gives the keyboard to the focused one (features/focus). The
+          columns beside them give way before they get narrower than this. */}
+      <div className="min-w-[min(20rem,50%)] flex-1" data-region="main" data-region-tab={tab.id}>
         {tab.kind === 'terminal' ? (
           // A tab or pane dragged onto a plain terminal tab splits it.
           <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="h-full">
@@ -536,20 +539,13 @@ const SessionTabView = memo(function SessionTabView({
         ) : null}
       </div>
       {sidePanel && sidePanelTab && (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
-        // Beside the terminal on wide windows; over it on narrow ones, where the terminal
-        // would otherwise be squeezed to a few columns.
-        <div
-          data-region="sidePanel"
-          className={cn(
-            'flex',
-            bp !== 'desktop' && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl',
-          )}
-        >
-          <TerminalSidePanel
-            tabId={sidePanelTab}
-            hostId={tab.kind === 'terminal' ? tab.hostId : null}
-          />
-        </div>
+        <SidePanelColumn
+          tabId={sidePanelTab}
+          hostId={tab.kind === 'terminal' ? tab.hostId : null}
+          // Over the terminal on narrow windows, where it would otherwise be squeezed to a
+          // few columns.
+          over={bp !== 'desktop'}
+        />
       ) : null}
     </div>
   );
@@ -560,6 +556,56 @@ function DesktopSessionArea() {
   const tabs = useApp((s) => s.tabs);
   const activeTab = useApp((s) => s.activeTab);
   return <SessionArea tabs={tabs} activeTab={activeTab} />;
+}
+
+/** The terminal side panel, in a column on the right that the user can resize. */
+function SidePanelColumn({
+  tabId,
+  hostId,
+  over,
+}: {
+  tabId: string;
+  hostId: string | null;
+  /** Over the terminal rather than beside it. */
+  over: boolean;
+}) {
+  const { t } = useTranslation();
+  const width = usePanelWidth('sidePanel');
+  const setWidth = usePanelWidths((s) => s.setWidth);
+  return (
+    <ResizablePanel
+      side="left"
+      width={width}
+      limits={PANEL_LIMITS.sidePanel}
+      onWidth={(w) => setWidth('sidePanel', w)}
+      label={t('panels.sidePanel')}
+      data-region="sidePanel"
+      className={cn('flex', over && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl')}
+    >
+      <TerminalSidePanel tabId={tabId} hostId={hostId} />
+    </ResizablePanel>
+  );
+}
+
+/** The selected host's or group's details, in a column on the right that the user can resize. */
+function InspectorColumn() {
+  const { t } = useTranslation();
+  const width = usePanelWidth('inspector');
+  const setWidth = usePanelWidths((s) => s.setWidth);
+  return (
+    <ResizablePanel
+      as="aside"
+      side="left"
+      width={width}
+      limits={PANEL_LIMITS.inspector}
+      onWidth={(w) => setWidth('inspector', w)}
+      label={t('panels.inspector')}
+      data-region="inspector"
+      className="border-border bg-surface-1 glass animate-slide-in-right border-l"
+    >
+      <Inspector />
+    </ResizablePanel>
+  );
 }
 
 /**
@@ -592,8 +638,13 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
             onVaultFlow={onVaultFlow}
             onStatus={onStatus}
           />
-          {/* The section (F6 and the Home tab give it the keyboard; Tab moves on into it). */}
-          <div className="min-w-0 flex-1 outline-none" data-region="main" tabIndex={-1}>
+          {/* The section (F6 and the Home tab give it the keyboard; Tab moves on into it). The
+              details beside it give way before it gets narrower than this. */}
+          <div
+            className="min-w-[min(20rem,50%)] flex-1 outline-none"
+            data-region="main"
+            tabIndex={-1}
+          >
             <SectionView
               status={status}
               onStatus={onStatus}
@@ -601,14 +652,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
               onVaultFlow={onVaultFlow}
             />
           </div>
-          {showInspector && bp === 'desktop' ? (
-            <aside
-              data-region="inspector"
-              className="border-border bg-surface-1 glass animate-slide-in-right w-[380px] shrink-0 border-l"
-            >
-              <Inspector />
-            </aside>
-          ) : null}
+          {showInspector && bp === 'desktop' ? <InspectorColumn /> : null}
         </div>
         <DesktopSessionArea />
         <TerminalLayer />

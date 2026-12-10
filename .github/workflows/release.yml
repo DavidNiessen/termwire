@@ -397,11 +397,26 @@ jobs:
           if [ ! -d src-tauri/gen/android ]; then pnpm tauri android init --ci; fi
           # No app data in Android backups or device-to-device transfers.
           node scripts/harden-android.mjs
+      # The retry helper comes from the workflow's own commit (main, see `verify`), not from the
+      # tag: a tag made before it existed is built the same way.
+      - name: Check out the build tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
+          sparse-checkout: apps/desktop/scripts/retry-transient.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Build APK and AAB
         working-directory: apps/desktop
         # Default features include local AI; it is compiled for the 64-bit ABIs only
         # (crates/local-ai/Cargo.toml), armv7 and x86 builds report it as unavailable.
-        run: pnpm tauri android build --apk --aab
+        # Without caches Gradle downloads every plugin and library from Maven Central, which
+        # now and then answers "429 Too Many Requests": such a failure is tried again after a
+        # pause (1 then 2 minutes), any other one fails the job at once.
+        run: >-
+          node "$GITHUB_WORKSPACE/.release-tools/apps/desktop/scripts/retry-transient.mjs"
+          --attempts 3 --wait 60 -- pnpm tauri android build --apk --aab
       # The Gradle project that `tauri android init` generates has no release signing config, so
       # Gradle always writes an unsigned release APK and AAB. Sign them here instead: apksigner for
       # the APK (v2/v3 signatures leave the 16 KB alignment Gradle applied untouched), jarsigner

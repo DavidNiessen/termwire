@@ -78,7 +78,7 @@ function Preview({ actions }: { actions?: ReactNode }) {
         theme={theme}
         palette={settings.theme}
         terminalFont={terminalFont}
-        className="h-52 rounded-[calc(var(--radius-card)-6px)]"
+        className="min-h-52 rounded-[calc(var(--radius-card)-6px)]"
       />
       <div className="flex flex-wrap items-center gap-2 px-1">
         {/* Narrow: the badges go under the name, and the actions under both, before the name

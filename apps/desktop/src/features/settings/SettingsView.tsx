@@ -24,9 +24,11 @@ import { useTranslation } from 'react-i18next';
 import { useEdgeFadeOf } from '@/components/ui/edgeFade';
 import { SearchInput } from '@/components/ui/input';
 import { PageHeader, SettingsQueryProvider, SubHeadings } from '@/components/ui/misc';
+import { ResizablePanel } from '@/components/ui/ResizablePanel';
 import { cn } from '@/lib/cn';
 import type { VaultStatus } from '@/lib/ipc';
 import { useBreakpoint, usePlatform } from '@/lib/platform';
+import { PANEL_LIMITS, usePanelWidth, usePanelWidths } from '@/stores/panelWidths';
 import { isBusy } from '@/features/appearance/model';
 import { useActiveTheme } from '@/features/appearance/resolve';
 import { AppearanceSettings } from '@/features/appearance/settings/AppearanceSettings';
@@ -87,6 +89,8 @@ export function SettingsView({
   // Over an effect or a picture the list sits on a panel, like the cards beside it. Its corners
   // are as round as the pills inside (18px) plus its padding (8px), so they nest evenly.
   const busy = isBusy(useActiveTheme());
+  const navWidth = usePanelWidth('settingsNav');
+  const setNavWidth = usePanelWidths((s) => s.setWidth);
   const [section, setSection] = useState<Section>(
     () => useSettingsTarget.getState().target?.section ?? 'appearance',
   );
@@ -191,6 +195,74 @@ export function SettingsView({
         return <AboutSection />;
     }
   };
+  const sectionsNav = (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <nav
+      ref={setNav}
+      // As a strip, the sections scroll sideways (see `ScrollStrip`).
+      style={navFade}
+      aria-label={t('nav.settings')}
+      onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[data-settings-section]', 'both')}
+      className={cn(
+        'on-backdrop',
+        strip
+          ? 'flex shrink-0 [scrollbar-width:none] gap-1 overflow-x-auto px-4 pt-4 sm:px-8'
+          : // A column of its own (as wide as the column around it, which the user can
+            // resize) that scrolls when the window is too short for every section, on a
+            // panel (as tall as its sections) or not.
+            [
+              'flex min-h-0 flex-col gap-1 overflow-y-auto',
+              busy
+                ? 'bg-surface-2 border-border glass glass-edge mt-6 ml-4 max-h-[calc(100%-3rem)] rounded-[26px] border p-2 sm:ml-6'
+                : 'flex-1 pt-6 pr-2 pb-6 pl-4 sm:pl-6',
+            ],
+      )}
+    >
+      <SearchInput
+        compact
+        className={strip ? 'w-44 shrink-0' : 'mb-2'}
+        aria-label={t('settings.search')}
+        placeholder={t('settings.search')}
+        value={query}
+        onValueChange={setQuery}
+      />
+      {items.map((i, n) => (
+        <Fragment key={i.id}>
+          {!strip && i.group !== items[n - 1]?.group ? (
+            <div
+              aria-hidden
+              className={cn(
+                'text-subtle px-3.5 text-[10.5px] font-extrabold tracking-[0.08em] uppercase',
+                n === 0 ? 'pt-1 pb-1' : 'pt-3 pb-1',
+                groupLabel[i.group] ? null : 'h-2 p-0',
+              )}
+            >
+              {groupLabel[i.group]}
+            </div>
+          ) : null}
+          <button
+            type="button"
+            data-settings-section={i.id}
+            aria-current={!q && section === i.id ? 'page' : undefined}
+            onClick={() => {
+              setQuery('');
+              setSection(i.id);
+            }}
+            className={cn(
+              'flex h-9 shrink-0 items-center gap-2.5 rounded-full px-3.5 text-[13.5px] font-bold transition-colors duration-150 [&>svg]:size-4',
+              !q && section === i.id
+                ? 'bg-text/[0.08] text-text [&>svg]:text-accent-text'
+                : 'text-muted hover:bg-text/[0.05] hover:text-text',
+            )}
+          >
+            {i.icon}
+            {/* Cut short (rather than spilling out) in a narrow column. */}
+            <span className="truncate">{i.label}</span>
+          </button>
+        </Fragment>
+      ))}
+    </nav>
+  );
   return (
     <div ref={setRoot} className="flex h-full min-h-0 flex-col">
       {bp === 'phone' ? null : (
@@ -202,70 +274,20 @@ export function SettingsView({
       )}
       <div className={cn('flex min-h-0 flex-1', strip ? 'flex-col' : 'flex-row')}>
         {/* The arrow keys move between the sections (Enter or Space opens one). */}
-        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
-        <nav
-          ref={setNav}
-          // As a strip, the sections scroll sideways (see `ScrollStrip`).
-          style={navFade}
-          aria-label={t('nav.settings')}
-          onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[data-settings-section]', 'both')}
-          className={cn(
-            'on-backdrop',
-            strip
-              ? 'flex shrink-0 [scrollbar-width:none] gap-1 overflow-x-auto px-4 pt-4 sm:px-8'
-              : // A column of its own that scrolls when the window is too short for every
-                // section, on a panel or not.
-                [
-                  'flex min-h-0 w-56 shrink-0 flex-col gap-1 overflow-y-auto',
-                  busy
-                    ? 'bg-surface-2 border-border glass glass-edge mt-6 ml-4 max-h-[calc(100%-3rem)] self-start rounded-[26px] border p-2 sm:ml-6'
-                    : 'pt-6 pr-2 pb-6 pl-4 sm:pl-6',
-                ],
-          )}
-        >
-          <SearchInput
-            compact
-            className={strip ? 'w-44 shrink-0' : 'mb-2'}
-            aria-label={t('settings.search')}
-            placeholder={t('settings.search')}
-            value={query}
-            onValueChange={setQuery}
-          />
-          {items.map((i, n) => (
-            <Fragment key={i.id}>
-              {!strip && i.group !== items[n - 1]?.group ? (
-                <div
-                  aria-hidden
-                  className={cn(
-                    'text-subtle px-3.5 text-[10.5px] font-extrabold tracking-[0.08em] uppercase',
-                    n === 0 ? 'pt-1 pb-1' : 'pt-3 pb-1',
-                    groupLabel[i.group] ? null : 'h-2 p-0',
-                  )}
-                >
-                  {groupLabel[i.group]}
-                </div>
-              ) : null}
-              <button
-                type="button"
-                data-settings-section={i.id}
-                aria-current={!q && section === i.id ? 'page' : undefined}
-                onClick={() => {
-                  setQuery('');
-                  setSection(i.id);
-                }}
-                className={cn(
-                  'flex h-9 shrink-0 items-center gap-2.5 rounded-full px-3.5 text-[13.5px] font-bold transition-colors duration-150 [&>svg]:size-4',
-                  !q && section === i.id
-                    ? 'bg-text/[0.08] text-text [&>svg]:text-accent-text'
-                    : 'text-muted hover:bg-text/[0.05] hover:text-text',
-                )}
-              >
-                {i.icon}
-                {i.label}
-              </button>
-            </Fragment>
-          ))}
-        </nav>
+        {strip ? (
+          sectionsNav
+        ) : (
+          <ResizablePanel
+            side="right"
+            width={navWidth}
+            limits={PANEL_LIMITS.settingsNav}
+            onWidth={(w) => setNavWidth('settingsNav', w)}
+            label={t('panels.settingsNav')}
+            className="flex min-h-0 flex-col"
+          >
+            {sectionsNav}
+          </ResizablePanel>
+        )}
         <div
           ref={content}
           data-settings-content
