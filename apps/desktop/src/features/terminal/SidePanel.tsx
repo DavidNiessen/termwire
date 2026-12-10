@@ -51,7 +51,7 @@ export function TerminalSidePanel({
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
   const tabs: { id: Panel; icon: ReactNode; label: string }[] = [
     { id: 'snippets', icon: <Code2 />, label: t('nav.snippets') },
-    { id: 'history', icon: <History />, label: t('terminal.history') },
+    { id: 'history', icon: <History />, label: t('terminal.history.title') },
     { id: 'themes', icon: <Palette />, label: t('terminal.themes') },
     ...(ai.enabled ? [{ id: 'ai' as const, icon: <Sparkles />, label: t('ai.short') }] : []),
   ];
