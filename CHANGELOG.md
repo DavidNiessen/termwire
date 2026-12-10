@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.10.0](https://github.com/DavidNiessen/termwire/compare/v0.9.0...v0.10.0) (2026-12-10)
+
+
+### Features
+
+* **explorer:** resize the explorer from the keyboard too ([14f6c8b](https://github.com/DavidNiessen/termwire/commit/14f6c8b7f9c0959e1b0ca0a74fdc0bb9ef171feb))
+* **hosts:** resize the host and group details by their edge ([4ee4b03](https://github.com/DavidNiessen/termwire/commit/4ee4b03c9587d40f861c3476385cc27099dd8b9c))
+* resize the side columns by their edge; fit host tags; retry Android release builds on 429 ([d5eaaed](https://github.com/DavidNiessen/termwire/commit/d5eaaedcd2b351926b7bac8cec05711487463adc))
+* **settings:** resize the settings sections column by its edge ([d64dbd9](https://github.com/DavidNiessen/termwire/commit/d64dbd911558346127a44c57811ea79792d6feba))
+* **terminal:** resize the terminal side panel by its edge ([41da75c](https://github.com/DavidNiessen/termwire/commit/41da75c8e349fc29c8363480c150e81ac6ccc1fd))
+* **ui:** add a side column resized by its edge, with the keyboard too ([1547330](https://github.com/DavidNiessen/termwire/commit/15473300b28ed710c3c2b9dfb7d4ee04a12f18f3))
+
+
+### Bug Fixes
+
+* accessibility sweep across every theme, the website and docs ([e1a1534](https://github.com/DavidNiessen/termwire/commit/e1a1534a9bed38325e489d2e97bdef16bfaa13ec))
+* **appearance:** keep every theme's text readable on raised surfaces and fills ([486ba3f](https://github.com/DavidNiessen/termwire/commit/486ba3f4840ed36cfcede3b0855f8e630f18c633))
+* **appearance:** wrap the preview terminal instead of clipping it ([ef407cc](https://github.com/DavidNiessen/termwire/commit/ef407cc123c429b5f8865e895910d54053a8bf5a))
+* **deps:** update p521 to 0.14.1 for RUSTSEC-2026-0662 ([ec9d850](https://github.com/DavidNiessen/termwire/commit/ec9d85004cf8b3e5f0f8f016a993ba6ac99afa35))
+* **docs:** name the search button and demo vault by what they show, keep code readable ([21588e7](https://github.com/DavidNiessen/termwire/commit/21588e762aed944f34cdcb9076d2d671d8d492a6))
+* **hosts:** name the phone inspector sheet by the host or group it shows ([f041734](https://github.com/DavidNiessen/termwire/commit/f041734a13ce75a18c76c4c038433fea61d24dae))
+* **hosts:** show as many tags as fit on a host card, then "+N" ([70c4d12](https://github.com/DavidNiessen/termwire/commit/70c4d126945f83bf99bcd926df3f410087c7dc87))
+* **logs:** make a log's bookmark a button beside its row, not inside it ([7e39660](https://github.com/DavidNiessen/termwire/commit/7e39660d1b933b16d8e19511787ed6712074d3f4))
+* **nav:** let the vault switcher's visible text read as the start of its name ([9387ea9](https://github.com/DavidNiessen/termwire/commit/9387ea9e6565a407f53ec567e87f2a6e47caceb7))
+* **terminal:** keep the cards' chips and command suggestions at the minimum contrast ([286f31c](https://github.com/DavidNiessen/termwire/commit/286f31cd77e556a00ba4d8284d080480fac4da38))
+* **terminal:** name the side panel's History tab ([eca1f13](https://github.com/DavidNiessen/termwire/commit/eca1f1300ac3fc1056600d85e1dfb723628fe0af))
+* **terminal:** outline the completion list's kind badges instead of filling them ([4376700](https://github.com/DavidNiessen/termwire/commit/4376700e826cf1ab4cecd418a0214d415bc6c3fd))
+* **ui:** give card titles the heading level of where they are ([f1c3556](https://github.com/DavidNiessen/termwire/commit/f1c3556a4201f2b071dbaa386f7fc693fef4088e))
+* **ui:** make small buttons at least 24px to hit ([183eef7](https://github.com/DavidNiessen/termwire/commit/183eef7014df405942342341fd58c95b4570f7e1))
+* **ui:** name the vault switcher and a file explorer's location by what they show ([c4a0608](https://github.com/DavidNiessen/termwire/commit/c4a06080789efd83a584ae232d168cfbd5536375))
+* **ui:** stop announcing a dialog's title twice when it has no description ([cf153c6](https://github.com/DavidNiessen/termwire/commit/cf153c6c5461ccd6aa112e8d641c1c837244ed06))
+
 ## [0.9.0](https://github.com/DavidNiessen/termwire/compare/v0.8.0...v0.9.0) (2026-12-10)
 
 
