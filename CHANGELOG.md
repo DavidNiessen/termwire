@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.11.0](https://github.com/DavidNiessen/termwire/compare/v0.10.0...v0.11.0) (2026-12-10)
+
+
+### Features
+
+* **container-engine:** browse and change a container's files without SFTP ([4468396](https://github.com/DavidNiessen/termwire/commit/4468396be4ccce7008fcf2c00b6b363be4bd69f3))
+* **container-engine:** find Docker, Podman and Kubernetes and what runs in them ([d3377d2](https://github.com/DavidNiessen/termwire/commit/d3377d2177837ddc6169f1f9a6f673ff054792d1))
+* **container-engine:** run programs here or over SSH behind one trait ([ad2902e](https://github.com/DavidNiessen/termwire/commit/ad2902e13e5fd55dcf790ee5aeabf20b51bb9a64))
+* **container-engine:** run programs in a container that is found again ([2424c90](https://github.com/DavidNiessen/termwire/commit/2424c90c501bc81a27f1325e001cafb79a5a327b))
+* **containers:** container shells, logs and files as tabs ([8561cb4](https://github.com/DavidNiessen/termwire/commit/8561cb412f8427c375da8ace9312673c5b8385f3))
+* **containers:** list containers and work with their files ([b964b6d](https://github.com/DavidNiessen/termwire/commit/b964b6d9ed53d20dda78c6a075a4a12a2bf64841))
+* **containers:** load shell integration into a container's shell ([c7c0370](https://github.com/DavidNiessen/termwire/commit/c7c0370cd39d0e191be8f5f3e0b7a01ef9201331))
+* **containers:** name transfer ends by place and scope agents' container files ([a6f01e2](https://github.com/DavidNiessen/termwire/commit/a6f01e280a608187f35665ff8b8e147613fd3876))
+* **containers:** open shells and follow logs of containers in terminals ([c90ca1a](https://github.com/DavidNiessen/termwire/commit/c90ca1a2dd7a961dadf3f8ddfe8d85b81d7f5300))
+* **containers:** pick containers and pods on this device or a host ([ec7b1f4](https://github.com/DavidNiessen/termwire/commit/ec7b1f4008324623fb89f66d6ff77c7cca5bfee0))
+* **editor:** add an IntelliJ keymap to the code editor ([562eb5c](https://github.com/DavidNiessen/termwire/commit/562eb5cdd4778e27c4dd303825a73dbd72532230))
+* **editor:** give Termwire's editor commands global ids for key bindings ([4a937ca](https://github.com/DavidNiessen/termwire/commit/4a937ca03843585f33b04de713f38ac3f3c40a5b))
+* **editor:** IntelliJ-style navigation, faster usages and rename, IntelliJ keymap ([8ef285a](https://github.com/DavidNiessen/termwire/commit/8ef285afa40eddb586b2cba892cc07421511a04d))
+* **editor:** navigate code as IntelliJ does ([f9fee5e](https://github.com/DavidNiessen/termwire/commit/f9fee5ebfef8ef64691d16e1e0669a275abd4cae))
+* **lsp:** know when a server is ready, open library sources, stream references ([917e823](https://github.com/DavidNiessen/termwire/commit/917e823d36b685410de616e32f999adbeeff5a9b))
+* **settings:** offer the IntelliJ keymap and mark the keys it takes ([833500a](https://github.com/DavidNiessen/termwire/commit/833500a8e1b898166d6ae4f811f315ae74042610))
+* shells, logs and files of Docker, Podman and Kubernetes containers ([239f552](https://github.com/DavidNiessen/termwire/commit/239f5520f6eda49fe7dcfd5fcd492a8ef7b4a457))
+
+
+### Bug Fixes
+
+* **containers:** leave dangling links unfollowed with BSD stat ([005a795](https://github.com/DavidNiessen/termwire/commit/005a79553c15067cc878a8689b158846abd7dadc))
+* **containers:** read files with BSD stat and resume without truncate ([6eefd5a](https://github.com/DavidNiessen/termwire/commit/6eefd5a82b118b1ddf5208c424b2599d17fc808e))
+* **lsp:** give project-wide searches more than 30 seconds ([f59380b](https://github.com/DavidNiessen/termwire/commit/f59380b94c9c9120cc8c0ff138e2b1f39978bbe9))
+* **mock:** name transfer ends by place as the core does ([c8de1d3](https://github.com/DavidNiessen/termwire/commit/c8de1d3d35e4c9c446362dcee61dd9191d6f1e95))
+
+
+### Performance
+
+* **editor:** read the preview lines of many files in one call ([fd220e5](https://github.com/DavidNiessen/termwire/commit/fd220e5f19baa689ed16b3b8ff99d1860c39f160))
+* **editor:** stream Find Usages and apply renames on disk in parallel ([7bd8078](https://github.com/DavidNiessen/termwire/commit/7bd8078ffe7a47dc9779fca3ada89a545759455f))
+
+
+### Documentation
+
+* containers ([71d3957](https://github.com/DavidNiessen/termwire/commit/71d39571a80ece6706a5d55dde143b0404f57312))
+* **containers:** name the picker's controls and where it opens ([9d31f2a](https://github.com/DavidNiessen/termwire/commit/9d31f2aa2eac6c87a9251dd884a5183c39c58a0b))
+* **guide:** describe the IntelliJ key bindings of the editor ([8e97a88](https://github.com/DavidNiessen/termwire/commit/8e97a8877024e5c65ada428b22b5f2fce231f528))
+
 ## [0.10.0](https://github.com/DavidNiessen/termwire/compare/v0.9.0...v0.10.0) (2026-12-10)
 
 
