@@ -117,8 +117,8 @@ export default defineConfig({
   },
 
   markdown: {
-    // Both themes keep comments at 4.5:1 or better against the code background.
-    theme: { light: 'github-light', dark: 'github-dark-default' },
+    // Both themes keep every token (comments too) at 4.5:1 or better on the code background.
+    theme: { light: 'github-light-default', dark: 'github-dark-default' },
     config(md) {
       // Snippet placeholders such as `{{name:default}}` must not be read as Vue interpolation.
       const renderInlineCode = md.renderer.rules.code_inline;

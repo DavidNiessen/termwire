@@ -116,9 +116,18 @@ watch(menuOpen, async (open, wasOpen) => {
       </nav>
 
       <div class="actions">
-        <button type="button" class="search-btn" aria-label="Search the docs" @click="openSearch">
+        <!-- Named by what it shows (and the shortcut), for voice control and screen readers alike;
+             on phones only the icon shows. -->
+        <button
+          type="button"
+          class="search-btn"
+          :aria-label="modKey ? `Search docs, ${modKey} K` : 'Search docs'"
+          :aria-keyshortcuts="modKey ? (modKey === 'Ctrl' ? 'Control+K' : 'Meta+K') : undefined"
+          @click="openSearch"
+        >
           <Search :size="16" aria-hidden="true" />
-          <span class="search-label">Search</span>
+          <!-- The space (not drawn in the flex box) keeps "docs" and the shortcut two words. -->
+          <span class="search-label">Search docs</span>{{ ' ' }}
           <kbd v-if="modKey" class="search-kbd">{{ modKey }} K</kbd>
         </button>
         <ThemeToggle />

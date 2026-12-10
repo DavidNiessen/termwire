@@ -401,15 +401,15 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   min-width: 9ch;
   text-align: right;
   font-weight: 600;
-  color: var(--mint-400);
+  color: var(--ok);
 }
 .build-line.done b {
-  color: var(--cyan-400);
+  color: var(--accent-2-text);
 }
 .build-line em {
   margin-left: auto;
   font-style: normal;
-  color: var(--mint-400);
+  color: var(--ok);
 }
 .build-progress {
   height: 3px;

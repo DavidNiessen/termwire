@@ -710,7 +710,7 @@ const LEDE =
         </div>
       </div>
 
-      <div class="stage" :class="{ entered }" aria-label="The Termwire app">
+      <div class="stage" :class="{ entered }" role="group" aria-label="The Termwire app">
         <div class="device">
           <div class="halo" aria-hidden="true" />
           <div class="window">
