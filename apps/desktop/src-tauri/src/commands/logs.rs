@@ -253,6 +253,7 @@ pub enum LogKind {
     Serial,
     Local,
     Mosh,
+    Container,
 }
 
 impl From<SessionKind> for LogKind {
@@ -263,6 +264,7 @@ impl From<SessionKind> for LogKind {
             SessionKind::Serial => Self::Serial,
             SessionKind::Local => Self::Local,
             SessionKind::Mosh => Self::Mosh,
+            SessionKind::Container => Self::Container,
         }
     }
 }

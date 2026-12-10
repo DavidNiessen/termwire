@@ -361,22 +361,31 @@ export const commands = {
 	 *  so the command lines they report are trusted.
 	 */
 	termIntegrationBootstrap: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<IntegrationBootstrap>("term_integration_bootstrap", { sessionId }, options),
+	/**
+	 *  The container runtimes of `place` (Docker, Podman, Kubernetes), each with whether it can
+	 *  be used, and the Docker and Podman containers and Kubernetes contexts there.
+	 */
+	containersDiscover: (place: ContainerPlace, options?: InvokeOptions) => __TAURI_INVOKE<Discovery_Serialize>("containers_discover", { place }, options),
+	/**  The namespaces of a Kubernetes context (`None`: the current one) and the one it uses. */
+	containersNamespaces: (place: ContainerPlace, context: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Namespaces>("containers_namespaces", { place, context }, options),
+	/**  The pods of a namespace (`None`: of all namespaces) in a Kubernetes context. */
+	containersPods: (place: ContainerPlace, context: string | null, namespace: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Pod_Serialize[]>("containers_pods", { place, context, namespace }, options),
 	/**  Lists a directory (`None` = home directory). */
-	fsList: (source: FsSource, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FsListing_Serialize>("fs_list", { source, path }, options),
+	fsList: (source: FsSource_Deserialize, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FsListing_Serialize>("fs_list", { source, path }, options),
 	/**  Creates a directory. */
-	fsMkdir: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_mkdir", { source, path }, options),
+	fsMkdir: (source: FsSource_Deserialize, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_mkdir", { source, path }, options),
 	/**  Renames / moves an entry within one file system. */
-	fsRename: (source: FsSource, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_rename", { source, from, to }, options),
+	fsRename: (source: FsSource_Deserialize, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_rename", { source, from, to }, options),
 	/**
 	 *  Moves `paths` into directory `to_dir` on one file system (drag and drop within a pane).
 	 *  `conflict` is `"keepBoth"` (rename to `name (1)`) or anything else to skip existing names.
 	 *  Refuses, before moving anything, to move a folder into itself or one of its subfolders.
 	 */
-	fsMove: (source: FsSource, paths: string[], toDir: string, conflict: string, options?: InvokeOptions) => __TAURI_INVOKE<FsMoveResult>("fs_move", { source, paths, toDir, conflict }, options),
+	fsMove: (source: FsSource_Deserialize, paths: string[], toDir: string, conflict: string, options?: InvokeOptions) => __TAURI_INVOKE<FsMoveResult>("fs_move", { source, paths, toDir, conflict }, options),
 	/**  Changes Unix permissions. */
-	fsChmod: (source: FsSource, path: string, mode: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_chmod", { source, path, mode }, options),
+	fsChmod: (source: FsSource_Deserialize, path: string, mode: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_chmod", { source, path, mode }, options),
 	/**  Deletes a file or (recursively, never following symlinks) a directory. */
-	fsRemove: (source: FsSource, path: string, recursive: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_remove", { source, path, recursive }, options),
+	fsRemove: (source: FsSource_Deserialize, path: string, recursive: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_remove", { source, path, recursive }, options),
 	/**
 	 *  Watches folders on this device for the UI: `owner` (a file tree of the window) wants `dirs`
 	 *  watched, not their subfolders (none: nothing any more). Changes come as the
@@ -391,11 +400,11 @@ export const commands = {
 	 *  Remote files that are not text, source or config files open in a plain text editor
 	 *  (Windows, macOS) or are refused (elsewhere), so a server cannot make this run a program.
 	 */
-	fsEdit: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_edit", { source, path }, options),
+	fsEdit: (source: FsSource_Deserialize, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("fs_edit", { source, path }, options),
 	/**  Downloads a remote file into the Downloads folder (via the transfer queue). */
-	fsDownload: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("fs_download", { source, path }, options),
+	fsDownload: (source: FsSource_Deserialize, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("fs_download", { source, path }, options),
 	/**  Queues a copy of `paths` from `from` into directory `to_dir` on `to`. */
-	transferStart: (from: FsSource, paths: string[], to: FsSource, toDir: string, conflict: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("transfer_start", { from, paths, to, toDir, conflict }, options),
+	transferStart: (from: FsSource_Deserialize, paths: string[], to: FsSource_Deserialize, toDir: string, conflict: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("transfer_start", { from, paths, to, toDir, conflict }, options),
 	/**  Lists queued, running and finished transfers. */
 	transferList: (options?: InvokeOptions) => __TAURI_INVOKE<Transfer_Serialize[]>("transfer_list", undefined, options),
 	/**  Cancels a transfer. */
@@ -403,17 +412,17 @@ export const commands = {
 	/**  Removes finished transfers from the list. */
 	transferClearFinished: (options?: InvokeOptions) => __TAURI_INVOKE<void>("transfer_clear_finished", undefined, options),
 	/**  Metadata of `path` (symlinks followed). */
-	fsStat: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<FileEntry_Serialize>("fs_stat", { source, path }, options),
+	fsStat: (source: FsSource_Deserialize, path: string, options?: InvokeOptions) => __TAURI_INVOKE<FileEntry_Serialize>("fs_stat", { source, path }, options),
 	/**
 	 *  Resolves `path` as typed in a terminal (relative to `base`, `~/…`) to an existing entry
 	 *  with a canonical path; `None` if nothing is there.
 	 */
-	fsResolve: (source: FsSource, base: string | null, path: string, options?: InvokeOptions) => __TAURI_INVOKE<FileEntry_Serialize | null>("fs_resolve", { source, base, path }, options),
+	fsResolve: (source: FsSource_Deserialize, base: string | null, path: string, options?: InvokeOptions) => __TAURI_INVOKE<FileEntry_Serialize | null>("fs_resolve", { source, base, path }, options),
 	/**
 	 *  Reads a file for the editor: text with its encoding, or only metadata for binary files and
 	 *  files larger than `max_bytes` (default and cap: 64 MiB).
 	 */
-	fsReadText: (source: FsSource, path: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TextFile_Serialize>("fs_read_text", { source, path, maxBytes }, options),
+	fsReadText: (source: FsSource_Deserialize, path: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TextFile_Serialize>("fs_read_text", { source, path, maxBytes }, options),
 	/**
 	 *  Stages a piece of a large save; returns the stage id to pass on (`stage` = `None` starts a
 	 *  new one). [`fs_write_text`] with `staged` puts the staged pieces before its own `text`.
@@ -422,15 +431,15 @@ export const commands = {
 	/**  Saves a file atomically (part file + rename), in its encoding. */
 	fsWriteText: (request: SaveRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SavedFile_Serialize>("fs_write_text", { request }, options),
 	/**  Up to `length` bytes (at most 1 MiB) of `path` from `offset`, base64-encoded. */
-	fsReadRange: (source: FsSource, path: string, offset: number | null, length: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("fs_read_range", { source, path, offset, length }, options),
+	fsReadRange: (source: FsSource_Deserialize, path: string, offset: number | null, length: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("fs_read_range", { source, path, offset, length }, options),
 	/**  Lists the entries of archive `path` (zip and zip-based formats, tar, tar.gz, gz). */
-	archiveList: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveListing_Serialize>("archive_list", { source, path }, options),
+	archiveList: (source: FsSource_Deserialize, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveListing_Serialize>("archive_list", { source, path }, options),
 	/**
 	 *  Reads file `entry` of archive `path`: text with its encoding, or base64 bytes for binary
 	 *  entries (always with `raw`). Entries larger than `max_bytes` (default 16 MiB, at most
 	 *  64 MiB) come back `too_large` and empty.
 	 */
-	archiveReadEntry: (source: FsSource, path: string, entry: string, maxBytes: number | null, raw: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveEntryContent_Serialize>("archive_read_entry", { source, path, entry, maxBytes, raw }, options),
+	archiveReadEntry: (source: FsSource_Deserialize, path: string, entry: string, maxBytes: number | null, raw: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveEntryContent_Serialize>("archive_read_entry", { source, path, entry, maxBytes, raw }, options),
 	/**
 	 *  Extracts entries of an archive into a folder on the same file system. Names that would
 	 *  land outside the folder, links and special files are skipped and reported; existing files
@@ -438,7 +447,7 @@ export const commands = {
 	 */
 	archiveExtract: (request: ArchiveExtractRequest_Deserialize, progress: Channel<ArchiveProgress>, options?: InvokeOptions) => __TAURI_INVOKE<ArchiveExtractReport>("archive_extract", { request, progress }, options),
 	/**  A token the webview can load `path` with through the `twfile:` scheme. */
-	mediaToken: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("media_token", { source, path }, options),
+	mediaToken: (source: FsSource_Deserialize, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("media_token", { source, path }, options),
 	/**  The language servers the editor can use, and whether (and from where) each is installed. */
 	lspServers: (options?: InvokeOptions) => __TAURI_INVOKE<LspServerInfo_Serialize[]>("lsp_servers", undefined, options),
 	/**
@@ -468,7 +477,7 @@ export const commands = {
 	/**  Removes every server Termwire installed, the Node.js runtime and partial downloads. */
 	lspUninstallAll: (options?: InvokeOptions) => __TAURI_INVOKE<null>("lsp_uninstall_all", undefined, options),
 	/**  Lists the files under `root` (for "Go to file"). */
-	fsFind: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundFiles>("fs_find", { source, root }, options),
+	fsFind: (source: FsSource_Deserialize, root: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundFiles>("fs_find", { source, root }, options),
 	/**
 	 *  Searches the files under `query.root` for `query.pattern`, streaming matches to `channel`
 	 *  until done, the result limit, or [`fs_search_cancel`] with the same `search_id`.
@@ -480,7 +489,7 @@ export const commands = {
 	 *  The branch and changed files of the repository folder `path` is in; `None` when it is not
 	 *  in a repository or git is not available there.
 	 */
-	gitStatus: (source: FsSource, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStatus_Serialize | null>("git_status", { source, path }, options),
+	gitStatus: (source: FsSource_Deserialize, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStatus_Serialize | null>("git_status", { source, path }, options),
 	/**
 	 *  Watches repositories on this device for changes made outside Termwire: `owner` (a view of
 	 *  the window) wants the repositories with working trees `roots` watched (none: nothing any
@@ -494,97 +503,97 @@ export const commands = {
 	 *  The text of file `path` as committed (`head`) or staged (`index`), to compare with; `None`
 	 *  for files git does not have there (new files, outside a repository). At most 4 MiB.
 	 */
-	gitOriginal: (source: FsSource, path: string, rev: GitRev, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_original", { source, path, rev }, options),
+	gitOriginal: (source: FsSource_Deserialize, path: string, rev: GitRev, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_original", { source, path, rev }, options),
 	/**
 	 *  The text of file `path` (relative to repository root `root`) in commit `commit` (a hash),
 	 *  to compare with; `None` when the commit has no such file. At most 4 MiB.
 	 */
-	gitOriginalAt: (source: FsSource, root: string, commit: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_original_at", { source, root, commit, path }, options),
+	gitOriginalAt: (source: FsSource_Deserialize, root: string, commit: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_original_at", { source, root, commit, path }, options),
 	/**
 	 *  Who last changed lines `start_line..=end_line` (1-based, at most 5000) of file `path`
 	 *  (relative to repository root `root`) as it is on disk; `None` when git does not track it.
 	 */
-	gitBlame: (source: FsSource, root: string, path: string, startLine: number, endLine: number, options?: InvokeOptions) => __TAURI_INVOKE<GitBlameLine[] | null>("git_blame", { source, root, path, startLine, endLine }, options),
+	gitBlame: (source: FsSource_Deserialize, root: string, path: string, startLine: number, endLine: number, options?: InvokeOptions) => __TAURI_INVOKE<GitBlameLine[] | null>("git_blame", { source, root, path, startLine, endLine }, options),
 	/**
 	 *  The last `limit` (at most 500) commits that changed file `path` (relative to repository
 	 *  root `root`), newest first, following renames.
 	 */
-	gitLogFile: (source: FsSource, root: string, path: string, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<GitLogEntry[]>("git_log_file", { source, root, path, limit }, options),
+	gitLogFile: (source: FsSource_Deserialize, root: string, path: string, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<GitLogEntry[]>("git_log_file", { source, root, path, limit }, options),
 	/**  Stages `paths` (relative to repository root `root`; deletions too). */
-	gitStage: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stage", { source, root, paths }, options),
+	gitStage: (source: FsSource_Deserialize, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stage", { source, root, paths }, options),
 	/**  Unstages `paths` (relative to repository root `root`); the files are not touched. */
-	gitUnstage: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_unstage", { source, root, paths }, options),
+	gitUnstage: (source: FsSource_Deserialize, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_unstage", { source, root, paths }, options),
 	/**
 	 *  Discards the working tree changes of `paths` (relative to repository root `root`): tracked
 	 *  files get their staged version back, untracked files and folders are deleted.
 	 */
-	gitDiscard: (source: FsSource, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_discard", { source, root, paths }, options),
+	gitDiscard: (source: FsSource_Deserialize, root: string, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("git_discard", { source, root, paths }, options),
 	/**
 	 *  Commits what is staged in the repository at `root` with `message`, or amends the last
 	 *  commit (`amend`; an empty message keeps its message). Hooks run only in trusted folders.
 	 *  Returns the new commit's abbreviated hash.
 	 */
-	gitCommit: (source: FsSource, root: string, message: string, amend: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { source, root, message, amend }, options),
+	gitCommit: (source: FsSource_Deserialize, root: string, message: string, amend: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("git_commit", { source, root, message, amend }, options),
 	/**
 	 *  The hooks and filter drivers of the repository at `root`, and whether they run there (its
 	 *  folder is trusted).
 	 */
-	gitRepoCode: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitRepoCode>("git_repo_code", { source, root }, options),
+	gitRepoCode: (source: FsSource_Deserialize, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitRepoCode>("git_repo_code", { source, root }, options),
 	/**
 	 *  The local and remote-tracking branches of the repository at `root` (at most 2000, most
 	 *  recently committed to first), with the upstream of each local branch and how far apart they
 	 *  are.
 	 */
-	gitBranches: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitBranches_Serialize>("git_branches", { source, root }, options),
+	gitBranches: (source: FsSource_Deserialize, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitBranches_Serialize>("git_branches", { source, root }, options),
 	/**
 	 *  Switches the repository at `root` to local branch `branch`. With `start` (`HEAD` or the full
 	 *  name of a branch: `refs/heads/main`, `refs/remotes/origin/main`) the branch is created there
 	 *  first, tracking `start` with `track` (a remote branch). Never forces: when local changes
 	 *  would be overwritten nothing changes and the error's code is `conflict`.
 	 */
-	gitSwitch: (source: FsSource, root: string, branch: string, start: string | null, track: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_switch", { source, root, branch, start, track }, options),
+	gitSwitch: (source: FsSource_Deserialize, root: string, branch: string, start: string | null, track: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_switch", { source, root, branch, start, track }, options),
 	/**
 	 *  Stashes the local changes of the repository at `root` with `message` (git's when empty),
 	 *  with `untracked` also untracked files. Returns the stash's abbreviated commit hash; `None`
 	 *  when nothing was stashed.
 	 */
-	gitStashPush: (source: FsSource, root: string, message: string, untracked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_stash_push", { source, root, message, untracked }, options),
+	gitStashPush: (source: FsSource_Deserialize, root: string, message: string, untracked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("git_stash_push", { source, root, message, untracked }, options),
 	/**  The remotes of the repository at `root`. */
-	gitRemotes: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitRemote_Serialize[]>("git_remotes", { source, root }, options),
+	gitRemotes: (source: FsSource_Deserialize, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitRemote_Serialize[]>("git_remotes", { source, root }, options),
 	/**  Adds remote `name` with `url` to the repository at `root`. */
-	gitRemoteAdd: (source: FsSource, root: string, name: string, url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_add", { source, root, name, url }, options),
+	gitRemoteAdd: (source: FsSource_Deserialize, root: string, name: string, url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_add", { source, root, name, url }, options),
 	/**  Removes remote `name` (and its remote-tracking branches) from the repository at `root`. */
-	gitRemoteRemove: (source: FsSource, root: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_remove", { source, root, name }, options),
+	gitRemoteRemove: (source: FsSource_Deserialize, root: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_remove", { source, root, name }, options),
 	/**  Renames remote `from` of the repository at `root` to `to`. */
-	gitRemoteRename: (source: FsSource, root: string, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_rename", { source, root, from, to }, options),
+	gitRemoteRename: (source: FsSource_Deserialize, root: string, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_remote_rename", { source, root, from, to }, options),
 	/**
 	 *  Fetches `remote` (every remote with `None`) into the repository at `root`, as operation `op`
 	 *  (to stop it with [`git_stop`]), with its progress on `events`. Unless `interactive`, git
 	 *  fails where it would ask for a password (background fetches).
 	 */
-	gitFetch: (source: FsSource, root: string, remote: string | null, interactive: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch", { source, root, remote, interactive, op, events }, options),
+	gitFetch: (source: FsSource_Deserialize, root: string, remote: string | null, interactive: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch", { source, root, remote, interactive, op, events }, options),
 	/**
 	 *  Fetches pull request `number` from `remote` into the repository at `root`, as operation
 	 *  `op`: its head as `<remote>/pull/<number>`, and with `head` (its branch, when it is in the
 	 *  remote's repository) that branch as `<remote>/<head>`.
 	 */
-	gitFetchPull: (source: FsSource, root: string, remote: string, number: number, head: string | null, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch_pull", { source, root, remote, number, head, op, events }, options),
+	gitFetchPull: (source: FsSource_Deserialize, root: string, remote: string, number: number, head: string | null, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_fetch_pull", { source, root, remote, number, head, op, events }, options),
 	/**
 	 *  Pulls the current branch's upstream into the repository at `root` (see [`GitPullMode`]),
 	 *  as operation `op`. Local changes in the way fail with code `conflict`; with `autostash` they
 	 *  are stashed first and put back after.
 	 */
-	gitPull: (source: FsSource, root: string, mode: GitPullMode, autostash: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPullResult>("git_pull", { source, root, mode, autostash, op, events }, options),
+	gitPull: (source: FsSource_Deserialize, root: string, mode: GitPullMode, autostash: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPullResult>("git_pull", { source, root, mode, autostash, op, events }, options),
 	/**
 	 *  Pushes the current branch of the repository at `root` to its upstream, as operation `op`;
 	 *  with `force`, with `--force-with-lease`. A refusal by the remote is a result, not an error.
 	 */
-	gitPush: (source: FsSource, root: string, force: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_push", { source, root, force, op, events }, options),
+	gitPush: (source: FsSource_Deserialize, root: string, force: boolean, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_push", { source, root, force, op, events }, options),
 	/**
 	 *  Pushes the current branch of the repository at `root` to `remote` under the same name and
 	 *  makes it the branch's upstream, as operation `op`.
 	 */
-	gitPublish: (source: FsSource, root: string, remote: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_publish", { source, root, remote, op, events }, options),
+	gitPublish: (source: FsSource_Deserialize, root: string, remote: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_publish", { source, root, remote, op, events }, options),
 	/**
 	 *  Stops network operation `op` (it fails with code `cancelled`); nothing when it is not
 	 *  running.
@@ -595,94 +604,94 @@ export const commands = {
 	 *  repository at `root` follows, on its remote (`git push <remote> --delete`), as operation
 	 *  `op`.
 	 */
-	gitRemoteBranchDelete: (source: FsSource, root: string, refname: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_remote_branch_delete", { source, root, refname, op, events }, options),
+	gitRemoteBranchDelete: (source: FsSource_Deserialize, root: string, refname: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitPushResult_Serialize>("git_remote_branch_delete", { source, root, refname, op, events }, options),
 	/**
 	 *  Clones the repository at `url` into a new folder `name` in folder `parent` on `source`, as
 	 *  operation `op` (see the module documentation).
 	 */
-	gitClone: (source: FsSource, url: string, parent: string, name: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitCloneResult_Serialize>("git_clone", { source, url, parent, name, op, events }, options),
+	gitClone: (source: FsSource_Deserialize, url: string, parent: string, name: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<GitCloneResult_Serialize>("git_clone", { source, url, parent, name, op, events }, options),
 	/**
 	 *  Writes the files of the clone at `root` that [`git_clone`] left without them (its folder
 	 *  was not trusted), once the folder is trusted, as operation `op`.
 	 */
-	gitCloneCheckout: (source: FsSource, root: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_clone_checkout", { source, root, op, events }, options),
+	gitCloneCheckout: (source: FsSource_Deserialize, root: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_clone_checkout", { source, root, op, events }, options),
 	/**
 	 *  Merges branch (or other revision) `target` into the current branch of the repository at
 	 *  `root`. Local changes in the way fail with code `conflict`; with `autostash` they are
 	 *  stashed first and put back after. Stops on conflicts (see the result).
 	 */
-	gitMerge: (source: FsSource, root: string, target: string, autostash: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_merge", { source, root, target, autostash }, options),
+	gitMerge: (source: FsSource_Deserialize, root: string, target: string, autostash: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_merge", { source, root, target, autostash }, options),
 	/**
 	 *  Fast-forwards the current branch of the repository at `root` to `target` (see
 	 *  [`fast_forward`]).
 	 */
-	gitFastForward: (source: FsSource, root: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<GitFastForward>("git_fast_forward", { source, root, target }, options),
+	gitFastForward: (source: FsSource_Deserialize, root: string, target: string, options?: InvokeOptions) => __TAURI_INVOKE<GitFastForward>("git_fast_forward", { source, root, target }, options),
 	/**
 	 *  Rebases the current branch of the repository at `root` onto `target`, as [`git_merge`]
 	 *  merges.
 	 */
-	gitRebase: (source: FsSource, root: string, target: string, autostash: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_rebase", { source, root, target, autostash }, options),
+	gitRebase: (source: FsSource_Deserialize, root: string, target: string, autostash: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_rebase", { source, root, target, autostash }, options),
 	/**
 	 *  Continues, skips or aborts the merge, rebase, cherry-pick or revert in progress in the
 	 *  repository at `root`.
 	 */
-	gitOperationStep: (source: FsSource, root: string, step: GitOperationStep, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_operation_step", { source, root, step }, options),
+	gitOperationStep: (source: FsSource_Deserialize, root: string, step: GitOperationStep, options?: InvokeOptions) => __TAURI_INVOKE<GitMergeResult>("git_operation_step", { source, root, step }, options),
 	/**  Renames local branch `from` of the repository at `root` to `to`. */
-	gitBranchRename: (source: FsSource, root: string, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_branch_rename", { source, root, from, to }, options),
+	gitBranchRename: (source: FsSource_Deserialize, root: string, from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_branch_rename", { source, root, from, to }, options),
 	/**  Deletes local branch `name` of the repository at `root` (unmerged ones only with `force`). */
-	gitBranchDelete: (source: FsSource, root: string, name: string, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_branch_delete", { source, root, name, force }, options),
+	gitBranchDelete: (source: FsSource_Deserialize, root: string, name: string, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_branch_delete", { source, root, name, force }, options),
 	/**  The stashes of the repository at `root`, newest first. */
-	gitStashes: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStashes_Serialize>("git_stashes", { source, root }, options),
+	gitStashes: (source: FsSource_Deserialize, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStashes_Serialize>("git_stashes", { source, root }, options),
 	/**
 	 *  The files stash `commit` of the repository at `root` changes, and the commits their texts
 	 *  are in (to compare with [`super::git_original_at`]).
 	 */
-	gitStashShow: (source: FsSource, root: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStashDetail_Serialize>("git_stash_show", { source, root, commit }, options),
+	gitStashShow: (source: FsSource_Deserialize, root: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<GitStashDetail_Serialize>("git_stash_show", { source, root, commit }, options),
 	/**
 	 *  Applies stash `index` (which must still be `commit`) to the repository at `root`; with
 	 *  `pop`, drops it afterwards unless it had conflicts. Local changes in the way fail with code
 	 *  `conflict`.
 	 */
-	gitStashApply: (source: FsSource, root: string, index: number, commit: string, pop: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitStashApplied>("git_stash_apply", { source, root, index, commit, pop }, options),
+	gitStashApply: (source: FsSource_Deserialize, root: string, index: number, commit: string, pop: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GitStashApplied>("git_stash_apply", { source, root, index, commit, pop }, options),
 	/**  Drops stash `index` (which must still be `commit`) of the repository at `root`. */
-	gitStashDrop: (source: FsSource, root: string, index: number, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stash_drop", { source, root, index, commit }, options),
+	gitStashDrop: (source: FsSource_Deserialize, root: string, index: number, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stash_drop", { source, root, index, commit }, options),
 	/**  Drops every stash of the repository at `root` (whose newest must still be `newest`). */
-	gitStashClear: (source: FsSource, root: string, newest: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stash_clear", { source, root, newest }, options),
+	gitStashClear: (source: FsSource_Deserialize, root: string, newest: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_stash_clear", { source, root, newest }, options),
 	/**  The tags of the repository at `root`, the most recently made first. */
-	gitTags: (source: FsSource, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitTags_Serialize>("git_tags", { source, root }, options),
+	gitTags: (source: FsSource_Deserialize, root: string, options?: InvokeOptions) => __TAURI_INVOKE<GitTags_Serialize>("git_tags", { source, root }, options),
 	/**
 	 *  Creates tag `name` at `target` (`HEAD`, a commit's hash or a branch's full name) in the
 	 *  repository at `root`: annotated with `message` when there is one, else lightweight.
 	 */
-	gitTagCreate: (source: FsSource, root: string, name: string, target: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_create", { source, root, name, target, message }, options),
+	gitTagCreate: (source: FsSource_Deserialize, root: string, name: string, target: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_create", { source, root, name, target, message }, options),
 	/**  Deletes tag `name` of the repository at `root` (not on its remotes). */
-	gitTagDelete: (source: FsSource, root: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_delete", { source, root, name }, options),
+	gitTagDelete: (source: FsSource_Deserialize, root: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_delete", { source, root, name }, options),
 	/**
 	 *  Pushes tag `name` (every tag when `None`) of the repository at `root` to `remote`, as
 	 *  operation `op`.
 	 */
-	gitTagPush: (source: FsSource, root: string, remote: string, name: string | null, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_push", { source, root, remote, name, op, events }, options),
+	gitTagPush: (source: FsSource_Deserialize, root: string, remote: string, name: string | null, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_push", { source, root, remote, name, op, events }, options),
 	/**  Deletes tag `name` on `remote` of the repository at `root`, as operation `op`. */
-	gitTagDeleteRemote: (source: FsSource, root: string, remote: string, name: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_delete_remote", { source, root, remote, name, op, events }, options),
+	gitTagDeleteRemote: (source: FsSource_Deserialize, root: string, remote: string, name: string, op: string, events: Channel<GitNetEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_tag_delete_remote", { source, root, remote, name, op, events }, options),
 	/**  A page of the history of the repository at `root` (see [`log`]). */
-	gitLog: (source: FsSource, root: string, all: boolean, skip: number, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<GitLog>("git_log", { source, root, all, skip, limit }, options),
+	gitLog: (source: FsSource_Deserialize, root: string, all: boolean, skip: number, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<GitLog>("git_log", { source, root, all, skip, limit }, options),
 	/**
 	 *  Commit `commit` of the repository at `root`: its message, who made it and the files it
 	 *  changed.
 	 */
-	gitCommitShow: (source: FsSource, root: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCommitDetail_Serialize>("git_commit_show", { source, root, commit }, options),
+	gitCommitShow: (source: FsSource_Deserialize, root: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCommitDetail_Serialize>("git_commit_show", { source, root, commit }, options),
 	/**  What `head` has that `base` does not in the repository at `root` (see [`compare`]). */
-	gitCompare: (source: FsSource, root: string, base: string, head: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCompare_Serialize>("git_compare", { source, root, base, head }, options),
+	gitCompare: (source: FsSource_Deserialize, root: string, base: string, head: string, options?: InvokeOptions) => __TAURI_INVOKE<GitCompare_Serialize>("git_compare", { source, root, base, head }, options),
 	/**
 	 *  The versions of conflicted file `path` (relative to repository root `root`), and what its
 	 *  sides are called; `None` when it has no conflict.
 	 */
-	gitConflict: (source: FsSource, root: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitConflictFile_Serialize | null>("git_conflict", { source, root, path }, options),
+	gitConflict: (source: FsSource_Deserialize, root: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<GitConflictFile_Serialize | null>("git_conflict", { source, root, path }, options),
 	/**
 	 *  Resolves conflicted file `path` (relative to repository root `root`) by taking ours or
 	 *  theirs as a whole, or deleting it; it is staged (marked resolved).
 	 */
-	gitResolve: (source: FsSource, root: string, path: string, how: GitResolution, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_resolve", { source, root, path, how }, options),
+	gitResolve: (source: FsSource_Deserialize, root: string, path: string, how: GitResolution, options?: InvokeOptions) => __TAURI_INVOKE<null>("git_resolve", { source, root, path, how }, options),
 	/**  Whether the GitHub CLI is installed, and who it is logged in as. */
 	githubStatus: (options?: InvokeOptions) => __TAURI_INVOKE<GitHubStatus_Serialize>("github_status", undefined, options),
 	/**
@@ -1122,7 +1131,7 @@ export type ArchiveExtractReport = {
 export type ArchiveExtractRequest = ArchiveExtractRequest_Serialize | ArchiveExtractRequest_Deserialize;
 
 export type ArchiveExtractRequest_Deserialize = {
-	source: FsSource,
+	source: FsSource_Deserialize,
 	/**  The archive. */
 	path: string,
 	/**  Entries to extract (a folder takes everything below it); `None`: all of them. */
@@ -1134,7 +1143,7 @@ export type ArchiveExtractRequest_Deserialize = {
 };
 
 export type ArchiveExtractRequest_Serialize = {
-	source: FsSource,
+	source: FsSource_Serialize,
 	/**  The archive. */
 	path: string,
 	/**  Entries to extract (a folder takes everything below it); `None`: all of them. */
@@ -1224,6 +1233,17 @@ export type AuditEntry_Serialize = {
 
 /**  How a call ended. */
 export type AuditOutcome = "ok" | "error" | "denied";
+
+/**  Whether a runtime can be used where it was looked for. */
+export type Availability = "available" | 
+/**  Its tool is not installed. */
+"missing" | 
+/**  The user may not use it (not in the `docker` group, and sudo asks for a password). */
+"permissionDenied" | 
+/**  Installed, but its daemon or cluster does not answer. */
+"unreachable" | 
+/**  It failed in another way (see the message). */
+"failed";
 
 /**  Terminal backspace behaviour. */
 export type Backspace = 
@@ -1324,6 +1344,156 @@ export type CompletionList_Serialize = {
 	items: CompletionItem_Serialize[],
 };
 
+/**  A Docker or Podman container. */
+export type Container = Container_Serialize | Container_Deserialize;
+
+/**  What a container terminal shows. */
+export type ContainerAction = ContainerAction_Serialize | ContainerAction_Deserialize;
+
+/**  What a container terminal shows. */
+export type ContainerAction_Deserialize = 
+/**  A shell in it. */
+{ type: "shell"; 
+/**  The shell to run (`bash`, `/bin/zsh`); `None`: the best one the container has. */
+shell?: string | null } | 
+/**  Its logs, followed as they are written (from the last lines on). */
+{ type: "logs" };
+
+/**  What a container terminal shows. */
+export type ContainerAction_Serialize = 
+/**  A shell in it. */
+{ type: "shell"; 
+/**  The shell to run (`bash`, `/bin/zsh`); `None`: the best one the container has. */
+shell: string | null } | 
+/**  Its logs, followed as they are written (from the last lines on). */
+{ type: "logs" };
+
+/**  Where a container's runtime runs. */
+export type ContainerPlace = 
+/**  This device (desktop only). */
+{ type: "local" } | 
+/**  A saved host, over its SSH connection. */
+{ type: "host"; hostId: string };
+
+/**
+ *  A container to open a shell or the files of: what terminal and file explorer tabs keep
+ *  (and restore after a restart).
+ */
+export type ContainerRef = ContainerRef_Serialize | ContainerRef_Deserialize;
+
+/**
+ *  A container to open a shell or the files of: what terminal and file explorer tabs keep
+ *  (and restore after a restart).
+ */
+export type ContainerRef_Deserialize = {
+	runtime: Runtime,
+	/**
+	 *  Docker and Podman: the container's name (or its id when it has none), which survives
+	 *  recreating it with the same name. Kubernetes: the pod's name.
+	 */
+	target: string,
+	/**
+	 *  Shown in tab titles: the container's name; for a pod with several containers,
+	 *  `pod/container`.
+	 */
+	label: string,
+	/**
+	 *  The runtime's tool runs with `sudo -n` (the user may not use the Docker socket, but
+	 *  may use sudo without a password).
+	 */
+	sudo?: boolean,
+	/**  Kubernetes: the kubeconfig context; `None`: the current one. */
+	context?: string | null,
+	/**  Kubernetes: the pod's namespace. */
+	namespace?: string | null,
+	/**  Kubernetes: the container in the pod; `None`: the pod's default container. */
+	container?: string | null,
+	/**  Kubernetes: the pod's workload, to find a running pod of it when this one is gone. */
+	workload?: Workload | null,
+	/**  The user to run as in the container; `None`: the image's user. */
+	user?: string | null,
+};
+
+/**
+ *  A container to open a shell or the files of: what terminal and file explorer tabs keep
+ *  (and restore after a restart).
+ */
+export type ContainerRef_Serialize = {
+	runtime: Runtime,
+	/**
+	 *  Docker and Podman: the container's name (or its id when it has none), which survives
+	 *  recreating it with the same name. Kubernetes: the pod's name.
+	 */
+	target: string,
+	/**
+	 *  Shown in tab titles: the container's name; for a pod with several containers,
+	 *  `pod/container`.
+	 */
+	label: string,
+	/**
+	 *  The runtime's tool runs with `sudo -n` (the user may not use the Docker socket, but
+	 *  may use sudo without a password).
+	 */
+	sudo: boolean,
+	/**  Kubernetes: the kubeconfig context; `None`: the current one. */
+	context: string | null,
+	/**  Kubernetes: the pod's namespace. */
+	namespace: string | null,
+	/**  Kubernetes: the container in the pod; `None`: the pod's default container. */
+	container: string | null,
+	/**  Kubernetes: the pod's workload, to find a running pod of it when this one is gone. */
+	workload: Workload | null,
+	/**  The user to run as in the container; `None`: the image's user. */
+	user: string | null,
+};
+
+/**  The state of a Docker or Podman container. */
+export type ContainerState = "running" | "paused" | "restarting" | "created" | "exited" | "dead" | "other";
+
+/**  A Docker or Podman container. */
+export type Container_Deserialize = {
+	runtime: Runtime,
+	/**  Full id. */
+	id: string,
+	/**  The container's name (without Docker's leading `/`); empty when it has none. */
+	name: string,
+	image: string,
+	state: ContainerState,
+	/**  The runtime's own words: `Up 2 hours`, `Exited (0) 3 days ago`. */
+	status: string,
+	/**  Published ports, e.g. `0.0.0.0:8080->80/tcp`. */
+	ports: string,
+	/**  Docker Compose (or podman-compose) project and service, when it belongs to one. */
+	project?: string | null,
+	service?: string | null,
+	/**  Podman: the pod it runs in. */
+	pod?: string | null,
+	/**  Its tool runs with `sudo -n` (see [`ContainerRef::sudo`]). */
+	sudo: boolean,
+};
+
+/**  A Docker or Podman container. */
+export type Container_Serialize = {
+	runtime: Runtime,
+	/**  Full id. */
+	id: string,
+	/**  The container's name (without Docker's leading `/`); empty when it has none. */
+	name: string,
+	image: string,
+	state: ContainerState,
+	/**  The runtime's own words: `Up 2 hours`, `Exited (0) 3 days ago`. */
+	status: string,
+	/**  Published ports, e.g. `0.0.0.0:8080->80/tcp`. */
+	ports: string,
+	/**  Docker Compose (or podman-compose) project and service, when it belongs to one. */
+	project: string | null,
+	service: string | null,
+	/**  Podman: the pod it runs in. */
+	pod: string | null,
+	/**  Its tool runs with `sudo -n` (see [`ContainerRef::sudo`]). */
+	sudo: boolean,
+};
+
 export type CreateVaultRequest = CreateVaultRequest_Serialize | CreateVaultRequest_Deserialize;
 
 export type CreateVaultRequest_Deserialize = {
@@ -1403,6 +1573,27 @@ export type DeviceUnavailable =
  *  the keychain entitlement the Secure Enclave needs).
  */
 "unsignedBuild";
+
+/**  The containers of a place, and the runtimes found there. */
+export type Discovery = Discovery_Serialize | Discovery_Deserialize;
+
+/**  The containers of a place, and the runtimes found there. */
+export type Discovery_Deserialize = {
+	runtimes: RuntimeStatus_Deserialize[],
+	/**  Docker and Podman containers, running ones first. */
+	containers: Container_Deserialize[],
+	/**  `None` when kubectl is not installed or knows no cluster. */
+	kubernetes?: KubeContexts_Deserialize | null,
+};
+
+/**  The containers of a place, and the runtimes found there. */
+export type Discovery_Serialize = {
+	runtimes: RuntimeStatus_Serialize[],
+	/**  Docker and Podman containers, running ones first. */
+	containers: Container_Serialize[],
+	/**  `None` when kubectl is not installed or knows no cluster. */
+	kubernetes: KubeContexts_Serialize | null,
+};
 
 /**  An open document. */
 export type EditorDocInfo = EditorDocInfo_Serialize | EditorDocInfo_Deserialize;
@@ -1728,9 +1919,19 @@ export type FsMoveResult = {
 	failed: string[],
 };
 
-export type FsSource = { type: "local" } | { type: "remote"; hostId: string } | 
+export type FsSource = FsSource_Serialize | FsSource_Deserialize;
+
+export type FsSource_Deserialize = { type: "local" } | { type: "remote"; hostId: string } | 
 /**  The SFTP channel on a terminal session's own connection (no second login). */
-{ type: "session"; sessionId: string };
+{ type: "session"; sessionId: string } | 
+/**  A Docker or Podman container or a Kubernetes pod (its files read through `sh` in it). */
+{ type: "container"; place: ContainerPlace; container: ContainerRef_Deserialize };
+
+export type FsSource_Serialize = { type: "local" } | { type: "remote"; hostId: string } | 
+/**  The SFTP channel on a terminal session's own connection (no second login). */
+{ type: "session"; sessionId: string } | 
+/**  A Docker or Podman container or a Kubernetes pod (its files read through `sh` in it). */
+{ type: "container"; place: ContainerPlace; container: ContainerRef_Serialize };
 
 export type GenerateAlgorithm = "ed25519" | "ecdsaP256" | "ecdsaP384" | "rsa";
 
@@ -3042,6 +3243,21 @@ export type KnownHost_Serialize = {
 	addedAt: number | null,
 };
 
+/**  The kubeconfig contexts kubectl knows. */
+export type KubeContexts = KubeContexts_Serialize | KubeContexts_Deserialize;
+
+/**  The kubeconfig contexts kubectl knows. */
+export type KubeContexts_Deserialize = {
+	contexts: string[],
+	current?: string | null,
+};
+
+/**  The kubeconfig contexts kubectl knows. */
+export type KubeContexts_Serialize = {
+	contexts: string[],
+	current: string | null,
+};
+
 /**
  *  A tab another program asked for: from the command line (`termwire -e htop`), a second
  *  launch forwarded to the running app, an `ssh://` link, or a file opened in Finder.
@@ -3189,7 +3405,7 @@ export type LogInfo_Serialize = {
 };
 
 /**  What kind of session a log recorded. */
-export type LogKind = "ssh" | "telnet" | "serial" | "local" | "mosh";
+export type LogKind = "ssh" | "telnet" | "serial" | "local" | "mosh" | "container";
 
 /**  A line of a log's output that matches a search. */
 export type LogMatch = {
@@ -3601,6 +3817,14 @@ export type MyRepos_Serialize = {
 	total: number,
 };
 
+/**  The namespaces of a cluster the user may list, and the context's own one. */
+export type Namespaces = {
+	/**  Empty when the user may not list them. */
+	names: string[],
+	/**  The context's namespace (`default` when it sets none). */
+	current: string,
+};
+
 /**  A pull request to open. */
 export type NewPull = NewPull_Serialize | NewPull_Deserialize;
 
@@ -3824,6 +4048,52 @@ export type PlatformInfo_Serialize = {
 };
 
 export type PlatformKind = "macos" | "windows" | "linux" | "ios" | "android";
+
+/**  A Kubernetes pod. */
+export type Pod = Pod_Serialize | Pod_Deserialize;
+
+/**  A container of a Kubernetes pod. */
+export type PodContainer = {
+	name: string,
+	image: string,
+	ready: boolean,
+	running: boolean,
+	/**
+	 *  The pod's default container (`kubectl.kubernetes.io/default-container`, else the
+	 *  first).
+	 */
+	default: boolean,
+};
+
+/**  A Kubernetes pod. */
+export type Pod_Deserialize = {
+	name: string,
+	namespace: string,
+	/**  `Running`, `Pending`, `Succeeded`, `Failed`, `Unknown`. */
+	phase: string,
+	/**  Being deleted. */
+	terminating: boolean,
+	containers: PodContainer[],
+	workload?: Workload | null,
+	node?: string | null,
+	/**  RFC 3339. */
+	created?: string | null,
+};
+
+/**  A Kubernetes pod. */
+export type Pod_Serialize = {
+	name: string,
+	namespace: string,
+	/**  `Running`, `Pending`, `Succeeded`, `Failed`, `Unknown`. */
+	phase: string,
+	/**  Being deleted. */
+	terminating: boolean,
+	containers: PodContainer[],
+	workload: Workload | null,
+	node: string | null,
+	/**  RFC 3339. */
+	created: string | null,
+};
 
 /**  A saved tunnel. */
 export type PortForwardRule = PortForwardRule_Serialize | PortForwardRule_Deserialize;
@@ -4494,6 +4764,36 @@ export type Runbook_Serialize = {
 	updatedAt: number | null,
 };
 
+/**  A container runtime, driven through its command-line tool. */
+export type Runtime = 
+/**  `docker` (also Docker Desktop, OrbStack, Colima and Rancher Desktop's `docker`). */
+"docker" | "podman" | 
+/**  `kubectl`, with the user's kubeconfig. */
+"kubernetes";
+
+/**  A runtime where containers were looked for. */
+export type RuntimeStatus = RuntimeStatus_Serialize | RuntimeStatus_Deserialize;
+
+/**  A runtime where containers were looked for. */
+export type RuntimeStatus_Deserialize = {
+	runtime: Runtime,
+	availability: Availability,
+	/**  Usable only through `sudo -n`. */
+	sudo: boolean,
+	/**  What the tool said when it failed (its first lines). */
+	message?: string | null,
+};
+
+/**  A runtime where containers were looked for. */
+export type RuntimeStatus_Serialize = {
+	runtime: Runtime,
+	availability: Availability,
+	/**  Usable only through `sudo -n`. */
+	sudo: boolean,
+	/**  What the tool said when it failed (its first lines). */
+	message: string | null,
+};
+
 /**  What a save expects at the destination. */
 export type SaveMode = 
 /**  A new file: fails with `conflict` if one exists. */
@@ -4511,7 +4811,7 @@ export type SaveRequest = SaveRequest_Serialize | SaveRequest_Deserialize;
 
 /**  A save for [`fs_write_text`]. */
 export type SaveRequest_Deserialize = {
-	source: FsSource,
+	source: FsSource_Deserialize,
 	path: string,
 	text: string,
 	/**
@@ -4526,7 +4826,7 @@ export type SaveRequest_Deserialize = {
 
 /**  A save for [`fs_write_text`]. */
 export type SaveRequest_Serialize = {
-	source: FsSource,
+	source: FsSource_Serialize,
 	path: string,
 	text: string,
 	/**
@@ -4579,7 +4879,7 @@ export type SearchMatch = {
 export type SearchQuery = SearchQuery_Serialize | SearchQuery_Deserialize;
 
 export type SearchQuery_Deserialize = {
-	source: FsSource,
+	source: FsSource_Deserialize,
 	root: string,
 	pattern: string,
 	regex: boolean,
@@ -4593,7 +4893,7 @@ export type SearchQuery_Deserialize = {
 };
 
 export type SearchQuery_Serialize = {
-	source: FsSource,
+	source: FsSource_Serialize,
 	root: string,
 	pattern: string,
 	regex: boolean,
@@ -4684,6 +4984,11 @@ cwd?: string | null;
 profileId?: string | null; 
 /**  Runs this program instead of the configured shell (`termwire -e …`). */
 command?: LocalCommand_Deserialize | null } | 
+/**
+ *  A shell in (or the logs of) a Docker or Podman container or a Kubernetes pod, on this
+ *  device (desktop only) or on a saved host over SSH.
+ */
+{ type: "container"; place: ContainerPlace; container: ContainerRef_Deserialize; action?: ContainerAction_Deserialize } | 
 /**  A serial port. */
 { type: "serial"; path: string; baudRate: number; dataBits: number; stopBits: number; parity: string; flowControl: string };
 
@@ -4708,6 +5013,11 @@ cwd: string | null;
 profileId: string | null; 
 /**  Runs this program instead of the configured shell (`termwire -e …`). */
 command: LocalCommand_Serialize | null } | 
+/**
+ *  A shell in (or the logs of) a Docker or Podman container or a Kubernetes pod, on this
+ *  device (desktop only) or on a saved host over SSH.
+ */
+{ type: "container"; place: ContainerPlace; container: ContainerRef_Serialize; action: ContainerAction_Serialize } | 
 /**  A serial port. */
 { type: "serial"; path: string; baudRate: number; dataBits: number; stopBits: number; parity: string; flowControl: string };
 
@@ -5365,4 +5675,13 @@ export type VaultStatus_Serialize = {
 	 */
 	integrityIssues: string[],
 	capabilities: UnlockCapabilities_Serialize,
+};
+
+/**
+ *  The workload a pod belongs to (`Deployment`, `StatefulSet`, `DaemonSet`, `Job`…): pods
+ *  come and go with new names, their workload stays.
+ */
+export type Workload = {
+	kind: string,
+	name: string,
 };

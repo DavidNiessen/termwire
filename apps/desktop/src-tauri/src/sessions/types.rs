@@ -33,6 +33,14 @@ pub enum SessionTarget {
         #[serde(default)]
         command: Option<LocalCommand>,
     },
+    /// A shell in (or the logs of) a Docker or Podman container or a Kubernetes pod, on this
+    /// device (desktop only) or on a saved host over SSH.
+    Container {
+        place: crate::commands::containers::ContainerPlace,
+        container: container_engine::ContainerRef,
+        #[serde(default)]
+        action: ContainerAction,
+    },
     /// A serial port.
     #[serde(rename_all = "camelCase")]
     Serial {
@@ -43,6 +51,26 @@ pub enum SessionTarget {
         parity: String,
         flow_control: String,
     },
+}
+
+/// What a container terminal shows.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ContainerAction {
+    /// A shell in it.
+    Shell {
+        /// The shell to run (`bash`, `/bin/zsh`); `None`: the best one the container has.
+        #[serde(default)]
+        shell: Option<String>,
+    },
+    /// Its logs, followed as they are written (from the last lines on).
+    Logs,
+}
+
+impl Default for ContainerAction {
+    fn default() -> Self {
+        Self::Shell { shell: None }
+    }
 }
 
 /// A program for a local terminal to run in place of the shell.

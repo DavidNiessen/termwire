@@ -35,7 +35,7 @@ async fn run(
     plan: SshPlan,
     cols: u16,
     rows: u16,
-    mut input: mpsc::UnboundedReceiver<Input>,
+    input: mpsc::UnboundedReceiver<Input>,
     sink: &EventSink,
 ) {
     sink.status(SessionPhase::Connecting);
@@ -91,7 +91,7 @@ async fn run(
         .await
         .map(|(s, e)| (s, e, Vec::new()))
         .map_err(|e| e.to_string());
-    let (shell, mut events, early) = match opened {
+    let (shell, events, early) = match opened {
         Ok(s) => s,
         Err(e) => {
             sink.closed(Some(e), true);
@@ -122,6 +122,52 @@ async fn run(
         rows,
         sink.nonce(),
     );
+    pump(
+        app,
+        id,
+        &conn,
+        Shell {
+            handle: shell,
+            events,
+            early,
+            startup: plan.startup_script.as_deref(),
+        },
+        input,
+        sink,
+        &rec,
+    )
+    .await;
+}
+
+/// A shell (or a program in a terminal) on an SSH connection, as it was opened.
+pub(super) struct Shell<'a> {
+    pub handle: ssh_engine::ShellHandle,
+    pub events: mpsc::Receiver<ShellEvent>,
+    /// Output that came before the shell was handed over.
+    pub early: Vec<u8>,
+    /// Typed into the shell once it starts.
+    pub startup: Option<&'a str>,
+}
+
+/// Wires `shell` on `conn` to the session until either ends: output to the screen and the
+/// recording (without the directory listings the shell reports, which go to the completer),
+/// input and resizes to the shell. Closes `conn` when the shell ends.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn pump(
+    app: &tauri::AppHandle,
+    id: &str,
+    conn: &ssh_engine::Connection,
+    shell: Shell<'_>,
+    mut input: mpsc::UnboundedReceiver<Input>,
+    sink: &EventSink,
+    rec: &Recorder,
+) {
+    let Shell {
+        handle: shell,
+        mut events,
+        early,
+        startup,
+    } = shell;
     // Directory listings the shell reports (for completing file names without SFTP) go to
     // the completer, not to the screen or the recording.
     let mut listings = term_intel::listing::ListingFilter::new();
@@ -142,8 +188,8 @@ async fn run(
         sink.output(&early);
         rec.output(&early);
     }
-    if let Some(script) = &plan.startup_script {
-        let mut s = script.clone();
+    if let Some(script) = startup {
+        let mut s = script.to_owned();
         if !s.ends_with('\n') {
             s.push('\n');
         }
