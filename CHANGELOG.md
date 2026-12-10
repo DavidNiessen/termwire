@@ -1,5 +1,71 @@
 # Changelog
 
+## [0.9.0](https://github.com/DavidNiessen/termwire/compare/v0.8.0...v0.9.0) (2026-12-10)
+
+
+### Features
+
+* **editor:** compact menus in the tool areas and group the git menu ([91569d3](https://github.com/DavidNiessen/termwire/commit/91569d3c4f0944317420b01587da682b8405c5c3))
+* **editor:** current Kotlin server, compact menus and a git panel that updates itself ([8b124cb](https://github.com/DavidNiessen/termwire/commit/8b124cb0e2646b57f54ec490dd76ce8d7c65719d))
+* **editor:** fetch on refresh and follow changes made outside the app ([4b77c97](https://github.com/DavidNiessen/termwire/commit/4b77c97ca9a546d9d25dba4b1f49e633fa2466f5))
+* **git:** watch repositories on this device for outside changes ([8c840fe](https://github.com/DavidNiessen/termwire/commit/8c840fecc87e9a005ea92f75cd4b14fa44842a10))
+* **ui:** one search field for every list, with a clear button ([84b3a0c](https://github.com/DavidNiessen/termwire/commit/84b3a0c0b8c39aef3dbeb41f033bc83b260fe39b))
+* **vault:** delete and list settings documents ([dc14612](https://github.com/DavidNiessen/termwire/commit/dc146125de69a535cb57d412e59b09f01972cd9b))
+
+
+### Bug Fixes
+
+* **ai:** explain the selection setting and hold it while the AI is off ([66207e4](https://github.com/DavidNiessen/termwire/commit/66207e47885032d805350f9ba0c0949af86c07ca))
+* **ai:** keep the model's name and size readable on a phone ([98df758](https://github.com/DavidNiessen/termwire/commit/98df7588e43880dea12bb6fa74537933fec85910))
+* **appearance:** show the theme's whole name in narrow windows ([d78902a](https://github.com/DavidNiessen/termwire/commit/d78902ae6958bfea2b4ff67095f0f35c0946302b))
+* **docs:** keep the page bar under the navigation on small screens ([249883a](https://github.com/DavidNiessen/termwire/commit/249883ad552e8af6c2274b8032618d7f7f3fc1ce))
+* **docs:** keep the platform tags of the devices section readable ([98eab58](https://github.com/DavidNiessen/termwire/commit/98eab586514aa6ba753c85f6e75d73e07e7e97b7))
+* **docs:** show that a table goes on past the edge on small screens ([f75120e](https://github.com/DavidNiessen/termwire/commit/f75120ef34f9c25c2be3a0ee78e52743167748c2))
+* **forwarding:** drop the double-click hint on phones and tablets ([58f45a3](https://github.com/DavidNiessen/termwire/commit/58f45a32f2e6da474b2a8f86a25914fb1dd73009))
+* **git:** build the repository watcher on phones again ([2fd0912](https://github.com/DavidNiessen/termwire/commit/2fd09128d60899b4be018ade158dde14699c376d))
+* **hosts:** show the keychain on the button that picks an identity ([e0d64de](https://github.com/DavidNiessen/termwire/commit/e0d64de8ae716b788594e84c65e674bc9c7fb330))
+* **lsp:** install JetBrains' Kotlin server in place of the outdated one ([14da509](https://github.com/DavidNiessen/termwire/commit/14da509729f578e2b8a93d3a869d1ac325c36c02))
+* **palette:** keep secondary text readable on the highlighted item ([f1a9691](https://github.com/DavidNiessen/termwire/commit/f1a9691244a7a0115b70a7ba72ceb38d96971be7))
+* **settings:** mark the note on encrypted settings with a lock ([0835c7c](https://github.com/DavidNiessen/termwire/commit/0835c7c30e4a70f0fac58f2e09d423d897ba2053))
+* **settings:** open each section at its top ([3a9cd77](https://github.com/DavidNiessen/termwire/commit/3a9cd771494820cfd1fb8e72c876fde987507bf6))
+* **settings:** put the sections above the settings when the view is narrow ([b373a2c](https://github.com/DavidNiessen/termwire/commit/b373a2c8be851c4429dd59299867b06f86df6157))
+* **settings:** set the intro of the AI cards apart from their settings ([35373c7](https://github.com/DavidNiessen/termwire/commit/35373c75070aec9bafdc1e1190031f3e921817b5))
+* **term-intel:** count no git changes when the filters cannot be turned off ([436db7e](https://github.com/DavidNiessen/termwire/commit/436db7eaaad7343d8d0c1712b4bee6950b412df5))
+* **term-intel:** keep the user's $LASTEXITCODE in PowerShell prompts ([6965e14](https://github.com/DavidNiessen/termwire/commit/6965e14e13f5bda5fdb6c929676cf9727f79144a))
+* **terminal:** colour a command of several lines as one ([24535b3](https://github.com/DavidNiessen/termwire/commit/24535b364a88e313e8001f6bbe7838e2ccbffde0))
+* **terminal:** delete the saved output of closed tabs instead of leaking it ([4bab338](https://github.com/DavidNiessen/termwire/commit/4bab338cba75b5552a471b767a90da068fbc0e82))
+* **terminal:** keep a long report the shell writes in several parts out of the output ([f32a585](https://github.com/DavidNiessen/termwire/commit/f32a585b897329c4b017fed52d622a754bdfb494))
+* **terminal:** keep output that comes after Ctrl+C above the prompt ([9d17046](https://github.com/DavidNiessen/termwire/commit/9d17046d7a67ee8f914d1f0cbe08782d0b8cf4e7))
+* **terminal:** keep snippets, history and AI commands of several lines one command ([34dc121](https://github.com/DavidNiessen/termwire/commit/34dc12141515ad3a72f56b63f2d424e185be4165))
+* **terminal:** paste several lines at the prompt as one command ([e26158e](https://github.com/DavidNiessen/termwire/commit/e26158e899a9ffc9ab452578b1f7efd251b0c2cb))
+* **terminal:** send keys to the session after the terminal's answer to its question ([9e12372](https://github.com/DavidNiessen/termwire/commit/9e123725a20cf4e2df571ff74a25bb8e95c4c9ac))
+* **terminal:** wait for PowerShell's question after its prompt before sending it keys ([ac4d86d](https://github.com/DavidNiessen/termwire/commit/ac4d86d0f93b01ec3cc3fa1907791726970e58ff))
+* **ui:** give the keyboard to dialogs and fields opened from a menu ([b76f377](https://github.com/DavidNiessen/termwire/commit/b76f3771a49586a2a80de04a1df1cd79bc6922af))
+* **ui:** keep segmented controls on one line in narrow windows ([c0ec4d2](https://github.com/DavidNiessen/termwire/commit/c0ec4d2a7d48bf5b9d470ab2a32acc6354b26696))
+* **ui:** keep the appearance tabs in the window and hint at strips that scroll ([4652782](https://github.com/DavidNiessen/termwire/commit/4652782c0cb648fac3eb9bc101a93a03ea4599d5))
+* **ui:** keep the window controls in a desktop window as narrow as a phone ([524acc3](https://github.com/DavidNiessen/termwire/commit/524acc36f23286f5cfd2bb6073a1eed6733ca928))
+* **ui:** make OS monograms readable on every theme and name the system ([8203f4d](https://github.com/DavidNiessen/termwire/commit/8203f4df73ea9bbb82ba5a4a79f7373a7276cf8d))
+* **ui:** move through segmented controls with the arrow keys ([2961098](https://github.com/DavidNiessen/termwire/commit/296109877d7e7141a249f698095990af0cf41c13))
+* **ui:** put a setting's control under its label when there is no room ([085949e](https://github.com/DavidNiessen/termwire/commit/085949ecdcc049dc9fa0a2dc44178e74bdaebeb3))
+* **ui:** put a toast's close button inside it, at the end of its line ([1187c84](https://github.com/DavidNiessen/termwire/commit/1187c846e57d25c9c5582167f217002bdfa94d11))
+* **ui:** run a menu entry's action before keys pressed after choosing it ([e215cea](https://github.com/DavidNiessen/termwire/commit/e215cea394451f8850503de8c616d95d61ff6c97))
+* **ui:** UI/UX review: focus, contrast, narrow windows and multi-line commands ([b1ebaeb](https://github.com/DavidNiessen/termwire/commit/b1ebaebed622bb7a52d2ab963c87ee756d71568b))
+
+
+### Performance
+
+* **app:** render only what a tab's change concerns ([575ecdf](https://github.com/DavidNiessen/termwire/commit/575ecdfdf7be921ce8c6541f3b064a1c8e593d54))
+* faster tabs, unlock and first prompt ([c191a3c](https://github.com/DavidNiessen/termwire/commit/c191a3c3ffa7d8ced5ee6c003287576440e95ab3))
+* **sessions:** open sessions off the main thread and show output first ([7a71e6b](https://github.com/DavidNiessen/termwire/commit/7a71e6b32280978f2723f641613970b4bdae37fb))
+* **term-intel:** start fewer processes for each prompt ([91e384e](https://github.com/DavidNiessen/termwire/commit/91e384e514cef5be8772434f49601f8881590761))
+* **terminal:** close tabs without waiting for their WebGL context ([1e5d176](https://github.com/DavidNiessen/termwire/commit/1e5d176ea29cfe9e740301857b1abb539a88fb77))
+* **vault:** keep no operations of device-only records ([d0760cd](https://github.com/DavidNiessen/termwire/commit/d0760cdb62431ab64369e1554d1727a46f9452c4))
+
+
+### Documentation
+
+* **lsp:** document the managed Kotlin server and its download host ([38aad36](https://github.com/DavidNiessen/termwire/commit/38aad361a53cb4cfb6fad5881e41d519a29f5961))
+
 ## [0.8.0](https://github.com/DavidNiessen/termwire/compare/v0.7.0...v0.8.0) (2026-12-08)
 
 
