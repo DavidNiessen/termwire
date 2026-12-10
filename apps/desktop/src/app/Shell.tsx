@@ -108,6 +108,7 @@ import type { Direction } from '../features/workspaces/paneTree';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { EditorPane } from '../features/editor/EditorPane';
 import { EditorMenuHost } from '../features/editor/editorMenu';
+import { NavigationPopupHost } from '../features/editor/navigation/NavigationPopup';
 import { QuickOpen } from '../features/editor/QuickOpen';
 import { GitHosts } from '../features/editor/git/GitHosts';
 import { closeDoc, takeClosedFile } from '../features/editor/documents';
@@ -669,6 +670,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
       <CommandPalette onLock={onLock} onImport={openImport} />
       <QuickOpen />
       <EditorMenuHost />
+      <NavigationPopupHost />
       <NewTabDialog />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <SerialDialog />
@@ -1123,6 +1125,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
       <CommandPalette onLock={onLock} onImport={openImport} />
       <QuickOpen />
       <EditorMenuHost />
+      <NavigationPopupHost />
       <NewTabDialog />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <SerialDialog />

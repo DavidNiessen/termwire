@@ -208,6 +208,18 @@ The editor pane's status line shows the server of the current file and what it i
 
 Language servers work on files on this device. Files on servers get the editor's built-in language features.
 
+### Navigating code
+
+With a language server, the editor navigates code as IntelliJ does. On macOS the key is <kbd>⌘</kbd> (<kbd>Ctrl</kbd>+click is a right click there), elsewhere <kbd>Ctrl</kbd>:
+
+- **Go to Declaration or Usages**: <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+click a name, or click it with the middle mouse button (<kbd>F12</kbd>, or <kbd>⌘B</kbd>/<kbd>Ctrl+B</kbd> with the IntelliJ keymap). The declaration opens, in whichever file it is, also when that file is not open. When there are several (an overloaded function, an `expect`/`actual` pair), a list lets you choose. On a declaration itself, it lists the declaration's usages instead; a single usage opens at once.
+- **Go to Implementation(s)**: <kbd>⌘⌥</kbd>/<kbd>Ctrl+Alt</kbd>+click (<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>F12</kbd>, or <kbd>⌥⌘B</kbd>/<kbd>Ctrl+Alt+B</kbd> with the IntelliJ keymap). **Go to Type Declaration**: <kbd>⌘⇧</kbd>/<kbd>Ctrl+Shift</kbd>+click. **Show Usages** (<kbd>⌥⌘F7</kbd>/<kbd>Ctrl+Alt+F7</kbd> with the IntelliJ keymap) lists the usages at the cursor in the same kind of list. All of them are also in the editor's context menu.
+- Holding <kbd>⌘</kbd>/<kbd>Ctrl</kbd> over a name underlines it when it leads somewhere and shows the line it leads to.
+- Declarations in libraries open too: the Kotlin server's library sources (from `-sources.jar` files) and decompiled classes (the JDK's, for one) open read-only, and their names lead on to other library files.
+- Lists show what the server found so far, update while it searches and can be filtered by typing; <kbd>↑</kbd> <kbd>↓</kbd> choose, <kbd>Enter</kbd> goes there, <kbd>Esc</kbd> closes. **Open in Find Usages view** moves the list to the **Usages** view.
+- **Back** and **Forward** (<kbd>Ctrl</kbd>+<kbd>-</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>-</kbd>; with the IntelliJ keymap <kbd>⌘[</kbd> and <kbd>⌘]</kbd> or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd> and <kbd>→</kbd>) return to where a jump started and go forward again, across files.
+- While a server is still starting or indexing its project (the status line says so), it cannot find declarations in other files yet: a click then says it is waiting and goes there once the server is ready, instead of doing nothing.
+
 ### Find usages and rename
 
 With a language server, Termwire finds and renames symbols across the whole project, as IntelliJ does:

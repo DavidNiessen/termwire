@@ -24,6 +24,9 @@ import { useInlineBlame } from './git/blame';
 import { fileStatus, repoFor, useGit } from './git/status';
 import { githubOf, openPathOnGitHub, selectedLines } from './github/github';
 import { findUsages, renameSymbol } from './refactor/usages';
+import { installNavigationGesture } from './navigation/gesture';
+import { navigateBack, navigateForward } from './navigation/history';
+import { navigate, showUsages, type NavigateOptions } from './navigation/navigate';
 import { defineEditorCommand, EditorCommand } from './monaco/commands';
 import { loadMonaco, type MonacoApi } from './monaco/loader';
 import { THEME_NAME } from './monaco/theme';
@@ -176,9 +179,58 @@ function paneOfEditor(ed: MonacoEditor.ICodeEditor): string | null {
   return null;
 }
 
+/** What navigation from editor `ed` needs to know of its pane. */
+function navigationOptions(ed: MonacoEditor.ICodeEditor): NavigateOptions {
+  const near = paneOfEditor(ed);
+  return { near, findUsages: () => void findUsages(ed, near) };
+}
+
 // As commands for key bindings (keymaps), on the editor the keyboard is in.
 defineEditorCommand(EditorCommand.findUsages, (ed) => findUsages(ed, paneOfEditor(ed)));
 defineEditorCommand(EditorCommand.rename, (ed) => renameSymbol(ed, paneOfEditor(ed)));
+defineEditorCommand(EditorCommand.gotoDeclaration, (ed) =>
+  navigate(ed, 'declaration', navigationOptions(ed)),
+);
+defineEditorCommand(EditorCommand.gotoImplementation, (ed) =>
+  navigate(ed, 'implementation', navigationOptions(ed)),
+);
+defineEditorCommand(EditorCommand.gotoTypeDeclaration, (ed) =>
+  navigate(ed, 'typeDeclaration', navigationOptions(ed)),
+);
+defineEditorCommand(EditorCommand.showUsages, (ed) => showUsages(ed, navigationOptions(ed)));
+defineEditorCommand(EditorCommand.navigateBack, (ed) => navigateBack(ed));
+defineEditorCommand(EditorCommand.navigateForward, (ed) => navigateForward(ed));
+
+/**
+ * IntelliJ's navigation in the editor's context menu (the keys come from the keymap): Go to
+ * Declaration or Usages, Implementation(s), Type Declaration and Show Usages, where the file's
+ * language has them.
+ */
+function addNavigationActions(ed: MonacoEditor.IStandaloneCodeEditor): void {
+  const add = (id: string, label: string, precondition: string, run: () => unknown) =>
+    ed.addAction({ id, label, precondition, run: () => void run() });
+  add(
+    EditorCommand.gotoDeclaration,
+    i18n.t('navigation.gotoDeclaration'),
+    'editorHasDefinitionProvider',
+    () => navigate(ed, 'declaration', navigationOptions(ed)),
+  );
+  add(
+    EditorCommand.gotoImplementation,
+    i18n.t('navigation.gotoImplementation'),
+    'editorHasImplementationProvider',
+    () => navigate(ed, 'implementation', navigationOptions(ed)),
+  );
+  add(
+    EditorCommand.gotoTypeDeclaration,
+    i18n.t('navigation.gotoTypeDeclaration'),
+    'editorHasTypeDefinitionProvider',
+    () => navigate(ed, 'typeDeclaration', navigationOptions(ed)),
+  );
+  add(EditorCommand.showUsages, i18n.t('navigation.showUsages'), 'editorHasReferenceProvider', () =>
+    showUsages(ed, navigationOptions(ed)),
+  );
+}
 
 /**
  * "Find Usages" and "Rename…" in the editor's context menu, where the file's language has them
@@ -418,6 +470,9 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
       editors.set(paneId, instance);
       addRunActions(instance, paneId);
       addRefactorActions(instance, paneId);
+      addNavigationActions(instance);
+      const created = instance;
+      installNavigationGesture(m, created, () => navigationOptions(created));
       addAiActions(m, instance, paneId);
       installImagePaste(instance);
       installEditorMenu(m, instance);

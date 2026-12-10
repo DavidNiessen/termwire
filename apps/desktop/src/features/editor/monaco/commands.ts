@@ -30,6 +30,10 @@ export const EditorCommand = {
   toggleCase: 'termwire.toggleCase',
   /** IntelliJ's column selection mode: Shift with the arrows and the mouse select a block. */
   toggleColumnSelection: 'termwire.toggleColumnSelection',
+  /** Back to where the last jump (to a declaration, a usage…) started. */
+  navigateBack: 'termwire.navigateBack',
+  /** Forward again to where Back came from. */
+  navigateForward: 'termwire.navigateForward',
 } as const;
 
 export type EditorCommandId = (typeof EditorCommand)[keyof typeof EditorCommand];

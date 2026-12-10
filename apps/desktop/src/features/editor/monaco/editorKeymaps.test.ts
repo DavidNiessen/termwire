@@ -11,9 +11,6 @@ interface Registry {
   CommandsRegistry: { getCommands(): Map<string, unknown> };
 }
 
-/** Termwire's navigation history commands, defined in `EditorCommand` by their own module. */
-const PENDING = new Set(['termwire.navigateBack', 'termwire.navigateForward']);
-
 const KEYMAPS: EditorKeymap[] = ['default', 'vim', 'intellij'];
 const PLATFORMS = [true, false];
 
@@ -31,7 +28,7 @@ beforeAll(async () => {
 /** Whether `id` names a command Monaco or Termwire has. */
 function exists(id: string): boolean {
   if (id.startsWith('termwire.')) {
-    return (Object.values(EditorCommand) as string[]).includes(id) || PENDING.has(id);
+    return (Object.values(EditorCommand) as string[]).includes(id);
   }
   return commands.has(id);
 }
