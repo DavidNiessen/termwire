@@ -999,7 +999,7 @@ dependencies = [
 
 [[package]]
 name = "cloud-inventory"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "core-model",
  "hex",
@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "container-engine"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "core-model"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "proptest",
  "serde",
@@ -3620,7 +3620,7 @@ checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
 name = "hw-keys"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3904,7 +3904,7 @@ dependencies = [
 
 [[package]]
 name = "importers"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "base64 0.22.1",
  "core-model",
@@ -4521,7 +4521,7 @@ dependencies = [
 
 [[package]]
 name = "local-ai"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "hex",
  "llama-cpp-2",
@@ -4602,7 +4602,7 @@ dependencies = [
 
 [[package]]
 name = "mcp-server"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -4719,7 +4719,7 @@ dependencies = [
 
 [[package]]
 name = "mosh-proto"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aes 0.9.4",
  "base64 0.22.1",
@@ -7155,7 +7155,7 @@ dependencies = [
 
 [[package]]
 name = "serial-io"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "nix 0.30.1",
@@ -7239,7 +7239,7 @@ dependencies = [
 
 [[package]]
 name = "session-log"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "core-model",
  "miniz_oxide 0.8.9",
@@ -7255,7 +7255,7 @@ dependencies = [
 
 [[package]]
 name = "sftp-engine"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "core-model",
@@ -7621,7 +7621,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-engine"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -7806,7 +7806,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -8261,7 +8261,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-termwire-mobile"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -8456,7 +8456,7 @@ dependencies = [
 
 [[package]]
 name = "telnet-proto"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "proptest",
  "thiserror 2.0.21",
@@ -8488,7 +8488,7 @@ dependencies = [
 
 [[package]]
 name = "term-intel"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "core-model",
  "portable-pty",
@@ -8499,7 +8499,7 @@ dependencies = [
 
 [[package]]
 name = "termwire"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -9111,7 +9111,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "vault"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "argon2 0.5.3",
  "base64 0.22.1",
@@ -9141,7 +9141,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "verified-download"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "fs4",
  "futures-util",
