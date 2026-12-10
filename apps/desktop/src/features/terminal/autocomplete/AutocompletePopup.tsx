@@ -135,7 +135,9 @@ export function AutocompletePopup({
               ) : (
                 <span className="flex-1" />
               )}
-              <span className="text-subtle bg-surface-3 shrink-0 rounded px-1.5 py-px text-[11px]">
+              {/* Outlined, not filled: on the selected row a fill would be a third layer under
+                  its text (the popover, the selection, the badge). */}
+              <span className="text-muted shrink-0 rounded border border-[var(--border-strong)] px-1.5 text-[11px]">
                 {t(`terminal.autocomplete.kind.${item.kind}`)}
               </span>
             </div>
@@ -168,6 +170,7 @@ export function GhostText({
   fontFamily,
   fontSize,
   color,
+  dimmed = false,
 }: {
   text: string;
   left: number;
@@ -175,7 +178,10 @@ export function GhostText({
   height: number;
   fontFamily: string;
   fontSize: number;
+  /** Its colour, readable on the terminal (see `mutedText`). */
   color: string;
+  /** `color` is the terminal's text colour, to be drawn see-through (dimmer than it). */
+  dimmed?: boolean;
 }) {
   return (
     <div
@@ -190,7 +196,7 @@ export function GhostText({
         fontFamily,
         fontSize,
         color,
-        opacity: 0.45,
+        opacity: dimmed ? 0.45 : undefined,
         maxWidth: `calc(100% - ${left}px)`,
       }}
     >

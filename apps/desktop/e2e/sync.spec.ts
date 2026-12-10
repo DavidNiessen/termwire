@@ -55,5 +55,7 @@ test('restoring a backup from settings locks the vault and opens it as a new one
   await page.getByRole('button', { name: 'Choose backup…' }).click();
 
   // The file is opened as a new vault; the one that was open is left as it was.
-  await expect(page.getByRole('button', { name: 'Vault from-backup: switch vault' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'from-backup, Unlocked: switch vault' }),
+  ).toBeVisible();
 });

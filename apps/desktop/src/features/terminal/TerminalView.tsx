@@ -195,6 +195,7 @@ import { DEFAULT_TERMINAL_SETTINGS, type InputPosition, type TerminalSettings } 
 import { compileTriggers, matchLine, type CompiledTrigger, type TriggerHit } from './triggers';
 import type { Vitals } from './vitals';
 import { colourScheme, minimumContrast, terminalBackdrop, themeColors } from './themes';
+import { mutedText } from './contrast';
 import { terminalRegistry, type TerminalAction } from './registry';
 import { disposeSoon } from './teardown';
 import { broadcastTargets } from '../workspaces/broadcast';
@@ -3429,10 +3430,23 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const cardScheme = useMemo(() => colourScheme(themeId, appTheme), [themeId, appTheme]);
   /** The palette as the cards draw text in it (chips are text in the palette's colours). */
   const chipPalette = useMemo(() => textPalette(cardScheme), [cardScheme]);
+  /**
+   * Text drawn dimmer than the terminal's (`mutedText`), readable on its background: the cards'
+   * prompt chips and the suggestion to complete the command. `null` without an opaque text colour.
+   */
+  const muted = useMemo(() => {
+    const { foreground, behind, minimumContrast: minimum } = cardScheme;
+    if (!/^#[0-9a-f]{6}$/i.test(foreground)) return null;
+    return {
+      chips: mutedText(foreground, behind, minimum, 0.55),
+      suggestion: mutedText(foreground, behind, minimum, 0.45),
+    };
+  }, [cardScheme]);
   const blockColors = useMemo(() => {
     const th = themeColors(themeId, appTheme);
     return {
       '--vp-fg': solidColor(th.foreground) ?? undefined,
+      '--vp-muted': muted?.chips,
       // Opaque, for muted text mixed towards it (see-through text loses ClearType).
       '--vp-bg': solidColor(th.background) ?? undefined,
       '--vp-fail': solidColor(th.red) ?? '#f75b6b',
@@ -3441,7 +3455,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       '--vp-select': solidColor(th.blue) ?? '#3b82f6',
       '--vp-bookmark': solidColor(th.yellow) ?? '#e5b84a',
     } as CSSProperties;
-  }, [themeId, appTheme]);
+  }, [themeId, appTheme, muted]);
   const layout: ViewMode = copyMode ? 'classic' : viewMode;
   const blockMode = layout === 'blocks';
   const promptChips = useMemo(() => normalizeChips(settings.promptChips), [settings.promptChips]);
@@ -5440,7 +5454,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             {...ghost}
             fontFamily={fontStack}
             fontSize={fontSize}
-            color={themeColors(themeId, appTheme).foreground ?? '#888888'}
+            color={muted?.suggestion ?? themeColors(themeId, appTheme).foreground ?? '#888888'}
+            dimmed={!muted}
           />
         ) : null}
 

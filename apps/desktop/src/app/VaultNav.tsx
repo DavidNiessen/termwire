@@ -108,12 +108,10 @@ export function VaultBadge({
     { label: t('lock.lockNow'), icon: <Lock />, onSelect: onLock },
     { label: t('vaults.deleteMenu'), icon: <Trash2 />, onSelect: () => setDeleting(true) },
   ];
+  // Starts with what it shows (the vault and that it is unlocked), as a voice command names it.
+  const switcher = t('vaults.switcher', { name, status: t('nav.unlocked') });
   const trigger = compact ? (
-    <button
-      type="button"
-      aria-label={t('vaults.switcher', { name })}
-      className="relative mb-3 rounded-full"
-    >
+    <button type="button" aria-label={switcher} className="relative mb-3 rounded-full">
       <Logo title={name} className="size-8" />
       <span
         className="bg-success ring-sidebar absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2"
@@ -123,7 +121,7 @@ export function VaultBadge({
   ) : (
     <button
       type="button"
-      aria-label={t('vaults.switcher', { name })}
+      aria-label={switcher}
       className={cn(
         'bg-text/[0.06] hover:bg-text/[0.09] glass-edge border-border mb-5 flex w-full items-center gap-2.5 rounded-[16px] border p-2.5 text-left transition-colors',
         className,
@@ -132,9 +130,10 @@ export function VaultBadge({
       <Logo className="size-8" />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[14px] leading-tight font-extrabold">{name}</div>
+        {/* The space before "Unlocked" (which a flex box does not draw) makes the badge's text
+            read "personal Unlocked", as its name starts, and not "personalUnlocked". */}
         <div className="text-muted mt-0.5 flex items-center gap-1.5 text-[11.5px] leading-tight font-semibold">
-          <span className="bg-success size-1.5 rounded-full" aria-hidden />
-          {t('nav.unlocked')}
+          <span className="bg-success size-1.5 rounded-full" aria-hidden /> {t('nav.unlocked')}
         </div>
       </div>
       <ChevronsUpDown className="text-subtle size-4 shrink-0" />

@@ -52,6 +52,8 @@ html.dark,
   --accent-strong: var(--iris-300);
   --accent-soft: rgb(157 139 255 / 0.14);
   --accent-2: var(--cyan-400);
+  /* The second accent as text (on light pages the fill is too light to read). */
+  --accent-2-text: var(--cyan-400);
   /* Accent words inside headings: one solid tone, light enough to read as large text. */
   --accent-text: var(--iris-300);
   --on-accent: #0a0912;
@@ -91,6 +93,7 @@ html:not(.dark) {
   --accent-strong: #4330c4;
   --accent-soft: rgb(91 69 224 / 0.1);
   --accent-2: var(--cyan-600);
+  --accent-2-text: #08718b;
   --accent-text: #4330c4;
   --on-accent: #ffffff;
   --ok: #0f7a4a;
@@ -101,7 +104,8 @@ html:not(.dark) {
   --glow-3: 255 122 184;
   --shadow-lg: 0 40px 100px -24px rgb(40 20 120 / 0.28), 0 0 0 1px rgb(30 20 80 / 0.08);
   --shadow-md: 0 16px 40px -14px rgb(40 20 120 / 0.25);
-  --code-bg: #fdfcff;
+  /* White: the light code theme's comments keep 4.5:1 on it (4.44:1 on an off-white). */
+  --code-bg: #ffffff;
   --grad-text: linear-gradient(100deg, #2a1d8f 0%, var(--iris-600) 45%, var(--cyan-600) 100%);
   --grain-opacity: 0.035;
 }

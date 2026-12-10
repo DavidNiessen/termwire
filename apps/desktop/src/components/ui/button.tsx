@@ -15,7 +15,7 @@ const variants: Record<Variant, string> = {
   accent: 'bg-accent text-accent-fg hover:bg-accent-hover shadow-xs',
   secondary: 'bg-text/[0.07] text-text hover:bg-text/[0.12]',
   ghost: 'bg-transparent text-muted hover:bg-text/[0.07] hover:text-text',
-  danger: 'bg-danger text-white hover:brightness-110 shadow-xs',
+  danger: 'bg-danger text-danger-fg hover:brightness-110 shadow-xs',
   outline: 'border border-border-input bg-transparent text-text hover:bg-text/[0.06]',
 };
 

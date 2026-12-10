@@ -483,12 +483,12 @@ function TextMerge({
           <span className="min-w-0 flex-1 truncate px-3 py-1" title={oursLabel}>
             {oursLabel}
           </span>
-          <span className="w-11 shrink-0" />
+          <span className="w-13 shrink-0" />
           <span className="min-w-0 flex-1 truncate px-3 py-1">
             {t('merge.result')}
             {doc.dirty ? ` · ${t('editor.unsaved')}` : ''}
           </span>
-          <span className="w-11 shrink-0" />
+          <span className="w-13 shrink-0" />
           <span className="min-w-0 flex-1 truncate px-3 py-1" title={theirsLabel}>
             {theirsLabel}
           </span>
@@ -582,7 +582,7 @@ function Divider(props: BandProps & { side: MergeSide }) {
   const { side, docId, view } = props;
   const towardResult = side === 'ours' ? <ChevronsRight /> : <ChevronsLeft />;
   return (
-    <div className="bg-surface-1 relative w-11 shrink-0 overflow-hidden border-x border-[var(--border)]">
+    <div className="bg-surface-1 relative w-13 shrink-0 overflow-hidden border-x border-[var(--border)]">
       {view.chunks.map((chunk, i) => {
         const state = view.states[i];
         if (!state) return null;
@@ -653,11 +653,13 @@ function BandButton({
 }) {
   return (
     <Tooltip content={label}>
+      {/* As tall as a line (a band can be one line, right above the next chunk's), and 24px
+          wide so the pointer still hits it easily. */}
       <button
         type="button"
         aria-label={label}
         onClick={onClick}
-        className="text-muted hover:bg-text/[0.12] hover:text-text flex size-[18px] items-center justify-center rounded transition-colors [&>svg]:size-3.5"
+        className="text-muted hover:bg-text/[0.12] hover:text-text flex h-[18px] w-6 items-center justify-center rounded transition-colors [&>svg]:size-3.5"
       >
         {children}
       </button>

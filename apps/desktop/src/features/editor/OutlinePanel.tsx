@@ -108,7 +108,7 @@ export function OutlinePanel({ paneId }: { paneId: string | null }) {
                   return n;
                 })
               }
-              className="text-subtle flex size-4 shrink-0 items-center justify-center"
+              className="text-subtle hover:text-text -mx-1 flex size-6 shrink-0 items-center justify-center"
             >
               <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
             </button>

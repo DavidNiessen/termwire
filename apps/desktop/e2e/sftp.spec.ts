@@ -47,7 +47,7 @@ async function openRemote(page: Page, name = 'api-prod-eu-1'): Promise<Locator> 
   await split(page);
   const right = page.locator('section[data-explorer-pane]').filter({ visible: true }).nth(1);
   await expect(right).toBeVisible();
-  await right.getByRole('button', { name: 'Choose a location' }).click();
+  await right.getByRole('button', { name: /: choose a location$/ }).click();
   await page.getByRole('menuitem', { name }).click();
   await expect(row(right, 'logs')).toBeVisible();
   return right;

@@ -538,12 +538,43 @@ test('creates a runbook and stops a failing run', async ({ page, isMobile }) => 
   ).toBeVisible();
 });
 
-test('has no critical accessibility violations', async ({ page }) => {
+test('has no serious accessibility violations', async ({ page }) => {
   await unlock(page);
-  const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
-  const critical = results.violations.filter((v) => v.impact === 'critical');
-  expect(critical, JSON.stringify(critical, null, 2)).toEqual([]);
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+    .analyze();
+  const serious = results.violations.filter(
+    (v) => v.impact === 'critical' || v.impact === 'serious',
+  );
+  expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
 });
+
+for (const view of [
+  'Keychain',
+  'Port Forwarding',
+  'Snippets',
+  'Runbooks',
+  'Known Hosts',
+  'Logs',
+  'Settings',
+]) {
+  test(`has no serious accessibility violations in ${view}`, async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'the views are the same on smaller screens');
+    await unlock(page);
+    await page
+      .getByRole('button', { name: new RegExp(`^${view}`) })
+      .first()
+      .click();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+      .analyze();
+    const serious = results.violations.filter(
+      (v) => v.impact === 'critical' || v.impact === 'serious',
+    );
+    expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
+  });
+}
 
 test('configures AI agent access and approves an agent action', async ({ page, isMobile }) => {
   test.skip(isMobile, 'agents connect to the desktop app');
@@ -652,7 +683,7 @@ test('asks for proof before adding a PIN or a security key', async ({ page, isMo
 test('deletes a vault only after the user proves they can open it', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the vault switcher is in the desktop sidebar');
   await unlock(page);
-  await page.getByRole('button', { name: 'Vault personal: switch vault' }).click();
+  await page.getByRole('button', { name: 'personal, Unlocked: switch vault' }).click();
   await page.getByRole('menuitem', { name: 'Delete this vault…' }).click();
   const dialog = page.getByRole('dialog', { name: /Delete the vault/ });
   const confirm = dialog.getByRole('button', { name: 'Delete vault' });

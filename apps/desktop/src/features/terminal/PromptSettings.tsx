@@ -174,7 +174,7 @@ export function PromptSettings({
                       chip: t(`settings.promptChip.${id}`),
                     })}
                     onClick={() => onChips(chips.filter((c) => c !== id))}
-                    className="text-danger hover:bg-danger-soft grid size-5 place-items-center rounded"
+                    className="text-danger hover:bg-danger-soft grid size-6 place-items-center rounded-md"
                   >
                     <X className="size-3.5" />
                   </button>

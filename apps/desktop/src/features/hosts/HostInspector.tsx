@@ -7,8 +7,8 @@ import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Select, Switch, TagInput } from '@/components/ui/controls';
 import { Field, Input, PasswordInput, Textarea } from '@/components/ui/input';
-import { Card, Row } from '@/components/ui/misc';
-import { DropdownMenu } from '@/components/ui/overlay';
+import { Card, Row, SubHeadings } from '@/components/ui/misc';
+import { DropdownMenu, PanelTitle } from '@/components/ui/overlay';
 import {
   commands,
   type Credential,
@@ -664,12 +664,14 @@ export function InspectorShell({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 shrink-0 items-center justify-between px-4">
-        <h2 className="text-[14px] font-semibold">{title}</h2>
+        <PanelTitle className="text-[14px] font-semibold">{title}</PanelTitle>
         <Button size="icon-sm" variant="ghost" aria-label={t('common.close')} onClick={onClose}>
           <X className="size-4" />
         </Button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4">
+        <SubHeadings level={3}>{children}</SubHeadings>
+      </div>
       {footer ? <div className="border-border flex gap-2 border-t p-3">{footer}</div> : null}
     </div>
   );

@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Card, useSettingsMatch } from '@/components/ui/misc';
+import { Card, Heading, useSettingsMatch } from '@/components/ui/misc';
 import { errorMessage } from '@/lib/ipc';
 
 import { CHAPTER_DOCS, CHAPTER_ICON } from './chapters';
@@ -38,9 +38,9 @@ export function GuideSection() {
           <ExternalLink className="size-3.5" />
         </Button>
       </div>
-      <h4 className="text-subtle mt-5 mb-2 text-[11px] font-extrabold tracking-[0.08em] uppercase">
+      <Heading className="text-subtle mt-5 mb-2 text-[11px] font-extrabold tracking-[0.08em] uppercase">
         {t('guide.chapters')}
-      </h4>
+      </Heading>
       <div className="grid gap-2 sm:grid-cols-2">
         {GUIDE_CHAPTERS.map((c) => (
           <button

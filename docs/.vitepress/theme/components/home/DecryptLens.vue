@@ -141,6 +141,11 @@ onBeforeUnmount(() => {
         </dl>
       </div>
 
+      <!-- The vault below is named by what it shows (its status and file); this says what it is. -->
+      <p id="decrypt-lens-about" class="sr-only">
+        Demo vault: sealed records turn readable under a moving lens. Press to unlock it for a
+        moment.
+      </p>
       <div
         v-parallax="-0.08"
         ref="box"
@@ -151,7 +156,7 @@ onBeforeUnmount(() => {
         role="button"
         tabindex="0"
         :aria-pressed="unlocked"
-        aria-label="Demo vault: sealed records turn readable under a moving lens. Press to unlock it for a moment."
+        aria-describedby="decrypt-lens-about"
         @pointermove="onMove"
         @pointerleave="onLeave"
         @click="unlock"

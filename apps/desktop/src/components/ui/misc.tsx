@@ -22,6 +22,39 @@ function textMatches(query: string, ...parts: ReactNode[]): boolean {
   return parts.some((p) => typeof p === 'string' && p.toLowerCase().includes(query));
 }
 
+/**
+ * The level of the headings of what is shown here: 2 on a page (its sections, under its title
+ * of level 1), one more inside a section with a heading of its own (see [`SubHeadings`]), so a
+ * card's title follows the heading it is under, whatever shows the card.
+ */
+const HeadingLevel = createContext(2);
+
+/** What is inside has its headings one level below those here. */
+export function SubHeadings({ children, level }: { children: ReactNode; level?: number }) {
+  const here = useContext(HeadingLevel);
+  return (
+    <HeadingLevel.Provider value={Math.min(level ?? here + 1, 6)}>{children}</HeadingLevel.Provider>
+  );
+}
+
+/** A heading at the level of where it is (see [`SubHeadings`]). */
+export function Heading({
+  children,
+  className,
+  id,
+}: {
+  children: ReactNode;
+  className?: string;
+  id?: string;
+}) {
+  const Tag = `h${String(useContext(HeadingLevel))}` as 'h2';
+  return (
+    <Tag id={id} className={className}>
+      {children}
+    </Tag>
+  );
+}
+
 export function Card({
   children,
   className,
@@ -37,6 +70,7 @@ export function Card({
   id?: string;
 }) {
   const query = useContext(SettingsQuery);
+  const here = useContext(HeadingLevel);
   const titleMatch = query !== '' && textMatches(query, title);
   return (
     <section
@@ -50,11 +84,18 @@ export function Card({
     >
       {title ? (
         <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[15px] font-extrabold">{title}</h3>
+          <Heading className="text-[15px] font-extrabold">{title}</Heading>
           {actions}
         </header>
       ) : null}
-      {titleMatch ? <SettingsQuery.Provider value="">{children}</SettingsQuery.Provider> : children}
+      {/* Headings inside are under its title, where it has one. */}
+      <SubHeadings level={title ? undefined : here}>
+        {titleMatch ? (
+          <SettingsQuery.Provider value="">{children}</SettingsQuery.Provider>
+        ) : (
+          children
+        )}
+      </SubHeadings>
     </section>
   );
 }

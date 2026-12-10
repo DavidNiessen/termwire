@@ -15,6 +15,8 @@ import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
 
+import { SubHeadings } from './misc';
+
 interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -41,6 +43,9 @@ export function Dialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-50 backdrop-blur-[6px]" />
         <DialogPrimitive.Content
+          // Described by its description where it has one; announced by its title alone otherwise
+          // (not twice, by a description that repeats it).
+          {...(description ? {} : { 'aria-describedby': undefined })}
           className={cn(
             'glass-pop fixed z-50 flex max-h-[min(88dvh,760px)] flex-col border focus:outline-none',
             'inset-x-0 bottom-0 rounded-t-[24px] pb-[env(safe-area-inset-bottom)]',
@@ -57,11 +62,7 @@ export function Dialog({
                 <DialogPrimitive.Description className="text-muted mt-1 text-[13px]">
                   {description}
                 </DialogPrimitive.Description>
-              ) : (
-                <DialogPrimitive.Description className="sr-only">
-                  {title}
-                </DialogPrimitive.Description>
-              )}
+              ) : null}
             </div>
             <DialogPrimitive.Close
               className="text-subtle hover:bg-text/[0.08] hover:text-text -mt-1 -mr-1 rounded-full p-2 transition-colors pointer-coarse:p-2.5"
@@ -70,7 +71,10 @@ export function Dialog({
               <X className="size-4" />
             </DialogPrimitive.Close>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+            {/* Under its title (h2). */}
+            <SubHeadings level={3}>{children}</SubHeadings>
+          </div>
           {footer ? (
             // Wraps when its buttons are wider than the dialog (a phone): the last, default one
             // stays bottom right.
@@ -368,6 +372,19 @@ export function PointMenu({
 }
 
 /** Slide-in side panel (desktop inspector); becomes a full-height sheet on small screens. */
+/** True inside a sheet that its content names (with a PanelTitle). */
+const NamedByContent = createContext(false);
+
+/**
+ * A panel's title (h2). In a sheet opened without a title, it is the sheet's title, so the
+ * sheet is named by the heading it shows and not by a hidden copy of it.
+ */
+export function PanelTitle({ children, className }: { children: ReactNode; className?: string }) {
+  const sheetTitle = useContext(NamedByContent);
+  const heading = <h2 className={className}>{children}</h2>;
+  return sheetTitle ? <DialogPrimitive.Title asChild>{heading}</DialogPrimitive.Title> : heading;
+}
+
 export function Sheet({
   open,
   onOpenChange,
@@ -377,27 +394,36 @@ export function Sheet({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  title: ReactNode;
+  /** Leave out when the content names the sheet with a PanelTitle. */
+  title?: ReactNode;
   /** The content brings its own heading: the title is only announced to screen readers. */
   hideTitle?: boolean;
   children: ReactNode;
 }) {
+  const named = title !== undefined;
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-40 backdrop-blur-[6px]" />
-        <DialogPrimitive.Content className="glass-pop animate-slide-up fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col rounded-t-[24px] border border-b-0 pb-[env(safe-area-inset-bottom)] focus:outline-none">
+        {/* Announced by its title alone (it has no description). */}
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          className="glass-pop animate-slide-up fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col rounded-t-[24px] border border-b-0 pb-[env(safe-area-inset-bottom)] focus:outline-none"
+        >
           <div className="bg-surface-4 mx-auto mt-2 h-1 w-10 rounded-full" aria-hidden />
-          <DialogPrimitive.Title
-            className={cn(
-              'px-5 pt-3 pb-2 text-[15px] font-semibold',
-              (hideTitle || !title) && 'sr-only',
-            )}
-          >
-            {title}
-          </DialogPrimitive.Title>
-          <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
-          <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+          {named ? (
+            <DialogPrimitive.Title
+              className={cn('px-5 pt-3 pb-2 text-[15px] font-semibold', hideTitle && 'sr-only')}
+            >
+              {title}
+            </DialogPrimitive.Title>
+          ) : null}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {/* Under its title (h2). */}
+            <NamedByContent.Provider value={!named}>
+              <SubHeadings level={3}>{children}</SubHeadings>
+            </NamedByContent.Provider>
+          </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

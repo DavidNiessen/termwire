@@ -7,7 +7,7 @@
  * The recipes are those of the "Pulse" design: with the default theme (Pulse · Iris) every
  * token comes out as the stylesheet's own values.
  */
-import { rgbTriplet, withAlpha } from './color';
+import { contrast, ensureContrast, mix, rgbTriplet, withAlpha } from './color';
 import { assetId, isBusy, type FontRef, type ThemeDef } from './model';
 
 export type Tokens = Record<`--${string}`, string>;
@@ -43,6 +43,43 @@ export function assetFontFamily(id: string): string {
   return `termwire-font-${id}`;
 }
 
+/**
+ * What text is drawn on, as solid colours: the page and panels, floating layers (menus,
+ * popovers), and the most raised of what lies on them: a hovered row, fields and chips, a row
+ * selected in the accent colour.
+ */
+export function textBackdrops(theme: ThemeDef): string[] {
+  const c = theme.colors;
+  const dark = theme.scheme === 'dark';
+  // A floating layer (--glass-pop): the panel lifted with white on dark themes, the panel
+  // itself on light ones.
+  const pop = dark ? mix(c.panel, '#ffffff', 0.07) : c.panel;
+  const raised = (under: string) => (dark ? mix(under, '#ffffff', 0.13) : mix(under, c.text, 0.1));
+  return [c.bg, c.panel, pop].flatMap((under) => [
+    under,
+    mix(under, c.text, 0.08),
+    raised(under),
+    mix(under, c.accent, 0.14),
+  ]);
+}
+
+/**
+ * `fg`, made lighter or darker only as far as it takes to keep normal text readable (WCAG AA,
+ * 4.5:1) on every backdrop, so a theme's subtle, accent and status text stays readable on
+ * raised surfaces too, not only on its background.
+ */
+function readable(fg: string, on: string[]): string {
+  const worst = on.reduce((w, b) => (contrast(fg, b) < contrast(fg, w) ? b : w));
+  return ensureContrast(fg, worst, 4.5);
+}
+
+/** Of white and the theme's darkest colour, the one that reads better on a `fill`. */
+function onFill(fill: string, theme: ThemeDef): string {
+  const c = theme.colors;
+  const darkest = theme.scheme === 'dark' ? c.bg : c.text;
+  return contrast('#ffffff', fill) >= contrast(darkest, fill) ? '#ffffff' : darkest;
+}
+
 /** The design tokens of `theme`. */
 export function themeTokens(theme: ThemeDef): Tokens {
   const c = theme.colors;
@@ -67,26 +104,39 @@ export function themeTokens(theme: ThemeDef): Tokens {
       ? theme.background.intensity
       : 1);
   const soft = dark ? 0.14 : 0.12;
+  const on = textBackdrops(theme);
+  // Status text also sits on its own soft tint (badges, notices).
+  const status = (x: string) => readable(x, [...on, mix(c.panel, x, soft)]);
+  const success = status(c.success);
+  const warning = status(c.warning);
+  const danger = status(c.danger);
+  const info = status(c.info);
 
   const tokens: Tokens = {
     '--bg': c.bg,
     '--text': c.text,
-    '--text-muted': c.textMuted,
-    '--text-subtle': c.textSubtle,
+    '--text-muted': readable(c.textMuted, on),
+    '--text-subtle': readable(c.textSubtle, on),
     '--primary': c.primary,
     '--primary-hover': c.primaryHover,
     '--primary-fg': c.primaryFg,
     '--accent': c.accent,
     '--accent-hover': c.accentHover,
     '--accent-fg': c.accentFg,
-    '--accent-text': c.accentText,
-    '--success': c.success,
+    '--accent-text': readable(c.accentText, on),
+    '--success': success,
+    '--success-fg': onFill(success, theme),
     '--success-soft': withAlpha(c.success, soft),
-    '--warning': c.warning,
+    '--warning': warning,
+    '--warning-fg': onFill(warning, theme),
     '--warning-soft': withAlpha(c.warning, soft),
-    '--danger': c.danger,
+    '--danger': danger,
+    '--danger-fg': onFill(danger, theme),
     '--danger-soft': withAlpha(c.danger, dark ? soft : 0.1),
-    '--info': c.info,
+    '--info': info,
+    '--info-fg': onFill(info, theme),
+    // On merged pull requests' fill (--color-merged in index.css: info with some danger).
+    '--merged-fg': onFill(mix(danger, info, 0.55), theme),
     '--info-soft': withAlpha(c.info, dark ? soft : 0.1),
     '--glow-1': rgbTriplet(c.glow[0]),
     '--glow-2': rgbTriplet(c.glow[1]),

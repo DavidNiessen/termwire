@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest';
 
 import { contrast } from '@/features/appearance/color';
 
-import { dimContrast, dimmed, drawnContrast, ensureTextContrast, readableText } from './contrast';
+import {
+  dimContrast,
+  dimmed,
+  drawnContrast,
+  ensureTextContrast,
+  mutedText,
+  readableText,
+} from './contrast';
 
 describe('terminal text contrast', () => {
   it("adjusts colours exactly as xterm's minimumContrastRatio does", () => {
@@ -46,5 +53,31 @@ describe('terminal text contrast', () => {
     expect(readableText('#e5c07b', '#fafafa', 1)).toBeNull();
     expect(readableText('#e5c07b', '#fafafa', 1, true)).toBeNull();
     expect(drawnContrast('#e5c07b', '#fafafa', 1)).toBeCloseTo(contrast('#e5c07b', '#fafafa'));
+  });
+});
+
+describe('muted text beside the terminal', () => {
+  it('is the mix asked for where it is readable enough', () => {
+    // Black on white, half-way: #808080 (3.9:1) is under 4.5:1 and made darker; nothing
+    // enforced keeps it.
+    expect(mutedText('#000000', '#ffffff', 1, 0.5)).toBe('#808080');
+    expect(contrast(mutedText('#000000', '#ffffff', 4.5, 0.5), '#ffffff')).toBeGreaterThanOrEqual(
+      4.5,
+    );
+  });
+
+  it('keeps the minimum contrast on every theme, and stays dimmer than the text', () => {
+    // Graphite's terminal (the chips measured 4.06:1 at 55%), and a low-contrast pair.
+    for (const [fg, bg] of [
+      ['#e6e6e6', '#1f1f1f'],
+      ['#93a1a1', '#002b36'],
+      ['#586e75', '#fdf6e3'],
+    ] as const) {
+      for (const share of [0.45, 0.55]) {
+        const muted = mutedText(fg, bg, 4.5, share);
+        expect(contrast(muted, bg)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(muted, bg)).toBeLessThanOrEqual(contrast(fg, bg));
+      }
+    }
   });
 });

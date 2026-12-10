@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
-import { Card, useSettingsMatch } from '@/components/ui/misc';
+import { Card, Heading, useSettingsMatch } from '@/components/ui/misc';
 import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/ipc';
@@ -41,7 +41,9 @@ function ThemeName() {
   const [draft, setDraft] = useState<string | null>(null);
   if (builtin) {
     return (
-      <h3 className="font-display max-w-full truncate text-[18px] font-extrabold">{theme.name}</h3>
+      <Heading className="font-display max-w-full truncate text-[18px] font-extrabold">
+        {theme.name}
+      </Heading>
     );
   }
   const commit = () => {

@@ -3,7 +3,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
-import { ContextMenu, DenseMenusProvider, Dialog, DropdownMenu, type MenuItemDef } from './overlay';
+import {
+  ContextMenu,
+  DenseMenusProvider,
+  Dialog,
+  DropdownMenu,
+  PanelTitle,
+  Sheet,
+  type MenuItemDef,
+} from './overlay';
 
 const tasks = () => act(() => new Promise((r) => setTimeout(r, 20)));
 
@@ -194,5 +202,59 @@ describe('menu layout', () => {
     await openMenu();
     expect(screen.getByRole('menuitem', { name: 'Pull' })).toHaveAttribute('data-disabled');
     expect(screen.getByRole('menuitem', { name: 'Stash' })).not.toHaveAttribute('data-disabled');
+  });
+});
+
+describe('a dialog', () => {
+  it('is described by its description, and by nothing without one (not its title again)', () => {
+    const { unmount } = render(
+      <Dialog open onOpenChange={() => undefined} title="Bookmark this log">
+        <input aria-label="Comment" />
+      </Dialog>,
+    );
+    const plain = screen.getByRole('dialog', { name: 'Bookmark this log' });
+    expect(plain).not.toHaveAttribute('aria-describedby');
+    expect(screen.getAllByText('Bookmark this log')).toHaveLength(1);
+    unmount();
+    render(
+      <Dialog
+        open
+        onOpenChange={() => undefined}
+        title="Delete 3 files"
+        description="They cannot be restored."
+      >
+        <input aria-label="Comment" />
+      </Dialog>,
+    );
+    expect(screen.getByRole('dialog', { name: 'Delete 3 files' })).toHaveAccessibleDescription(
+      'They cannot be restored.',
+    );
+  });
+});
+
+describe('a sheet', () => {
+  it('is named by its content’s panel title when it has no title of its own', () => {
+    render(
+      <Sheet open onOpenChange={() => undefined}>
+        <PanelTitle>api-prod-eu-1</PanelTitle>
+        <h3>Connection</h3>
+      </Sheet>,
+    );
+    const sheet = screen.getByRole('dialog', { name: 'api-prod-eu-1' });
+    expect(sheet).not.toHaveAttribute('aria-describedby');
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+    expect(screen.getAllByText('api-prod-eu-1')).toHaveLength(1);
+  });
+
+  it('keeps its own title, and a panel title outside sheets is a plain heading', () => {
+    const { unmount } = render(
+      <Sheet open onOpenChange={() => undefined} title="Side panel" hideTitle>
+        <p>Snippets</p>
+      </Sheet>,
+    );
+    expect(screen.getByRole('dialog', { name: 'Side panel' })).toBeInTheDocument();
+    unmount();
+    render(<PanelTitle>web-1</PanelTitle>);
+    expect(screen.getByRole('heading', { level: 2, name: 'web-1' })).toBeInTheDocument();
   });
 });

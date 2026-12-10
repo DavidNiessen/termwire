@@ -369,7 +369,7 @@ const SessionTab = memo(function SessionTab({
             }}
             className={cn(
               // (A tab shrunk to its icon closes from its menu or with a middle click.)
-              'text-subtle hover:bg-text/[0.12] hover:text-text flex size-5 shrink-0 items-center justify-center rounded-full transition-opacity focus:opacity-100 @max-[5.5rem]:hidden',
+              'text-subtle hover:bg-text/[0.12] hover:text-text flex size-6 shrink-0 items-center justify-center rounded-full transition-opacity focus:opacity-100 @max-[5.5rem]:hidden',
               active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
             )}
           >

@@ -210,7 +210,7 @@ function BroadcastBadge({ ws }: { ws: WorkspaceTab }) {
           setBroadcast(ws.id, false);
           refocus(ws.id);
         }}
-        className="bg-danger/15 text-danger hover:bg-danger/25 flex h-5 min-w-0 items-center gap-1 rounded-full px-2 text-[11px] font-bold transition-colors"
+        className="bg-danger/15 text-danger hover:bg-danger/25 flex h-6 min-w-0 items-center gap-1 rounded-full px-2 text-[11px] font-bold transition-colors"
       >
         <Radio className="size-3 shrink-0" />
         <span className="hidden truncate @[20rem]:inline">{t('broadcast.badge')}</span>

@@ -24,10 +24,10 @@ export const LOOK_TEXT: Record<PullLook, string> = {
 };
 
 export const LOOK_BADGE: Record<PullLook, string> = {
-  open: 'bg-success text-white',
+  open: 'bg-success text-success-fg',
   draft: 'bg-text/[0.14] text-text',
-  merged: 'bg-merged text-white',
-  closed: 'bg-danger text-white',
+  merged: 'bg-merged text-merged-fg',
+  closed: 'bg-danger text-danger-fg',
 };
 
 export function PullIcon({ look, className }: { look: PullLook; className?: string }) {

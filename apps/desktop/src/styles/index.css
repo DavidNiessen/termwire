@@ -16,8 +16,9 @@
  *   2. Semantic Tailwind colors (@theme inline): bg, surface-*, text, muted, accent, primary…
  *      Components only ever use these names, never raw hex values.
  *   3. Component tokens: radii, fonts, elevation and motion.
- * Text colors are chosen for at least 4.5:1 contrast on every surface they are used on, and
- * the light variant of each accent keeps white text on it readable.
+ * Text colors are chosen for at least 4.5:1 contrast on every surface they are used on (for a
+ * theme, derive.ts lifts them where they fall short), and each fill colour has its own text
+ * colour (accent-fg, danger-fg…) that keeps 4.5:1 on it.
  */
 :root,
 [data-theme='dark'] {
@@ -43,18 +44,23 @@
   --border-input: rgb(255 255 255 / 0.15);
   --text: #f5f7fa;
   --text-muted: #aeb5bf;
-  --text-subtle: #8a929d;
+  --text-subtle: #9ea5ae;
   --primary: #ffffff;
   --primary-hover: #e9edf1;
   --primary-fg: #0b0f12;
   --success: #4ade80;
   --success-soft: rgb(74 222 128 / 0.14);
+  --success-fg: var(--bg);
   --warning: #fbbf24;
   --warning-soft: rgb(251 191 36 / 0.14);
-  --danger: #f87171;
+  --warning-fg: var(--bg);
+  --danger: #f98383;
   --danger-soft: rgb(248 113 113 / 0.14);
+  --danger-fg: var(--bg);
   --info: #8ec5ff;
   --info-soft: rgb(142 197 255 / 0.14);
+  --info-fg: var(--bg);
+  --merged-fg: var(--bg);
   --overlay: rgb(3 5 8 / 0.5);
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow:
@@ -81,18 +87,23 @@
   --border-input: rgb(11 15 18 / 0.16);
   --text: #0b0f12;
   --text-muted: #4a5260;
-  --text-subtle: #5f6774;
+  --text-subtle: #585f6b;
   --primary: #0b0f12;
   --primary-hover: #262c33;
   --primary-fg: #ffffff;
-  --success: #15803d;
+  --success: #126d34;
   --success-soft: rgb(22 163 74 / 0.12);
-  --warning: #b45309;
+  --success-fg: #ffffff;
+  --warning: #994708;
   --warning-soft: rgb(217 119 6 / 0.12);
-  --danger: #dc2626;
+  --warning-fg: #ffffff;
+  --danger: #b71e1e;
   --danger-soft: rgb(220 38 38 / 0.1);
+  --danger-fg: #ffffff;
   --info: #1d4ed8;
   --info-soft: rgb(29 78 216 / 0.1);
+  --info-fg: #ffffff;
+  --merged-fg: #ffffff;
   --overlay: rgb(11 15 18 / 0.28);
   --shadow-sm: 0 1px 2px rgb(11 15 18 / 0.06);
   --shadow:
@@ -188,14 +199,19 @@
   --color-accent-fg: var(--accent-fg);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
+  --color-success-fg: var(--success-fg);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
+  --color-warning-fg: var(--warning-fg);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-danger-fg: var(--danger-fg);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  --color-info-fg: var(--info-fg);
   /* Merged pull requests: between the theme's info and danger (purple on most themes). */
   --color-merged: color-mix(in oklab, var(--info) 55%, var(--danger));
+  --color-merged-fg: var(--merged-fg);
   --color-overlay: var(--overlay);
   --color-glass-pop: var(--glass-pop);
   --color-glass-border: var(--glass-border);
@@ -745,8 +761,12 @@
   column-gap: 1ch;
   min-width: 0;
   /* Opaque (mixed with the background, not see-through): see-through text is drawn without
-     ClearType, which looks blurred next to the rest. */
-  color: color-mix(in srgb, var(--vp-fg, var(--text)) 55%, var(--vp-bg, var(--bg)));
+     ClearType, which looks blurred next to the rest. At the terminal's minimum contrast
+     (`--vp-muted`, see `mutedText`). */
+  color: var(
+    --vp-muted,
+    color-mix(in srgb, var(--vp-fg, var(--text)) 55%, var(--vp-bg, var(--bg)))
+  );
   white-space: nowrap;
 }
 /* At the prompt, the line being typed stays at the bottom while the blocks scroll under it. */

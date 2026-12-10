@@ -749,7 +749,8 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
             trigger={
               <button
                 type="button"
-                aria-label={t('sftp.chooseHost')}
+                // Starts with the place it shows (only an icon in a narrow pane).
+                aria-label={t('sftp.chooseHostFrom', { place: host?.label ?? t('sftp.local') })}
                 title={t('sftp.chooseHost')}
                 className="hover:bg-text/[0.06] data-[state=open]:bg-text/[0.08] -ml-1 flex min-w-0 items-center gap-1.5 rounded-lg py-0.5 pr-1 pl-1 text-left @3xs:gap-2 @3xs:pr-1.5"
               >
