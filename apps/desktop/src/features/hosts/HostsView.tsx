@@ -34,6 +34,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { GroupIcon, OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
+import { BadgeStrip } from '@/components/ui/BadgeStrip';
 import { Badge, Kbd, Segmented } from '@/components/ui/controls';
 import { EmptyState, PageHeader, SectionHeader } from '@/components/ui/misc';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
@@ -352,21 +353,15 @@ export function HostsView({ onImport }: { onImport: () => void }) {
                 {hostTarget(h)}
               </span>
               {grid ? (
-                <span className="mt-2 flex min-w-0 items-center gap-1 overflow-hidden">
-                  <ProtocolBadge protocol={protocol} />
-                  {h.tags.slice(0, 3).map((tag) => (
-                    <Badge key={tag}>{tag}</Badge>
-                  ))}
-                  {h.tags.length > 3 ? (
-                    <span className="text-subtle text-[11px]">+{h.tags.length - 3}</span>
-                  ) : null}
-                </span>
+                <BadgeStrip
+                  className="mt-2"
+                  lead={<ProtocolBadge protocol={protocol} />}
+                  items={h.tags}
+                />
               ) : (
-                <span className="hidden min-w-0 items-center gap-1 overflow-hidden lg:flex">
-                  {h.tags.slice(0, 3).map((tag) => (
-                    <Badge key={tag}>{tag}</Badge>
-                  ))}
-                </span>
+                // Gives way first, but never takes more than a third of the row from the
+                // address.
+                <BadgeStrip className="hidden max-w-[33%] lg:flex" items={h.tags} />
               )}
             </span>
             {!grid ? <ProtocolBadge protocol={protocol} /> : null}
