@@ -304,13 +304,21 @@ mod tests {
 
     #[test]
     fn the_shell_gets_the_terminal_and_integration() {
-        let env = shell_env(&prefs(true), "xterm-256color", "n0nce");
+        // Random per run (not a hard-coded value).
+        let nonce = uuid::Uuid::now_v7().simple().to_string();
+        let env = shell_env(&prefs(true), "xterm-256color", &nonce);
         assert!(env.contains(&("TERM".into(), "xterm-256color".into())));
-        assert!(env.contains(&(term_intel::scripts::ENABLE_VAR.into(), "n0nce".into())));
-        let off = shell_env(&prefs(false), "xterm", "n0nce");
+        assert!(env.contains(&(term_intel::scripts::ENABLE_VAR.into(), nonce.clone())));
+        let off = shell_env(&prefs(false), "xterm", &nonce);
         assert!(
             !off.iter()
                 .any(|(k, _)| k == term_intel::scripts::ENABLE_VAR)
+        );
+        // Without a nonce the switch is still on, as for SSH sessions.
+        let no_nonce = String::new();
+        assert!(
+            shell_env(&prefs(true), "xterm", &no_nonce)
+                .contains(&(term_intel::scripts::ENABLE_VAR.into(), "1".into()))
         );
     }
 
