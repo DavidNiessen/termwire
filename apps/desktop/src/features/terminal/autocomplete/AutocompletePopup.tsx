@@ -135,7 +135,9 @@ export function AutocompletePopup({
               ) : (
                 <span className="flex-1" />
               )}
-              <span className="text-subtle bg-surface-3 shrink-0 rounded px-1.5 py-px text-[11px]">
+              {/* Outlined, not filled: on the selected row a fill would be a third layer under
+                  its text (the popover, the selection, the badge). */}
+              <span className="text-muted shrink-0 rounded border border-[var(--border-strong)] px-1.5 text-[11px]">
                 {t(`terminal.autocomplete.kind.${item.kind}`)}
               </span>
             </div>
