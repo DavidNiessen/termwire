@@ -1633,6 +1633,13 @@
     "unread": "Ungelesene Ausgabe",
     "moveHere": "Hierher verschieben"
   },
+  "panels": {
+    "resizeHint": "Ziehen zum Ändern der Größe, Doppelklick zum Zurücksetzen",
+    "explorer": "Größe des Explorers ändern",
+    "inspector": "Größe der Details ändern",
+    "sidePanel": "Größe der Seitenleiste ändern",
+    "settingsNav": "Größe der Einstellungsbereiche ändern"
+  },
   "unlock": {
     "windowsHello": "Windows Hello",
     "touchId": "Touch ID",

@@ -1633,6 +1633,13 @@
     "unread": "Unread output",
     "moveHere": "Move here"
   },
+  "panels": {
+    "resizeHint": "Drag to resize, double-click to reset",
+    "explorer": "Resize the explorer",
+    "inspector": "Resize the details",
+    "sidePanel": "Resize the side panel",
+    "settingsNav": "Resize the settings sections"
+  },
   "unlock": {
     "windowsHello": "Windows Hello",
     "touchId": "Touch ID",
