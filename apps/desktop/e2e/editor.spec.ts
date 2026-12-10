@@ -1301,6 +1301,107 @@ test.describe('editor', () => {
     await expect(docTab(page, 'app.ts')).toHaveCount(0);
   });
 
+  test('edits with IntelliJ key bindings on Windows and Linux', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    await page.getByRole('combobox', { name: 'Key bindings' }).selectOption('intellij');
+    await page.keyboard.press('Escape');
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await editorLines(page).click();
+    const file = () => readText(page, `${HOME}/Projects/site/app.ts`);
+
+    // Alt+J selects the word, then adds its next occurrence; typing replaces both.
+    await page.keyboard.press('Control+Home');
+    for (let i = 0; i < 'interface '.length; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Alt+j');
+    await page.keyboard.press('Alt+j');
+    await page.keyboard.type('Probe');
+    await expect(editorLines(page)).toContainText('interface Probe {');
+    await expect(editorLines(page)).toContainText('Promise<Probe[]>');
+    await expect(editorLines(page)).toContainText('as Check[]');
+
+    // Ctrl+D duplicates the line; Ctrl+W extends the selection to the word instead of closing
+    // the file, and Ctrl+Shift+U toggles its case.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+d');
+    await page.keyboard.press('Control+s');
+    await expect.poll(file).toMatch(/^interface Probe \{\ninterface Probe \{\n {2}name/);
+    await page.keyboard.press('Control+w');
+    await page.keyboard.press('Control+Shift+u');
+    await expect(editorLines(page)).toContainText('interface PROBE {');
+    await expect(docTab(page, 'app.ts')).toHaveCount(1);
+    // Ctrl+Y deletes the line (not redo).
+    await page.keyboard.press('Control+y');
+    await page.keyboard.press('Control+s');
+    await expect.poll(file).toMatch(/^interface Probe \{\n {2}name/);
+    // Outside the code editor the app keeps its keys: Ctrl+W closes the tab.
+    await page.keyboard.press('Control+Shift+F6');
+    await expect
+      .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.monaco-editor'))))
+      .toBe(false);
+    await page.keyboard.press('Control+w');
+    await expect(docTab(page, 'app.ts')).toHaveCount(0);
+  });
+
+  test.describe('on macOS', () => {
+    // Monaco tells macOS from the user agent, the app from the mock core's platform.
+    test.use({
+      userAgent:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+    });
+
+    test("edits with IntelliJ's macOS key bindings", async ({ page }) => {
+      await page.goto('/?platform=macos');
+      await page.getByLabel('Master password').fill('password');
+      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+      await expect(page.getByRole('button', { name: /api-prod-eu-1/ }).first()).toBeVisible();
+      await page.keyboard.press('Meta+,');
+      await page.getByRole('button', { name: 'Editor' }).first().click();
+      await page.getByRole('combobox', { name: 'Key bindings' }).selectOption('intellij');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Meta+Shift+p');
+      await page.locator('[cmdk-input]').fill('Open file');
+      await page.keyboard.press('Enter');
+      await page.getByLabel('File path').fill(`${HOME}/Projects/site/app.ts`);
+      await page.keyboard.press('Enter');
+      await expect(editorLines(page)).toContainText('interface Check');
+      await editorLines(page).click();
+      const file = () => readText(page, `${HOME}/Projects/site/app.ts`);
+
+      // ⌃G selects the word, then adds its next occurrence.
+      await page.keyboard.press('Meta+ArrowUp');
+      await page.keyboard.press('Meta+ArrowLeft');
+      for (let i = 0; i < 'interface '.length; i++) await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Control+g');
+      await page.keyboard.press('Control+g');
+      await page.keyboard.type('Probe');
+      await expect(editorLines(page)).toContainText('Promise<Probe[]>');
+      await page.keyboard.press('Escape');
+
+      // ⌘D duplicates the line (not split right), ⌘⌫ deletes it.
+      await page.keyboard.press('Meta+d');
+      await expect(editorPanes(page)).toHaveCount(1);
+      await page.keyboard.press('Meta+s');
+      await expect.poll(file).toMatch(/^interface Probe \{\ninterface Probe \{\n {2}name/);
+      await page.keyboard.press('Meta+Backspace');
+      await page.keyboard.press('Meta+s');
+      await expect.poll(file).toMatch(/^interface Probe \{\n {2}name/);
+
+      // ⌥⌥↓ (Option pressed twice and held) clones the caret below; ⌥↓ alone does not.
+      await page.keyboard.press('Meta+ArrowUp');
+      await page.keyboard.press('Alt');
+      await page.keyboard.down('Alt');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.up('Alt');
+      await page.keyboard.type('// ');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Meta+s');
+      await expect.poll(file).toMatch(/^\/\/ interface Probe \{\n\/\/ {3}name/);
+    });
+  });
+
   test('saves a protected file with sudo', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', '/etc/hosts');
