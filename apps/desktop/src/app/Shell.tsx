@@ -539,20 +539,13 @@ const SessionTabView = memo(function SessionTabView({
         ) : null}
       </div>
       {sidePanel && sidePanelTab && (tab.kind === 'terminal' || tab.kind === 'workspace') ? (
-        // Beside the terminal on wide windows; over it on narrow ones, where the terminal
-        // would otherwise be squeezed to a few columns.
-        <div
-          data-region="sidePanel"
-          className={cn(
-            'flex',
-            bp !== 'desktop' && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl',
-          )}
-        >
-          <TerminalSidePanel
-            tabId={sidePanelTab}
-            hostId={tab.kind === 'terminal' ? tab.hostId : null}
-          />
-        </div>
+        <SidePanelColumn
+          tabId={sidePanelTab}
+          hostId={tab.kind === 'terminal' ? tab.hostId : null}
+          // Over the terminal on narrow windows, where it would otherwise be squeezed to a
+          // few columns.
+          over={bp !== 'desktop'}
+        />
       ) : null}
     </div>
   );
@@ -563,6 +556,35 @@ function DesktopSessionArea() {
   const tabs = useApp((s) => s.tabs);
   const activeTab = useApp((s) => s.activeTab);
   return <SessionArea tabs={tabs} activeTab={activeTab} />;
+}
+
+/** The terminal side panel, in a column on the right that the user can resize. */
+function SidePanelColumn({
+  tabId,
+  hostId,
+  over,
+}: {
+  tabId: string;
+  hostId: string | null;
+  /** Over the terminal rather than beside it. */
+  over: boolean;
+}) {
+  const { t } = useTranslation();
+  const width = usePanelWidth('sidePanel');
+  const setWidth = usePanelWidths((s) => s.setWidth);
+  return (
+    <ResizablePanel
+      side="left"
+      width={width}
+      limits={PANEL_LIMITS.sidePanel}
+      onWidth={(w) => setWidth('sidePanel', w)}
+      label={t('panels.sidePanel')}
+      data-region="sidePanel"
+      className={cn('flex', over && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl')}
+    >
+      <TerminalSidePanel tabId={tabId} hostId={hostId} />
+    </ResizablePanel>
+  );
 }
 
 /** The selected host's or group's details, in a column on the right that the user can resize. */

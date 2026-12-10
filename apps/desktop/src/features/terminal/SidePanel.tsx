@@ -37,7 +37,10 @@ export function TerminalSidePanel({
 }: {
   tabId: string;
   hostId: string | null;
-  /** A column beside the terminal (desktop) or the content of a bottom sheet (phones, tablets). */
+  /**
+   * The content of a column beside the terminal (its width is the column's) or of a bottom
+   * sheet (phones, tablets).
+   */
   variant?: 'column' | 'sheet';
 }) {
   const { t } = useTranslation();
@@ -62,7 +65,7 @@ export function TerminalSidePanel({
       className={cn(
         'flex flex-col',
         variant === 'column'
-          ? 'border-border bg-surface-1 glass animate-slide-in-right w-80 shrink-0 border-l'
+          ? 'border-border bg-surface-1 glass animate-slide-in-right min-w-0 flex-1 border-l'
           : 'h-[min(70dvh,640px)] w-full',
       )}
     >
