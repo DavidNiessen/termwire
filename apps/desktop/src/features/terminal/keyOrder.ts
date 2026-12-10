@@ -13,11 +13,23 @@
  * printing a lot) holds nothing up: Ctrl+C goes at once however far behind the terminal is.
  *
  * Bytes for the session wait in the same way for the terminal's answer to a question asked
- * before them (where the cursor is, what terminal it is; see `toSession`).
+ * before them (where the cursor is, what terminal it is; see `toSession`), and, where the shell
+ * asks one after each prompt, for that question too (see `questionAfterPrompt`).
  */
 import type { Terminal } from '@xterm/xterm';
 
+/** Held for a question the shell is still to ask (see `KeyOrder.questionAfterPrompt`). */
+const UNASKED = Number.POSITIVE_INFINITY;
+/** How long after its prompt a question the shell asks is waited for, at most. */
+export const QUESTION_MS = 2000;
+
 export class KeyOrder {
+  /**
+   * Whether the shell asks the terminal where the cursor is after each prompt, before it reads
+   * keys (PowerShell on Linux and macOS, see `toSession`). Read as bytes are sent: by then the
+   * shell's reports of the prompt are handled.
+   */
+  questionAfterPrompt: () => boolean = () => false;
   /** Pieces of output that arrived. */
   private arrived = 0;
   /** The last of them that changes what keys mean (see `changesKeys`). */
@@ -32,8 +44,16 @@ export class KeyOrder {
   private running = false;
   /** The last piece of output that asks the terminal something (see `asksTerminal`). */
   private asked = 0;
-  /** The end of the last piece, where a question may start that the next one ends. */
+  /** The end of the last piece, where a question or a prompt's end may start. */
   private askCarry = '';
+  /** The last piece of output that ends a prompt with no question after it in the piece. */
+  private prompted = 0;
+  /** When it arrived. */
+  private promptedAt = 0;
+  /** No question came after the last prompt yet. */
+  private unanswered = false;
+  /** Gives up the question waited for after a prompt (see `questionAfterPrompt`). */
+  private unaskedTimer: ReturnType<typeof setTimeout> | null = null;
   /** Data for the session that waits for the terminal's answer, each once `after` is parsed. */
   private held: { after: number; send: () => void }[] = [];
 
@@ -43,9 +63,21 @@ export class KeyOrder {
     const { found, carry } = changesKeys(data, this.carry);
     this.carry = carry;
     if (found) this.marked = n;
-    const asks = asksTerminal(data, this.askCarry);
+    const asks = asksAfterPrompt(data, this.askCarry);
     this.askCarry = asks.carry;
-    if (asks.found) this.asked = n;
+    if (asks.asked >= 0) {
+      this.asked = n;
+      // The question waited for (the one after the prompt, or later).
+      if (asks.asked > asks.prompted) {
+        this.unanswered = false;
+        this.resolveUnasked(n);
+      }
+    }
+    if (asks.prompted > asks.asked) {
+      this.prompted = n;
+      this.promptedAt = Date.now();
+      this.unanswered = true;
+    }
     let done = false;
     return () => {
       if (done) return;
@@ -64,13 +96,20 @@ export class KeyOrder {
    * cursor position far off the screen, and PSReadLine fails. Data without an escape sequence
    * goes at once, unless something waits: the data keeps its order. The terminal's answers do
    * not come here: they go first.
+   *
+   * PowerShell there asks after each prompt, as it starts reading keys, a moment after the
+   * prompt's end has come (and the prompt is shown): data with an escape sequence waits for
+   * that question as well (see `questionAfterPrompt`), at most `QUESTION_MS` after the prompt.
    */
   toSession(data: string, send: () => void): void {
-    if (this.held.length === 0 && (this.parsed >= this.asked || !data.includes('\x1b'))) {
+    const escapes = data.includes('\x1b');
+    const unasked = escapes && this.questionDue();
+    if (this.held.length === 0 && !unasked && (this.parsed >= this.asked || !escapes)) {
       send();
       return;
     }
-    this.held.push({ after: this.asked, send });
+    this.held.push({ after: unasked ? UNASKED : this.asked, send });
+    if (unasked) this.armUnasked();
   }
 
   /** Whether data for the session waits for the terminal's answer (see `toSession`). */
@@ -108,6 +147,41 @@ export class KeyOrder {
     this.queue = [];
     this.held = [];
     this.parsed = this.arrived;
+    if (this.unaskedTimer) clearTimeout(this.unaskedTimer);
+    this.unaskedTimer = null;
+  }
+
+  /** Whether the shell is still to ask its question after the last prompt. */
+  private questionDue(): boolean {
+    return (
+      this.unanswered && Date.now() < this.promptedAt + QUESTION_MS && this.questionAfterPrompt()
+    );
+  }
+
+  /** Data held for the question still to come goes once it is answered (piece `after`). */
+  private resolveUnasked(after: number): void {
+    if (this.unaskedTimer) clearTimeout(this.unaskedTimer);
+    this.unaskedTimer = null;
+    for (const h of this.held) if (h.after === UNASKED) h.after = after;
+  }
+
+  /** Gives up the question after the prompt in time: what waits for it goes. */
+  private armUnasked(): void {
+    if (this.unaskedTimer) return;
+    const prompted = this.prompted;
+    this.unaskedTimer = setTimeout(
+      () => {
+        this.unaskedTimer = null;
+        if (this.prompted !== prompted) {
+          // Another prompt came meanwhile: waited for from there.
+          if (this.held.some((h) => h.after === UNASKED)) this.armUnasked();
+          return;
+        }
+        this.resolveUnasked(this.asked);
+        this.flushHeld();
+      },
+      Math.max(0, this.promptedAt + QUESTION_MS - Date.now()),
+    );
   }
 
   private flushHeld(): void {
@@ -180,25 +254,49 @@ function ascii(bytes: Uint8Array): string {
  */
 // eslint-disable-next-line no-control-regex
 const ASKS_TERMINAL = /\x1b\[(?:[56]n|\?6n|>?0?c)/g;
-/** The longest of them, less one. */
-const ASK_CARRY = 4;
-
 /** Whether `data` (after `carry`) asks the terminal something, and what to carry to the next. */
 export function asksTerminal(
   data: string | Uint8Array,
   carry: string,
 ): { found: boolean; carry: string } {
+  const r = asksAfterPrompt(data, carry);
+  return { found: r.asked >= 0, carry: r.carry };
+}
+
+/**
+ * The end of a prompt (`OSC 133;B`, `OSC 633;B`): the shell starts reading the command from
+ * here on.
+ */
+// eslint-disable-next-line no-control-regex
+const ENDS_PROMPT = /\x1b\](?:133|633);B(?:\x07|\x1b\\)/g;
+/** The longest of the questions and the prompt's end, less one. */
+const PROMPT_CARRY = 9;
+
+/**
+ * Where in `data` (after `carry`) the last question to the terminal (see `asksTerminal`) and
+ * the last end of a prompt are (an index in `carry + data`, -1 for none: what counts is which
+ * comes later), and what to carry to the next piece.
+ */
+export function asksAfterPrompt(
+  data: string | Uint8Array,
+  carry: string,
+): { asked: number; prompted: number; carry: string } {
   const text = typeof data === 'string' ? data : ascii(data);
   const all = carry + text;
-  let found = false;
-  ASKS_TERMINAL.lastIndex = 0;
-  for (let m = ASKS_TERMINAL.exec(all); m; m = ASKS_TERMINAL.exec(all)) {
-    if (m.index + m[0].length > carry.length) {
-      found = true;
-      break;
+  const last = (re: RegExp) => {
+    let end = -1;
+    re.lastIndex = 0;
+    for (let m = re.exec(all); m; m = re.exec(all)) {
+      // Not one the piece before had whole (it counted there).
+      if (m.index + m[0].length > carry.length) end = m.index + m[0].length;
     }
-  }
-  return { found, carry: all.slice(-ASK_CARRY) };
+    return end;
+  };
+  return {
+    asked: last(ASKS_TERMINAL),
+    prompted: last(ENDS_PROMPT),
+    carry: all.slice(-PROMPT_CARRY),
+  };
 }
 
 /**

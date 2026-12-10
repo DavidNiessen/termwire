@@ -59,9 +59,27 @@ async function realShell(
   shell: string,
   dir: string,
   log: ShellLog,
-  settings?: Record<string, unknown>,
-  /** `windows`: a local terminal there, whose screen ConPTY paints (the mock's). */
-  platform: 'linux' | 'windows' = 'linux',
+  {
+    settings,
+    platform = 'linux',
+    slowLink = false,
+    lateQuestions = false,
+  }: {
+    settings?: Record<string, unknown>;
+    /** `windows`: a local terminal there, whose screen ConPTY paints (the mock's). */
+    platform?: 'linux' | 'windows';
+    /**
+     * Keys reach the shell a few bytes at a time, a moment apart, as over a slow connection
+     * (SSH): a shell reads what came so far, and the rest comes while it is busy with it.
+     */
+    slowLink?: boolean;
+    /**
+     * Where the shell asks the terminal something (where the cursor is), that comes a moment
+     * late, with all after it (in order): as from a busy machine, where PowerShell starts
+     * reading keys a while after its prompt is drawn, and asks then.
+     */
+    lateQuestions?: boolean;
+  } = {},
 ) {
   const start = Date.now();
   await page.goto(`/?platform=${platform}&prompt=termwire`);
@@ -107,6 +125,9 @@ async function realShell(
   // Everything the shell wrote so far, to see its first prompt in (a mark can span reads).
   let written = '';
   let prompted: () => void = () => undefined;
+  // Output delivered in order, the questions late (`lateQuestions`).
+  let output = Promise.resolve();
+  const LATE_MS = 1000;
   const firstPrompt = new Promise<void>((resolve) => (prompted = resolve));
   child.stdout.on('data', (d: Buffer) => {
     pending += d.toString();
@@ -119,20 +140,54 @@ async function realShell(
     // The end of the prompt (OSC 133;B, 633;B from PowerShell): the shell reads the command line
     // from here on.
     const prompt = ['\x1b]133;B\x07', '\x1b]633;B\x07'].some((mark) => written.includes(mark));
-    void page
-      .evaluate(
-        (t) => (window as unknown as { __real: { write: (t: string) => void } }).__real.write(t),
-        out,
-      )
-      // Writes go in order, so once this one is in, so is the prompt.
-      .then(() => prompt && prompted())
-      .catch(() => undefined);
+    const deliver = () =>
+      page
+        .evaluate(
+          (t) => (window as unknown as { __real: { write: (t: string) => void } }).__real.write(t),
+          out,
+        )
+        // Writes go in order, so once this one is in, so is the prompt.
+        .then(() => prompt && prompted())
+        .catch(() => undefined);
+    if (!lateQuestions) {
+      void deliver();
+      return;
+    }
+    const late = out.includes('\x1b[6n');
+    output = output.then(async () => {
+      if (late) await new Promise((r) => setTimeout(r, LATE_MS));
+      await deliver();
+    });
   });
-  await page.exposeFunction('__toShell', (keys: string) => {
+  // Over a slow link, keys go in pieces of up to this many characters, this many ms apart.
+  const PIECE = 64;
+  const GAP_MS = 5;
+  let link = Promise.resolve();
+  const write = (keys: string) => {
     // The page still answers the shell (where the cursor is) as the test stops it.
     if (child.stdin.writableEnded) return;
     log.push({ at: Date.now() - start, to: true, data: keys });
     child.stdin.write(`${JSON.stringify({ keys })}\n`);
+  };
+  await page.exposeFunction('__toShell', (keys: string) => {
+    if (!slowLink) {
+      write(keys);
+      return;
+    }
+    // Cut between keys (before an escape), not inside one: a key comes whole, as it was sent.
+    const pieces: string[] = [];
+    for (const key of keys.split('\x1b').map((k, i) => (i > 0 ? `\x1b${k}` : k))) {
+      if (!key) continue;
+      const last = pieces.at(-1);
+      if (last !== undefined && last.length + key.length <= PIECE) pieces[pieces.length - 1] += key;
+      else pieces.push(key);
+    }
+    for (const piece of pieces) {
+      link = link.then(() => {
+        write(piece);
+        return new Promise((r) => setTimeout(r, GAP_MS));
+      });
+    }
   });
   await page.evaluate(() => {
     const w = window as unknown as {
@@ -204,7 +259,7 @@ for (const shell of ['bash', 'zsh', 'fish']) {
           shell,
           dir,
           log,
-          endedJobOutput ? { endedJobOutput } : undefined,
+          endedJobOutput ? { settings: { endedJobOutput } } : {},
         );
         const cards = page.getByTestId('block-card');
         const kinds = () =>
@@ -324,47 +379,55 @@ test('bash without bracketed paste: several lines pasted run as one command', as
 
 // PowerShell's PSReadLine has no bracketed paste, and the app hands it a command as data keys:
 // a long command of many lines pasted goes in whole, and Enter runs it as one, its continued
-// lines with it, in good time.
-test('pwsh: a long command of continued lines pasted runs as one command', async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, 'needs a hardware keyboard');
-  test.skip(!installed('pwsh'), 'pwsh is not installed');
-  const log: ShellLog = [];
-  shellLog = log;
-  const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
-  let child: ChildProcessWithoutNullStreams | null = null;
-  try {
-    child = await realShell(page, 'pwsh', dir, log);
-    const cards = page.getByTestId('block-card');
-    await expect(
-      page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
-    ).toBeVisible({ timeout: 20_000 });
-    const names = Array.from({ length: 20 }, (_, i) => `topic-${String(i + 1)}`);
-    const items = names.map((n, i) => `  '${n}'${i < names.length - 1 ? ',' : ''} \``);
-    const command = `Write-Output (@( \`\n${items.join('\n')}\n) -join ',')`;
-    await page.evaluate((v) => {
-      const data = new DataTransfer();
-      data.setData('text/plain', v);
-      document
-        .querySelector('.terminal-host textarea')
-        ?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
-    }, command);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect.poll(() => text(page)).toContain("'topic-20'");
-    const card = cards.filter({ hasText: 'Write-Output' });
-    await expect(card).toHaveCount(0);
-    const start = Date.now();
-    await page.keyboard.press('Enter');
-    await expect(card).toHaveCount(1, { timeout: 20_000 });
-    await expect(card).toContainText(names.join(','), { timeout: 20_000 });
-    expect(Date.now() - start).toBeLessThan(10_000);
-  } finally {
-    if (child) await stop(child);
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+// lines with it, in good time. Also where the keys come a few at a time (SSH): .NET on Linux and
+// macOS asks the terminal where the cursor is as PSReadLine draws the line, and takes the first
+// keys that come for the answer.
+for (const [how, link] of [
+  ['', {}],
+  [' over a slow link', { slowLink: true }],
+  [' as PowerShell starts reading late', { lateQuestions: true }],
+] as const) {
+  test(`pwsh: a long command of continued lines pasted runs as one command${how}`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'needs a hardware keyboard');
+    test.skip(!installed('pwsh'), 'pwsh is not installed');
+    const log: ShellLog = [];
+    shellLog = log;
+    const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
+    let child: ChildProcessWithoutNullStreams | null = null;
+    try {
+      child = await realShell(page, 'pwsh', dir, log, link);
+      const cards = page.getByTestId('block-card');
+      await expect(
+        page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+      ).toBeVisible({ timeout: 20_000 });
+      const names = Array.from({ length: 20 }, (_, i) => `topic-${String(i + 1)}`);
+      const items = names.map((n, i) => `  '${n}'${i < names.length - 1 ? ',' : ''} \``);
+      const command = `Write-Output (@( \`\n${items.join('\n')}\n) -join ',')`;
+      await page.evaluate((v) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', v);
+        document
+          .querySelector('.terminal-host textarea')
+          ?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+      }, command);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect.poll(() => text(page)).toContain("'topic-20'");
+      const card = cards.filter({ hasText: 'Write-Output' });
+      await expect(card).toHaveCount(0);
+      const start = Date.now();
+      await page.keyboard.press('Enter');
+      await expect(card).toHaveCount(1, { timeout: 20_000 });
+      await expect(card).toContainText(names.join(','), { timeout: 20_000 });
+      expect(Date.now() - start).toBeLessThan(10_000);
+    } finally {
+      if (child) await stop(child);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 /** The key the scripts of bash, zsh and fish 3 bind to draw the prompt again. */
 const REDRAW_KEY = '\x1b[2431~';
@@ -381,7 +444,7 @@ for (const shell of ['bash', 'zsh', 'fish']) {
     const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
     let child: ChildProcessWithoutNullStreams | null = null;
     try {
-      child = await realShell(page, shell, dir, log, undefined, 'windows');
+      child = await realShell(page, shell, dir, log, { platform: 'windows' });
       const cards = page.getByTestId('block-card');
       const kinds = () =>
         cards.evaluateAll((els) =>
@@ -446,7 +509,7 @@ for (const shell of ['bash', 'zsh', 'fish', 'pwsh']) {
       const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
       let child: ChildProcessWithoutNullStreams | null = null;
       try {
-        child = await realShell(page, shell, dir, log, undefined, platform);
+        child = await realShell(page, shell, dir, log, { platform });
         const cards = page.getByTestId('block-card');
         const surface = page.getByTestId('prompt-surface');
         await expect(surface.getByTestId('prompt-chips')).toBeVisible({ timeout: 20_000 });

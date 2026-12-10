@@ -1038,6 +1038,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
      * they reach the shell in the order they were typed.
      */
     const keyOrder = new KeyOrder();
+    keyOrder.questionAfterPrompt = () => promptEditorRef.current?.asksAfterPrompt() ?? false;
     keyOrderRef.current = keyOrder;
     /** Tells the terminal's answers from keys typed. */
     const answers = watchAnswers(term);

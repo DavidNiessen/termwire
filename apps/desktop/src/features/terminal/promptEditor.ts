@@ -164,6 +164,12 @@ export interface PromptEditor {
    * everything the app sends to the shell's line editor goes with them.
    */
   keys: () => IntegrationKeys | null;
+  /**
+   * Whether the shell asks the terminal where the cursor is after each prompt, as it starts
+   * reading keys: PowerShell (its keys, `ps`) where the terminal sees its questions, .NET on
+   * Linux and macOS (on Windows the console knows where the cursor is; Mosh answers itself).
+   */
+  asksAfterPrompt: () => boolean;
   /** Resolves once the output written so far is handled (end-to-end tests). */
   handled: () => Promise<void>;
   /** Draws the line again (after a resize). */
@@ -1553,6 +1559,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   return {
     keys: () => keys,
+    asksAfterPrompt: () => keys?.name === 'ps' && !repaints(),
     handled: () => chain,
     write: (data, done) => {
       const { pieces, rest, open } = splitMarks(carry + data, inOsc);
