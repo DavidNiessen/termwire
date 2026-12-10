@@ -13,6 +13,8 @@ import { useExplorer } from '../explorer/store';
 import { resetGit } from './git/status';
 import { resetLsp } from './lsp/manager';
 import { clearMediaUrls } from './media';
+import { clearHistory } from './navigation/history';
+import { closeNavPopup } from './navigation/navigate';
 import {
   autoSaveAll,
   collect,
@@ -183,6 +185,9 @@ export function resetEditorState(): void {
   releaseAll();
   forgetClosedFiles();
   resetLsp();
+  // Spots to go back to and an open declaration chooser name files of the locked vault.
+  closeNavPopup();
+  clearHistory();
   disposeAll();
   resetEditor();
   resetGit();

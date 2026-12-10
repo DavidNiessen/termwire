@@ -176,6 +176,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             editor::fs_stat,
             editor::fs_resolve,
             editor::fs_read_text,
+            editor::fs_read_lines,
             editor::fs_stage_text,
             editor::fs_write_text,
             editor::fs_read_range,

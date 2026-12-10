@@ -155,9 +155,13 @@ async function fillModel(id: string, text: string, language: string): Promise<vo
     monaco.editor.setModelLanguage(model, lang);
   } else {
     // Snapshots (a file's committed version) get a URI of their own: several can share a name.
+    // A library's source keeps the URI its language server gave it (`jar:…`), so the server
+    // knows it when asked about it (go to definition from there).
     const uri = id.startsWith('snapshot:')
       ? monaco.Uri.from({ scheme: 'twsnapshot', path: `/${id.slice(9)}/${doc.name}` })
-      : uriFor(monaco, doc.ref, doc.name);
+      : id.startsWith(LIBRARY_PREFIX)
+        ? monaco.Uri.parse(id.slice(LIBRARY_PREFIX.length))
+        : uriFor(monaco, doc.ref, doc.name);
     monaco.editor.getModel(uri)?.dispose();
     model = monaco.editor.createModel(text, lang, uri);
     models.set(id, model);
@@ -348,6 +352,43 @@ export async function languageOfText(path: string, text: string): Promise<string
   const monaco = await loadMonaco();
   registerExtraLanguages(monaco);
   return detectLanguage(path, text, knownLanguages(monaco));
+}
+
+const LIBRARY_PREFIX = 'library:';
+
+/**
+ * The document of a library's source that a language server serves as `uri` (as Monaco writes
+ * it), if open.
+ */
+export function libraryDocOf(uri: string): string | null {
+  const id = `${LIBRARY_PREFIX}${uri}`;
+  return useEditor.getState().docs[id] ? id : null;
+}
+
+/**
+ * A read-only document with the text of `uri`, a file inside a library (`jar:…!/a/B.kt`, a
+ * decompiled class) that a language server serves; the same one each time it is asked for.
+ * Its model has `uri` as its URI; `uri` is as Monaco writes it (`Uri.toString()`).
+ */
+export async function libraryDoc(
+  uri: string,
+  name: string,
+  text: string,
+  language: string,
+): Promise<string> {
+  const id = `${LIBRARY_PREFIX}${uri}`;
+  if (useEditor.getState().docs[id]) return id;
+  addDoc({ ...freshDoc(id, null, name, 'text'), language, readOnly: true });
+  await fillModel(id, text, language);
+  updateDoc(id, { state: 'ready', readOnly: true });
+  return id;
+}
+
+/** Shows library document `id` with new text (its server says it changed). */
+export function refillLibraryDoc(id: string, text: string): void {
+  const model = models.get(id);
+  if (!model || model.isDisposed() || model.getValue() === text) return;
+  model.setValue(text);
 }
 
 let virtualCount = 0;
@@ -563,6 +604,22 @@ async function stage(text: string): Promise<{ staged: string | null; rest: strin
   for (; i + CHUNK < text.length; i += CHUNK)
     stageId = await commands.fsStageText(stageId, text.slice(i, i + CHUNK));
   return { staged: stageId, rest: text.slice(i) };
+}
+
+/**
+ * Writes `text` to the file `ref` in `encoding` (in pieces when large), without a document: a
+ * refactoring changing files that are not open. The core's answer.
+ */
+export async function writeText(ref: FileRef, text: string, encoding: string, mode: SaveMode) {
+  const { staged, rest } = await stage(text);
+  return commands.fsWriteText({
+    source: ref.source,
+    path: ref.path,
+    text: rest,
+    encoding,
+    mode,
+    staged,
+  });
 }
 
 /** Writes `bytes` to the file `ref` (in pieces when large); the core's answer. */

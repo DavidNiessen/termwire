@@ -17,10 +17,12 @@ import {
   bindingFromEvent,
   defaultBindings,
   conflicts,
+  intellijTakes,
   useKeymap,
   type ShortcutId,
   type ShortcutOverrides,
 } from '@/features/palette/shortcuts';
+import { useEditorSettings } from '@/features/editor/settings';
 import { bindingIsShellKey } from '@/features/terminal/shellKeys';
 
 function KeyCaps({ binding }: { binding: string }) {
@@ -89,6 +91,8 @@ export function ShortcutsSection() {
   const keymap = useKeymap((s) => s.keymap);
   const apple = useKeymap((s) => s.apple);
   const editorShortcuts = useKeymap((s) => s.editorShortcuts);
+  // With IntelliJ's key bindings the code editor takes the keys IntelliJ uses (`editorKeeps`).
+  const intellij = useEditorSettings().settings.keymap === 'intellij';
   const [recording, setRecording] = useState<ShortcutId | null>(null);
   const clashes = conflicts(keymap);
   const set = (id: ShortcutId, keys: string[]) => update({ ...overrides, [id]: keys });
@@ -102,6 +106,9 @@ export function ShortcutsSection() {
       {apple ? null : (
         <p className="text-muted -mt-2 mb-4 text-[13px]">{t('settings.shortcutsShellHint')}</p>
       )}
+      {intellij ? (
+        <p className="text-muted -mt-2 mb-4 text-[13px]">{t('settings.shortcutsIntelliJHint')}</p>
+      ) : null}
       {SHORTCUT_GROUPS.map((group) => (
         <Card key={group} title={t(`settings.shortcutGroup.${group}`)}>
           {SHORTCUTS.filter((s) => s.group === group).map((s) => {
@@ -117,18 +124,20 @@ export function ShortcutsSection() {
                   {keys.map((k) => {
                     // A key the shell takes in a terminal (Ctrl+W…): the app gets it elsewhere.
                     const shellKey = s.scope === 'global' && bindingIsShellKey(k, apple);
+                    // A key IntelliJ uses: the code editor takes it, the app gets it elsewhere.
+                    const editorKey = intellij && s.scope !== 'terminal' && intellijTakes(k, apple);
+                    const clash = clashes.has(k.toLowerCase());
                     return (
                       <span
                         key={k}
                         data-shell-key={shellKey || undefined}
+                        data-editor-key={editorKey || undefined}
                         className={cn(
                           'group/key flex items-center gap-0.5 rounded-md',
-                          clashes.has(k.toLowerCase())
-                            ? 'ring-warning ring-1'
-                            : shellKey && 'opacity-70',
+                          clash ? 'ring-warning ring-1' : (shellKey || editorKey) && 'opacity-70',
                         )}
                         title={
-                          clashes.has(k.toLowerCase())
+                          clash
                             ? t('settings.shortcutConflict', {
                                 actions: (clashes.get(k.toLowerCase()) ?? [])
                                   .filter((id) => id !== s.id)
@@ -137,7 +146,9 @@ export function ShortcutsSection() {
                               })
                             : shellKey
                               ? t('settings.shortcutShellKey')
-                              : undefined
+                              : editorKey
+                                ? t('settings.shortcutIntelliJKey')
+                                : undefined
                         }
                       >
                         <KeyCaps binding={k} />

@@ -157,6 +157,60 @@ async function quickOpen(page: Page, query: string) {
   await expect(page.locator('[cmdk-input]')).toHaveCount(0);
 }
 
+/**
+ * A Rust project `greeter` (`greet` declared in `src/lib.rs`, called twice in `src/main.rs`)
+ * with the mock rust-analyzer installed and running, `src/main.rs` open. Resolves its folder
+ * and the text of `src/lib.rs`.
+ */
+async function greeterProject(page: Page): Promise<{ dir: string; lib: string }> {
+  await unlock(page);
+  await setAutoSave(page, 'off');
+  const dir = `${HOME}/Projects/greeter`;
+  for (const d of [dir, `${dir}/src`])
+    await invoke(page, 'fs_mkdir', { source: { type: 'local' }, path: d });
+  const write = (path: string, text: string) =>
+    invoke(page, 'fs_write_text', {
+      request: {
+        source: { type: 'local' },
+        path: `${dir}/${path}`,
+        text,
+        encoding: 'utf8',
+        mode: { type: 'overwrite' },
+        staged: null,
+      },
+    });
+  const lib = 'pub fn greet(name: &str) -> String {\n    format!("Hello {name}")\n}\n';
+  await write('Cargo.toml', '[package]\nname = "greeter"\n');
+  await write('src/lib.rs', lib);
+  await write(
+    'src/main.rs',
+    'fn main() {\n    let msg = greet("you");\n    println!("{msg}");\n    greet("again");\n}\n',
+  );
+  await page.keyboard.press('Control+,');
+  await page.getByRole('button', { name: 'Editor' }).first().click();
+  await page.getByRole('button', { name: 'Install rust-analyzer' }).click();
+  await expect(page.locator('[data-lsp-server="rust-analyzer"]')).toContainText(
+    'Installed by Termwire',
+    { timeout: 10_000 },
+  );
+  await page.keyboard.press('Control+,');
+  await terminal(page, 'Projects/greeter');
+  await twOpen(page, 'src/main.rs');
+  const status = statusBar(page);
+  await status.getByRole('button', { name: /^rust-analyzer: / }).click();
+  await page.getByRole('menuitem', { name: /^Start rust-analyzer/ }).click();
+  await page
+    .getByRole('alertdialog')
+    .or(page.getByRole('dialog'))
+    .getByRole('button', { name: 'Trust and start' })
+    .click();
+  await expect(status.getByRole('button', { name: /^rust-analyzer: running/i })).toBeVisible({
+    timeout: 10_000,
+  });
+
+  return { dir, lib };
+}
+
 test.describe('editor', () => {
   test.skip(({ isMobile }) => isMobile, 'needs a hardware keyboard');
 
@@ -1301,6 +1355,118 @@ test.describe('editor', () => {
     await expect(docTab(page, 'app.ts')).toHaveCount(0);
   });
 
+  test('edits with IntelliJ key bindings on Windows and Linux', async ({ page }) => {
+    await unlock(page);
+    await page.keyboard.press('Control+,');
+    await page.getByRole('button', { name: 'Editor' }).first().click();
+    await page.getByRole('combobox', { name: 'Key bindings' }).selectOption('intellij');
+    // Settings → Shortcuts says which app keys the code editor takes (Ctrl+B, not Ctrl+S).
+    await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+    await expect(page.getByText(/With the IntelliJ key bindings/)).toBeVisible();
+    const editorKey = (keys: string) =>
+      page.locator('[data-editor-key]', {
+        has: page.getByRole('button', { name: `Remove ${keys}`, exact: true }),
+      });
+    await expect(editorKey('Mod+B')).toHaveCount(1);
+    await expect(editorKey('Mod+W')).toHaveCount(1);
+    await expect(editorKey('Mod+S')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
+    await expect(editorLines(page)).toContainText('interface Check');
+    await editorLines(page).click();
+    const file = () => readText(page, `${HOME}/Projects/site/app.ts`);
+
+    // Alt+J selects the word, then adds its next occurrence; typing replaces both.
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('Control+ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Alt+j');
+    await page.keyboard.press('Alt+j');
+    await page.keyboard.type('Probe');
+    await expect(editorLines(page)).toContainText('interface Probe {');
+    await expect(editorLines(page)).toContainText('Promise<Probe[]>');
+    await expect(editorLines(page)).toContainText('as Check[]');
+
+    // Ctrl+D duplicates the line; Ctrl+W extends the selection to the word instead of closing
+    // the file, and Ctrl+Shift+U toggles its case.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+d');
+    await page.keyboard.press('Control+s');
+    await expect.poll(file).toMatch(/^interface Probe \{\ninterface Probe \{\n {2}name/);
+    await page.keyboard.press('Control+w');
+    await page.keyboard.press('Control+Shift+u');
+    await expect(editorLines(page)).toContainText('interface PROBE {');
+    await expect(docTab(page, 'app.ts')).toHaveCount(1);
+    // Ctrl+Y deletes the line (not redo).
+    await page.keyboard.press('Control+y');
+    await page.keyboard.press('Control+s');
+    await expect.poll(file).toMatch(/^interface Probe \{\n {2}name/);
+    // Outside the code editor the app keeps its keys: Ctrl+W closes the tab.
+    await page.keyboard.press('Control+Shift+F6');
+    await expect
+      .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.monaco-editor'))))
+      .toBe(false);
+    await page.keyboard.press('Control+w');
+    await expect(docTab(page, 'app.ts')).toHaveCount(0);
+  });
+
+  test.describe('on macOS', () => {
+    // Monaco tells macOS from the user agent, the app from the mock core's platform.
+    test.use({
+      userAgent:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+    });
+
+    test("edits with IntelliJ's macOS key bindings", async ({ page }) => {
+      await page.goto('/?platform=macos');
+      await page.getByLabel('Master password').fill('password');
+      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+      await expect(page.getByRole('button', { name: /api-prod-eu-1/ }).first()).toBeVisible();
+      await page.keyboard.press('Meta+,');
+      await page.getByRole('button', { name: 'Editor' }).first().click();
+      await page.getByRole('combobox', { name: 'Key bindings' }).selectOption('intellij');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Meta+Shift+p');
+      await page.locator('[cmdk-input]').fill('Open file');
+      await page.keyboard.press('Enter');
+      await page.getByLabel('File path').fill(`${HOME}/Projects/site/app.ts`);
+      await page.keyboard.press('Enter');
+      await expect(editorLines(page)).toContainText('interface Check');
+      await editorLines(page).click();
+      const file = () => readText(page, `${HOME}/Projects/site/app.ts`);
+
+      // ⌃G selects the word, then adds its next occurrence.
+      await page.keyboard.press('Meta+ArrowUp');
+      await page.keyboard.press('Alt+ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Control+g');
+      await page.keyboard.press('Control+g');
+      await page.keyboard.type('Probe');
+      await expect(editorLines(page)).toContainText('Promise<Probe[]>');
+      await page.keyboard.press('Escape');
+
+      // ⌘D duplicates the line (not split right), ⌘⌫ deletes it.
+      await page.keyboard.press('Meta+d');
+      await expect(editorPanes(page)).toHaveCount(1);
+      await page.keyboard.press('Meta+s');
+      await expect.poll(file).toMatch(/^interface Probe \{\ninterface Probe \{\n {2}name/);
+      await page.keyboard.press('Meta+Backspace');
+      await page.keyboard.press('Meta+s');
+      await expect.poll(file).toMatch(/^interface Probe \{\n {2}name/);
+
+      // ⌥⌥↓ (Option pressed twice and held) clones the caret below; ⌥↓ alone does not.
+      await page.keyboard.press('Meta+ArrowUp');
+      await page.keyboard.press('Alt');
+      await page.keyboard.down('Alt');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.up('Alt');
+      await page.keyboard.type('// ');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Meta+s');
+      await expect.poll(file).toMatch(/^\/\/ interface Probe \{\n\/\/ {3}name/);
+    });
+  });
+
   test('saves a protected file with sudo', async ({ page }) => {
     await unlock(page);
     await paletteOpen(page, 'Open file', '/etc/hosts');
@@ -1711,51 +1877,7 @@ test.describe('editor', () => {
   test('finds the usages of a symbol and renames it in every file, with a preview and undo', async ({
     page,
   }) => {
-    await unlock(page);
-    await setAutoSave(page, 'off');
-    const dir = `${HOME}/Projects/greeter`;
-    for (const d of [dir, `${dir}/src`])
-      await invoke(page, 'fs_mkdir', { source: { type: 'local' }, path: d });
-    const write = (path: string, text: string) =>
-      invoke(page, 'fs_write_text', {
-        request: {
-          source: { type: 'local' },
-          path: `${dir}/${path}`,
-          text,
-          encoding: 'utf8',
-          mode: { type: 'overwrite' },
-          staged: null,
-        },
-      });
-    const lib = 'pub fn greet(name: &str) -> String {\n    format!("Hello {name}")\n}\n';
-    await write('Cargo.toml', '[package]\nname = "greeter"\n');
-    await write('src/lib.rs', lib);
-    await write(
-      'src/main.rs',
-      'fn main() {\n    let msg = greet("you");\n    println!("{msg}");\n    greet("again");\n}\n',
-    );
-    await page.keyboard.press('Control+,');
-    await page.getByRole('button', { name: 'Editor' }).first().click();
-    await page.getByRole('button', { name: 'Install rust-analyzer' }).click();
-    await expect(page.locator('[data-lsp-server="rust-analyzer"]')).toContainText(
-      'Installed by Termwire',
-      { timeout: 10_000 },
-    );
-    await page.keyboard.press('Control+,');
-    await terminal(page, 'Projects/greeter');
-    await twOpen(page, 'src/main.rs');
-    const status = statusBar(page);
-    await status.getByRole('button', { name: /^rust-analyzer: / }).click();
-    await page.getByRole('menuitem', { name: /^Start rust-analyzer/ }).click();
-    await page
-      .getByRole('alertdialog')
-      .or(page.getByRole('dialog'))
-      .getByRole('button', { name: 'Trust and start' })
-      .click();
-    await expect(status.getByRole('button', { name: /^rust-analyzer: running/i })).toBeVisible({
-      timeout: 10_000,
-    });
-
+    const { dir, lib } = await greeterProject(page);
     // The cursor on `greet` in `let msg = greet("you");`.
     const toGreet = async () => {
       await editorLines(page).click();
@@ -1811,6 +1933,85 @@ test.describe('editor', () => {
       .getByRole('button')
       .first()
       .click();
+    await expect(docTab(page, 'lib.rs')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('goes to a declaration with Ctrl+click, and from a declaration to its usages', async ({
+    page,
+  }) => {
+    await greeterProject(page);
+    /** The middle of the `nth` "greet" the editor shows (Monaco joins tokens of one colour). */
+    const greet = async (nth = 0) => {
+      const box = await editorLines(page).evaluate((root, n) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let seen = 0;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.textContent ?? '';
+          for (let i = text.indexOf('greet'); i !== -1; i = text.indexOf('greet', i + 1)) {
+            if (seen++ !== n) continue;
+            const range = document.createRange();
+            range.setStart(node, i);
+            range.setEnd(node, i + 5);
+            const r = range.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+          }
+        }
+        return null;
+      }, nth);
+      if (!box) throw new Error('no greet in the editor');
+      return box;
+    };
+    const click = async (opts: { modifiers?: 'Control'[]; button?: 'middle' } = {}) => {
+      const { x, y } = await greet();
+      await page.mouse.move(x, y);
+      for (const k of opts.modifiers ?? []) await page.keyboard.down(k);
+      await page.mouse.click(x, y, opts.button ? { button: opts.button } : {});
+      for (const k of opts.modifiers ?? []) await page.keyboard.up(k);
+    };
+
+    // Holding Ctrl over a call underlines it; Ctrl+click opens its declaration in another file.
+    const at = await greet();
+    await page.mouse.move(at.x, at.y);
+    await page.keyboard.down('Control');
+    await page.mouse.move(at.x + 1, at.y);
+    await expect(page.locator('.monaco-editor .goto-definition-link').first()).toHaveText('greet');
+    await page.keyboard.up('Control');
+    await click({ modifiers: ['Control'] });
+    await expect(docTab(page, 'lib.rs')).toHaveAttribute('aria-selected', 'true');
+    await expect(editorLines(page)).toContainText('pub fn greet(name: &str) -> String {');
+    // The cursor is on the declaration's name: Ctrl+click there lists its usages.
+    await click({ modifiers: ['Control'] });
+    const popup = page.getByRole('dialog', { name: 'Usages of greet' });
+    await expect(popup).toBeVisible();
+    await expect(popup).toContainText('2 usages');
+    const rows = popup.getByRole('option');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('let msg = greet("you");');
+    await expect(rows.nth(1)).toContainText('greet("again");');
+    // Arrows choose, Enter goes there.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(popup).toBeHidden();
+    await expect(docTab(page, 'main.rs')).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.type('X');
+    await expect(editorLines(page)).toContainText('Xgreet("again");');
+    await page.keyboard.press('Control+z');
+
+    // A middle click goes to the declaration as well.
+    await click({ button: 'middle' });
+    await expect(docTab(page, 'lib.rs')).toHaveAttribute('aria-selected', 'true');
+
+    // Escape closes the list without going anywhere.
+    await click({ modifiers: ['Control'] });
+    await expect(popup).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popup).toBeHidden();
+    await expect(docTab(page, 'lib.rs')).toHaveAttribute('aria-selected', 'true');
+
+    // Back returns to where the last jump started, Forward goes there again.
+    await page.keyboard.press('Control+Minus');
+    await expect(docTab(page, 'main.rs')).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Control+Shift+Minus');
     await expect(docTab(page, 'lib.rs')).toHaveAttribute('aria-selected', 'true');
   });
 

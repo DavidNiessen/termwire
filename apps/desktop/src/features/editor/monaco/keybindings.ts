@@ -13,6 +13,7 @@
 import type { IDisposable } from 'monaco-editor';
 
 import { actionFor, useKeymap } from '../../palette/shortcuts';
+import { installEditorKeymaps } from './editorKeymaps';
 import type { MonacoApi } from './loader';
 
 /** Monaco's commands bound to a Mod+K chord, with the second key of their chord. */
@@ -87,4 +88,5 @@ export function installKeybindings(m: MonacoApi): void {
   };
   sync();
   useKeymap.subscribe(sync);
+  installEditorKeymaps(m);
 }

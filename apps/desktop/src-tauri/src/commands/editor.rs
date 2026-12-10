@@ -399,9 +399,153 @@ pub async fn fs_read_range(
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
+/// Files larger than this are left out of [`fs_read_lines`] (previews of usages).
+const MAX_PREVIEW_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// Files [`fs_read_lines`] reads at once.
+const PREVIEW_READERS: usize = 16;
+/// Most files one [`fs_read_lines`] call reads.
+const MAX_PREVIEW_FILES: usize = 5_000;
+
+/// Lines wanted from one file on this device.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LinesRequest {
+    pub path: String,
+    /// 0-based line numbers.
+    pub lines: Vec<u32>,
+}
+
+/// Lines read from one file for [`fs_read_lines`].
+#[derive(Debug, Clone, Serialize, Type, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileLines {
+    pub path: String,
+    /// The lines asked for, in the order asked, without their line break; `None` past the end.
+    pub lines: Vec<Option<String>>,
+    /// Why the file could not be read (then `lines` is empty).
+    pub error: Option<String>,
+}
+
+/// The lines `wanted` (0-based) of `text`, without line breaks (`\r\n` or `\n`).
+fn pick_lines(text: &str, wanted: &[u32]) -> Vec<Option<String>> {
+    let all: Vec<&str> = text
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect();
+    wanted
+        .iter()
+        .map(|&n| all.get(n as usize).map(|l| (*l).to_owned()))
+        .collect()
+}
+
+/// Reads the lines of one file for [`fs_read_lines`].
+fn read_lines_of(req: LinesRequest) -> FileLines {
+    let fail = |error: String| FileLines {
+        path: req.path.clone(),
+        lines: Vec::new(),
+        error: Some(error),
+    };
+    let meta = match std::fs::metadata(&req.path) {
+        Ok(m) => m,
+        Err(e) => return fail(e.to_string()),
+    };
+    if !meta.is_file() {
+        return fail(format!("{} is not a file", req.path));
+    }
+    if meta.len() > MAX_PREVIEW_FILE_BYTES {
+        return fail(format!("{} is too large", req.path));
+    }
+    let bytes = match std::fs::read(&req.path) {
+        Ok(b) => b,
+        Err(e) => return fail(e.to_string()),
+    };
+    match text::decode(&bytes) {
+        Some((text, _)) => FileLines {
+            lines: pick_lines(&text, &req.lines),
+            path: req.path,
+            error: None,
+        },
+        None => fail(format!("{} is not text", req.path)),
+    }
+}
+
+/// Lines of many files on this device at once, for previews of places in them (the usages of
+/// a symbol, the declarations to choose from): one call instead of reading every file whole.
+/// Files are read in parallel and decoded as the editor reads them; a file that cannot be read
+/// comes back with its `error`.
+#[tauri::command]
+#[specta::specta]
+pub async fn fs_read_lines(requests: Vec<LinesRequest>) -> CmdResult<Vec<FileLines>> {
+    use futures::StreamExt as _;
+    if requests.len() > MAX_PREVIEW_FILES {
+        return Err(CmdError::invalid(format!(
+            "at most {MAX_PREVIEW_FILES} files at once"
+        )));
+    }
+    let read = futures::stream::iter(requests.into_iter().enumerate().map(|(i, req)| async move {
+        let path = req.path.clone();
+        let lines = tokio::task::spawn_blocking(move || read_lines_of(req))
+            .await
+            .unwrap_or_else(|e| FileLines {
+                path,
+                lines: Vec::new(),
+                error: Some(e.to_string()),
+            });
+        (i, lines)
+    }))
+    .buffer_unordered(PREVIEW_READERS)
+    .collect::<Vec<_>>()
+    .await;
+    let mut out = read;
+    out.sort_by_key(|(i, _)| *i);
+    Ok(out.into_iter().map(|(_, l)| l).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picks_lines_without_their_breaks() {
+        let text = "a\r\nb\nc";
+        assert_eq!(
+            pick_lines(text, &[2, 0, 5, 1]),
+            vec![
+                Some("c".to_owned()),
+                Some("a".to_owned()),
+                None,
+                Some("b".to_owned())
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn reads_lines_of_many_files_in_the_order_asked() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let a = dir.path().join("a.kt");
+        let b = dir.path().join("b.kt");
+        std::fs::write(&a, "\u{feff}fun a()\nval x = 1\n").expect("write a");
+        std::fs::write(&b, [0xff, 0xfe, b'h', 0, b'i', 0]).expect("write b");
+        let missing = dir.path().join("missing.kt");
+        let req = |p: &std::path::Path, lines: Vec<u32>| LinesRequest {
+            path: p.to_string_lossy().into_owned(),
+            lines,
+        };
+        let got = fs_read_lines(vec![
+            req(&b, vec![0]),
+            req(&missing, vec![0]),
+            req(&a, vec![1, 0]),
+        ])
+        .await
+        .expect("read");
+        assert_eq!(got[0].lines, vec![Some("hi".to_owned())]);
+        assert!(got[1].error.is_some() && got[1].lines.is_empty());
+        assert_eq!(
+            got[2].lines,
+            vec![Some("val x = 1".to_owned()), Some("fun a()".to_owned())]
+        );
+        assert_eq!(got[2].path, a.to_string_lossy());
+    }
 
     #[test]
     fn versions_round_trip_exactly() {

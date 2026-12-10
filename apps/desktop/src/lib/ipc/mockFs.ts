@@ -2663,6 +2663,23 @@ export const editorFsHandlers: Record<string, Handler> = {
     }
     return { ...meta, text, binary: text === null, tooLarge: false };
   },
+  // The lines asked for of files on this device (previews of usages).
+  fs_read_lines: (a) =>
+    (a.requests as { path: string; lines: number[] }[]).map(({ path, lines }) => {
+      try {
+        const p = norm(path);
+        const node = fileNode(fsOf({ type: 'local' }), p);
+        if (node.kind === 'dir') throw fail('invalid', `${p} is not a file`);
+        const all = new TextDecoder('utf-8')
+          .decode(bytesOf(node, p))
+          .replace(/^\uFEFF/, '')
+          .split('\n')
+          .map((l) => l.replace(/\r$/, ''));
+        return { path, lines: lines.map((n) => all[n] ?? null), error: null };
+      } catch (e) {
+        return { path, lines: [], error: (e as { message?: string }).message ?? String(e) };
+      }
+    }),
   fs_stage_text: (a) => {
     const id = (a.stage as string | null) ?? `stage-${String(nextStage++)}`;
     stages.set(id, (stages.get(id) ?? '') + (a.text as string));

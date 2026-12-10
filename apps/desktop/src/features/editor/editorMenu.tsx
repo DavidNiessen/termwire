@@ -39,9 +39,11 @@ function appKey(id: string): string | undefined {
 /** Monaco action ids, by group (separators between groups), in the order Monaco shows them. */
 const GROUPS: string[][] = [
   [
-    'editor.action.revealDefinition',
+    'termwire.gotoDeclaration',
+    'termwire.gotoImplementation',
+    'termwire.gotoTypeDeclaration',
+    'termwire.showUsages',
     'termwire.findUsages',
-    'editor.action.goToReferences',
     'editor.action.quickOutline',
   ],
   [

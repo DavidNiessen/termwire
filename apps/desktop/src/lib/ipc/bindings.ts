@@ -415,6 +415,13 @@ export const commands = {
 	 */
 	fsReadText: (source: FsSource, path: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<TextFile_Serialize>("fs_read_text", { source, path, maxBytes }, options),
 	/**
+	 *  Lines of many files on this device at once, for previews of places in them (the usages of
+	 *  a symbol, the declarations to choose from): one call instead of reading every file whole.
+	 *  Files are read in parallel and decoded as the editor reads them; a file that cannot be read
+	 *  comes back with its `error`.
+	 */
+	fsReadLines: (requests: LinesRequest[], options?: InvokeOptions) => __TAURI_INVOKE<FileLines_Serialize[]>("fs_read_lines", { requests }, options),
+	/**
 	 *  Stages a piece of a large save; returns the stage id to pass on (`stage` = `None` starts a
 	 *  new one). [`fs_write_text`] with `staged` puts the staged pieces before its own `text`.
 	 */
@@ -1664,6 +1671,27 @@ export type FileEntry_Serialize = {
 };
 
 export type FileKind = "file" | "dir" | "symlink" | "other";
+
+/**  Lines read from one file for [`fs_read_lines`]. */
+export type FileLines = FileLines_Serialize | FileLines_Deserialize;
+
+/**  Lines read from one file for [`fs_read_lines`]. */
+export type FileLines_Deserialize = {
+	path: string,
+	/**  The lines asked for, in the order asked, without their line break; `None` past the end. */
+	lines: (string | null)[],
+	/**  Why the file could not be read (then `lines` is empty). */
+	error?: string | null,
+};
+
+/**  Lines read from one file for [`fs_read_lines`]. */
+export type FileLines_Serialize = {
+	path: string,
+	/**  The lines asked for, in the order asked, without their line break; `None` past the end. */
+	lines: (string | null)[],
+	/**  Why the file could not be read (then `lines` is empty). */
+	error: string | null,
+};
 
 /**  Where a fork goes. */
 export type ForkRequest = ForkRequest_Serialize | ForkRequest_Deserialize;
@@ -3103,6 +3131,13 @@ path: string; line: number | null; column: number | null;
  *  file is closed again; the waiting process ends then.
  */
 wait: string | null };
+
+/**  Lines wanted from one file on this device. */
+export type LinesRequest = {
+	path: string,
+	/**  0-based line numbers. */
+	lines: number[],
+};
 
 /**  A program for a local terminal to run in place of the shell. */
 export type LocalCommand = LocalCommand_Serialize | LocalCommand_Deserialize;

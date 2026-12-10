@@ -5,6 +5,11 @@
  * completion, hover, signature help, definition/declaration/type definition/implementation,
  * references, highlights, symbols, rename, formatting, code actions, inlay hints; diagnostics
  * become markers. Positions are UTF-16 based on both sides.
+ *
+ * It also knows when the server is still busy getting ready (importing the project, indexing:
+ * its work-done progress), when answers about other files are not complete yet; serves the
+ * documents the server keeps itself (library sources, `jar:` and `jrt:`); streams references as
+ * the server finds them; and tells the server about files changed on disk.
  */
 import type { CancellationToken, editor, IDisposable, languages, Uri } from 'monaco-editor';
 
@@ -12,7 +17,7 @@ import type { LspServerInfo } from '@/lib/ipc';
 
 import { localPathOf } from '../fileUri';
 import type { MonacoApi } from '../monaco/loader';
-import { Connection } from './connection';
+import { Connection, LONG_TIMEOUT_MS } from './connection';
 import type * as L from './types';
 import { errorMessage } from '@/lib/ipc';
 
@@ -36,6 +41,8 @@ export interface ClientEvents {
   openFile: (path: string, line?: number, column?: number) => void;
   /** Applies a workspace edit (files that are not open are opened first). */
   applyEdit: (edit: L.WorkspaceEdit) => Promise<boolean>;
+  /** The server's document `uri` (a library source) changed: show it again. */
+  contentChanged: (uri: string) => void;
   /** Loads the files of `uris` that are not open (Monaco only edits models that exist). */
   ensureModels: (uris: Uri[]) => Promise<void>;
 }
@@ -55,6 +62,13 @@ export class LanguageClient {
   private readonly progress = new Map<string | number, string>();
   /** The server's diagnostics per document (sent back with code action requests). */
   private readonly diagnostics = new Map<string, L.Diagnostic[]>();
+  /** Where the partial results of streaming requests go, by their token. */
+  private readonly partials = new Map<string, (value: unknown) => void>();
+  /** The server imports its project now (IntelliJ's servers say so besides their progress). */
+  private importing = false;
+  /** Called once the server is no longer busy (see `whenIdle`). */
+  private readonly idleWaiters = new Set<(idle: boolean) => void>();
+  private nextToken = 1;
   private readonly owner: string;
 
   constructor(
@@ -76,6 +90,7 @@ export class LanguageClient {
         this.setStatus('error', code === null ? undefined : `exit code ${String(code)}`);
       }
       this.clearMarkers();
+      this.settleWaiters(false);
     };
     this.registerHandlers();
     try {
@@ -115,6 +130,7 @@ export class LanguageClient {
     for (const p of this.providers) p.dispose();
     this.providers.length = 0;
     this.clearMarkers();
+    this.settleWaiters(false);
     clientsById.delete(this.id);
     if (wasRunning && this.conn.running) {
       await Promise.race([
@@ -161,7 +177,7 @@ export class LanguageClient {
     this.subs.get(key)?.dispose();
     this.conn.notify('textDocument/didOpen', {
       textDocument: {
-        uri: key,
+        uri: serverUri(model.uri),
         languageId: lspLanguage(model),
         version: model.getVersionId(),
         text: model.getValue(),
@@ -181,7 +197,7 @@ export class LanguageClient {
               }))
             : [{ text: model.getValue() }];
         this.conn.notify('textDocument/didChange', {
-          textDocument: { uri: key, version: model.getVersionId() },
+          textDocument: { uri: serverUri(model.uri), version: model.getVersionId() },
           contentChanges,
         });
       }),
@@ -195,7 +211,7 @@ export class LanguageClient {
     this.subs.delete(key);
     if (!model.isDisposed()) this.monaco.editor.setModelMarkers(model, this.owner, []);
     if (this.status === 'running')
-      this.conn.notify('textDocument/didClose', { textDocument: { uri: key } });
+      this.conn.notify('textDocument/didClose', { textDocument: { uri: serverUri(model.uri) } });
   }
 
   didSave(model: editor.ITextModel): void {
@@ -205,7 +221,7 @@ export class LanguageClient {
     if (!save) return;
     const includeText = typeof save === 'object' && save.includeText === true;
     this.conn.notify('textDocument/didSave', {
-      textDocument: { uri: model.uri.toString() },
+      textDocument: { uri: serverUri(model.uri) },
       ...(includeText ? { text: model.getValue() } : {}),
     });
   }
@@ -228,6 +244,10 @@ export class LanguageClient {
     c.onRequest('workspace/workspaceFolders', () => {
       const uri = this.monaco.Uri.file(this.root).toString();
       return [{ uri, name: this.root.split(/[\\/]/).pop() ?? this.root }];
+    });
+    c.onRequest('workspace/textDocumentContent/refresh', (p) => {
+      this.events.contentChanged((p as { uri: string }).uri);
+      return null;
     });
     c.onRequest('workspace/applyEdit', async (p) => ({
       applied: await this.events.applyEdit((p as { edit: L.WorkspaceEdit }).edit),
@@ -261,7 +281,17 @@ export class LanguageClient {
     c.onNotification('window/logMessage', (p) => {
       this.conn.log.push((p as { message: string }).message);
     });
+    // IntelliJ's servers (Kotlin) report the import of the project's build apart from progress.
+    c.onNotification('intellij/workspaceImportState', (p) => {
+      this.importing = (p as { phase?: string }).phase !== 'FINISHED';
+      this.checkIdle();
+    });
     c.onNotification('$/progress', (p) => {
+      const partial = this.partials.get(String((p as { token: string | number }).token));
+      if (partial) {
+        partial((p as { value: unknown }).value);
+        return;
+      }
       const { token, value } = p as {
         token: string | number;
         value: {
@@ -284,6 +314,7 @@ export class LanguageClient {
         this.progress.set(token, detail ? `${title} · ${detail}` : title);
       }
       this.events.onProgress([...this.progress.values()].pop() ?? null);
+      this.checkIdle();
     });
   }
 
@@ -316,7 +347,7 @@ export class LanguageClient {
   // --- Providers ------------------------------------------------------------------------------
 
   private params(model: editor.ITextModel, pos: { lineNumber: number; column: number }) {
-    return { textDocument: { uri: model.uri.toString() }, position: toPosition(pos) };
+    return { textDocument: { uri: serverUri(model.uri) }, position: toPosition(pos) };
   }
 
   private registerProviders(): void {
@@ -450,7 +481,7 @@ export class LanguageClient {
             this.params(model, pos),
             token,
           );
-          return toLocations(m, r);
+          return toLocationLinks(m, r);
         };
       if (caps.definitionProvider)
         add(
@@ -488,6 +519,7 @@ export class LanguageClient {
                   context: { includeDeclaration: ctx.includeDeclaration },
                 },
                 token,
+                LONG_TIMEOUT_MS,
               );
               return toLocations(m, r);
             },
@@ -525,7 +557,7 @@ export class LanguageClient {
               if (!mine(model)) return undefined;
               const r = await this.conn.request<(L.DocumentSymbol | L.SymbolInformation)[] | null>(
                 'textDocument/documentSymbol',
-                { textDocument: { uri: model.uri.toString() } },
+                { textDocument: { uri: serverUri(model.uri) } },
                 token,
               );
               return (r ?? []).map((s) => toSymbol(m, s));
@@ -544,6 +576,7 @@ export class LanguageClient {
                 'textDocument/rename',
                 { ...this.params(model, pos), newName },
                 token,
+                LONG_TIMEOUT_MS,
               );
               if (!r) return undefined;
               const edit = toWorkspaceEdit(m, r);
@@ -594,7 +627,7 @@ export class LanguageClient {
         );
       }
       const formatting = (model: editor.ITextModel, options: languages.FormattingOptions) => ({
-        textDocument: { uri: model.uri.toString() },
+        textDocument: { uri: serverUri(model.uri) },
         options: { tabSize: options.tabSize, insertSpaces: options.insertSpaces },
       });
       if (caps.documentFormattingProvider) {
@@ -642,7 +675,7 @@ export class LanguageClient {
               const r = await this.conn.request<(L.CodeAction | L.Command)[] | null>(
                 'textDocument/codeAction',
                 {
-                  textDocument: { uri: model.uri.toString() },
+                  textDocument: { uri: serverUri(model.uri) },
                   range: toRange(range),
                   context: {
                     diagnostics,
@@ -665,7 +698,7 @@ export class LanguageClient {
               if (!mine(model)) return undefined;
               const r = await this.conn.request<L.InlayHint[] | null>(
                 'textDocument/inlayHint',
-                { textDocument: { uri: model.uri.toString() }, range: toRange(range) },
+                { textDocument: { uri: serverUri(model.uri) }, range: toRange(range) },
                 token,
               );
               return {
@@ -785,19 +818,152 @@ export class LanguageClient {
     return this.status === 'running' && this.conn.running;
   }
 
-  /** The places that refer to the symbol at `pos` (with its declaration when asked). */
+  // --- Readiness ------------------------------------------------------------------------------
+
+  /**
+   * Whether the server is still getting ready: starting, importing its project or indexing (it
+   * reports work in progress). Until it is done, it may know nothing about other files yet: a
+   * definition or a usage elsewhere comes back empty.
+   */
+  get busy(): boolean {
+    return this.status === 'starting' || this.importing || this.progress.size > 0;
+  }
+
+  /** What the server is busy with, as it says (`Indexing · 40%`), if it says. */
+  get busyWith(): string | null {
+    return [...this.progress.values()].pop() ?? null;
+  }
+
+  /**
+   * Resolves `true` once the server is no longer busy (right away when it is not), `false` when
+   * it stops or `signal` aborts first.
+   */
+  whenIdle(signal?: AbortSignal): Promise<boolean> {
+    if (!this.busy) return Promise.resolve(this.ready);
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const done = (idle: boolean) => {
+        this.idleWaiters.delete(done);
+        signal?.removeEventListener('abort', abort);
+        resolve(idle);
+      };
+      const abort = () => done(false);
+      signal?.addEventListener('abort', abort);
+      this.idleWaiters.add(done);
+    });
+  }
+
+  private checkIdle(): void {
+    if (this.busy) return;
+    // Servers end one task and begin the next in a moment (indexing comes in rounds): wait
+    // for a quiet moment before saying it is done.
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      if (!this.busy) this.settleWaiters(this.ready);
+    }, IDLE_QUIET_MS);
+  }
+
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private settleWaiters(idle: boolean): void {
+    clearTimeout(this.idleTimer);
+    for (const w of [...this.idleWaiters]) w(idle);
+  }
+
+  // --- Navigation -----------------------------------------------------------------------------
+
+  /** Whether the server answers `method` (`definition`, `typeDefinition`, `implementation`…). */
+  supports(method: 'definition' | 'declaration' | 'typeDefinition' | 'implementation'): boolean {
+    const caps = this.caps;
+    const cap =
+      method === 'definition'
+        ? caps.definitionProvider
+        : method === 'declaration'
+          ? caps.declarationProvider
+          : method === 'typeDefinition'
+            ? caps.typeDefinitionProvider
+            : caps.implementationProvider;
+    return Boolean(cap);
+  }
+
+  /**
+   * Where the symbol at `pos` leads for `method` (its declaration, type or implementations), as
+   * links with the span of the name at `pos` when the server gives it.
+   */
+  async locate(
+    method: 'definition' | 'declaration' | 'typeDefinition' | 'implementation',
+    model: editor.ITextModel,
+    pos: { lineNumber: number; column: number },
+    signal?: AbortSignal,
+  ): Promise<L.LocationLink[]> {
+    if (!this.supports(method)) return [];
+    const r = await this.conn.request<L.Location | L.Location[] | L.LocationLink[] | null>(
+      `textDocument/${method}`,
+      this.params(model, pos),
+      tokenOf(signal),
+      // Implementations are searched for in the whole project, as usages are.
+      method === 'implementation' ? LONG_TIMEOUT_MS : undefined,
+    );
+    return asLinks(r);
+  }
+
+  /** URI schemes of documents the server serves itself (library sources: `jar:`, `jrt:`). */
+  get contentSchemes(): string[] {
+    return this.caps.workspace?.textDocumentContent?.schemes ?? [];
+  }
+
+  /** The text of document `uri` that the server serves (a library source), or `null`. */
+  async documentContent(uri: string): Promise<string | null> {
+    const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(uri)?.[1]?.toLowerCase();
+    if (!scheme || !this.contentSchemes.includes(scheme)) return null;
+    const r = await this.conn.request<{ text: string } | null>('workspace/textDocumentContent', {
+      uri,
+    });
+    return r?.text ?? null;
+  }
+
+  /** Files of the project changed on disk without the editor (a rename wrote them). */
+  filesChanged(uris: string[], type: 1 | 2 | 3 = 2): void {
+    if (!this.ready || uris.length === 0) return;
+    this.conn.notify('workspace/didChangeWatchedFiles', {
+      changes: uris.map((uri) => ({ uri, type })),
+    });
+  }
+
+  /**
+   * The places that refer to the symbol at `pos` (with its declaration when asked). With
+   * `onPartial`, places come there as the server finds them (servers that stream results send
+   * most of them that way; the first ones in a moment), and the result holds only those the
+   * server sent at the end; without, the result holds them all.
+   */
   async references(
     model: editor.ITextModel,
     pos: { lineNumber: number; column: number },
     includeDeclaration: boolean,
+    onPartial?: (places: L.Location[]) => void,
+    signal?: AbortSignal,
   ): Promise<L.Location[]> {
     if (!this.caps.referencesProvider) return [];
-    return (
-      (await this.conn.request<L.Location[] | null>('textDocument/references', {
-        ...this.params(model, pos),
-        context: { includeDeclaration },
-      })) ?? []
-    );
+    const token = onPartial ? `refs-${this.id}-${String(this.nextToken++)}` : null;
+    if (token && onPartial)
+      this.partials.set(token, (v) => {
+        if (Array.isArray(v)) onPartial(v as L.Location[]);
+      });
+    try {
+      const r = await this.conn.request<L.Location[] | null>(
+        'textDocument/references',
+        {
+          ...this.params(model, pos),
+          context: { includeDeclaration },
+          ...(token ? { partialResultToken: token } : {}),
+        },
+        tokenOf(signal),
+        LONG_TIMEOUT_MS,
+      );
+      return r ?? [];
+    } finally {
+      if (token) this.partials.delete(token);
+    }
   }
 
   /** Where the symbol at `pos` is declared (its name, for links). */
@@ -805,15 +971,8 @@ export class LanguageClient {
     model: editor.ITextModel,
     pos: { lineNumber: number; column: number },
   ): Promise<L.Location[]> {
-    if (!this.caps.definitionProvider) return [];
-    const r = await this.conn.request<L.Location | L.Location[] | L.LocationLink[] | null>(
-      'textDocument/definition',
-      this.params(model, pos),
-    );
-    if (!r) return [];
-    return (Array.isArray(r) ? r : [r]).map((l) =>
-      'targetUri' in l ? { uri: l.targetUri, range: l.targetSelectionRange } : l,
-    );
+    const links = await this.locate('definition', model, pos);
+    return links.map((l) => ({ uri: l.targetUri, range: l.targetSelectionRange }));
   }
 
   /**
@@ -841,11 +1000,14 @@ export class LanguageClient {
     model: editor.ITextModel,
     pos: { lineNumber: number; column: number },
     newName: string,
+    signal?: AbortSignal,
   ): Promise<L.WorkspaceEdit | null> {
-    return this.conn.request<L.WorkspaceEdit | null>('textDocument/rename', {
-      ...this.params(model, pos),
-      newName,
-    });
+    return this.conn.request<L.WorkspaceEdit | null>(
+      'textDocument/rename',
+      { ...this.params(model, pos), newName },
+      tokenOf(signal),
+      LONG_TIMEOUT_MS,
+    );
   }
 
   /** Runs a command of the server (code actions, completion items). */
@@ -863,12 +1025,51 @@ export class LanguageClient {
 
 const EXEC_COMMAND = 'termwire.lsp.executeCommand';
 
+/** How long a server must have been without work in progress to count as ready. */
+const IDLE_QUIET_MS = 400;
+
+/** A cancellation token for `Connection.request` from an abort signal. */
+function tokenOf(
+  signal?: AbortSignal,
+): { onCancellationRequested: (l: () => void) => unknown } | undefined {
+  if (!signal) return undefined;
+  return {
+    onCancellationRequested: (l) => {
+      if (signal.aborted) l();
+      else signal.addEventListener('abort', l, { once: true });
+    },
+  };
+}
+
+/**
+ * A document's URI as language servers know it. Monaco escapes more than servers do when it
+ * writes a URI (`!` as `%21`): a library file (`jar:///a.jar!/B.kt`) goes back to the server as
+ * it gave it. `file:` URIs stay as Monaco writes them, which servers read.
+ */
+export function serverUri(uri: Uri): string {
+  return uri.scheme === 'file' ? uri.toString() : uri.toString(true);
+}
+
+/** Definition-like results as links (a plain location links its range to itself). */
+export function asLinks(
+  r: L.Location | L.Location[] | L.LocationLink[] | null | undefined,
+): L.LocationLink[] {
+  if (!r) return [];
+  return (Array.isArray(r) ? r : [r]).map((l) =>
+    'targetUri' in l
+      ? l
+      : { targetUri: l.uri, targetRange: l.range, targetSelectionRange: l.range },
+  );
+}
+
 /** The server's completion item behind each of Monaco's (for `completionItem/resolve`). */
 const completionOriginals = new WeakMap<languages.CompletionItem, L.CompletionItem>();
 
 const CLIENT_CAPABILITIES = {
   general: { positionEncodings: ['utf-16'] },
   workspace: {
+    // Library sources the server serves (`jar:`, `jrt:`), for go to definition into them.
+    textDocumentContent: { dynamicRegistration: false },
     applyEdit: true,
     workspaceEdit: { documentChanges: true },
     configuration: true,
@@ -1045,6 +1246,21 @@ export function toMarkdown(c: L.MarkupContent | L.MarkedString | string): { valu
     return { value: c.kind === 'markdown' ? c.value : `\`\`\`\n${c.value}\n\`\`\`` };
   }
   return { value: `\`\`\`${c.language}\n${c.value}\n\`\`\`` };
+}
+
+/** Definition-like results for Monaco, with the span of the name they start from. */
+function toLocationLinks(
+  m: MonacoApi,
+  r: L.Location | L.Location[] | L.LocationLink[] | null,
+): languages.LocationLink[] {
+  return asLinks(r).map((l) => ({
+    uri: m.Uri.parse(l.targetUri),
+    range: toMonacoRange(m, l.targetRange),
+    targetSelectionRange: toMonacoRange(m, l.targetSelectionRange),
+    ...(l.originSelectionRange
+      ? { originSelectionRange: toMonacoRange(m, l.originSelectionRange) }
+      : {}),
+  }));
 }
 
 function toLocations(

@@ -14,6 +14,8 @@ export interface Location {
   range: Range;
 }
 export interface LocationLink {
+  /** The span at the origin the link applies to (the whole name under the mouse). */
+  originSelectionRange?: Range;
   targetUri: string;
   targetRange: Range;
   targetSelectionRange: Range;
@@ -174,4 +176,11 @@ export interface ServerCapabilities {
   codeActionProvider?: Opt;
   inlayHintProvider?: Opt;
   executeCommandProvider?: { commands: string[] };
+  workspace?: {
+    /**
+     * URI schemes whose documents the server serves itself (`workspace/textDocumentContent`,
+     * LSP 3.18): sources and decompiled classes in libraries (`jar:`, `jrt:`).
+     */
+    textDocumentContent?: { schemes?: string[] };
+  };
 }

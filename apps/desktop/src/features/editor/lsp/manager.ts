@@ -23,12 +23,29 @@ import { queryClient } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
 import { isSameOrInside } from '../../sftp/paths';
-import { docOfUri, ensureDoc, modelOf, onDocSaved } from '../documents';
+import {
+  docOfUri,
+  ensureDoc,
+  languageOfText,
+  libraryDoc,
+  libraryDocOf,
+  modelOf,
+  onDocSaved,
+  refillLibraryDoc,
+  revealAt,
+} from '../documents';
 import { localPathOf } from '../fileUri';
 import type { MonacoApi } from '../monaco/loader';
-import { openInEditor } from '../open';
+import { openDoc, openInEditor } from '../open';
 import { useEditor, without } from '../store';
-import { initKinds, LanguageClient, toWorkspaceEdit, type ClientStatus } from './client';
+import {
+  initKinds,
+  LanguageClient,
+  serverUri as serverUriOf,
+  toWorkspaceEdit,
+  type ClientStatus,
+} from './client';
+import { decompiledLanguage, isClassFile, libraryFileName } from './library';
 import { findProjectRoot } from './projectRoot';
 import type * as L from './types';
 
@@ -278,6 +295,7 @@ async function startClient(key: string, server: LspServerInfo, root: string): Pr
     },
     applyEdit: (edit) => applyWorkspaceEdit(edit),
     ensureModels: (uris) => ensureModels(uris),
+    contentChanged: (uri) => void refreshServerDocument(client, uri),
   });
   clients.set(key, client);
   setState(key, { serverId: server.id, name: server.name, root, status: 'starting' });
@@ -375,6 +393,75 @@ export function clientFor(model: editor.ITextModel): LanguageClient | null {
   const key = useLsp.getState().byUri[model.uri.toString()];
   const client = key ? clients.get(key) : undefined;
   return client?.ready && client.handles(model) ? client : null;
+}
+
+/** The key of a running client (its server and folder). */
+function keyOfClient(client: LanguageClient): string | null {
+  for (const [key, c] of clients) if (c === client) return key;
+  return null;
+}
+
+/**
+ * The language of a file named `name` inside a library, with `text`: by its name, else (a
+ * class file, decompiled) by its text, else the language of `fallback`.
+ */
+async function libraryLanguage(name: string, text: string, fallback: string): Promise<string> {
+  if (isClassFile(name)) return decompiledLanguage(text, fallback);
+  const language = await languageOfText(name, text);
+  return language === 'plaintext' ? fallback : language;
+}
+
+/**
+ * Opens document `uri` that language server `client` serves itself (a source or decompiled
+ * class in a library: `jar:…`, `jrt:…`), read-only, at `at` (1-based) when given. Its server
+ * keeps serving it, so its symbols lead on (to other library files, or back to the project).
+ * Resolves `false` when the server has no such document.
+ */
+export async function openServerDocument(
+  client: LanguageClient,
+  uri: Uri,
+  at?: { line: number; column: number },
+): Promise<boolean> {
+  const key = keyOfClient(client);
+  if (!key) return false;
+  let id = libraryDocOf(uri.toString());
+  if (!id) {
+    const text = await client.documentContent(serverUriOf(uri)).catch(() => null);
+    if (text === null) return false;
+    const name = libraryFileName(uri.path);
+    const language = await libraryLanguage(name, text, client.server.languages[0] ?? 'plaintext');
+    id = await libraryDoc(uri.toString(), name, text, language);
+  }
+  const model = modelOf(id);
+  if (model && !client.handles(model)) {
+    useLsp.setState((s) => ({ byUri: { ...s.byUri, [model.uri.toString()]: key } }));
+    client.attach(model);
+  }
+  openDoc(id, null);
+  if (at) revealAt(id, at.line, at.column);
+  return true;
+}
+
+/** Shows server document `uri` again with the text its server has now. */
+async function refreshServerDocument(client: LanguageClient, uri: string): Promise<void> {
+  const m = monacoRef;
+  const id = m ? libraryDocOf(m.Uri.parse(uri).toString()) : null;
+  if (!id) return;
+  const text = await client.documentContent(uri).catch(() => null);
+  if (text !== null) refillLibraryDoc(id, text);
+}
+
+/**
+ * Tells the running servers of the folders `uris` (files) are in that they changed on disk
+ * without the editor (a refactoring wrote files that are not open).
+ */
+export function notifyFilesChanged(uris: readonly string[]): void {
+  const m = monacoRef;
+  if (!m || uris.length === 0) return;
+  for (const client of clients.values()) {
+    const root = m.Uri.file(client.root).toString().replace(/\/?$/, '/');
+    client.filesChanged(uris.filter((u) => m.Uri.parse(u).toString().startsWith(root)));
+  }
 }
 
 /** Tells servers that a document was saved. */
@@ -524,14 +611,20 @@ export function startLsp(monaco: MonacoApi): void {
   if (!isMockIpc())
     watching.push(
       monaco.editor.registerEditorOpener({
-        openCodeEditor: (_source, resource, selection) => {
-          if (resource.scheme !== 'file') return false;
+        openCodeEditor: async (source, resource, selection) => {
           const pos =
             selection && 'startLineNumber' in selection
               ? { line: selection.startLineNumber, column: selection.startColumn }
               : selection && 'lineNumber' in selection
                 ? { line: selection.lineNumber, column: selection.column }
                 : undefined;
+          if (resource.scheme !== 'file') {
+            // A library's source or class, from the server of the file it was asked from.
+            const from = source.getModel();
+            const client = from ? clientFor(from) : null;
+            if (!client?.contentSchemes.includes(resource.scheme)) return false;
+            return openServerDocument(client, resource, pos);
+          }
           openInEditor({
             source: { type: 'local' },
             path: localPathOf(resource),

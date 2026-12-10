@@ -6,6 +6,7 @@
  */
 import type * as Monaco from 'monaco-editor';
 
+import { installEditorCommands } from './commands';
 import { installKeybindings } from './keybindings';
 
 export type MonacoApi = typeof Monaco;
@@ -53,6 +54,7 @@ export function loadMonaco(): Promise<MonacoApi> {
       configurable: true,
     });
     const monaco = await import('monaco-editor');
+    installEditorCommands(monaco);
     installKeybindings(monaco);
     loaded = monaco;
     return monaco;

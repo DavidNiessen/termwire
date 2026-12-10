@@ -3,7 +3,8 @@
  * Find Usages and Rename, as in IntelliJ, through the file's language server:
  *
  * - **Find Usages** lists every place that refers to the symbol at the cursor in the project
- *   explorer's Usages view, grouped by file with each line shown, its declaration apart.
+ *   explorer's Usages view, grouped by file with each line shown, its declaration apart. Usages
+ *   show up as the server finds them (servers that stream results send the first ones at once).
  * - **Rename** asks for the new name, then renames the symbol everywhere at once (files that
  *   are not open included, and files the server renames with it), with an Undo, or first shows
  *   every change in the Usages view, where changes can be left out before it is done.
@@ -16,7 +17,7 @@ import { toast } from 'sonner';
 import { create } from 'zustand';
 
 import { askTextOr } from '@/components/ask';
-import { commands, errorMessage } from '@/lib/ipc';
+import { errorMessage } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import type { FileRef } from '@/stores/app';
 
@@ -30,11 +31,18 @@ import type * as L from '../lsp/types';
 import { monacoIfLoaded } from '../monaco/loader';
 import { docKey } from '../store';
 import { applySteps, fileOfUri, undoApplied, type Applied } from './apply';
-import { fileSteps, linePreview, lineStarts, type FileStep, type LinePreview } from './edits';
+import { fileSteps, type FileStep, type LinePreview } from './edits';
+import { previewPlaces } from './previews';
 
 /** Most files and places shown (a symbol used everywhere is cut off there). */
 const MAX_FILES = 500;
 const MAX_ITEMS = 5_000;
+
+/** How often the Usages view shows what a search found so far (ms). */
+const STREAM_MS = 150;
+
+/** How long a rename waits for the server before it says it is working on it (ms). */
+const RENAME_NOTICE_MS = 400;
 
 /** A place in a file: a usage, or a change of a rename. */
 export interface UsageItem {
@@ -96,10 +104,18 @@ export const useUsages = create<UsagesState>()(() => ({
 }));
 
 let generation = 0;
+/** Stops the server's search of the run going on (a new one or clearing replaces it). */
+let searching: AbortController | null = null;
+
+function newRun(): number {
+  searching?.abort();
+  searching = null;
+  return ++generation;
+}
 
 /** Closes the view's result (a rename preview is cancelled). */
 export function clearUsages(): void {
-  generation++;
+  newRun();
   useUsages.setState({ result: null, busy: null, excluded: [] });
 }
 
@@ -115,65 +131,81 @@ export function toggleExcluded(keys: string[], excluded: boolean): void {
   });
 }
 
-/** The text of file `ref`: its open document's, or as it is on disk. */
-async function textOf(ref: FileRef): Promise<string | null> {
-  const model = modelOf(docKey(ref));
-  if (model) return model.getValue();
-  try {
-    return (await commands.fsReadText(ref.source, ref.path, null)).text;
-  } catch {
-    return null;
-  }
+interface Placed {
+  uri: string;
+  range: L.Range;
+  key: string;
+  newText?: string;
 }
 
-/** Places grouped by file, with their lines read; files sorted by path, places by position. */
+/** Previews already read in a search, by place key (a streaming search shows places again). */
+type Previews = Map<string, LinePreview | null>;
+
+/**
+ * Places grouped by file, with their lines read (all files in one read, only the lines needed;
+ * those in `cache` are not read again); files sorted by path, places by position.
+ */
 async function group(
-  places: { uri: string; range: L.Range; key: string; newText?: string }[],
+  places: Placed[],
   root: string | null,
+  cache: Previews = new Map(),
 ): Promise<{ groups: UsageGroup[]; items: Map<string, UsageItem>; cut: boolean }> {
-  const byUri = new Map<string, typeof places>();
-  for (const p of places) byUri.set(p.uri, [...(byUri.get(p.uri) ?? []), p]);
+  const byUri = new Map<string, { ref: FileRef; list: Placed[] }>();
+  for (const p of places) {
+    const entry = byUri.get(p.uri);
+    if (entry) entry.list.push(p);
+    else {
+      const ref = fileOfUri(p.uri);
+      if (ref) byUri.set(p.uri, { ref, list: [p] });
+    }
+  }
   const cut = byUri.size > MAX_FILES || places.length > MAX_ITEMS;
-  const uris = [...byUri.keys()].slice(0, MAX_FILES);
-  const items = new Map<string, UsageItem>();
   let left = MAX_ITEMS;
-  const groups = await Promise.all(
-    uris.map(async (uri): Promise<UsageGroup | null> => {
-      const ref = fileOfUri(uri);
-      if (!ref) return null;
-      const text = (await textOf(ref)) ?? '';
-      const starts = lineStarts(text);
-      const list = (byUri.get(uri) ?? [])
-        .sort(
-          (a, b) =>
-            a.range.start.line - b.range.start.line ||
-            a.range.start.character - b.range.start.character,
-        )
-        .slice(0, Math.max(0, left));
-      left -= list.length;
-      const its = list.map((p) => {
-        const item: UsageItem = {
-          key: p.key,
-          ref,
-          range: p.range,
-          preview: linePreview(text, starts, p.range),
-          ...(p.newText !== undefined ? { newText: p.newText } : {}),
-        };
-        items.set(p.key, item);
-        return item;
-      });
-      const dir = parentDir(ref.path) ?? '';
-      return {
+  const kept = [...byUri.values()].slice(0, MAX_FILES).map(({ ref, list }) => {
+    const sorted = list
+      .sort(
+        (a, b) =>
+          a.range.start.line - b.range.start.line ||
+          a.range.start.character - b.range.start.character,
+      )
+      .slice(0, Math.max(0, left));
+    left -= sorted.length;
+    return { ref, list: sorted };
+  });
+  const unread = kept.flatMap((g) => g.list).filter((p) => !cache.has(p.key));
+  const read = await previewPlaces(unread);
+  unread.forEach((p, i) => cache.set(p.key, read[i] ?? null));
+  const items = new Map<string, UsageItem>();
+  const groups = kept.map(({ ref, list }): UsageGroup => {
+    const its = list.map((p) => {
+      const item: UsageItem = {
+        key: p.key,
         ref,
-        name: fileName(ref.path),
-        dir: root ? relativeTo(root, dir).replace(/^\.$/, '') : dir,
-        items: its,
+        range: p.range,
+        // A line that cannot be read (the file is gone) still shows where.
+        preview: cache.get(p.key) ?? {
+          line: p.range.start.line + 1,
+          column: p.range.start.character + 1,
+          before: '',
+          match: '',
+          after: '',
+        },
+        ...(p.newText !== undefined ? { newText: p.newText } : {}),
       };
-    }),
-  );
+      items.set(p.key, item);
+      return item;
+    });
+    const dir = parentDir(ref.path) ?? '';
+    return {
+      ref,
+      name: fileName(ref.path),
+      dir: root ? relativeTo(root, dir).replace(/^\.$/, '') : dir,
+      items: its,
+    };
+  });
   return {
     groups: groups
-      .filter((g): g is UsageGroup => g !== null && g.items.length > 0)
+      .filter((g) => g.items.length > 0)
       .sort((a, b) => `${a.dir}/${a.name}`.localeCompare(`${b.dir}/${b.name}`)),
     items,
     cut,
@@ -230,18 +262,27 @@ async function searchUsages(
   const model = modelOf(docKey(ref));
   const client = model ? clientFor(model) : null;
   if (!model || !client) return;
-  const run = ++generation;
+  const run = newRun();
   useUsages.setState({ busy: symbol, excluded: [] });
   showView(near);
-  try {
-    const pos = { lineNumber: line, column };
-    const [refs, defs] = await Promise.all([
-      client.references(model, pos, true),
-      client.definitions(model, pos).catch(() => [] as L.Location[]),
-    ]);
-    if (run !== generation) return;
+  const pos = { lineNumber: line, column };
+  // A search replaced by another (or the view cleared) stops asking the server.
+  const stop = new AbortController();
+  searching = stop;
+  const stale = () => run !== generation;
+  const found: L.Location[] = [];
+  const cache: Previews = new Map();
+  let showing = Promise.resolve();
+  // Changed by callbacks: in an object, so checks of them are not narrowed away.
+  const stream = { timer: null as ReturnType<typeof setTimeout> | null, finished: false };
+  const defsAsked = client.definitions(model, pos).catch(() => [] as L.Location[]);
+  /** Shows what was found so far (`final`: all of it, the search is over). */
+  const show = async (final: boolean) => {
+    const defs = await defsAsked;
+    if (stale()) return;
     const isDeclaration = (l: L.Location) =>
       defs.some((d) => d.uri === l.uri && sameRange(d.range, l.range));
+    const refs = found.slice();
     // A server may leave the declaration out, or list a place twice.
     const seen = new Set<string>();
     const places = [
@@ -258,14 +299,18 @@ async function searchUsages(
     const { groups, items, cut } = await group(
       places.filter((p) => !p.declaration),
       client.root,
+      cache,
     );
     const decl = await group(
       places.filter((p) => p.declaration),
       client.root,
+      cache,
     );
-    if (run !== generation) return;
+    if (stale()) return;
+    // While searching, the last result stays until there is something new to show.
+    if (!final && items.size === 0 && decl.items.size === 0) return;
     useUsages.setState({
-      busy: null,
+      busy: final ? null : symbol,
       result: {
         kind: 'usages',
         symbol,
@@ -276,10 +321,38 @@ async function searchUsages(
         at: { ref, line, column },
       },
     });
+  };
+  const later = () => {
+    if (stream.timer || stream.finished) return;
+    stream.timer = setTimeout(() => {
+      stream.timer = null;
+      showing = showing.then(() => show(false));
+    }, STREAM_MS);
+  };
+  try {
+    const rest = await client.references(
+      model,
+      pos,
+      true,
+      (batch) => {
+        found.push(...batch);
+        later();
+      },
+      stop.signal,
+    );
+    found.push(...rest);
+    stream.finished = true;
+    if (stream.timer) clearTimeout(stream.timer);
+    await showing;
+    await show(true);
   } catch (e) {
-    if (run !== generation) return;
+    stream.finished = true;
+    if (stream.timer) clearTimeout(stream.timer);
+    if (stale()) return;
     useUsages.setState({ busy: null });
     toast.error(errorMessage(e));
+  } finally {
+    if (searching === stop) searching = null;
   }
 }
 
@@ -337,23 +410,47 @@ export async function renameSymbol(ed: editor.ICodeEditor, near: string | null):
   });
   const newName = answer?.value.trim();
   if (!answer || !newName || newName === symbol) return;
+  // The server searches the whole project (seconds, in a large one minutes): after a moment a
+  // toast says so, and the rename can be cancelled there.
+  const stop = new AbortController();
+  const toastId = `rename-${crypto.randomUUID()}`;
+  const notice = { shown: false };
+  const noticeTimer = setTimeout(() => {
+    notice.shown = true;
+    toast.loading(i18n.t('refactor.renaming', { name: symbol }), {
+      id: toastId,
+      duration: Infinity,
+      action: { label: i18n.t('common.cancel'), onClick: () => stop.abort() },
+    });
+  }, RENAME_NOTICE_MS);
   let edit: L.WorkspaceEdit | null;
   try {
-    edit = await client.rename(model, pos, newName);
+    edit = await client.rename(model, pos, newName, stop.signal);
   } catch (e) {
-    toast.error(i18n.t('refactor.renameFailed', { error: errorMessage(e) }));
+    if (stop.signal.aborted) {
+      toast.dismiss(toastId);
+      return;
+    }
+    toast.error(i18n.t('refactor.renameFailed', { error: errorMessage(e) }), {
+      ...(notice.shown ? { id: toastId, duration: undefined, action: undefined } : {}),
+    });
     return;
+  } finally {
+    clearTimeout(noticeTimer);
   }
   const steps = edit ? fileSteps(edit) : [];
   if (steps.length === 0) {
-    toast.info(i18n.t('refactor.nothingToRename'));
+    toast.info(i18n.t('refactor.nothingToRename'), {
+      ...(notice.shown ? { id: toastId, duration: undefined, action: undefined } : {}),
+    });
     return;
   }
   if (answer.alternative) {
+    if (notice.shown) toast.dismiss(toastId);
     await previewRename(symbol, newName, steps, client.root, near);
     return;
   }
-  await runRename(symbol, newName, steps);
+  await runRename(symbol, newName, steps, notice.shown ? toastId : null);
 }
 
 async function previewRename(
@@ -363,7 +460,7 @@ async function previewRename(
   root: string | null,
   near: string | null,
 ): Promise<void> {
-  const run = ++generation;
+  const run = newRun();
   useUsages.setState({ busy: symbol, excluded: [] });
   showView(near);
   const places = steps.flatMap((s, i) =>
@@ -403,25 +500,49 @@ export async function doPreviewedRename(): Promise<void> {
     return edits.length > 0 ? [{ ...s, edits }] : [];
   });
   clearUsages();
-  await runRename(result.symbol, result.newName, steps);
+  await runRename(result.symbol, result.newName, steps, null);
 }
 
-async function runRename(symbol: string, newName: string, steps: FileStep[]): Promise<void> {
-  const applied = await applySteps(steps);
+/** Steps from which applying a rename shows how far it is. */
+const PROGRESS_FROM = 20;
+
+/**
+ * Applies the steps of a rename of `symbol` to `newName`; its toast (`toastId`, when one shows
+ * already) says how far it is, then how it went, with an Undo.
+ */
+async function runRename(
+  symbol: string,
+  newName: string,
+  steps: FileStep[],
+  toastId: string | null,
+): Promise<void> {
+  const id = toastId ?? `rename-${crypto.randomUUID()}`;
+  let shown = toastId !== null;
+  const applied = await applySteps(steps, (done, total) => {
+    if (total < PROGRESS_FROM) return;
+    shown = true;
+    toast.loading(i18n.t('refactor.renamingFiles', { name: symbol, done, total }), {
+      id,
+      duration: Infinity,
+      action: undefined,
+    });
+  });
   const what = i18n.t('refactor.renamed', { from: symbol, to: newName });
   const description = countLabel('changes', applied.edits, applied.files);
   const undo = applied.undoable
     ? { label: i18n.t('refactor.undo'), onClick: () => void undoRename(applied) }
     : undefined;
+  const same = shown ? { id } : {};
   if (applied.error) {
     toast.error(i18n.t('refactor.renameStopped', { error: applied.error }), {
+      ...same,
       description,
-      ...(undo && applied.done.length > 0 ? { action: undo } : {}),
+      action: undo && applied.done.length > 0 ? undo : undefined,
       duration: 15_000,
     });
     return;
   }
-  toast.success(what, { description, ...(undo ? { action: undo } : {}), duration: 10_000 });
+  toast.success(what, { ...same, description, action: undo, duration: 10_000 });
 }
 
 async function undoRename(applied: Applied): Promise<void> {
