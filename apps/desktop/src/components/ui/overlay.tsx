@@ -15,6 +15,8 @@ import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
 
+import { SubHeadings } from './misc';
+
 interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -69,7 +71,10 @@ export function Dialog({
               <X className="size-4" />
             </DialogPrimitive.Close>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+            {/* Under its title (h2). */}
+            <SubHeadings level={3}>{children}</SubHeadings>
+          </div>
           {footer ? (
             // Wraps when its buttons are wider than the dialog (a phone): the last, default one
             // stays bottom right.
@@ -399,7 +404,10 @@ export function Sheet({
           >
             {title}
           </DialogPrimitive.Title>
-          <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {/* Under its title (h2). */}
+            <SubHeadings level={3}>{children}</SubHeadings>
+          </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

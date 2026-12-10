@@ -7,7 +7,7 @@ import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Select, Switch, TagInput } from '@/components/ui/controls';
 import { Field, Input, PasswordInput, Textarea } from '@/components/ui/input';
-import { Card, Row } from '@/components/ui/misc';
+import { Card, Row, SubHeadings } from '@/components/ui/misc';
 import { DropdownMenu } from '@/components/ui/overlay';
 import {
   commands,
@@ -669,7 +669,9 @@ export function InspectorShell({
           <X className="size-4" />
         </Button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4">
+        <SubHeadings level={3}>{children}</SubHeadings>
+      </div>
       {footer ? <div className="border-border flex gap-2 border-t p-3">{footer}</div> : null}
     </div>
   );

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Badge, Select } from '@/components/ui/controls';
 import { Input } from '@/components/ui/input';
-import { Row } from '@/components/ui/misc';
+import { Heading, Row } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 
 import { contrast, isHex, opaqueHex } from '../color';
@@ -272,11 +272,11 @@ export function FontPicker({
   );
 }
 
-/** A small heading inside a card. */
+/** A small heading inside a card (one level below its title). */
 export function Subhead({ children }: { children: ReactNode }) {
   return (
-    <h4 className="text-subtle mt-4 mb-1 text-[11px] font-extrabold tracking-[0.08em] uppercase first:mt-0">
+    <Heading className="text-subtle mt-4 mb-1 text-[11px] font-extrabold tracking-[0.08em] uppercase first:mt-0">
       {children}
-    </h4>
+    </Heading>
   );
 }

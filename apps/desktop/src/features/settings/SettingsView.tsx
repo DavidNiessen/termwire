@@ -23,7 +23,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useEdgeFadeOf } from '@/components/ui/edgeFade';
 import { SearchInput } from '@/components/ui/input';
-import { PageHeader, SettingsQueryProvider } from '@/components/ui/misc';
+import { PageHeader, SettingsQueryProvider, SubHeadings } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import type { VaultStatus } from '@/lib/ipc';
 import { useBreakpoint, usePlatform } from '@/lib/platform';
@@ -282,7 +282,7 @@ export function SettingsView({
                         {i.icon}
                         {i.label}
                       </h2>
-                      {sectionContent(i.id)}
+                      <SubHeadings level={3}>{sectionContent(i.id)}</SubHeadings>
                     </div>
                   ))}
                   <p data-settings-empty className="text-muted py-8 text-center text-[13px]">
