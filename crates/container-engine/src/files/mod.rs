@@ -83,7 +83,8 @@ for p in '*' '.[!.]*' '..?*'; do
     i=$((i+1))
     if [ -L "$n" ] && [ "$k" -lt 256 ]; then
       k=$((k+1))
-      t=$(stat -L $S "$T" -- "$n" 2>/dev/null) || t=-
+      # Only a link that leads somewhere is followed: BSD `stat -L` describes a dangling one.
+      t=-; [ -e "$n" ] && { t=$(stat -L $S "$T" -- "$n" 2>/dev/null) || t=-; }
       printf '%s %s\n' "$i" "${t:--}"
     fi
   done
@@ -441,7 +442,11 @@ fn entry(name: String, path: String, s: &Stat, target: Option<u32>) -> Entry {
         gid: s.gid,
         owner: s.owner.clone(),
         group: s.group.clone(),
-        link_target_kind: target.map(|m| kind(Kind::of_mode(m))),
+        // What a link leads to, followed to the end, is never a link itself.
+        link_target_kind: target
+            .map(Kind::of_mode)
+            .filter(|k| *k != Kind::Symlink)
+            .map(kind),
     }
 }
 
