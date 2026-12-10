@@ -39,7 +39,7 @@ vi.mock('@/lib/ipc', () => ({
 const { LanguageClient, asLinks, serverUri } = await import('./client');
 const { decompiledLanguage, libraryFileName, isClassFile } = await import('./library');
 
-const deliver = (msg: unknown) =>
+const deliver = (msg: Record<string, unknown>) =>
   channel?.onmessage({ type: 'message', data: JSON.stringify({ jsonrpc: '2.0', ...msg }) });
 
 /** Answers the request for `method` sent last. */
