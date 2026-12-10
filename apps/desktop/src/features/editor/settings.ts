@@ -4,6 +4,8 @@ import { useMemo } from 'react';
 
 import { queryClient, useSettings } from '@/lib/queries';
 
+import type { EditorKeymap } from './keymaps';
+
 export const EDITOR_SETTINGS_DOC = 'editor';
 
 /** Bounds of the minimap's width, in columns. */
@@ -65,8 +67,11 @@ export interface EditorSettings {
   restoreFiles: boolean;
   /** Files larger than this many megabytes open read-only. */
   largeFileMb: number;
-  /** Key bindings of the editor: Monaco's own, or Vim's (normal, insert and visual modes). */
-  keymap: 'default' | 'vim';
+  /**
+   * Key bindings of the editor: Monaco's own, Vim's (normal, insert and visual modes), or
+   * IntelliJ IDEA's (its macOS keymap on Apple platforms, see `keymaps.ts`).
+   */
+  keymap: EditorKeymap;
   /** Emmet abbreviations in HTML and CSS files. */
   emmet: boolean;
   /** Who last changed the cursor's line, faded after its end (files in a repository). */

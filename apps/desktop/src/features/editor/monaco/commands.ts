@@ -26,6 +26,10 @@ export const EditorCommand = {
   findUsages: 'termwire.findUsages',
   /** Rename the symbol everywhere. */
   rename: 'termwire.rename',
+  /** IntelliJ's Toggle Case: the selection (or the word) in capitals, or back in small letters. */
+  toggleCase: 'termwire.toggleCase',
+  /** IntelliJ's column selection mode: Shift with the arrows and the mouse select a block. */
+  toggleColumnSelection: 'termwire.toggleColumnSelection',
 } as const;
 
 export type EditorCommandId = (typeof EditorCommand)[keyof typeof EditorCommand];

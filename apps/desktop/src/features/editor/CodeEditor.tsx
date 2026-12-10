@@ -529,8 +529,9 @@ export function CodeEditor({ paneId, docId, visible, className, onEditor }: Prop
         // (Clips the editor while a drag keeps its size, see followSize.)
         className={cn('absolute inset-x-0 top-0 overflow-hidden', vim ? 'bottom-6' : 'bottom-0')}
         data-editor-code={paneId}
-        // Vim's control keys stay with the editor (see `editorKeeps`).
+        // Vim's control keys and IntelliJ's keys stay with the editor (see `editorKeeps`).
         data-vim={vim ? '' : undefined}
+        data-keymap={settings.keymap === 'intellij' ? 'intellij' : undefined}
       />
       {ed && settings.minimap && !compact ? <MinimapResizer ed={ed} /> : null}
       {vim ? (

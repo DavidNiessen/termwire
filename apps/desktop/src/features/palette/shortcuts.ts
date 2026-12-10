@@ -13,6 +13,8 @@
  */
 import { create } from 'zustand';
 
+import { intellijKeys } from '../editor/keymaps';
+
 export type ShortcutGroup = 'tabs' | 'app' | 'navigation' | 'terminal' | 'workspaces' | 'editor';
 
 /**
@@ -867,7 +869,9 @@ const VIM_KEYS = [
 /**
  * Whether key `e` stays with the code editor it was pressed in (see `EDITOR_KEYS`), instead of
  * running the app shortcut bound to it. An editor with Vim key bindings (`data-vim`) also
- * keeps Vim's control keys.
+ * keeps Vim's control keys, and one with IntelliJ's (`data-keymap="intellij"`) every key
+ * IntelliJ's keymap uses there (⌘B goes to the declaration rather than toggling the sidebar);
+ * those actions keep their keys everywhere else and stay in the command palette.
  */
 export function editorKeeps(e: KeyboardEvent, apple: boolean): boolean {
   const el = e.target instanceof Element ? e.target : null;
@@ -875,7 +879,33 @@ export function editorKeeps(e: KeyboardEvent, apple: boolean): boolean {
   if ((apple ? EDITOR_KEYS.apple : EDITOR_KEYS.other).some((k) => matches(e, k, apple))) {
     return true;
   }
+  if (el.closest('[data-keymap="intellij"]')) {
+    return intellijKeys(apple).some((k) => matches(e, k, apple));
+  }
   return el.closest('[data-vim]') !== null && VIM_KEYS.some((k) => matches(e, k, apple));
+}
+
+/** Whether bindings `a` and `b` are the same key on an Apple (`apple`) or other platform. */
+export function sameBinding(a: string, b: string, apple: boolean): boolean {
+  const x = parseBinding(a);
+  const y = parseBinding(b);
+  if (!x || !y) return false;
+  // Outside Apple platforms Mod and Ctrl are both the Control key.
+  const control = (p: Binding) => (apple ? [p.mod, p.ctrl] : [p.mod || p.ctrl]);
+  return (
+    x.key === y.key &&
+    x.alt === y.alt &&
+    x.shift === y.shift &&
+    control(x).join() === control(y).join()
+  );
+}
+
+/**
+ * Whether the code editor takes app binding `keys` with IntelliJ's key bindings on (Settings →
+ * Shortcuts marks such keys).
+ */
+export function intellijTakes(keys: string, apple: boolean): boolean {
+  return intellijKeys(apple).some((k) => sameBinding(k, keys, apple));
 }
 
 /** The binding string for a key press (for recording a new shortcut), or `null` while only

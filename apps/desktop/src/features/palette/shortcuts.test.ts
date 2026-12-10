@@ -8,8 +8,10 @@ import {
   buildKeymap,
   conflicts,
   editorKeeps,
+  intellijTakes,
   matches,
   parseBinding,
+  sameBinding,
 } from './shortcuts';
 
 function key(
@@ -182,5 +184,60 @@ describe('shortcuts', () => {
     expect(editorKeeps(at('other', key('ArrowUp', 'ArrowUp', { altKey: true })), false)).toBe(
       false,
     );
+  });
+
+  it('gives the code editor the keys IntelliJ uses while its keymap is on', () => {
+    document.body.innerHTML = `
+      <div class="monaco-editor"><textarea id="plain"></textarea></div>
+      <div data-keymap="intellij"><div class="monaco-editor"><textarea id="ij"></textarea></div></div>
+      <div data-keymap="intellij"><input id="beside" /></div>`;
+    const at = (id: string, e: KeyboardEvent) => {
+      Object.defineProperty(e, 'target', { value: document.getElementById(id) });
+      return e;
+    };
+    const ctrl = (k: string, code: string, mods = {}) => key(k, code, { ctrlKey: true, ...mods });
+    const cmd = (k: string, code: string, mods = {}) => key(k, code, { metaKey: true, ...mods });
+    // macOS: ⌘B goes to the declaration (not the sidebar), ⌘P shows parameter info (not quick
+    // open), ⌃G adds the next occurrence, ⇧F6 renames (not the previous region), ⌘[ goes back.
+    expect(editorKeeps(at('ij', cmd('b', 'KeyB')), true)).toBe(true);
+    expect(editorKeeps(at('ij', cmd('p', 'KeyP')), true)).toBe(true);
+    expect(editorKeeps(at('ij', ctrl('g', 'KeyG')), true)).toBe(true);
+    expect(editorKeeps(at('ij', key('F6', 'F6', { shiftKey: true })), true)).toBe(true);
+    expect(editorKeeps(at('ij', cmd('[', 'BracketLeft')), true)).toBe(true);
+    expect(editorKeeps(at('ij', cmd('Backspace', 'Backspace')), true)).toBe(true);
+    // ⌘W closes the tab in IntelliJ on macOS too; the command palette stays the app's.
+    expect(editorKeeps(at('ij', cmd('w', 'KeyW')), true)).toBe(false);
+    expect(editorKeeps(at('ij', cmd('k', 'KeyK')), true)).toBe(false);
+    expect(editorKeeps(at('ij', cmd('F', 'KeyF', { shiftKey: true })), true)).toBe(false);
+    // Windows and Linux: Ctrl+W extends the selection, Alt+J adds the next occurrence, Ctrl+P
+    // and Ctrl+Shift+J are parameter info and join lines.
+    expect(editorKeeps(at('ij', ctrl('w', 'KeyW')), false)).toBe(true);
+    expect(editorKeeps(at('ij', ctrl('W', 'KeyW', { shiftKey: true })), false)).toBe(true);
+    expect(editorKeeps(at('ij', key('j', 'KeyJ', { altKey: true })), false)).toBe(true);
+    expect(editorKeeps(at('ij', ctrl('p', 'KeyP')), false)).toBe(true);
+    expect(editorKeeps(at('ij', ctrl('J', 'KeyJ', { shiftKey: true })), false)).toBe(true);
+    expect(editorKeeps(at('ij', ctrl('ArrowLeft', 'ArrowLeft', { altKey: true })), false)).toBe(
+      true,
+    );
+    expect(editorKeeps(at('ij', ctrl('k', 'KeyK')), false)).toBe(false);
+    expect(editorKeeps(at('ij', ctrl('Tab', 'Tab')), false)).toBe(false);
+    // Without the keymap, and outside the code editor, the app keeps them.
+    expect(editorKeeps(at('plain', cmd('b', 'KeyB')), true)).toBe(false);
+    expect(editorKeeps(at('plain', ctrl('w', 'KeyW')), false)).toBe(false);
+    expect(editorKeeps(at('beside', cmd('b', 'KeyB')), true)).toBe(false);
+  });
+
+  it('tells which app keys IntelliJ takes in the code editor', () => {
+    expect(sameBinding('Mod+B', 'Ctrl+B', false)).toBe(true);
+    expect(sameBinding('Mod+B', 'Ctrl+B', true)).toBe(false);
+    expect(sameBinding('Mod+Shift+W', 'Shift+Mod+w', true)).toBe(true);
+    const keymap = buildKeymap(true);
+    expect(keymap.toggleSidebar.some((k) => intellijTakes(k, true))).toBe(true);
+    expect(keymap.quickOpen.some((k) => intellijTakes(k, true))).toBe(true);
+    expect(keymap.closeTab.some((k) => intellijTakes(k, true))).toBe(false);
+    expect(keymap.palette.some((k) => intellijTakes(k, true))).toBe(false);
+    const other = buildKeymap(false);
+    expect(other.closeTab.every((k) => intellijTakes(k, false))).toBe(true);
+    expect(other.save.some((k) => intellijTakes(k, false))).toBe(false);
   });
 });
