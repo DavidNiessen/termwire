@@ -219,6 +219,8 @@ mod tests {
             user: None,
         };
         let key = container_key(&ContainerPlace::Local, &c);
+        // The UI computes the same key (`features/containers/model.ts`, tested there too).
+        assert_eq!(key, r#"["local","docker","web",false,null,null,null,null]"#);
         c.label = "other".into();
         assert_eq!(container_key(&ContainerPlace::Local, &c), key);
         c.user = Some("root".into());

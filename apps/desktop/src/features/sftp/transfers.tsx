@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
+import { containerKey } from '@/features/containers/model';
 import { commands, type Transfer } from '@/lib/ipc';
 
 import { refreshListings } from './actions';
@@ -35,7 +36,11 @@ export function useTransfers(): Transfer[] {
   );
 }
 
-const hostOf = (s: PaneSource) => (s.kind === 'remote' ? s.hostId : null);
+/** Where a pane's files are, as the core names the ends of a transfer. */
+function transferPlace(s: PaneSource): string {
+  if (s.kind === 'container') return `container:${containerKey(s)}`;
+  return s.kind === 'remote' ? `host:${s.hostId}` : 'local';
+}
 
 /** The transfer copying `path` from or to `source`, preferring one that is still running. */
 export function transferAt(
@@ -43,11 +48,11 @@ export function transferAt(
   source: PaneSource,
   path: string,
 ): Transfer | undefined {
-  const host = hostOf(source);
+  const place = transferPlace(source);
   const matches = transfers.filter(
     (t) =>
-      (t.fromHost === host && samePath(t.sourcePath, path)) ||
-      (t.toHost === host && samePath(t.destinationPath, path)),
+      (t.fromPlace === place && samePath(t.sourcePath, path)) ||
+      (t.toPlace === place && samePath(t.destinationPath, path)),
   );
   return matches.find(isActive) ?? matches[matches.length - 1];
 }
@@ -59,9 +64,9 @@ export function incomingTo(
   dir: string,
   listed: string[],
 ): Transfer[] {
-  const host = hostOf(source);
+  const place = transferPlace(source);
   return transfers.filter((t) => {
-    if (!isActive(t) || t.toHost !== host) return false;
+    if (!isActive(t) || t.toPlace !== place) return false;
     const parent = parentDir(t.destinationPath);
     return (
       parent !== null &&

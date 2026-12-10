@@ -83,15 +83,16 @@ pub enum TransferState {
 pub struct Transfer {
     pub id: String,
     pub name: String,
-    /// What is copied (file or directory), on [`Transfer::from_host`].
+    /// What is copied (file or directory), on [`Transfer::from_place`].
     pub source_path: String,
-    /// Where it goes, on [`Transfer::to_host`] (the requested path: keeping both copies of a
+    /// Where it goes, on [`Transfer::to_place`] (the requested path: keeping both copies of a
     /// conflicting file may give the copy another name).
     pub destination_path: String,
-    /// Host the source is on; `None`: this device.
-    pub from_host: Option<String>,
-    /// Host the destination is on; `None`: this device.
-    pub to_host: Option<String>,
+    /// Where the source is (see [`place_key`]): `local`, `host:<id>`, `session:<id>` or
+    /// `container:<key>`; empty until the transfer is registered.
+    pub from_place: String,
+    /// Where the destination is, as [`Transfer::from_place`].
+    pub to_place: String,
     pub state: TransferState,
     pub done: f64,
     pub total: f64,
@@ -106,8 +107,8 @@ pub struct EditedFile {
     pub name: String,
 }
 
-/// Host of a transfer's source and of its destination (`None`: this device).
-type Endpoints = (Option<String>, Option<String>);
+/// Where a transfer's source and destination are (see [`place_key`]).
+type Endpoints = (String, String);
 
 /// File-system handles, transfer queue and edit sessions.
 pub struct FilesState {
@@ -141,8 +142,8 @@ impl FilesState {
                             .to_owned(),
                         source_path,
                         destination_path,
-                        from_host: None,
-                        to_host: None,
+                        from_place: String::new(),
+                        to_place: String::new(),
                         state: TransferState::Queued,
                         done: 0.0,
                         total: 0.0,
@@ -754,18 +755,24 @@ pub async fn transfer_start(
         files
             .endpoints
             .lock()
-            .insert(id.to_string(), (host_of(&from), host_of(&to)));
+            .insert(id.to_string(), (place_key(&from), place_key(&to)));
         ids.push(id.to_string());
     }
     Ok(ids)
 }
 
-/// The saved host `source`'s files are on (a container's: the host its runtime runs on).
-fn host_of(source: &FsSource) -> Option<String> {
+/// Names where `source`'s files are, for the UI to match transfers to the explorers showing
+/// them: `local`, `host:<id>`, `session:<id>` or `container:<key>` (the key the UI computes
+/// too, see `containers::container_key`).
+fn place_key(source: &FsSource) -> String {
     match source {
-        FsSource::Local | FsSource::Session { .. } => None,
-        FsSource::Remote { host_id } => Some(host_id.clone()),
-        FsSource::Container { place, .. } => place.host_id().map(str::to_owned),
+        FsSource::Local => "local".to_owned(),
+        FsSource::Remote { host_id } => format!("host:{host_id}"),
+        FsSource::Session { session_id } => format!("session:{session_id}"),
+        FsSource::Container { place, container } => format!(
+            "container:{}",
+            crate::commands::containers::container_key(place, container)
+        ),
     }
 }
 
@@ -777,8 +784,8 @@ pub fn transfer_list(files: State<'_, FilesState>) -> Vec<Transfer> {
     let mut list = files.transfers.lock().clone();
     for t in &mut list {
         if let Some((from, to)) = endpoints.get(&t.id) {
-            t.from_host.clone_from(from);
-            t.to_host.clone_from(to);
+            t.from_place.clone_from(from);
+            t.to_place.clone_from(to);
         }
     }
     list

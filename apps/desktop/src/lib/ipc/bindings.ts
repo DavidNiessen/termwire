@@ -1600,7 +1600,7 @@ export type EditorDocInfo = EditorDocInfo_Serialize | EditorDocInfo_Deserialize;
 
 /**  An open document. */
 export type EditorDocInfo_Deserialize = {
-	source: EditorSource,
+	source: EditorSource_Deserialize,
 	path: string,
 	language: string,
 	/**  `text`, `markdown`, `table`, `image`, `hex`, … */
@@ -1615,7 +1615,7 @@ export type EditorDocInfo_Deserialize = {
 
 /**  An open document. */
 export type EditorDocInfo_Serialize = {
-	source: EditorSource,
+	source: EditorSource_Serialize,
 	path: string,
 	language: string,
 	/**  `text`, `markdown`, `table`, `image`, `hex`, … */
@@ -1629,21 +1629,30 @@ export type EditorDocInfo_Serialize = {
 };
 
 /**  A file, as the editor identifies it. */
-export type EditorFile = {
-	source: EditorSource,
-	path: string,
-};
+export type EditorFile = EditorFile_Serialize | EditorFile_Deserialize;
 
 export type EditorFileProblems = EditorFileProblems_Serialize | EditorFileProblems_Deserialize;
 
 export type EditorFileProblems_Deserialize = {
-	file: EditorFile,
+	file: EditorFile_Deserialize,
 	problems: EditorProblem_Deserialize[],
 };
 
 export type EditorFileProblems_Serialize = {
-	file: EditorFile,
+	file: EditorFile_Serialize,
 	problems: EditorProblem_Serialize[],
+};
+
+/**  A file, as the editor identifies it. */
+export type EditorFile_Deserialize = {
+	source: EditorSource_Deserialize,
+	path: string,
+};
+
+/**  A file, as the editor identifies it. */
+export type EditorFile_Serialize = {
+	source: EditorSource_Serialize,
+	path: string,
 };
 
 export type EditorOp = EditorOp_Serialize | EditorOp_Deserialize;
@@ -1655,14 +1664,14 @@ export type EditorOp_Deserialize =
  *  The current text of a document ([`AgentEditorResponse::Text`]); with `load`, a file
  *  that is not open is read into a document first (without showing it).
  */
-{ kind: "read"; file: EditorFile; load: boolean } | 
+{ kind: "read"; file: EditorFile_Deserialize; load: boolean } | 
 /**  Opens the file for the user, at a line and column ([`AgentEditorResponse::Opened`]). */
-{ kind: "open"; file: EditorFile; line?: number | null; column?: number | null } | 
+{ kind: "open"; file: EditorFile_Deserialize; line?: number | null; column?: number | null } | 
 /**
  *  Shows a comparison of the document and `text` with Accept and Reject, and answers once
  *  the user decided ([`AgentEditorResponse::Proposal`]).
  */
-{ kind: "propose"; file: EditorFile; text: string; description?: string | null } | 
+{ kind: "propose"; file: EditorFile_Deserialize; text: string; description?: string | null } | 
 /**  Problems of the open documents ([`AgentEditorResponse::Diagnostics`]). */
 { kind: "diagnostics" };
 
@@ -1673,14 +1682,14 @@ export type EditorOp_Serialize =
  *  The current text of a document ([`AgentEditorResponse::Text`]); with `load`, a file
  *  that is not open is read into a document first (without showing it).
  */
-{ kind: "read"; file: EditorFile; load: boolean } | 
+{ kind: "read"; file: EditorFile_Serialize; load: boolean } | 
 /**  Opens the file for the user, at a line and column ([`AgentEditorResponse::Opened`]). */
-{ kind: "open"; file: EditorFile; line: number | null; column: number | null } | 
+{ kind: "open"; file: EditorFile_Serialize; line: number | null; column: number | null } | 
 /**
  *  Shows a comparison of the document and `text` with Accept and Reject, and answers once
  *  the user decided ([`AgentEditorResponse::Proposal`]).
  */
-{ kind: "propose"; file: EditorFile; text: string; description: string | null } | 
+{ kind: "propose"; file: EditorFile_Serialize; text: string; description: string | null } | 
 /**  Problems of the open documents ([`AgentEditorResponse::Diagnostics`]). */
 { kind: "diagnostics" };
 
@@ -1718,7 +1727,17 @@ export type EditorSelection = {
 };
 
 /**  Where a file lives (the same shape as the file manager's `FsSource`). */
-export type EditorSource = { type: "local" } | { type: "remote"; hostId: string } | { type: "session"; sessionId: string };
+export type EditorSource = EditorSource_Serialize | EditorSource_Deserialize;
+
+/**  Where a file lives (the same shape as the file manager's `FsSource`). */
+export type EditorSource_Deserialize = { type: "local" } | { type: "remote"; hostId: string } | { type: "session"; sessionId: string } | 
+/**  A Docker or Podman container or a Kubernetes pod. */
+{ type: "container"; place: ContainerPlace; container: ContainerRef_Deserialize };
+
+/**  Where a file lives (the same shape as the file manager's `FsSource`). */
+export type EditorSource_Serialize = { type: "local" } | { type: "remote"; hostId: string } | { type: "session"; sessionId: string } | 
+/**  A Docker or Podman container or a Kubernetes pod. */
+{ type: "container"; place: ContainerPlace; container: ContainerRef_Serialize };
 
 /**  A document's text (line breaks as `\n`, whatever the file uses). */
 export type EditorText = EditorText_Serialize | EditorText_Deserialize;
@@ -5497,17 +5516,20 @@ export type TransferState = "queued" | "running" | "paused" | "done" | "failed" 
 export type Transfer_Deserialize = {
 	id: string,
 	name: string,
-	/**  What is copied (file or directory), on [`Transfer::from_host`]. */
+	/**  What is copied (file or directory), on [`Transfer::from_place`]. */
 	sourcePath: string,
 	/**
-	 *  Where it goes, on [`Transfer::to_host`] (the requested path: keeping both copies of a
+	 *  Where it goes, on [`Transfer::to_place`] (the requested path: keeping both copies of a
 	 *  conflicting file may give the copy another name).
 	 */
 	destinationPath: string,
-	/**  Host the source is on; `None`: this device. */
-	fromHost?: string | null,
-	/**  Host the destination is on; `None`: this device. */
-	toHost?: string | null,
+	/**
+	 *  Where the source is (see [`place_key`]): `local`, `host:<id>`, `session:<id>` or
+	 *  `container:<key>`; empty until the transfer is registered.
+	 */
+	fromPlace: string,
+	/**  Where the destination is, as [`Transfer::from_place`]. */
+	toPlace: string,
 	state: TransferState,
 	done: number | null,
 	total: number | null,
@@ -5518,17 +5540,20 @@ export type Transfer_Deserialize = {
 export type Transfer_Serialize = {
 	id: string,
 	name: string,
-	/**  What is copied (file or directory), on [`Transfer::from_host`]. */
+	/**  What is copied (file or directory), on [`Transfer::from_place`]. */
 	sourcePath: string,
 	/**
-	 *  Where it goes, on [`Transfer::to_host`] (the requested path: keeping both copies of a
+	 *  Where it goes, on [`Transfer::to_place`] (the requested path: keeping both copies of a
 	 *  conflicting file may give the copy another name).
 	 */
 	destinationPath: string,
-	/**  Host the source is on; `None`: this device. */
-	fromHost: string | null,
-	/**  Host the destination is on; `None`: this device. */
-	toHost: string | null,
+	/**
+	 *  Where the source is (see [`place_key`]): `local`, `host:<id>`, `session:<id>` or
+	 *  `container:<key>`; empty until the transfer is registered.
+	 */
+	fromPlace: string,
+	/**  Where the destination is, as [`Transfer::from_place`]. */
+	toPlace: string,
 	state: TransferState,
 	done: number | null,
 	total: number | null,

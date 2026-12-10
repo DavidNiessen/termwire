@@ -520,6 +520,7 @@
       "telnet": "Telnet",
       "serial": "Seriell",
       "local": "Lokales Terminal",
+      "container": "Container",
       "other": "Andere"
     },
     "matchesIn": "Treffer in {{name}}",
@@ -3606,5 +3607,8 @@
         "Auf Handys hat die Tastenleiste über der Tastatur die Tasten, die Touch-Tastaturen fehlen, etwa Esc, Tab, Strg und die Pfeiltasten."
       ]
     }
+  },
+  "containers": {
+    "logsTab": "{{name}} – Logs"
   }
 }

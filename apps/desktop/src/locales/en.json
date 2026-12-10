@@ -520,6 +520,7 @@
       "telnet": "Telnet",
       "serial": "Serial",
       "local": "Local terminal",
+      "container": "Container",
       "other": "Other"
     },
     "matchesIn": "Matches in {{name}}",
@@ -3606,5 +3607,8 @@
         "On phones, the key bar above the keyboard has the keys touch keyboards lack, such as Esc, Tab, Ctrl and the arrows."
       ]
     }
+  },
+  "containers": {
+    "logsTab": "{{name}} logs"
   }
 }
