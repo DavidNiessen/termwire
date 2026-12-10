@@ -767,6 +767,8 @@
     "shortcutsHint": "Click + and press a key combination to add a shortcut; hover a shortcut to remove it. Terminal shortcuts take the key away from the shell, so remove any you need there (for example Ctrl+R for the shell's own history search).",
     "shortcutsShellHint": "In a terminal, keys the shell edits with (Ctrl+W, Ctrl+K, Ctrl+T, Ctrl+J… in bash, zsh and fish) and every Ctrl and Alt key in full-screen programs such as vim or tmux go to the terminal, not to the app; the dimmed keys work everywhere else, and every action also has a Ctrl+Shift key.",
     "shortcutShellKey": "In a terminal this key goes to the shell or program running there",
+    "shortcutsIntelliJHint": "With the IntelliJ key bindings (Settings → Editor), the keys IntelliJ uses go to the code editor while it has the keyboard; the dimmed keys work everywhere else, and every action stays in the command palette.",
+    "shortcutIntelliJKey": "In the code editor this key does what it does in IntelliJ",
     "shortcutGroup": {
       "tabs": "Tabs",
       "app": "App",
@@ -975,6 +977,7 @@
       "largeFileHint": "Larger files open read-only to stay fast.",
       "keymap": "Key bindings",
       "keymapDefault": "Standard",
+      "keymapIntelliJHint": "IntelliJ IDEA's default keys (its macOS keymap on a Mac), such as ⌘D/Ctrl+D to duplicate, ⌘B/Ctrl+B to go to the declaration and ⌃G/Alt+J for the next occurrence. In the code editor they win over app shortcuts on the same keys; those actions keep their keys everywhere else and stay in the command palette.",
       "keymapHint": "Vim: normal, insert and visual modes, motions, registers, macros and : commands (:w, :q, :wq, :e file). App shortcuts such as Ctrl+P still work.",
       "emmet": "Emmet",
       "emmetHint": "Expand abbreviations such as ul>li*3 or m10 in HTML and CSS files (Tab or Enter).",

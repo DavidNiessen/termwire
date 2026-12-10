@@ -142,8 +142,11 @@ export function EditorSettingsCards({ extra }: { extra?: ReactNode }) {
           [
             { value: 'default', label: t('settings.editor.keymapDefault') },
             { value: 'vim', label: 'Vim' },
+            { value: 'intellij', label: 'IntelliJ' },
           ],
-          t('settings.editor.keymapHint'),
+          settings.keymap === 'intellij'
+            ? t('settings.editor.keymapIntelliJHint')
+            : t('settings.editor.keymapHint'),
         )}
         {number('tabSize', t('settings.editor.tabSize'), 1, 16)}
         {toggle('insertSpaces', t('settings.editor.insertSpaces'))}

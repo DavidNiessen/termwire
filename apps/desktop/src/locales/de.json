@@ -767,6 +767,8 @@
     "shortcutsHint": "Klicke auf + und drücke eine Tastenkombination, um ein Kürzel hinzuzufügen; fahre über ein Kürzel, um es zu entfernen. Terminal-Kürzel nehmen der Shell die Taste weg – entferne also die, die du dort brauchst (etwa Strg+R für die Verlaufssuche der Shell).",
     "shortcutsShellHint": "In einem Terminal gehen die Tasten, mit denen die Shell bearbeitet (Strg+W, Strg+K, Strg+T, Strg+J … in bash, zsh und fish), und in Vollbildprogrammen wie vim oder tmux alle Strg- und Alt-Tasten an das Terminal, nicht an die App; die abgeblendeten Tasten wirken überall sonst, und jede Aktion hat auch eine Strg+Umschalt-Taste.",
     "shortcutShellKey": "In einem Terminal geht diese Taste an die Shell oder das Programm darin",
+    "shortcutsIntelliJHint": "Mit der IntelliJ-Tastenbelegung (Einstellungen → Editor) gehen die Tasten, die IntelliJ verwendet, an den Code-Editor, solange er die Tastatur hat; die abgeblendeten Tasten wirken überall sonst, und jede Aktion bleibt in der Befehlspalette.",
+    "shortcutIntelliJKey": "Im Code-Editor tut diese Taste, was sie in IntelliJ tut",
     "shortcutGroup": {
       "tabs": "Tabs",
       "app": "App",
@@ -975,6 +977,7 @@
       "largeFileHint": "Größere Dateien öffnen schreibgeschützt, damit es schnell bleibt.",
       "keymap": "Tastenbelegung",
       "keymapDefault": "Standard",
+      "keymapIntelliJHint": "Die Standardtasten von IntelliJ IDEA (auf einem Mac seine macOS-Tastenbelegung), etwa ⌘D/Strg+D zum Duplizieren, ⌘B/Strg+B zur Deklaration und ⌃G/Alt+J für das nächste Vorkommen. Im Code-Editor haben sie Vorrang vor App-Kürzeln auf denselben Tasten; diese Aktionen behalten ihre Tasten überall sonst und bleiben in der Befehlspalette.",
       "keymapHint": "Vim: Normal-, Einfüge- und visueller Modus, Bewegungen, Register, Makros und :-Befehle (:w, :q, :wq, :e Datei). App-Kürzel wie Strg+P funktionieren weiterhin.",
       "emmet": "Emmet",
       "emmetHint": "Abkürzungen wie ul>li*3 oder m10 in HTML- und CSS-Dateien erweitern (Tab oder Eingabe).",
