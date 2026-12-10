@@ -32,7 +32,7 @@ import {
 import { restartServer, serverLog, stopServer, trustAndStart, useLsp } from './manager';
 
 const ITEM =
-  'hover:bg-text/[0.08] hover:text-text flex h-5 min-w-0 shrink items-center gap-1.5 truncate rounded-md px-1.5 transition-colors';
+  'hover:bg-text/[0.08] hover:text-text flex h-6 min-w-0 shrink items-center gap-1.5 truncate rounded-md px-1.5 transition-colors';
 
 /** An install of server `id` that runs, as `<name> support… 42%` with a stop button. */
 function InstallProgress({
@@ -47,7 +47,7 @@ function InstallProgress({
   const { t } = useTranslation();
   const pct = percent(progress);
   return (
-    <span className="flex h-5 min-w-0 shrink items-center gap-1.5 px-1.5" data-lsp-installing>
+    <span className="flex h-6 min-w-0 shrink items-center gap-1 pl-1.5" data-lsp-installing>
       <Loader2 className="size-3.5 shrink-0 animate-spin" />
       <span
         className="truncate"
@@ -62,7 +62,7 @@ function InstallProgress({
       </span>
       <button
         type="button"
-        className="hover:bg-text/[0.08] hover:text-text flex size-4 shrink-0 items-center justify-center rounded"
+        className="hover:bg-text/[0.08] hover:text-text flex size-6 shrink-0 items-center justify-center rounded-md"
         aria-label={t('lsp.cancelInstall', { name })}
         title={t('lsp.cancelInstall', { name })}
         onClick={() => cancelInstall(id)}
@@ -241,7 +241,7 @@ export function LspStatus({
             ]
               .filter(Boolean)
               .join('\n')}
-            className="hover:bg-text/[0.08] hover:text-text flex h-5 max-w-72 min-w-0 shrink items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap transition-colors"
+            className="hover:bg-text/[0.08] hover:text-text flex h-6 max-w-72 min-w-0 shrink items-center gap-1.5 rounded-md px-1.5 whitespace-nowrap transition-colors"
           >
             {st.progress ? (
               <Loader2 className="size-3.5 shrink-0 animate-spin" />

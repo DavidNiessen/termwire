@@ -116,7 +116,7 @@ export function NewTabMenu() {
           type="button"
           aria-label={t('profiles.choose')}
           title={t('profiles.choose')}
-          className="no-drag text-muted hover:bg-text/[0.08] hover:text-text data-[state=open]:bg-text/[0.08] -ml-1 flex h-8 w-5 shrink-0 items-center justify-center rounded-full transition-colors"
+          className="no-drag text-muted hover:bg-text/[0.08] hover:text-text data-[state=open]:bg-text/[0.08] flex h-8 w-6 shrink-0 items-center justify-center rounded-full transition-colors"
         >
           <ChevronDown className="size-3.5" />
         </button>

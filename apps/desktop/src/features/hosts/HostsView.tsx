@@ -511,6 +511,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
                 type="button"
                 aria-label={`${t('hosts.clearTags')}: ${tag}`}
                 onClick={() => setTagFilter(tagFilter.filter((x) => x !== tag))}
+                className="inline-flex h-6 items-center"
               >
                 <Badge tone="accent">
                   <Tag className="size-3" />

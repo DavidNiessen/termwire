@@ -431,7 +431,7 @@ export function ArchiveViewer({ paneId, doc }: { paneId: string; doc: EditorDoc 
                           e.stopPropagation();
                           toggle(node.path);
                         }}
-                        className="text-subtle hover:text-text -ml-0.5 flex size-4 shrink-0 items-center justify-center"
+                        className="text-subtle hover:text-text -mr-1 -ml-1.5 flex size-6 shrink-0 items-center justify-center"
                       >
                         <ChevronRight
                           className={cn('size-3.5 transition-transform', isOpen && 'rotate-90')}

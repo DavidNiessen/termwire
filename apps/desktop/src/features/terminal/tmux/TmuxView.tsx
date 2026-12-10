@@ -183,7 +183,7 @@ export function TmuxView({
                 role="tab"
                 aria-selected={w.id === state.active}
                 onClick={() => client.selectWindow(w.id)}
-                className="max-w-40 truncate"
+                className="h-full max-w-40 truncate"
               >
                 <span className="text-subtle mr-1 tabular-nums">{i}</span>
                 {w.name || w.id}
@@ -192,7 +192,7 @@ export function TmuxView({
                 type="button"
                 aria-label={t('terminal.tmux.closeWindow', { name: w.name || w.id })}
                 onClick={() => client.killWindow(w.id)}
-                className="opacity-0 group-hover:opacity-100 focus:opacity-100"
+                className="hover:bg-text/[0.08] -mr-1 flex size-6 shrink-0 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus:opacity-100"
               >
                 <X className="size-3" />
               </button>

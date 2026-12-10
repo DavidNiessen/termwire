@@ -211,7 +211,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
             aria-label={t('explorer.toggleReplace')}
             aria-expanded={showReplace}
             onClick={() => setShowReplace(!showReplace)}
-            className="text-subtle hover:bg-text/[0.08] hover:text-text -ml-1 flex w-5 shrink-0 items-center justify-center rounded-md transition-colors"
+            className="text-subtle hover:bg-text/[0.08] hover:text-text -ml-1 flex w-6 shrink-0 items-center justify-center rounded-md transition-colors"
           >
             <ChevronRight
               className={cn('size-3.5 transition-transform', showReplace && 'rotate-90')}

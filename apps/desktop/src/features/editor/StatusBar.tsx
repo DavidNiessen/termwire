@@ -27,7 +27,7 @@ export const ENCODINGS: { id: string; label: string }[] = [
   { id: 'windows1252', label: 'Windows 1252' },
 ];
 
-const ITEM = 'flex h-5 shrink-0 items-center gap-1 rounded px-1.5 whitespace-nowrap [&>svg]:size-3';
+const ITEM = 'flex h-6 shrink-0 items-center gap-1 rounded px-1.5 whitespace-nowrap [&>svg]:size-3';
 
 function Item({
   children,
@@ -148,7 +148,7 @@ export function StatusLine({
       aria-label={t('editor.statusBar')}
       data-region={region ? 'status' : undefined}
       onKeyDown={(e) => arrowFocus(e, e.currentTarget, 'button', 'horizontal')}
-      className="text-subtle flex h-6 min-w-0 shrink-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto border-t border-[var(--border)] px-1 text-[11px] font-medium [contain:inline-size]"
+      className="text-subtle flex h-7 min-w-0 shrink-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto border-t border-[var(--border)] px-1 text-[11px] font-medium [contain:inline-size]"
     >
       {textDoc ? (
         <Item

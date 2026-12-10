@@ -548,7 +548,7 @@ function DocTab({
             close();
           }}
           className={cn(
-            'text-subtle hover:bg-text/[0.12] hover:text-text relative flex size-5 shrink-0 items-center justify-center rounded transition-opacity focus:opacity-100',
+            'text-subtle hover:bg-text/[0.12] hover:text-text relative flex size-6 shrink-0 items-center justify-center rounded transition-opacity focus:opacity-100',
             doc.dirty || active ? 'opacity-100' : 'opacity-0 group-hover/doc:opacity-100',
           )}
         >

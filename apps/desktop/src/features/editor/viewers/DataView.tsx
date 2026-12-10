@@ -398,7 +398,7 @@ function DataTree({
                           tabIndex={-1}
                           aria-label={t('data.nodeActions')}
                           onClick={(e) => e.stopPropagation()}
-                          className="text-muted hover:bg-text/[0.1] hover:text-text flex size-5 items-center justify-center rounded"
+                          className="text-muted hover:bg-text/[0.1] hover:text-text flex size-6 items-center justify-center rounded"
                         >
                           <MoreHorizontal className="size-3.5" />
                         </button>

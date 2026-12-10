@@ -150,7 +150,7 @@ export function ShortcutsSection() {
                               keys.filter((x) => x !== k),
                             )
                           }
-                          className="text-subtle hover:text-text flex size-4 items-center justify-center rounded opacity-0 group-hover/key:opacity-100 focus:opacity-100"
+                          className="text-subtle hover:text-text hover:bg-text/[0.08] -my-0.5 flex size-6 items-center justify-center rounded-md opacity-0 group-hover/key:opacity-100 focus:opacity-100"
                         >
                           <X className="size-3" />
                         </button>
