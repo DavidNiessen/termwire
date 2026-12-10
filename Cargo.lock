@@ -8504,6 +8504,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "cloud-inventory",
+ "container-engine",
  "core-foundation 0.10.1",
  "core-model",
  "dirs 6.0.0",

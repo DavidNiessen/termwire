@@ -994,8 +994,9 @@ pub(crate) enum Runner {
     /// The `git` program on this device, for a repository in a folder the user trusts: its
     /// hooks and filters run (see the module documentation).
     Trusted(PathBuf),
-    /// Over an SSH connection (a host or a terminal session).
-    Ssh(ssh_engine::Connection),
+    /// Where a file source's files are: over an SSH connection (a host or a terminal
+    /// session), or in a container.
+    Remote(std::sync::Arc<dyn container_engine::exec::Exec>),
 }
 
 /// The script run on a host for `git <args>` (read by `sh -s`, whatever the login shell is),
@@ -1125,26 +1126,26 @@ impl Runner {
                 let timeout = if slow { HOOK_TIMEOUT } else { LOCAL_TIMEOUT };
                 run_local(git, &all, max, input, timeout, true).await
             }
-            Runner::Ssh(conn) => {
-                let opts = ssh_engine::ExecOptions {
+            Runner::Remote(exec) => {
+                let opts = container_engine::exec::ExecOptions {
                     max_output: max + MAX_STDERR,
                     stdin: Some(remote_script(&all, input).into_bytes()),
                     timeout: Some(if slow { SLOW_TIMEOUT } else { REMOTE_TIMEOUT }),
                     env: Vec::new(),
                 };
-                match conn.exec_with("sh -s", opts).await {
+                match exec.output(&remote_sh::sh_s(), opts).await {
                     Ok(out) => Ok(GitOutput {
                         code: out.exit_status.and_then(|c| i32::try_from(c).ok()),
                         cut: out.stdout.len() > max,
                         stdout: out.stdout,
                         stderr: out.stderr,
                     }),
-                    Err(ssh_engine::SshError::OutputLimit(_)) => Ok(GitOutput {
+                    Err(container_engine::exec::ExecError::OutputLimit(_)) => Ok(GitOutput {
                         code: None,
                         cut: true,
                         ..GitOutput::default()
                     }),
-                    Err(e) => Err(crate::net::map_ssh(e)),
+                    Err(e) => Err(crate::net::map_exec(e)),
                 }
             }
         }
@@ -1175,12 +1176,12 @@ impl Runner {
                 .await
                 .map_err(|e| CmdError::internal(e.to_string()))
             }
-            Runner::Ssh(conn) => {
+            Runner::Remote(exec) => {
                 let script = state_script(git_dir, names, max);
-                let out = conn
-                    .exec_with(
-                        "sh -s",
-                        ssh_engine::ExecOptions {
+                let out = exec
+                    .output(
+                        &remote_sh::sh_s(),
+                        container_engine::exec::ExecOptions {
                             max_output: names.len() * (max + 2) + 1024,
                             stdin: Some(script.into_bytes()),
                             timeout: Some(REMOTE_TIMEOUT),
@@ -1188,7 +1189,7 @@ impl Runner {
                         },
                     )
                     .await
-                    .map_err(crate::net::map_ssh)?;
+                    .map_err(crate::net::map_exec)?;
                 Ok(parse_state_files(&out.stdout, names.len()))
             }
         }
@@ -1403,7 +1404,7 @@ async fn runner(app: &AppHandle, source: &FsSource) -> CmdResult<Option<Runner>>
     Ok(match source {
         FsSource::Local => local_git().map(Runner::Local),
         FsSource::Remote { .. } | FsSource::Session { .. } => {
-            remote_sh::connection(app, source).await?.map(Runner::Ssh)
+            remote_sh::exec(app, source).await?.map(Runner::Remote)
         }
     })
 }

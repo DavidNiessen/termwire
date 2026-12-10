@@ -77,6 +77,11 @@ pub trait Exec: Send + Sync + fmt::Debug {
     /// and files (this device, one SSH connection, a container through one of those).
     fn key(&self) -> String;
 
+    /// Whether programs can no longer run there (its SSH connection closed).
+    fn is_closed(&self) -> bool {
+        false
+    }
+
     /// Runs `argv` to the end and collects its output.
     async fn output(&self, argv: &[String], opts: ExecOptions) -> Result<Output, ExecError>;
 
@@ -215,6 +220,10 @@ impl Prefixed {
 impl Exec for Prefixed {
     fn key(&self) -> String {
         format!("{} {}", self.inner.key(), quote::sh_words(&self.prefix))
+    }
+
+    fn is_closed(&self) -> bool {
+        self.inner.is_closed()
     }
 
     async fn output(&self, argv: &[String], opts: ExecOptions) -> Result<Output, ExecError> {

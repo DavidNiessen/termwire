@@ -23,6 +23,7 @@ use crate::commands::remote_sh::{self, sh_quote, sh_words};
 use crate::commands::search::{
     MAX_REMOTE_FILE, SKIP_DIRS, SearchMatch, SearchQuery, find_in_line, regex_source,
 };
+use container_engine::exec::Exec;
 use globset::GlobSet;
 use parking_lot::Mutex;
 use regex::Regex;
@@ -90,9 +91,9 @@ fn parse_probe(out: &[u8]) -> Tools {
     t
 }
 
-/// The tools of each connection's server (by source and connection).
+/// The tools where programs run (by source and [`Exec::key`]: a connection, a container).
 #[derive(Default)]
-pub(crate) struct ToolCache(Mutex<HashMap<(String, usize), Tools>>);
+pub(crate) struct ToolCache(Mutex<HashMap<(String, String), Tools>>);
 
 fn source_key(source: &FsSource) -> String {
     match source {
@@ -102,22 +103,22 @@ fn source_key(source: &FsSource) -> String {
     }
 }
 
-/// The tools of `conn`'s server, asked once per connection.
-async fn tools(cache: &ToolCache, source: &FsSource, conn: &ssh_engine::Connection) -> Tools {
-    let key = (source_key(source), conn.id());
+/// The tools where `exec` runs programs, asked once per connection (and container).
+async fn tools(cache: &ToolCache, source: &FsSource, exec: &dyn Exec) -> Tools {
+    let key = (source_key(source), exec.key());
     if let Some(t) = cache.0.lock().get(&key) {
         return *t;
     }
-    let opts = ssh_engine::ExecOptions {
+    let opts = container_engine::exec::ExecOptions {
         max_output: 64 * 1024,
         stdin: Some(PROBE.as_bytes().to_vec()),
         timeout: Some(PROBE_TIMEOUT),
         env: Vec::new(),
     };
-    let t = match conn.exec_with("sh -s", opts).await {
+    let t = match exec.output(&remote_sh::sh_s(), opts).await {
         Ok(out) => parse_probe(&out.stdout),
         // The server does not run commands for this login (e.g. SFTP only).
-        Err(ssh_engine::SshError::Refused(_)) => Tools::default(),
+        Err(container_engine::exec::ExecError::Refused(_)) => Tools::default(),
         Err(e) => {
             // Possibly passing (a timeout, too many channels): ask again next time.
             tracing::debug!("search tools probe failed: {e}");
@@ -471,11 +472,11 @@ trait Proc {
     async fn stop(self);
 }
 
-impl Proc for ssh_engine::ExecEvents {
+impl Proc for container_engine::exec::Events {
     async fn next(&mut self) -> Option<Chunk> {
-        use ssh_engine::ShellEvent;
+        use container_engine::exec::Event as ShellEvent;
         loop {
-            match ssh_engine::ExecEvents::next(self).await? {
+            match container_engine::exec::Events::next(self).await? {
                 ShellEvent::Data(d) => return Some(Chunk::Out(d)),
                 ShellEvent::ExtendedData { data, .. } => return Some(Chunk::Err(data)),
                 ShellEvent::ExitStatus(c) => return Some(Chunk::Exit(Some(c))),
@@ -490,11 +491,11 @@ impl Proc for ssh_engine::ExecEvents {
     }
 }
 
-/// Starts `script` on `conn`'s server.
-async fn start(conn: &ssh_engine::Connection, script: &str) -> Option<ssh_engine::ExecEvents> {
+/// Starts `script` where `exec` runs programs.
+async fn start(exec: &dyn Exec, script: &str) -> Option<container_engine::exec::Events> {
     match tokio::time::timeout(
         START_TIMEOUT,
-        conn.exec_events("sh -s", Some(script.as_bytes())),
+        exec.events(&remote_sh::sh_s(), Some(script.as_bytes())),
     )
     .await
     {
@@ -750,9 +751,9 @@ pub(crate) async fn search(
             cancelled: false,
         });
     }
-    let conn = remote_sh::connection(app, &q.source).await.ok().flatten()?;
-    let s = searcher(tools(cache, &q.source, &conn).await, q)?;
-    let proc = start(&conn, &script(&q.root, &search_argv(s, q))).await?;
+    let exec = remote_sh::exec(app, &q.source).await.ok().flatten()?;
+    let s = searcher(tools(cache, &q.source, exec.as_ref()).await, q)?;
+    let proc = start(exec.as_ref(), &script(&q.root, &search_argv(s, q))).await?;
     run_search(proc, s, target, cancel, &mut emit).await
 }
 
@@ -768,9 +769,9 @@ pub(crate) async fn list(
     if root.contains('\0') {
         return None;
     }
-    let conn = remote_sh::connection(app, source).await.ok().flatten()?;
-    let l = lister(tools(cache, source, &conn).await)?;
-    let proc = start(&conn, &script(root, &list_argv(l))).await?;
+    let exec = remote_sh::exec(app, source).await.ok().flatten()?;
+    let l = lister(tools(cache, source, exec.as_ref()).await)?;
+    let proc = start(exec.as_ref(), &script(root, &list_argv(l))).await?;
     run_list(proc, l, limit, LIST_TIMEOUT).await
 }
 

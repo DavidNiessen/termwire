@@ -35,6 +35,10 @@ impl Exec for SshExec {
         format!("ssh:{}", self.conn.id())
     }
 
+    fn is_closed(&self) -> bool {
+        self.conn.is_closed()
+    }
+
     async fn output(&self, argv: &[String], opts: ExecOptions) -> Result<Output, ExecError> {
         Ok(self.conn.exec_with(&sh_words(argv), opts).await?)
     }

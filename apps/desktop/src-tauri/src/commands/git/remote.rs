@@ -418,7 +418,7 @@ impl Runner {
             Runner::Local(git) | Runner::Trusted(git) => {
                 net_local(git, &all, self.trusted(), op).await
             }
-            Runner::Ssh(conn) => net_ssh(conn, &all, op).await,
+            Runner::Remote(exec) => net_remote(exec.as_ref(), &all, op).await,
         }
     }
 }
@@ -551,17 +551,17 @@ async fn net_local(
     })
 }
 
-async fn net_ssh(
-    conn: &ssh_engine::Connection,
+async fn net_remote(
+    exec: &dyn container_engine::exec::Exec,
     args: &[String],
     op: &NetOp,
 ) -> CmdResult<GitOutput> {
-    use ssh_engine::ShellEvent;
+    use container_engine::exec::Event as ShellEvent;
     let script = remote_script(args, None);
-    let mut events = conn
-        .exec_events("sh -s", Some(script.as_bytes()))
+    let mut events = exec
+        .events(&super::remote_sh::sh_s(), Some(script.as_bytes()))
         .await
-        .map_err(crate::net::map_ssh)?;
+        .map_err(crate::net::map_exec)?;
     let ui = op.events.clone();
     let mut send = |e: GitNetEvent| {
         let _ = ui.send(e);
@@ -1236,13 +1236,13 @@ pub(super) async fn refuse_skipped_pre_push(r: &Runner, root: &str) -> CmdResult
                 return refused();
             }
         }
-        Runner::Ssh(conn) => {
+        Runner::Remote(exec) => {
             let path = dir.join("pre-push").to_string_lossy().into_owned();
             let script = format!("test -f {0} && test -x {0}\n", super::sh_quote(&path));
-            let out = conn
-                .exec_with(
-                    "sh -s",
-                    ssh_engine::ExecOptions {
+            let out = exec
+                .output(
+                    &super::remote_sh::sh_s(),
+                    container_engine::exec::ExecOptions {
                         max_output: 1024,
                         stdin: Some(script.into_bytes()),
                         timeout: Some(super::REMOTE_TIMEOUT),
@@ -1250,7 +1250,7 @@ pub(super) async fn refuse_skipped_pre_push(r: &Runner, root: &str) -> CmdResult
                     },
                 )
                 .await
-                .map_err(crate::net::map_ssh)?;
+                .map_err(crate::net::map_exec)?;
             if out.exit_status == Some(0) {
                 return refused();
             }
