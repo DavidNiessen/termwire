@@ -100,6 +100,10 @@ fn source_key(source: &FsSource) -> String {
         FsSource::Local => "local".to_owned(),
         FsSource::Remote { host_id } => format!("host:{host_id}"),
         FsSource::Session { session_id } => format!("session:{session_id}"),
+        FsSource::Container { place, container } => format!(
+            "container:{}",
+            crate::commands::containers::container_key(place, container)
+        ),
     }
 }
 

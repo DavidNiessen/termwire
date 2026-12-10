@@ -31,6 +31,11 @@ pub enum FsSource {
     Session {
         session_id: String,
     },
+    /// A Docker or Podman container or a Kubernetes pod (its files read through `sh` in it).
+    Container {
+        place: crate::commands::containers::ContainerPlace,
+        container: container_engine::ContainerRef,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Type)]
@@ -217,6 +222,11 @@ impl FilesState {
                         "This session has no file channel (SFTP is only available over SSH).",
                     )
                 }),
+            FsSource::Container { place, container } => {
+                let exec =
+                    crate::commands::containers::container_exec(app, place, container).await?;
+                Ok(Arc::new(container_engine::files::ExecFs::new(exec)))
+            }
         }
     }
 
@@ -609,7 +619,7 @@ pub async fn fs_edit(
                 .open_path(path, None::<&str>)
                 .map_err(|e| CmdError::internal(e.to_string()));
         }
-        FsSource::Remote { .. } | FsSource::Session { .. } => {
+        FsSource::Remote { .. } | FsSource::Session { .. } | FsSource::Container { .. } => {
             let file_name = sftp_engine::path::remote_file_name(&path).unwrap_or_default();
             let opener = remote_opener(&file_name).ok_or_else(|| {
                 CmdError::new(
@@ -750,10 +760,12 @@ pub async fn transfer_start(
     Ok(ids)
 }
 
+/// The saved host `source`'s files are on (a container's: the host its runtime runs on).
 fn host_of(source: &FsSource) -> Option<String> {
     match source {
         FsSource::Local | FsSource::Session { .. } => None,
         FsSource::Remote { host_id } => Some(host_id.clone()),
+        FsSource::Container { place, .. } => place.host_id().map(str::to_owned),
     }
 }
 

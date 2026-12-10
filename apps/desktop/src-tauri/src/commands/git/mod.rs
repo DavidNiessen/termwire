@@ -1403,7 +1403,7 @@ fn usable(git: &Path) -> bool {
 async fn runner(app: &AppHandle, source: &FsSource) -> CmdResult<Option<Runner>> {
     Ok(match source {
         FsSource::Local => local_git().map(Runner::Local),
-        FsSource::Remote { .. } | FsSource::Session { .. } => {
+        FsSource::Remote { .. } | FsSource::Session { .. } | FsSource::Container { .. } => {
             remote_sh::exec(app, source).await?.map(Runner::Remote)
         }
     })

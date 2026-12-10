@@ -25,6 +25,9 @@ pub(crate) async fn exec(app: &AppHandle, source: &FsSource) -> CmdResult<Option
         FsSource::Session { session_id } => app
             .state::<crate::commands::complete::CompletionState>()
             .session_exec(session_id),
+        FsSource::Container { place, container } => {
+            Some(crate::commands::containers::container_exec(app, place, container).await?)
+        }
     })
 }
 
