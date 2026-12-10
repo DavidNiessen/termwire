@@ -42,7 +42,7 @@ A container's shell works like an SSH session:
 
 ## Files
 
-Containers have no SFTP server, so Termwire reads and changes their files with short `sh` scripts run in the container through `docker exec` or `kubectl exec`. The file explorer, the editor, uploads and downloads, archives, [git](/guide/editor#git) and search work as they do on a host. The container needs `sh` and the usual file tools (`stat`, `cat`, `ls`), as images based on BusyBox (Alpine) or GNU coreutils (Debian, Ubuntu, Red Hat) have them. Containers built `FROM scratch` or as "distroless" images have no shell: their files cannot be browsed.
+Containers have no SFTP server, so Termwire reads and changes their files with short `sh` scripts run in the container through `docker exec` or `kubectl exec`. The file explorer, the editor, uploads and downloads, archives, [git](/guide/editor#git) and search work as they do on a host. The container needs `sh` and the usual file tools (`stat`, `cat`, `ls`), as images based on BusyBox (Alpine), GNU coreutils (Debian, Ubuntu, Red Hat) or FreeBSD have them. Containers built `FROM scratch` or as "distroless" images have no shell: their files cannot be browsed.
 
 ## Tabs after a restart
 

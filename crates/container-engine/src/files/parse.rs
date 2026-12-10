@@ -5,6 +5,8 @@
 /// `stat -c` format of every metadata line: raw mode in hex, size, modified and accessed time
 /// (Unix seconds), uid, gid, user and group names. BusyBox and GNU `stat` both have it.
 pub const STAT_FORMAT: &str = "%f|%s|%Y|%X|%u|%g|%U|%G";
+/// The same line from BSD `stat -f` (FreeBSD's, as in FreeBSD containers, and macOS's).
+pub const BSD_STAT_FORMAT: &str = "%Xp|%z|%m|%a|%u|%g|%Su|%Sg";
 
 /// File type bits of a mode.
 const S_IFMT: u32 = 0o170_000;
@@ -58,7 +60,7 @@ fn name_field(s: &str) -> Option<String> {
     (!s.is_empty() && s != "UNKNOWN" && s.len() <= 256).then(|| s.to_owned())
 }
 
-/// Reads a line printed with [`STAT_FORMAT`].
+/// Reads a line printed with [`STAT_FORMAT`] or [`BSD_STAT_FORMAT`].
 #[must_use]
 pub fn stat_line(line: &str) -> Option<Stat> {
     let f: Vec<&str> = line.trim_end_matches(['\r', '\n']).splitn(8, '|').collect();
@@ -225,6 +227,10 @@ mod tests {
         assert_eq!(l.kind(), Kind::Symlink);
         assert_eq!(l.owner, None);
         assert_eq!(stat_line("41ed|4096").map(|s| s.kind()), Some(Kind::Dir));
+        // BSD `stat` prints the mode in capitals, and ids where there are no names.
+        let b = stat_line("81A4|5|1700000000|1700000001|501|20|501|staff").expect("bsd");
+        assert_eq!((b.kind(), b.mode & 0o7777), (Kind::File, 0o644));
+        assert_eq!(b.owner.as_deref(), Some("501"));
         assert_eq!(stat_line("zz|1"), None);
         assert_eq!(stat_line(""), None);
     }

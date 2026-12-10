@@ -390,14 +390,16 @@ mod tests {
     /// installed on the machine running the tests stay out.
     fn fake(scripts: &[(&str, &str)]) -> (LocalExec, PathBuf) {
         use std::os::unix::fs::PermissionsExt;
+        // A counter, not the clock: tests run in parallel, and some clocks (macOS) only count
+        // microseconds.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "tw-containers-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or_default()
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
+        // Left over from an earlier run with this process id.
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("dir");
         for (name, body) in scripts {
             let p = dir.join(name);

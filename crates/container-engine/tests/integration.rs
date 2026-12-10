@@ -20,11 +20,19 @@ struct Running {
 
 impl Running {
     fn start(image: &str) -> Self {
+        // Tests run in parallel, several on one image: each gets a container of its own.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let name = format!(
-            "tw-it-{}-{}",
+            "tw-it-{}-{}-{}",
             image.split(':').next().unwrap_or("c"),
-            std::process::id()
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
+        Self::named(image, name)
+    }
+
+    /// Starts a container of `image` called `name`, removing one left with that name.
+    fn named(image: &str, name: String) -> Self {
         let _ = std::process::Command::new("docker")
             .args(["rm", "-f", &name])
             .output();
@@ -232,10 +240,11 @@ async fn runs_programs_in_a_container_that_was_recreated() {
     let before = hostname().await;
     assert!(before.success());
     // Recreated with the same name (as Compose does): another container, found by name.
+    let name = first.name.clone();
     drop(first);
     let again = hostname().await;
     assert!(!again.success(), "the container is gone");
-    let second = Running::start(IMAGES[0]);
+    let second = Running::named(IMAGES[0], name);
     let after = hostname().await;
     assert!(
         after.success(),

@@ -5,8 +5,9 @@
 //! where its programs run ([`Exec`]; for a container, `docker exec -i <id>` in front). The
 //! scripts are constants: paths and modes are only ever positional arguments, so no file name
 //! is read as shell syntax. They need `sh`, `stat`, `cat` and the usual file tools, as BusyBox
-//! (Alpine, distroless debug images) and GNU coreutils have them, and print a status line
-//! first: `OK`, or `E:<code>` and the tool's words, read into an [`FsError`].
+//! (Alpine, distroless debug images), GNU coreutils and BSD userlands (FreeBSD containers) have
+//! them, and print a status line first: `OK`, or `E:<code>` and the tool's words, read into an
+//! [`FsError`].
 //!
 //! Listings separate names with NUL bytes (no file name holds one) and read the metadata of a
 //! directory's entries with one `stat` call per group of names, falling back to one per name
@@ -17,7 +18,7 @@ pub mod parse;
 
 use crate::exec::{Exec, ExecError, ExecOptions};
 use async_trait::async_trait;
-use parse::{Kind, ListingError, STAT_FORMAT, Stat};
+use parse::{BSD_STAT_FORMAT, Kind, ListingError, STAT_FORMAT, Stat};
 use sftp_engine::path::{remote_file_name, remote_join, remote_parent, validate_name};
 use sftp_engine::{
     DiskUsage, Entry, EntryKind, FileReader, FileSystem, FileWriter, FsError, FsKind, RemoveLimits,
@@ -40,11 +41,24 @@ const TIMEOUT: Duration = Duration::from_mins(1);
 /// Longest status line read before a file's content.
 const MAX_HEADER: usize = 4096;
 
-/// Every script starts with this: byte-wise names and English messages from the tools.
-const PRELUDE: &str = "LC_ALL=C; export LC_ALL\n";
+/// Every script starts with this: byte-wise names and English messages from the tools, and
+/// `pick_stat`, which scripts that read metadata call first. It sets `$S` to `stat`'s format
+/// option and `$F` (a metadata line, see [`parse::stat_line`]), `$T` (the raw mode in hex) and
+/// `$Z` (the size) to its formats, for GNU and BusyBox `stat -c` or BSD `stat -f`.
+fn prelude() -> String {
+    format!(
+        "LC_ALL=C; export LC_ALL
+pick_stat() {{
+  if stat -c %f -- / >/dev/null 2>&1; then S=-c F='{STAT_FORMAT}' T=%f Z=%s
+  else S=-f F='{BSD_STAT_FORMAT}' T=%Xp Z=%z; fi
+}}
+"
+    )
+}
 
 /// `$1` directory, `$2` `slow` for a `stat` per name. See [`parse::listing`].
 const LIST: &str = r#"d=$1; m=$2
+pick_stat
 cd -- "$d" 2>/dev/null || {
   if [ ! -e "$d" ]; then echo E:NOENT; elif [ ! -d "$d" ]; then echo E:NOTDIR; else echo E:ACCES; fi
   exit 0
@@ -59,9 +73,9 @@ for p in '*' '.[!.]*' '..?*'; do
   printf '%s\0' "$@"
   echo S
   if [ "$m" = slow ]; then
-    for n in "$@"; do stat -c "$F" -- "$n" 2>/dev/null || echo -; done
+    for n in "$@"; do stat $S "$F" -- "$n" 2>/dev/null || echo -; done
   else
-    stat -c "$F" -- "$@" 2>/dev/null
+    stat $S "$F" -- "$@" 2>/dev/null
   fi
   echo L
   i=0
@@ -69,7 +83,7 @@ for p in '*' '.[!.]*' '..?*'; do
     i=$((i+1))
     if [ -L "$n" ] && [ "$k" -lt 256 ]; then
       k=$((k+1))
-      t=$(stat -L -c %f -- "$n" 2>/dev/null) || t=-
+      t=$(stat -L $S "$T" -- "$n" 2>/dev/null) || t=-
       printf '%s %s\n' "$i" "${t:--}"
     fi
   done
@@ -78,12 +92,13 @@ echo Z
 "#;
 
 /// `$1` path, `$2` `L` to follow a symlink.
-const STAT: &str = r#"if [ "$2" = L ]; then
+const STAT: &str = r#"pick_stat
+if [ "$2" = L ]; then
   [ -e "$1" ] || { echo E:NOENT; exit 0; }
-  s=$(stat -L -c "$F" -- "$1" 2>&1) || { printf 'E:IO %s\n' "$s"; exit 0; }
+  s=$(stat -L $S "$F" -- "$1" 2>&1) || { printf 'E:IO %s\n' "$s"; exit 0; }
 else
   [ -e "$1" ] || [ -L "$1" ] || { echo E:NOENT; exit 0; }
-  s=$(stat -c "$F" -- "$1" 2>&1) || { printf 'E:IO %s\n' "$s"; exit 0; }
+  s=$(stat $S "$F" -- "$1" 2>&1) || { printf 'E:IO %s\n' "$s"; exit 0; }
 fi
 echo OK; printf '%s\n' "$s"
 "#;
@@ -167,7 +182,9 @@ if [ "$2" = 1 ]; then exec cat -- "$1"; else exec tail -c "+$2" -- "$1"; fi
 "#;
 
 /// `$1` path, `$2` `new`, `trunc` or `resume`, `$3` the offset to resume at. Prints `OK` once
-/// the file is open, then copies stdin into it and prints `DONE`.
+/// the file is open, then copies stdin into it and prints `DONE`. Resuming cuts the file at the
+/// offset with `truncate`, or where there is none (BSD) with `dd`, which cuts its output file
+/// where it starts writing.
 const WRITE: &str = r#"case $2 in
 new)
   if ! ( set -C; : > "$1" ) 2>/dev/null; then
@@ -180,10 +197,18 @@ trunc)
 resume)
   if [ -L "$1" ]; then echo E:UNSAFE; exit 0; fi
   [ -f "$1" ] || { echo E:NOENT; exit 0; }
-  command -v truncate >/dev/null 2>&1 || { echo E:UNSUPPORTED; exit 0; }
-  s=$(stat -c %s -- "$1" 2>/dev/null) || s=0
+  pick_stat
+  s=$(stat $S "$Z" -- "$1" 2>/dev/null) || s=0
   [ "$s" -ge "$3" ] || { echo 'E:IO the file is shorter than the offset'; exit 0; }
-  e=$(truncate -s "$3" -- "$1" 2>&1) || { printf 'E:IO %s\n' "$e"; exit 0; } ;;
+  if command -v truncate >/dev/null 2>&1; then
+    e=$(truncate -s "$3" -- "$1" 2>&1) || { printf 'E:IO %s\n' "$e"; exit 0; }
+  elif command -v dd >/dev/null 2>&1; then
+    e=$(dd if=/dev/null of="$1" bs=1 seek="$3" 2>&1) || { printf 'E:IO %s\n' "$e"; exit 0; }
+    s=$(stat $S "$Z" -- "$1" 2>/dev/null) || s=
+    [ "$s" = "$3" ] || { echo 'E:IO the file could not be cut at the offset'; exit 0; }
+  else
+    echo E:UNSUPPORTED; exit 0
+  fi ;;
 *) echo 'E:INVAL mode'; exit 0 ;;
 esac
 echo OK
@@ -212,7 +237,7 @@ impl ExecFs {
         let mut v = vec![
             "sh".to_owned(),
             "-c".to_owned(),
-            format!("{PRELUDE}F='{STAT_FORMAT}'\n{script}"),
+            format!("{}{script}", prelude()),
             "termwire".to_owned(),
         ];
         v.extend(args.iter().map(|a| (*a).to_owned()));
@@ -753,14 +778,16 @@ mod local_tests {
     }
 
     fn tmp() -> String {
+        // A counter, not the clock: tests run in parallel, and some clocks (macOS) only count
+        // microseconds.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "tw-execfs-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or_default()
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
+        // Left over from an earlier run with this process id.
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("dir");
         dir.to_string_lossy().into_owned()
     }
