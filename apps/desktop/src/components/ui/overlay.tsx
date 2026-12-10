@@ -41,6 +41,9 @@ export function Dialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-50 backdrop-blur-[6px]" />
         <DialogPrimitive.Content
+          // Described by its description where it has one; announced by its title alone otherwise
+          // (not twice, by a description that repeats it).
+          {...(description ? {} : { 'aria-describedby': undefined })}
           className={cn(
             'glass-pop fixed z-50 flex max-h-[min(88dvh,760px)] flex-col border focus:outline-none',
             'inset-x-0 bottom-0 rounded-t-[24px] pb-[env(safe-area-inset-bottom)]',
@@ -57,11 +60,7 @@ export function Dialog({
                 <DialogPrimitive.Description className="text-muted mt-1 text-[13px]">
                   {description}
                 </DialogPrimitive.Description>
-              ) : (
-                <DialogPrimitive.Description className="sr-only">
-                  {title}
-                </DialogPrimitive.Description>
-              )}
+              ) : null}
             </div>
             <DialogPrimitive.Close
               className="text-subtle hover:bg-text/[0.08] hover:text-text -mt-1 -mr-1 rounded-full p-2 transition-colors pointer-coarse:p-2.5"
@@ -386,7 +385,11 @@ export function Sheet({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-40 backdrop-blur-[6px]" />
-        <DialogPrimitive.Content className="glass-pop animate-slide-up fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col rounded-t-[24px] border border-b-0 pb-[env(safe-area-inset-bottom)] focus:outline-none">
+        {/* Announced by its title alone (it has no description). */}
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          className="glass-pop animate-slide-up fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col rounded-t-[24px] border border-b-0 pb-[env(safe-area-inset-bottom)] focus:outline-none"
+        >
           <div className="bg-surface-4 mx-auto mt-2 h-1 w-10 rounded-full" aria-hidden />
           <DialogPrimitive.Title
             className={cn(
@@ -396,7 +399,6 @@ export function Sheet({
           >
             {title}
           </DialogPrimitive.Title>
-          <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
           <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

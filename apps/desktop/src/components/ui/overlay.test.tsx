@@ -196,3 +196,30 @@ describe('menu layout', () => {
     expect(screen.getByRole('menuitem', { name: 'Stash' })).not.toHaveAttribute('data-disabled');
   });
 });
+
+describe('a dialog', () => {
+  it('is described by its description, and by nothing without one (not its title again)', () => {
+    const { unmount } = render(
+      <Dialog open onOpenChange={() => undefined} title="Bookmark this log">
+        <input aria-label="Comment" />
+      </Dialog>,
+    );
+    const plain = screen.getByRole('dialog', { name: 'Bookmark this log' });
+    expect(plain).not.toHaveAttribute('aria-describedby');
+    expect(screen.getAllByText('Bookmark this log')).toHaveLength(1);
+    unmount();
+    render(
+      <Dialog
+        open
+        onOpenChange={() => undefined}
+        title="Delete 3 files"
+        description="They cannot be restored."
+      >
+        <input aria-label="Comment" />
+      </Dialog>,
+    );
+    expect(screen.getByRole('dialog', { name: 'Delete 3 files' })).toHaveAccessibleDescription(
+      'They cannot be restored.',
+    );
+  });
+});
