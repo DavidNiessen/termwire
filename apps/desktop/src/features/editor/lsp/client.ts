@@ -17,7 +17,7 @@ import type { LspServerInfo } from '@/lib/ipc';
 
 import { localPathOf } from '../fileUri';
 import type { MonacoApi } from '../monaco/loader';
-import { Connection } from './connection';
+import { Connection, LONG_TIMEOUT_MS } from './connection';
 import type * as L from './types';
 import { errorMessage } from '@/lib/ipc';
 
@@ -519,6 +519,7 @@ export class LanguageClient {
                   context: { includeDeclaration: ctx.includeDeclaration },
                 },
                 token,
+                LONG_TIMEOUT_MS,
               );
               return toLocations(m, r);
             },
@@ -575,6 +576,7 @@ export class LanguageClient {
                 'textDocument/rename',
                 { ...this.params(model, pos), newName },
                 token,
+                LONG_TIMEOUT_MS,
               );
               if (!r) return undefined;
               const edit = toWorkspaceEdit(m, r);
@@ -899,6 +901,8 @@ export class LanguageClient {
       `textDocument/${method}`,
       this.params(model, pos),
       tokenOf(signal),
+      // Implementations are searched for in the whole project, as usages are.
+      method === 'implementation' ? LONG_TIMEOUT_MS : undefined,
     );
     return asLinks(r);
   }
@@ -954,6 +958,7 @@ export class LanguageClient {
           ...(token ? { partialResultToken: token } : {}),
         },
         tokenOf(signal),
+        LONG_TIMEOUT_MS,
       );
       return r ?? [];
     } finally {
@@ -995,11 +1000,14 @@ export class LanguageClient {
     model: editor.ITextModel,
     pos: { lineNumber: number; column: number },
     newName: string,
+    signal?: AbortSignal,
   ): Promise<L.WorkspaceEdit | null> {
-    return this.conn.request<L.WorkspaceEdit | null>('textDocument/rename', {
-      ...this.params(model, pos),
-      newName,
-    });
+    return this.conn.request<L.WorkspaceEdit | null>(
+      'textDocument/rename',
+      { ...this.params(model, pos), newName },
+      tokenOf(signal),
+      LONG_TIMEOUT_MS,
+    );
   }
 
   /** Runs a command of the server (code actions, completion items). */

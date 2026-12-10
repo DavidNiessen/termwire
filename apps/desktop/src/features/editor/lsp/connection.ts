@@ -27,6 +27,12 @@ export class RpcError extends Error {
 /** A request the server did not answer in time (it is cancelled). */
 const TIMEOUT_MS = 30_000;
 
+/**
+ * How long searches over the whole project may take (Find Usages, Rename): in a large project
+ * they take minutes, and the user can cancel them.
+ */
+export const LONG_TIMEOUT_MS = 30 * 60_000;
+
 export class Connection {
   private session: string | null = null;
   private nextId = 1;
@@ -128,6 +134,7 @@ export class Connection {
     method: string,
     params: unknown,
     token?: { onCancellationRequested: (l: () => void) => unknown },
+    timeoutMs = TIMEOUT_MS,
   ): Promise<T> {
     if (!this.session)
       return Promise.reject(new RpcError(-32099, 'the language server is not running'));
@@ -137,7 +144,7 @@ export class Connection {
         this.pending.delete(id);
         this.notify('$/cancelRequest', { id });
         reject(new RpcError(-32800, `${method} timed out`));
-      }, TIMEOUT_MS);
+      }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
       token?.onCancellationRequested(() => {
         if (!this.pending.has(id)) return;
