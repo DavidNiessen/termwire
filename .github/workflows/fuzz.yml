@@ -43,7 +43,7 @@ jobs:
       matrix:
         include:
           - shard: importers
-            targets: ssh_config known_hosts putty_reg csv_import
+            targets: ssh_config known_hosts putty_reg csv_import container_listings
           - shard: protocols
             targets: telnet_decode mosh_datagram fido2_auth_data tpm_response
           - shard: terminal

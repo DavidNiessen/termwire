@@ -9,11 +9,17 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+# TypeScript types for the app's IPC layer (tauri-specta).
+specta = ["dep:specta"]
+
 [dependencies]
 async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sftp-engine = { path = "../sftp-engine" }
+specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
 ssh-engine = { path = "../ssh-engine" }
 thiserror = "2"
 tokio = { version = "1", features = ["process", "rt", "sync", "time", "macros", "io-util"] }
