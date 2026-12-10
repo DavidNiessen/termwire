@@ -95,7 +95,7 @@ describe('editor keymaps', () => {
 
   it("puts Termwire's navigation on Monaco's keys in the standard keymap", () => {
     const rules = keymapRules(m, 'default', false);
-    const f12 = m.KeyCode.F12;
+    const f12: number = m.KeyCode.F12;
     expect(rules).toContainEqual({ keybinding: f12, command: '-editor.action.revealDefinition' });
     expect(rules.find((r) => r.keybinding === f12 && !r.command?.startsWith('-'))?.command).toBe(
       EditorCommand.gotoDeclaration,

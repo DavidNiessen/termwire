@@ -1324,7 +1324,8 @@ test.describe('editor', () => {
 
     // Alt+J selects the word, then adds its next occurrence; typing replaces both.
     await page.keyboard.press('Control+Home');
-    for (let i = 0; i < 'interface '.length; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+ArrowRight');
+    await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Alt+j');
     await page.keyboard.press('Alt+j');
     await page.keyboard.type('Probe');
@@ -1382,8 +1383,8 @@ test.describe('editor', () => {
 
       // ⌃G selects the word, then adds its next occurrence.
       await page.keyboard.press('Meta+ArrowUp');
-      await page.keyboard.press('Meta+ArrowLeft');
-      for (let i = 0; i < 'interface '.length; i++) await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Alt+ArrowRight');
+      await page.keyboard.press('ArrowRight');
       await page.keyboard.press('Control+g');
       await page.keyboard.press('Control+g');
       await page.keyboard.type('Probe');
