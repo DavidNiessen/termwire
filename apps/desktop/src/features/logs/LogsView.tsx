@@ -220,46 +220,40 @@ export function LogsView() {
             },
           ]}
         >
-          <button
-            type="button"
-            onClick={() => open(l, hit ? query : undefined)}
-            className="hover:bg-surface-3 grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 rounded-xl px-3.5 py-2.5 text-left sm:grid-cols-[auto_1.4fr_1fr_auto]"
-          >
-            <span className="text-subtle flex size-6 items-center justify-center">
-              {host ? <OsIcon os={host.os} size="sm" /> : KIND_ICONS[kind]}
-            </span>
-            <div className="min-w-0">
-              <div className="truncate text-[13px] font-medium">{labelOf(l)}</div>
-              <div className="text-subtle truncate text-xs">
-                {l.recording ? (
-                  <span className="text-accent-text">
-                    {t('logs.recording')} · {formatRange(l.startedAt ?? 0, null)}
-                  </span>
-                ) : (
-                  formatRange(l.startedAt ?? 0, l.endedAt ?? null)
-                )}
-                {l.comment ? ` · ${l.comment}` : null}
+          {/* Opening the log and its bookmark are buttons side by side (not one in the other). */}
+          <div className="hover:bg-surface-3 flex items-center rounded-xl">
+            <button
+              type="button"
+              onClick={() => open(l, hit ? query : undefined)}
+              className="grid min-w-0 flex-1 grid-cols-[auto_1fr] items-center gap-3 rounded-xl py-2.5 pl-3.5 text-left sm:grid-cols-[auto_1.4fr_1fr]"
+            >
+              <span className="text-subtle flex size-6 items-center justify-center">
+                {host ? <OsIcon os={host.os} size="sm" /> : KIND_ICONS[kind]}
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-[13px] font-medium">{labelOf(l)}</div>
+                <div className="text-subtle truncate text-xs">
+                  {l.recording ? (
+                    <span className="text-accent-text">
+                      {t('logs.recording')} · {formatRange(l.startedAt ?? 0, null)}
+                    </span>
+                  ) : (
+                    formatRange(l.startedAt ?? 0, l.endedAt ?? null)
+                  )}
+                  {l.comment ? ` · ${l.comment}` : null}
+                </div>
               </div>
-            </div>
-            <div className="text-subtle hidden truncate text-xs sm:block">
-              {t(`logs.kind.${kind}`)} · {l.deviceName}
-            </div>
-            <span
-              role="button"
-              tabIndex={0}
+              <div className="text-subtle hidden truncate text-xs sm:block">
+                {t(`logs.kind.${kind}`)} · {l.deviceName}
+              </div>
+            </button>
+            <button
+              type="button"
               aria-label={l.bookmarked ? t('logs.unbookmark') : t('logs.bookmark')}
-              onClick={(e) => {
-                e.stopPropagation();
-                void bookmark(l.id, !l.bookmarked);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.stopPropagation();
-                  void bookmark(l.id, !l.bookmarked);
-                }
-              }}
+              title={l.bookmarked ? t('logs.unbookmark') : t('logs.bookmark')}
+              onClick={() => void bookmark(l.id, !l.bookmarked)}
               className={cn(
-                'rounded-md p-1.5',
+                'mr-2 ml-1 shrink-0 rounded-md p-1.5',
                 l.bookmarked ? 'text-accent-text' : 'text-subtle hover:text-text',
               )}
             >
@@ -268,8 +262,8 @@ export function LogsView() {
               ) : (
                 <Bookmark className="size-4" />
               )}
-            </span>
-          </button>
+            </button>
+          </div>
         </ContextMenu>
         {hit ? (
           <ul

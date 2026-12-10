@@ -5,6 +5,7 @@
  * while it ran and one still recording, SSH sessions on two hosts, a Mosh and a Telnet session,
  * an unfinished serial console and an old log without a kind, on two devices).
  */
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
@@ -107,6 +108,30 @@ test('searches names, comments and the recorded output', async ({ page }) => {
   );
   await search.fill('no such text anywhere');
   await expect(page.getByText('No matching logs')).toBeVisible();
+});
+
+test('keeps a log with its own button beside the row, from the keyboard too', async ({ page }) => {
+  await unlock(page);
+  await openLogs(page);
+  await expect(page.getByText('9 logs', { exact: true })).toBeVisible();
+  // Two buttons side by side, not one inside the other.
+  const a11y = await new AxeBuilder({ page }).withRules(['nested-interactive']).analyze();
+  expect(a11y.violations).toEqual([]);
+  const bookmarked = page.getByRole('button', { name: 'Bookmarked', exact: true });
+  await bookmarked.click();
+  await expect(page.getByText('1 log', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  // Space presses it, as any button.
+  const keep = page.getByRole('button', { name: 'Keep this log' }).first();
+  await keep.focus();
+  await page.keyboard.press('Space');
+  // It asks for a comment first.
+  const dialog = page.getByRole('dialog', { name: 'Bookmark this log' });
+  await dialog.getByRole('textbox').fill('the outage');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await bookmarked.click();
+  await expect(page.getByText('2 logs', { exact: true })).toBeVisible();
 });
 
 test('filters and sorts the logs', async ({ page, isMobile }) => {
