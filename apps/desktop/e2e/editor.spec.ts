@@ -1306,6 +1306,16 @@ test.describe('editor', () => {
     await page.keyboard.press('Control+,');
     await page.getByRole('button', { name: 'Editor' }).first().click();
     await page.getByRole('combobox', { name: 'Key bindings' }).selectOption('intellij');
+    // Settings → Shortcuts says which app keys the code editor takes (Ctrl+B, not Ctrl+S).
+    await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+    await expect(page.getByText(/With the IntelliJ key bindings/)).toBeVisible();
+    const editorKey = (keys: string) =>
+      page.locator('[data-editor-key]', {
+        has: page.getByRole('button', { name: `Remove ${keys}`, exact: true }),
+      });
+    await expect(editorKey('Mod+B')).toHaveCount(1);
+    await expect(editorKey('Mod+W')).toHaveCount(1);
+    await expect(editorKey('Mod+S')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await paletteOpen(page, 'Open file', `${HOME}/Projects/site/app.ts`);
     await expect(editorLines(page)).toContainText('interface Check');
