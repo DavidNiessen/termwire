@@ -42,8 +42,8 @@ mod trust;
 mod unlock;
 
 use commands::{
-    agent as agent_cmd, ai, archive, complete, data, editor, entities, files, fonts, forwarding,
-    git, github, keys, launch as launch_cmd, logs, platform, runbooks, search,
+    agent as agent_cmd, ai, archive, complete, containers, data, editor, entities, files, fonts,
+    forwarding, git, github, keys, launch as launch_cmd, logs, platform, runbooks, search,
     sessions as session_cmd, sync as sync_cmd, update, vault as vault_cmd,
 };
 use state::AppState;
@@ -159,6 +159,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             complete::term_assess_risk,
             complete::term_vitals,
             complete::term_integration_bootstrap,
+            containers::containers_discover,
+            containers::containers_namespaces,
+            containers::containers_pods,
             files::fs_list,
             files::fs_mkdir,
             files::fs_rename,
@@ -425,6 +428,7 @@ pub fn run() {
         app.manage(net::ConnectionPool::default());
         app.manage(forwarding::ForwardManager::default());
         app.manage(files::FilesState::new());
+        app.manage(containers::ContainersState::default());
         app.manage(editor::EditorState::default());
         app.manage(archive::ArchiveState::default());
         app.manage(media::MediaState::default());

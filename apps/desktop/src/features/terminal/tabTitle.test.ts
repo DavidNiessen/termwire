@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
+import { initI18n } from '@/lib/i18n';
 import type { Tab, TerminalTab } from '@/stores/app';
 
 import { newWorkspace } from '../workspaces/paneOps';
@@ -26,6 +27,8 @@ const ps = { name: 'PowerShell' };
 const SHELL = 'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 
 describe('terminalTitle', () => {
+  beforeAll(() => initI18n());
+
   it('shows the host or profile name by default, whatever the shell sets', () => {
     expect(terminalTitle(term({ shellTitle: 'me@web: ~' }), 'name', { host })).toBe('prod-web');
     expect(terminalTitle(term(), 'name', { host: { label: '', address: '10.0.0.5' } })).toBe(
@@ -59,6 +62,35 @@ describe('terminalTitle', () => {
     });
     expect(terminalTitle(launched, 'name', {})).toBe('htop');
     expect(terminalTitle(local({ profileId: undefined }), 'name', {})).toBe('Local');
+  });
+
+  it('names container tabs after the container, and its logs as such', () => {
+    const container = {
+      place: { type: 'host' as const, hostId: 'h1' },
+      container: {
+        runtime: 'docker' as const,
+        target: 'shop-db-1',
+        label: 'shop-db-1',
+        sudo: false,
+        context: null,
+        namespace: null,
+        container: null,
+        workload: null,
+        user: null,
+      },
+    };
+    const shell = term({
+      hostId: null,
+      protocol: 'container',
+      container: { ...container, action: { type: 'shell', shell: null } },
+    });
+    expect(terminalTitle(shell, 'name', {})).toBe('shop-db-1');
+    const logs = term({
+      hostId: null,
+      protocol: 'container',
+      container: { ...container, action: { type: 'logs' } },
+    });
+    expect(terminalTitle(logs, 'name', {})).toBe('shop-db-1 logs');
   });
 
   it('keeps the title while the host or profile is not loaded', () => {

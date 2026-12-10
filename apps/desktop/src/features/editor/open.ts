@@ -12,7 +12,7 @@ import { useApp, type EditorTab, type FileRef, type Tab } from '@/stores/app';
 import { useExplorer } from '../explorer/store';
 import { toFsSource } from '../sftp/actions';
 import { isSameOrInside, parentDir } from '../sftp/paths';
-import { dirOn, openExplorer, useShownDirs } from '../sftp/store';
+import { dirOn, openExplorer, useShownDirs, type PaneSource } from '../sftp/store';
 import { terminalCwd } from '../terminal/cwdStore';
 import { terminalRegistry } from '../terminal/registry';
 import { editorOfTab, focusPaneSoon, splitEditor, terminalOfTab } from '../workspaces/paneFocus';
@@ -201,9 +201,12 @@ export function openInEditor(req: OpenRequest): string {
 }
 
 /** A file explorer place for a folder (`null` for the files of a terminal session). */
-function placeFor(source: FsSource, path: string) {
-  if (source.type === 'local') return { kind: 'local' as const, path };
-  if (source.type === 'remote') return { kind: 'remote' as const, hostId: source.hostId, path };
+function placeFor(source: FsSource, path: string): PaneSource | null {
+  if (source.type === 'local') return { kind: 'local', path };
+  if (source.type === 'remote') return { kind: 'remote', hostId: source.hostId, path };
+  if (source.type === 'container') {
+    return { kind: 'container', place: source.place, container: source.container, path };
+  }
   return null;
 }
 

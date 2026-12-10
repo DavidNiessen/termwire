@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * In-memory file systems for the browser mock: one for "this device" and one per host, with
- * listing, mkdir, rename, move, delete, chmod and a transfer queue that copies between them.
+ * In-memory file systems for the browser mock: one for "this device", one per host and one per
+ * container, with listing, mkdir, rename, move, delete, chmod and a transfer queue that copies
+ * between them.
  * `window.__mockOsDrop(paths, x, y)` simulates files dropped from the OS at a viewport point;
  * `window.__mockTouch(source, path, text)` changes a file as another program would;
  * `window.__mockMakeDir(source, path, parents)` makes a folder as another program would;
@@ -10,7 +11,13 @@
  */
 import { emit } from '@tauri-apps/api/event';
 
-import type { GitConflict } from './bindings';
+import type {
+  ContainerPlace,
+  ContainerRef_Serialize as ContainerRef,
+  GitConflict,
+} from './bindings';
+import { containerKey } from '@/features/containers/model';
+
 import { readMockArchive } from './mockArchive';
 import { LOCAL_BINARY, LOCAL_FILES, REMOTE_BINARY, REMOTE_FILES } from './mockFiles';
 
@@ -41,12 +48,19 @@ interface MockTransfer {
   error: string | null;
   sourcePath: string;
   destinationPath: string;
-  fromHost: string | null;
-  toHost: string | null;
+  /** Where the files come from and go to, named as the core names them (`placeKey`). */
+  fromPlace: string;
+  toPlace: string;
 }
 
 type Source =
-  { type: 'local' } | { type: 'remote'; hostId: string } | { type: 'session'; sessionId: string };
+  | { type: 'local' }
+  | { type: 'remote'; hostId: string }
+  | { type: 'session'; sessionId: string }
+  | { type: 'container'; place: ContainerPlace; container: ContainerRef };
+
+/** A file system of the mock: this device, a host's, a session's or a container's. */
+export type MockFsSource = Source;
 
 const fail = (code: string, message: string) => ({ code, message });
 
@@ -220,8 +234,55 @@ function remoteFs(): MemFs {
   });
 }
 
+/**
+ * A container's files, the same for each container (by what names it): a few system files, an
+ * app and root's home. Its home is `/` (the mock's containers run as root without a `HOME`).
+ */
+function containerFs(label: string): MemFs {
+  const fs = build('/', {
+    app: null,
+    'app/requirements.txt': 64,
+    etc: null,
+    'etc/os-release': 382,
+    root: null,
+    tmp: null,
+    var: null,
+    'var/log': null,
+  });
+  seed(fs, {
+    'etc/hostname': `${label}\n`,
+    'app/main.py': [
+      'from http.server import BaseHTTPRequestHandler, HTTPServer',
+      '',
+      '',
+      'class Hello(BaseHTTPRequestHandler):',
+      '    def do_GET(self):',
+      '        self.send_response(200)',
+      '        self.end_headers()',
+      "        self.wfile.write(b'hello from the container\\n')",
+      '',
+      '',
+      "if __name__ == '__main__':",
+      "    HTTPServer(('', 8000), Hello).serve_forever()",
+      '',
+    ].join('\n'),
+    'root/.bashrc': "PS1='\\u@\\h:\\w\\$ '\n",
+  });
+  return fs;
+}
+
 function fsOf(source: Source): MemFs {
   if (source.type === 'local') return localFs;
+  if (source.type === 'container') {
+    const c = source.container;
+    const key = `container:${JSON.stringify([source.place, c.runtime, c.target, c.context ?? null, c.namespace ?? null, c.container ?? null])}`;
+    let fs = remotes.get(key);
+    if (!fs) {
+      fs = containerFs(c.label);
+      remotes.set(key, fs);
+    }
+    return fs;
+  }
   // A terminal session's own channel: a remote file system of its own.
   const key = source.type === 'session' ? `session:${source.sessionId}` : source.hostId;
   let fs = remotes.get(key);
@@ -322,6 +383,20 @@ function applyCopy(snap: Map<string, Node>, dst: MemFs, dest: string, conflict: 
   }
 }
 
+/** The place of a transfer's end, as the core's `place_key` names it. */
+function placeKey(source: Source): string {
+  switch (source.type) {
+    case 'local':
+      return 'local';
+    case 'remote':
+      return `host:${source.hostId}`;
+    case 'session':
+      return `session:${source.sessionId}`;
+    case 'container':
+      return `container:${containerKey(source)}`;
+  }
+}
+
 function startTransfer(from: Source, path: string, to: Source, toDir: string, conflict: string) {
   const src = fsOf(from);
   const dst = fsOf(to);
@@ -338,8 +413,8 @@ function startTransfer(from: Source, path: string, to: Source, toDir: string, co
     error: null,
     sourcePath: norm(path),
     destinationPath: dest,
-    fromHost: from.type === 'remote' ? from.hostId : null,
-    toHost: to.type === 'remote' ? to.hostId : null,
+    fromPlace: placeKey(from),
+    toPlace: placeKey(to),
   };
   transfers.push(t);
   const steps = [
@@ -2702,7 +2777,9 @@ export const editorFsHandlers: Record<string, Handler> = {
     if (r.mode.type === 'unchanged' && (!existing || versionOf(existing) !== r.mode.version))
       throw fail('conflict', `${p} was changed by another program since it was opened`);
     statDir(fs, parent(p) ?? '/');
-    if (readOnlyForUser(p)) throw fail('invalid', `permission denied: ${p}`);
+    // Containers run as root: their system files can be written.
+    if (r.source.type !== 'container' && readOnlyForUser(p))
+      throw fail('invalid', `permission denied: ${p}`);
     let text = r.text;
     if (r.staged) {
       text = (stages.get(r.staged) ?? '') + text;

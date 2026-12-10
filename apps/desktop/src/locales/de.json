@@ -520,6 +520,7 @@
       "telnet": "Telnet",
       "serial": "Seriell",
       "local": "Lokales Terminal",
+      "container": "Container",
       "other": "Andere"
     },
     "matchesIn": "Treffer in {{name}}",
@@ -3642,5 +3643,55 @@
         "Auf Handys hat die Tastenleiste über der Tastatur die Tasten, die Touch-Tastaturen fehlen, etwa Esc, Tab, Strg und die Pfeiltasten."
       ]
     }
+  },
+  "containers": {
+    "allNamespaces": "Alle Namespaces",
+    "availability": {
+      "failed": "funktioniert hier nicht",
+      "missing": "nicht installiert",
+      "permissionDenied": "du darfst es hier nicht verwenden (und sudo fragt nach einem Passwort)",
+      "unreachable": "installiert, aber sein Daemon oder Cluster antwortet nicht"
+    },
+    "compose": "Compose",
+    "containers": "Container",
+    "context": "Kontext",
+    "currentContext": "Aktueller Kontext",
+    "defaultContainer": "{{name}} (Standard)",
+    "description": "Eine Shell, die Logs oder die Dateien eines Docker- oder Podman-Containers oder eines Kubernetes-Pods öffnen.",
+    "failed": "Container konnten nicht gesucht werden: {{error}}",
+    "filesAction": "Dateien",
+    "filesOf": "Dateien von {{name}}",
+    "filter": "Container und Pods filtern",
+    "found_one": "{{count}} Container",
+    "found_other": "{{count}} Container",
+    "inPod": "Pod {{pod}}",
+    "loadingPods": "Pods werden geladen …",
+    "logsAction": "Logs",
+    "logsOf": "Logs von {{name}}",
+    "logsTab": "{{name}} – Logs",
+    "looking": "Container werden gesucht …",
+    "namespace": "Namespace",
+    "namespaceHint": "Du darfst die Namespaces hier nicht auflisten: gib einen ein oder lass das Feld für alle leer.",
+    "noMatch": "Nichts passt zu „{{query}}“.",
+    "noPlaces": "Speichere einen Host, mit dem du dich über SSH verbindest, um dort nach Containern zu suchen.",
+    "noPods": "Keine Pods in diesem Namespace.",
+    "noRuntime": "Hier kann keine Container-Laufzeit verwendet werden.",
+    "none": "Hier gibt es keine Container.",
+    "notRunning": "Nur laufende Container haben eine Shell und Dateien",
+    "open": "Container …",
+    "openOnHost": "Container auf diesem Host",
+    "place": "Suchen auf",
+    "podContainer": "Container von {{pod}}",
+    "podsFailed": "Die Pods konnten nicht aufgelistet werden: {{error}}",
+    "ready": "{{ready}} bereit",
+    "refresh": "Aktualisieren",
+    "shell": "Shell",
+    "shellAction": "Shell",
+    "shellAuto": "Beste verfügbare",
+    "shellIn": "Shell in {{name}}",
+    "sudoHint": "Läuft über sudo",
+    "terminating": "Wird beendet",
+    "thisDevice": "Dieses Gerät",
+    "title": "Container"
   }
 }

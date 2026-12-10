@@ -123,13 +123,18 @@ export type SplitWith = 'same' | 'terminal' | 'explorer';
 
 /**
  * The place a terminal's files are on, at its working directory: this device for a local
- * shell, the saved host for SSH; otherwise (quick connections, serial…) this device's home.
+ * shell, the saved host for SSH, the container for a container's shell; otherwise (quick
+ * connections, serial…) this device's home.
  */
 function terminalPlace(tab: TerminalTab): PaneSource {
   const path = terminalCwd(tab, undefined, () => terminalRegistry.get(tab.id)?.cwd() ?? null);
   if (tab.protocol === 'local') return { kind: 'local', path };
   if ((tab.protocol === 'ssh' || tab.protocol === 'mosh') && tab.hostId) {
     return { kind: 'remote', hostId: tab.hostId, path };
+  }
+  if (tab.protocol === 'container' && tab.container) {
+    const { place, container } = tab.container;
+    return { kind: 'container', place, container, path };
   }
   return LOCAL;
 }
@@ -154,6 +159,10 @@ function editorFolder(id: string): PaneSource {
   const dir = p?.root ? p.root.path : ref ? parentPath(ref.path) : null;
   if (!ref || ref.source.type === 'local') return { kind: 'local', path: dir };
   if (ref.source.type === 'remote') return { kind: 'remote', hostId: ref.source.hostId, path: dir };
+  if (ref.source.type === 'container') {
+    const { place, container } = ref.source;
+    return { kind: 'container', place, container, path: dir };
+  }
   return LOCAL;
 }
 

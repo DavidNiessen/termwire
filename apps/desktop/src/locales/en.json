@@ -520,6 +520,7 @@
       "telnet": "Telnet",
       "serial": "Serial",
       "local": "Local terminal",
+      "container": "Container",
       "other": "Other"
     },
     "matchesIn": "Matches in {{name}}",
@@ -3642,5 +3643,55 @@
         "On phones, the key bar above the keyboard has the keys touch keyboards lack, such as Esc, Tab, Ctrl and the arrows."
       ]
     }
+  },
+  "containers": {
+    "allNamespaces": "All namespaces",
+    "availability": {
+      "failed": "doesn't work here",
+      "missing": "not installed",
+      "permissionDenied": "you may not use it here (and sudo asks for a password)",
+      "unreachable": "installed, but its daemon or cluster doesn't answer"
+    },
+    "compose": "Compose",
+    "containers": "Containers",
+    "context": "Context",
+    "currentContext": "Current context",
+    "defaultContainer": "{{name}} (default)",
+    "description": "Open a shell, the logs or the files of a Docker or Podman container or a Kubernetes pod.",
+    "failed": "Couldn't look for containers: {{error}}",
+    "filesAction": "Files",
+    "filesOf": "Files of {{name}}",
+    "filter": "Filter containers and pods",
+    "found_one": "{{count}} container",
+    "found_other": "{{count}} containers",
+    "inPod": "pod {{pod}}",
+    "loadingPods": "Loading pods…",
+    "logsAction": "Logs",
+    "logsOf": "Logs of {{name}}",
+    "logsTab": "{{name}} logs",
+    "looking": "Looking for containers…",
+    "namespace": "Namespace",
+    "namespaceHint": "You may not list the namespaces here: type one, or leave it empty for all.",
+    "noMatch": "Nothing matches “{{query}}”.",
+    "noPlaces": "Save a host you connect to over SSH to look for containers on it.",
+    "noPods": "No pods in this namespace.",
+    "noRuntime": "No container runtime can be used here.",
+    "none": "No containers here.",
+    "notRunning": "Only running containers have a shell and files",
+    "open": "Containers…",
+    "openOnHost": "Containers on this host",
+    "place": "Look on",
+    "podContainer": "Container of {{pod}}",
+    "podsFailed": "Couldn't list the pods: {{error}}",
+    "ready": "{{ready}} ready",
+    "refresh": "Refresh",
+    "shell": "Shell",
+    "shellAction": "Shell",
+    "shellAuto": "Best available",
+    "shellIn": "Shell in {{name}}",
+    "sudoHint": "Runs through sudo",
+    "terminating": "Terminating",
+    "thisDevice": "This device",
+    "title": "Containers"
   }
 }

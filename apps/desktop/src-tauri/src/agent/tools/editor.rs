@@ -80,6 +80,11 @@ pub enum EditorSource {
     Session {
         session_id: String,
     },
+    /// A Docker or Podman container or a Kubernetes pod.
+    Container {
+        place: crate::commands::containers::ContainerPlace,
+        container: container_engine::ContainerRef,
+    },
 }
 
 /// A file, as the editor identifies it.
@@ -97,6 +102,11 @@ impl EditorFile {
             EditorSource::Local => format!("local:{}", self.path),
             EditorSource::Remote { host_id } => format!("host:{host_id}:{}", self.path),
             EditorSource::Session { session_id } => format!("session:{session_id}:{}", self.path),
+            EditorSource::Container { place, container } => format!(
+                "container:{}:{}",
+                crate::commands::containers::container_key(place, container),
+                self.path
+            ),
         }
     }
 }
@@ -400,6 +410,15 @@ impl EditorScope {
                     None => (None, "a closed terminal".to_owned(), false),
                 }
             }
+            // A container on a saved host is in scope with its host; one on this device is
+            // like this computer's files. Agents name it by its label.
+            EditorSource::Container { place, container } => match place.host_id() {
+                Some(h) => {
+                    self.host(h)?;
+                    (Some(h.to_owned()), container.label.clone(), true)
+                }
+                None => (None, container.label.clone(), false),
+            },
         };
         if !scoped && !self.all_hosts {
             return None;
@@ -1402,6 +1421,51 @@ mod tests {
         assert!(selected.target(&file(session("s2"), "/a")).is_none());
         assert!(selected.target(&file(session("gone"), "/a")).is_none());
         assert!(selected.target(&file(remote("h2"), "/a")).is_some());
+    }
+
+    fn container(place: crate::commands::containers::ContainerPlace) -> EditorSource {
+        EditorSource::Container {
+            place,
+            container: container_engine::ContainerRef {
+                runtime: container_engine::Runtime::Docker,
+                target: "api".into(),
+                label: "api".into(),
+                sudo: false,
+                context: None,
+                namespace: None,
+                container: None,
+                workload: None,
+                user: None,
+            },
+        }
+    }
+
+    #[test]
+    fn containers_follow_the_scope_of_their_host() {
+        use crate::commands::containers::ContainerPlace;
+        let on = |h: &str| container(ContainerPlace::Host { host_id: h.into() });
+        let selected = scope(false);
+        let t = selected
+            .target(&file(on("h1"), "/app/main.py"))
+            .unwrap_or_else(|| panic!("its host is in scope"));
+        assert!(t.scoped);
+        assert_eq!(t.host_id.as_deref(), Some("h1"));
+        assert_eq!(t.host_label, "api");
+        assert!(selected.target(&file(on("h9"), "/a")).is_none());
+        assert!(
+            selected
+                .target(&file(container(ContainerPlace::Local), "/a"))
+                .is_none(),
+            "a container here is like this computer"
+        );
+        assert!(
+            scope(true)
+                .target(&file(container(ContainerPlace::Local), "/a"))
+                .is_some()
+        );
+        let a = file(on("h1"), "/a").key();
+        assert_ne!(a, file(on("h2"), "/a").key());
+        assert_ne!(a, file(container(ContainerPlace::Local), "/a").key());
     }
 
     #[test]

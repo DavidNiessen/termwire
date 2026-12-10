@@ -10,6 +10,8 @@ import type { Host } from '@/lib/ipc';
 import { useHosts, useSettings } from '@/lib/queries';
 import { useApp, type Tab, type TerminalTab, type WorkspaceTab } from '@/stores/app';
 
+import { containerTitle } from '../containers/model';
+
 import { useTerminalCwd } from './cwdStore';
 import { tabProfile, useProfiles } from './profiles';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings, type TabTitleMode } from './settings';
@@ -36,6 +38,7 @@ type TitledTab = Pick<
   | 'customTitle'
   | 'shellTitle'
   | 'running'
+  | 'container'
 >;
 
 /** File name of a program path, without `.exe`. */
@@ -53,6 +56,10 @@ export function terminalName(tab: TitledTab, src: TitleSources): string | null {
   switch (tab.protocol) {
     case 'serial':
       return tab.serial?.path ?? null;
+    case 'container':
+      return tab.container
+        ? containerTitle(tab.container.container.label, tab.container.action)
+        : null;
     case 'local': {
       if (tab.command) return programBase(tab.command.program) || 'Local';
       const name = src.profile?.name.trim() ?? '';

@@ -65,6 +65,13 @@ const EXTRA_DIRS: &[&str] = &[
     "~/.rbenv/shims",
     "~/.sdkman/candidates/java/current/bin",
     "~/.sdkman/candidates/kotlin/current/bin",
+    // Container tools: Docker Desktop (installed for this user only), OrbStack, Rancher
+    // Desktop and Podman's macOS installer.
+    "~/.docker/bin",
+    "/Applications/Docker.app/Contents/Resources/bin",
+    "~/.orbstack/bin",
+    "~/.rd/bin",
+    "/opt/podman/bin",
 ];
 
 type Env = Arc<HashMap<String, String>>;

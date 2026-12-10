@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ArrowDown, ArrowUp, FolderOpen, KeyRound, Play, Plus, Trash2, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Container,
+  FolderOpen,
+  KeyRound,
+  Play,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -33,6 +43,8 @@ import { useApp } from '@/stores/app';
 
 import { TERMINAL_THEMES } from '../terminal/themes';
 import { useSessions } from '../terminal/sessions';
+import { hostHasShell } from '../containers/list';
+import { openContainersPicker } from '../containers/picker';
 import { allTags, groupPath } from './model';
 import { useAutoSave } from './useAutoSave';
 
@@ -725,6 +737,20 @@ export function HostInspector({ host }: { host: Host }) {
           >
             <FolderOpen className="size-4" />
           </Button>
+          {hostHasShell(draft) ? (
+            <Button
+              variant="secondary"
+              size="icon"
+              aria-label={t('containers.openOnHost')}
+              title={t('containers.openOnHost')}
+              onClick={() => {
+                if (dirty) flush();
+                openContainersPicker(draft.id);
+              }}
+            >
+              <Container className="size-4" />
+            </Button>
+          ) : null}
         </>
       }
     >

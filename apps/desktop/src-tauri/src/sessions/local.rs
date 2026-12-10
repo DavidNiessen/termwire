@@ -12,12 +12,12 @@ use tokio::sync::mpsc;
 
 /// Program, arguments, environment and start directory for a local terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ShellCmd {
-    program: String,
-    args: Vec<String>,
-    env: Vec<(String, String)>,
+pub(super) struct ShellCmd {
+    pub program: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
     /// Directory to start in, if one was asked for (see [`start_dir`]).
-    cwd: Option<String>,
+    pub cwd: Option<String>,
 }
 
 /// The system default shell, used when there is no terminal profile: `$SHELL` as a login
@@ -329,7 +329,7 @@ pub fn spawn(
         id,
         shell,
         integration_env,
-        &label,
+        (session_log::SessionKind::Local, &label),
         cols,
         rows,
         input,
@@ -380,7 +380,17 @@ pub fn spawn_command(
         env: command.env,
         cwd,
     };
-    spawn_pty(app, id, shell, Vec::new(), &label, cols, rows, input, sink)
+    spawn_pty(
+        app,
+        id,
+        shell,
+        Vec::new(),
+        (session_log::SessionKind::Local, &label),
+        cols,
+        rows,
+        input,
+        sink,
+    )
 }
 
 /// The command that starts `shell`: this process's whole environment (on Windows refreshed
@@ -402,14 +412,15 @@ fn command(shell: &ShellCmd, integration_env: &[(String, String)]) -> CommandBui
     cmd
 }
 
-/// Starts `shell` in a new pseudo terminal and wires it to the session.
+/// Starts `shell` in a new pseudo terminal and wires it to the session, recorded as a session
+/// of the given kind and label.
 #[allow(clippy::too_many_arguments)]
-fn spawn_pty(
+pub(super) fn spawn_pty(
     app: &tauri::AppHandle,
     id: String,
     shell: ShellCmd,
     integration_env: Vec<(String, String)>,
-    label: &str,
+    (kind, label): (session_log::SessionKind, &str),
     cols: u16,
     rows: u16,
     mut input: mpsc::UnboundedReceiver<Input>,
@@ -445,15 +456,7 @@ fn spawn_pty(
     let out = sink.clone();
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     // Recorded like SSH sessions: a session log (if enabled) and the command history.
-    let rec = super::record::Recorder::start(
-        app,
-        session_log::SessionKind::Local,
-        None,
-        label,
-        cols,
-        rows,
-        sink.nonce(),
-    );
+    let rec = super::record::Recorder::start(app, kind, None, label, cols, rows, sink.nonce());
     let reader_rec = rec.clone();
     let (reader_done, reader_ended) = tokio::sync::oneshot::channel::<()>();
     std::thread::spawn(move || {

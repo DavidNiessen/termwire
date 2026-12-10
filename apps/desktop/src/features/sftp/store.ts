@@ -2,12 +2,13 @@
 /**
  * File explorers: what they show. A file explorer is a tab of its own or a pane of a split tab
  * (next to terminals and other file explorers, see `features/workspaces`); each shows a place
- * (this device, or a saved host over SFTP) at a folder. The place lives in the explorer's tab
+ * (this device, a saved host over SFTP, or a container) at a folder. The place lives in the explorer's tab
  * entry (`ExplorerTab` in the app store), so every explorer keeps its own and it comes back
  * with the tab (reopen closed tab, restore after unlock).
  */
 import { create } from 'zustand';
 
+import { containerKey, hostOf, type PlacedContainer } from '@/features/containers/model';
 import { newId, type Host } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import { queryClient } from '@/lib/queries';
@@ -15,13 +16,19 @@ import { useApp, type ExplorerTab, type Tab } from '@/stores/app';
 
 /** A place and the folder shown there (`null`: the home folder). */
 export type PaneSource =
-  { kind: 'local'; path: string | null } | { kind: 'remote'; hostId: string; path: string | null };
+  | { kind: 'local'; path: string | null }
+  | { kind: 'remote'; hostId: string; path: string | null }
+  | ({ kind: 'container'; path: string | null } & PlacedContainer);
 
 /** This device, at the home folder. */
 export const LOCAL: PaneSource = { kind: 'local', path: null };
 
-/** Identifies the place of a pane (`'local'` or the host id), whatever folder it shows. */
+/**
+ * Identifies the place of a pane (`'local'`, the host id or the container's key), whatever
+ * folder it shows.
+ */
 export function placeKey(s: PaneSource): string {
+  if (s.kind === 'container') return `container:${containerKey(s)}`;
   return s.kind === 'local' ? 'local' : s.hostId;
 }
 
@@ -35,15 +42,25 @@ export function samePlace(a: PaneSource, b: PaneSource): boolean {
  * between them), otherwise the home folder of the same place.
  */
 export function splitPlace(place: PaneSource): PaneSource {
-  return place.kind === 'remote' ? LOCAL : { ...place, path: null };
+  return place.kind === 'local' ? { ...place, path: null } : LOCAL;
 }
 
-/** What a place is called: "This device" or the host's label. */
+/**
+ * What a place is called: "This device", the host's label, or a container's name (and the
+ * host it runs on).
+ */
 export function placeName(
   place: PaneSource,
   hosts: readonly Host[] | undefined = queryClient.getQueryData<Host[]>(['hosts']),
 ): string {
   if (place.kind === 'local') return i18n.t('sftp.local');
+  if (place.kind === 'container') {
+    const hostId = hostOf(place.place);
+    const host = hostId ? hosts?.find((h) => h.id === hostId) : undefined;
+    return host
+      ? `${place.container.label} · ${host.label || host.address}`
+      : place.container.label;
+  }
   return hosts?.find((h) => h.id === place.hostId)?.label ?? i18n.t('sftp.remote');
 }
 

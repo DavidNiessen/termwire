@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Interactive terminal sessions (SSH, Mosh, Telnet, serial, local shell).
+//! Interactive terminal sessions (SSH, Mosh, Telnet, serial, local shell, container).
 //!
 //! Every session runs as a tokio task that owns its protocol connection. The UI talks to it
 //! through an input queue (keystrokes, resizes) and receives [`SessionEvent`]s on a Tauri
@@ -8,6 +8,7 @@
 
 pub mod types;
 
+mod container;
 #[cfg(desktop)]
 pub(crate) mod local;
 mod probe;
@@ -75,7 +76,7 @@ pub struct SessionInfo {
     pub label: String,
     /// The saved host, if any.
     pub host_id: Option<String>,
-    /// `ssh`, `local`, `quick`, `serial`.
+    /// `ssh`, `local`, `quick`, `serial`, `container`.
     pub kind: &'static str,
     /// Unix milliseconds.
     pub opened_at: i64,
@@ -108,6 +109,9 @@ impl SessionInfo {
                 "quick",
             ),
             SessionTarget::Local { .. } => ("Local".to_owned(), None, "local"),
+            SessionTarget::Container { container, .. } => {
+                (container.label.clone(), None, "container")
+            }
             SessionTarget::Serial { path, .. } => (path.clone(), None, "serial"),
         };
         Self {
@@ -381,6 +385,11 @@ pub fn spawn(
             let plan = resolve::plan_for_quick(app, host, port, username)?;
             launch(app, id, plan, cols, rows, input, sink)
         }
+        SessionTarget::Container {
+            place,
+            container: c,
+            action,
+        } => container::spawn(app, id, place, c, action, (cols, rows), input, sink),
         SessionTarget::Serial { .. } => serial::spawn(app, id, request.target, input, sink),
     }
 }

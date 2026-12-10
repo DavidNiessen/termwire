@@ -18,6 +18,7 @@ import { commands, type FileEntry, type FsSource } from '@/lib/ipc';
 import i18n from '@/lib/i18n';
 import { useApp, type TerminalTab } from '@/stores/app';
 
+import { containerSource } from '../containers/model';
 import { openDiff } from '../editor/diff';
 import { openFolder, openInEditor, parentPath } from '../editor/open';
 import { currentEditorSettings } from '../editor/settings';
@@ -241,6 +242,13 @@ export function sourcesOf(tab: TerminalTab): FsSource[] {
     const out: FsSource[] = [];
     if (tab.sessionId) out.push({ type: 'session', sessionId: tab.sessionId });
     if (tab.hostId) out.push({ type: 'remote', hostId: tab.hostId });
+    return out;
+  }
+  if (tab.protocol === 'container' && tab.container) {
+    // The shell's own files first; the container directly while the session starts.
+    const out: FsSource[] = [];
+    if (tab.sessionId) out.push({ type: 'session', sessionId: tab.sessionId });
+    out.push(containerSource(tab.container));
     return out;
   }
   return [];

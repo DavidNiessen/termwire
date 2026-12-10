@@ -17,8 +17,10 @@ afterEach(() => {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** A mock bash on a host, its output in a terminal `cols` wide. */
-function open(cols: number) {
+const ROUTER = { type: 'ssh', host: 'router', username: 'deploy' };
+
+/** A mock bash on a host (or `target`), its output in a terminal `cols` wide. */
+function open(cols: number, target: Record<string, unknown> = ROUTER) {
   const t = new Terminal({ cols, rows: 12, allowProposedApi: true });
   term = t;
   const parsed: Promise<void>[] = [];
@@ -31,7 +33,7 @@ function open(cols: number) {
   };
   id = mockSessionOpen({
     events: channel,
-    request: { cols, rows: 12, target: { type: 'ssh', host: 'router', username: 'deploy' } },
+    request: { cols, rows: 12, target },
   });
   /** Lets the shell answer and the terminal parse it. */
   const settle = async () => {
@@ -67,5 +69,45 @@ describe('mock bash', () => {
     await s.settle();
     expect(s.rows().slice(-2)).not.toContain(`deploy@router:~$ ${long}`.slice(0, 30));
     expect(s.rows().at(-1)).toBe('deploy@router:~$');
+  });
+});
+
+/** A Docker container on this device, as the containers picker opens it. */
+const container = (action: { type: 'shell'; shell: null } | { type: 'logs' }) => ({
+  type: 'container',
+  place: { type: 'local' },
+  container: {
+    runtime: 'docker',
+    target: 'shop-api-1',
+    label: 'shop-api-1',
+    sudo: false,
+    context: null,
+    namespace: null,
+    container: null,
+    workload: null,
+    user: null,
+  },
+  action,
+});
+
+describe('mock container sessions', () => {
+  it('run a root shell at / that sees the container files', async () => {
+    const s = open(60, container({ type: 'shell', shell: null }));
+    await wait(400);
+    await s.settle();
+    expect(s.rows().at(-1)).toBe('root@shop-api-1:/#');
+    s.type('ls /app\r');
+    await s.settle();
+    expect(s.rows().join('\n')).toContain('main.py');
+  });
+
+  it('follow the logs, whatever is typed', async () => {
+    const s = open(80, container({ type: 'logs' }));
+    await wait(400);
+    await s.settle();
+    expect(s.rows().join('\n')).toContain('Starting shop-api-1');
+    s.type('echo typed\r');
+    await s.settle();
+    expect(s.rows().join('\n')).not.toContain('typed');
   });
 });

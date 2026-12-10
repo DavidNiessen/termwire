@@ -63,6 +63,7 @@ import {
   mockRepoCode,
 } from './mockFs';
 import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
+import { containerHandlers } from './mockContainers';
 import { logHandlers } from './mockLogs';
 import { lspHandlers } from './mockLsp';
 
@@ -740,6 +741,7 @@ function trustedFolders(): string[] {
 
 const handlers: Record<string, Handler> = {
   ...fsHandlers,
+  ...containerHandlers,
   ...logHandlers(emit),
   platform_info: () => platform(),
   vault_status: () => vaultState(),

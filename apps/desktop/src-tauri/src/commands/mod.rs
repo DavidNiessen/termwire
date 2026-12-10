@@ -4,6 +4,7 @@ pub mod ai;
 pub mod archive;
 pub mod archive_read;
 pub mod complete;
+pub mod containers;
 pub mod data;
 pub mod discover;
 pub mod editor;

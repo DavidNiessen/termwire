@@ -23,6 +23,7 @@ import {
   type TerminalTab,
 } from '@/stores/app';
 
+import { readContainerAction, readPlacedContainer } from '../containers/model';
 import { migrateEditor, restoreEditor, saveEditor, type SavedEditor } from '../editor/restore';
 
 import { dirOn, useShownDirs, type PaneSource } from '../sftp/store';
@@ -44,7 +45,16 @@ export const OPEN_TABS_DOC = 'openTabs';
 
 type SavedTerminal = Pick<
   TerminalTab,
-  'title' | 'hostId' | 'protocol' | 'quick' | 'serial' | 'cwd' | 'profileId' | 'customTitle' | 'log'
+  | 'title'
+  | 'hostId'
+  | 'protocol'
+  | 'quick'
+  | 'serial'
+  | 'cwd'
+  | 'profileId'
+  | 'customTitle'
+  | 'log'
+  | 'container'
 >;
 
 /** A file explorer: a tab, or a pane of a split. */
@@ -100,6 +110,8 @@ function saveTerminal(t: TerminalTab): SavedTerminal {
     serial: t.serial,
     cwd: t.protocol === 'local' ? (terminalRegistry.get(t.id)?.cwd() ?? t.cwd) : undefined,
     profileId: t.protocol === 'local' ? t.profileId : undefined,
+    // A container is found again by name (Docker, Podman) or by its pod's workload.
+    container: t.protocol === 'container' ? t.container : undefined,
     customTitle: t.customTitle,
     // Its output, if kept, is saved under its id (see `savedLog.ts`).
     log: t.id,
@@ -114,6 +126,10 @@ function place(p: unknown): PaneSource | null {
   if (v.kind === 'local') return { kind: 'local', path };
   if (v.kind === 'remote' && typeof v.hostId === 'string') {
     return { kind: 'remote', hostId: v.hostId, path };
+  }
+  if (v.kind === 'container') {
+    const c = readPlacedContainer(v);
+    return c ? { kind: 'container', ...c, path } : null;
   }
   return null;
 }
@@ -176,9 +192,20 @@ export function snapshot(
   return { tabs: out, active };
 }
 
-function terminal(saved: SavedTerminal, workspace?: string): TerminalTab {
+/** A terminal for a saved one (`null` for a container tab whose container is not understood). */
+function terminal(saved: SavedTerminal, workspace?: string): TerminalTab | null {
+  let container: TerminalTab['container'];
+  if (saved.protocol === 'container') {
+    const c = readPlacedContainer(saved.container);
+    const action = readContainerAction(
+      (saved.container as { action?: unknown } | undefined)?.action,
+    );
+    if (!c || !action) return null;
+    container = { ...c, action };
+  }
   return {
     ...saved,
+    container,
     id: newId(),
     kind: 'terminal',
     sessionId: null,
@@ -236,7 +263,9 @@ export function restoreTabs(saved: SavedTabs): {
   saved.tabs.forEach((s, i) => {
     let opened: Tab[];
     if (s.kind === 'terminal') {
-      opened = [terminal(s.tab)];
+      const tab = terminal(s.tab);
+      if (!tab) return;
+      opened = [tab];
     } else if (s.kind === 'explorer' && 'left' in s) {
       // Saved by an older version: a second pane becomes a split of two file explorers.
       const id = newId();

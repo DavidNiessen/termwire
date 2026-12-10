@@ -12,7 +12,7 @@ import type {
   AgentEditorRequest,
   AgentEditorResponse,
   EditorDocInfo_Deserialize,
-  EditorFile,
+  EditorFile_Serialize as EditorFile,
   EditorOp_Serialize,
 } from './bindings';
 
@@ -61,7 +61,7 @@ function fileOf(a: Args): EditorFile {
   };
 }
 
-function hostOf(d: { source: EditorFile['source'] }): string {
+function hostOf(d: { source: { type: string } }): string {
   return d.source.type === 'local' ? 'this computer' : JSON.stringify(d.source);
 }
 

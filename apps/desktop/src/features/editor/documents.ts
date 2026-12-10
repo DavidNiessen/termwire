@@ -12,6 +12,8 @@ import { commands, errorMessage, hasNativeDialogs, type FsSource, type SaveMode 
 import i18n from '@/lib/i18n';
 import type { FileRef } from '@/stores/app';
 
+import { containerSlug } from '../containers/model';
+
 import { autoSaveSkip, cleanupsFor, idleDelay, savesOn, type AutoSaveTrigger } from './autoSave';
 import { clearEditorConfigCache, editorConfigFor, type EditorConfig } from './editorconfig';
 import {
@@ -87,7 +89,11 @@ export function uriFor(monaco: MonacoApi, ref: FileRef | null, name: string): Ur
   if (!ref) return monaco.Uri.from({ scheme: 'untitled', path: `/${name}` });
   if (ref.source.type === 'local') return monaco.Uri.file(ref.path);
   const authority =
-    ref.source.type === 'remote' ? `host-${ref.source.hostId}` : `session-${ref.source.sessionId}`;
+    ref.source.type === 'remote'
+      ? `host-${ref.source.hostId}`
+      : ref.source.type === 'container'
+        ? `container-${containerSlug(ref.source)}`
+        : `session-${ref.source.sessionId}`;
   return monaco.Uri.from({ scheme: 'twremote', authority, path: remotePath(ref.path) });
 }
 

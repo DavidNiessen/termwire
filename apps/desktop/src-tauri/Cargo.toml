@@ -40,6 +40,7 @@ sync = { path = "../../../crates/sync" }
 cloud-inventory = { path = "../../../crates/cloud-inventory" }
 ssh-engine = { path = "../../../crates/ssh-engine" }
 sftp-engine = { path = "../../../crates/sftp-engine" }
+container-engine = { path = "../../../crates/container-engine", features = ["specta"] }
 hw-keys = { path = "../../../crates/hw-keys" }
 serial-io = { path = "../../../crates/serial-io" }
 local-ai = { path = "../../../crates/local-ai", default-features = false }

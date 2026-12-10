@@ -69,7 +69,7 @@ pub struct CompletionState {
     /// SFTP channels on the SSH connection of a terminal session, by session id.
     session_fs: Mutex<HashMap<String, Arc<dyn sftp_engine::FileSystem>>>,
     /// The SSH connection of a terminal session, by session id (to run git there).
-    session_conn: Mutex<HashMap<String, ssh_engine::Connection>>,
+    session_conn: Mutex<HashMap<String, Arc<dyn container_engine::exec::Exec>>>,
     /// The last directory listing the shell of a terminal session reported (for sessions
     /// without SFTP), by session id.
     reported: Mutex<HashMap<String, term_intel::listing::Listing>>,
@@ -159,16 +159,17 @@ impl CompletionState {
         self.values.lock().clear();
     }
 
-    /// Makes the files of a remote terminal session available to completion (an SFTP channel
-    /// on the session's own connection, so no second login is needed).
+    /// Makes the files of a remote terminal session available to completion, the explorer
+    /// beside it, git and search: an SFTP channel on the session's own connection (no second
+    /// login), or a container's files; `exec` runs programs where those files are.
     pub fn attach(
         &self,
         session_id: &str,
         fs: Arc<dyn sftp_engine::FileSystem>,
-        conn: ssh_engine::Connection,
+        exec: Arc<dyn container_engine::exec::Exec>,
     ) {
         self.session_fs.lock().insert(session_id.to_owned(), fs);
-        self.session_conn.lock().insert(session_id.to_owned(), conn);
+        self.session_conn.lock().insert(session_id.to_owned(), exec);
     }
 
     /// The SFTP channel of a remote terminal session, if it has one.
@@ -176,8 +177,8 @@ impl CompletionState {
         self.session_fs.lock().get(session_id).cloned()
     }
 
-    /// The SSH connection of a remote terminal session with a file channel.
-    pub fn session_conn(&self, session_id: &str) -> Option<ssh_engine::Connection> {
+    /// Where programs run for a remote terminal session with a file channel.
+    pub fn session_exec(&self, session_id: &str) -> Option<Arc<dyn container_engine::exec::Exec>> {
         self.session_conn
             .lock()
             .get(session_id)

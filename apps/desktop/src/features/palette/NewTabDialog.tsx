@@ -3,7 +3,7 @@
  * New-tab launcher: search hosts, reopen recent ones, open several as a split, open file explorers on
  * this device or a host.
  */
-import { FolderOpen, HardDrive, LayoutGrid, Search, SquareTerminal } from 'lucide-react';
+import { Container, FolderOpen, HardDrive, LayoutGrid, Search, SquareTerminal } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -16,6 +16,7 @@ import { usePlatform } from '@/lib/platform';
 import { useHosts } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
+import { openContainersPicker } from '../containers/picker';
 import { parseQuickConnect } from '../hosts/quickConnect';
 import { LOCAL, openExplorer } from '../sftp/store';
 import { ProfileIcon } from '../terminal/ProfileMenu';
@@ -168,6 +169,26 @@ export function NewTabDialog() {
             >
               <HardDrive className="text-muted size-4" />
               {t('explorerTab.onDevice')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {!query ? (
+        <div className="mb-4">
+          <h3 className="text-subtle mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
+            {t('containers.title')}
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              className="bg-surface-2 hover:bg-surface-3 flex h-9 items-center gap-2 rounded-lg px-3 text-[13px]"
+              onClick={() => {
+                close();
+                openContainersPicker();
+              }}
+            >
+              <Container className="text-muted size-4" />
+              {t('containers.open')}
             </button>
           </div>
         </div>

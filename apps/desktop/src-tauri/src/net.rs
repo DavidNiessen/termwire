@@ -546,6 +546,18 @@ pub fn map_ssh(e: ssh_engine::SshError) -> CmdError {
     CmdError::new(code, e.to_string())
 }
 
+/// A failure to run a program (on this device, over SSH or in a container) as a command error.
+pub fn map_exec(e: container_engine::exec::ExecError) -> CmdError {
+    use container_engine::exec::ExecError as E;
+    match e {
+        E::Ssh(e) => map_ssh(e),
+        E::NotFound(p) => CmdError::new(ErrorCode::Unsupported, format!("{p} is not installed")),
+        E::Timeout(_) => CmdError::new(ErrorCode::Timeout, e.to_string()),
+        E::Refused(_) => CmdError::new(ErrorCode::Unsupported, e.to_string()),
+        other => CmdError::internal(other.to_string()),
+    }
+}
+
 /// Shared connections for SFTP panes and port forwarding, keyed by host id.
 #[derive(Default)]
 pub struct ConnectionPool {

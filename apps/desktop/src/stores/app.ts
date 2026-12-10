@@ -19,8 +19,9 @@ import {
   type PaneNode,
   type Side,
 } from '@/features/workspaces/paneTree';
+import type { PlacedContainer } from '@/features/containers/model';
 import type { PaneSource } from '@/features/sftp/store';
-import type { FsSource } from '@/lib/ipc';
+import type { ContainerAction, FsSource } from '@/lib/ipc';
 import type { SortBy } from '@/features/logs/filter';
 
 export type VaultSection =
@@ -40,7 +41,7 @@ export interface TerminalTab {
   kind: 'terminal';
   title: string;
   hostId: string | null;
-  protocol: 'ssh' | 'mosh' | 'telnet' | 'local' | 'serial';
+  protocol: 'ssh' | 'mosh' | 'telnet' | 'local' | 'serial' | 'container';
   /** Core session id once connected. */
   sessionId: string | null;
   status: SessionStatus;
@@ -70,6 +71,11 @@ export interface TerminalTab {
    * shown above the new session.
    */
   log?: string | undefined;
+  /**
+   * A container tab: the Docker or Podman container or Kubernetes pod (on this device or a
+   * saved host) and what it shows, a shell or its logs.
+   */
+  container?: (PlacedContainer & { action: ContainerAction }) | undefined;
   /** Program a local terminal runs instead of the shell (`termwire -e …`). */
   command?: { program: string; args: string[] } | undefined;
   /** The user renamed the tab: it keeps its name whatever the "Tab title" setting says. */

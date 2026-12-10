@@ -3,7 +3,8 @@
 import i18n from 'i18next';
 import { toast } from 'sonner';
 
-import { commands, errorMessage, type FileEntry } from '@/lib/ipc';
+import { containerSource } from '@/features/containers/model';
+import { commands, errorMessage, type FileEntry, type FsSource } from '@/lib/ipc';
 import { queryClient } from '@/lib/queries';
 
 import { caseInsensitiveDir, findConflicts, fsKey, type DropOp, type DropTarget } from './dnd';
@@ -13,7 +14,8 @@ import { paneOf, type PaneSource } from './store';
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
-export function toFsSource(s: PaneSource) {
+export function toFsSource(s: PaneSource): FsSource {
+  if (s.kind === 'container') return containerSource(s);
   return s.kind === 'local'
     ? ({ type: 'local' } as const)
     : ({ type: 'remote', hostId: s.hostId } as const);

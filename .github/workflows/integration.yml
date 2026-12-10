@@ -7,6 +7,7 @@ on:
     paths:
       - crates/ssh-engine/**
       - crates/sftp-engine/**
+      - crates/container-engine/**
       - docker/test-servers/**
       - Cargo.lock
       - .github/workflows/integration.yml
@@ -49,3 +50,6 @@ jobs:
       # With the library's tests: those of the file watcher (`watch`) run only here.
       - name: SFTP engine integration tests
         run: cargo test --locked -p sftp-engine --features integration,watch -- --test-threads=1
+      # Shells and files in Alpine (BusyBox) and Debian (GNU) containers on the runner's Docker.
+      - name: Container engine integration tests
+        run: cargo test --locked -p container-engine --features integration --test integration -- --test-threads=1

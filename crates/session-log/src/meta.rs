@@ -64,6 +64,8 @@ pub enum SessionKind {
     Local,
     /// A Mosh session (started over SSH, then over UDP).
     Mosh,
+    /// A shell in (or the logs of) a Docker or Podman container or a Kubernetes pod.
+    Container,
 }
 
 /// Reads a [`SessionKind`], or `None` for a kind this version does not know (written by a

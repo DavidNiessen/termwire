@@ -49,6 +49,7 @@ import { commands, type GitFile } from '@/lib/ipc';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import type { FileRef } from '@/stores/app';
 
+import { containerKey } from '../../containers/model';
 import { EntryIcon } from '../../files/fileIcons';
 import { parentPath } from '../open';
 import { askTrustFolder } from '../trust';
@@ -688,6 +689,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
   const dir = target?.dir;
   const hostId = target?.source.type === 'remote' ? target.source.hostId : null;
   const sessionId = target?.source.type === 'session' ? target.source.sessionId : null;
+  const containerId = target?.source.type === 'container' ? containerKey(target.source) : null;
 
   // In a repository: fetches, then reads everything again; elsewhere: looks for one again.
   const refresh = () => {
@@ -704,7 +706,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
     void refreshGit(target.source, target.dir, { minInterval: 500 });
     // The target is identified by its parts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceType, dir, hostId, sessionId]);
+  }, [sourceType, dir, hostId, sessionId, containerId]);
 
   const header = (
     <div className="flex h-10 shrink-0 items-center gap-0.5 pr-1.5 pl-3">

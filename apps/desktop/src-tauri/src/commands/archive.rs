@@ -10,6 +10,7 @@
 use crate::commands::archive_read::{
     self as ar, FileMeta, Kind, Outcome, Selection, SkipReason, read_error,
 };
+use crate::commands::containers::container_key;
 use crate::commands::files::{FilesState, FsSource, map_fs};
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use base64::Engine as _;
@@ -258,6 +259,9 @@ fn source_key(source: &FsSource, path: &str) -> String {
         FsSource::Local => format!("local\n{path}"),
         FsSource::Remote { host_id } => format!("host:{host_id}\n{path}"),
         FsSource::Session { session_id } => format!("session:{session_id}\n{path}"),
+        FsSource::Container { place, container } => {
+            format!("container:{}\n{path}", container_key(place, container))
+        }
     }
 }
 

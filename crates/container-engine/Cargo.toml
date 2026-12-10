@@ -1,0 +1,39 @@
+[package]
+name = "container-engine"
+description = "Programs run here or over SSH behind one trait, and the Docker, Podman and Kubernetes containers they reach: listing, shells and their files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# TypeScript types for the app's IPC layer (tauri-specta).
+specta = ["dep:specta"]
+# Runs the docker-backed integration tests (`cargo test -p container-engine --features integration`).
+integration = []
+
+# Against a docker daemon (integration.yml); without the feature it is an empty binary.
+[[test]]
+name = "integration"
+required-features = ["integration"]
+
+[dependencies]
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sftp-engine = { path = "../sftp-engine" }
+specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
+ssh-engine = { path = "../ssh-engine" }
+thiserror = "2"
+tokio = { version = "1", features = ["process", "rt", "sync", "time", "macros", "io-util"] }
+tracing = "0.1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["process", "rt", "rt-multi-thread", "sync", "time", "macros", "io-util"] }
+
+[lints]
+workspace = true

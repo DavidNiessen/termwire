@@ -20,6 +20,7 @@ crates/
 ├── mosh-proto           native Mosh client
 ├── telnet-proto         Telnet client
 ├── serial-io            serial console sessions
+├── container-engine     Docker, Podman and Kubernetes: discovery, exec, files over sh
 ├── term-intel           shell integration, history, autocomplete, risk rating
 ├── session-log          encrypted asciicast recordings
 ├── sync                 serverless sync, export, pairing
@@ -70,6 +71,10 @@ Built on `russh` with `ring` and RustCrypto. Provides `connect` through HTTP CON
 ### `sftp-engine`
 
 One async `FileSystem` trait over the local disk and SFTP, a `TransferQueue` with concurrency limits, resumable part files and conflict policies, and edit-and-upload sessions with change detection. Server-supplied names are validated before use.
+
+### `container-engine`
+
+Programs run in three kinds of places behind one `Exec` trait: this device (programs looked up in the login shell's `PATH`), a host over an SSH connection, and a container reached through either (`docker exec`, `kubectl exec`). Git and the search of remote folders use it too. It finds Docker, Podman and Kubernetes through their own tools (falling back to `sudo -n` when the Docker socket is off limits), builds every command line as an argument vector from checked words, finds a pod again by its workload after a rollout, and implements the `sftp-engine` `FileSystem` for containers with short `sh` scripts whose paths are positional arguments. Everything the runtimes print is parsed as untrusted input and fuzzed.
 
 ### `mosh-proto`
 

@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bookmark,
   BookmarkCheck,
+  Container,
   Download,
   History,
   Loader2,
@@ -83,6 +84,7 @@ const KIND_ICONS: Record<KindFilter, ReactNode> = {
   telnet: <Network className="size-4" />,
   serial: <Usb className="size-4" />,
   local: <SquareTerminal className="size-4" />,
+  container: <Container className="size-4" />,
   other: <History className="size-4" />,
 };
 

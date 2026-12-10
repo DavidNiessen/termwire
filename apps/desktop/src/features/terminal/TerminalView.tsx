@@ -230,8 +230,10 @@ import { newFile } from '../editor/open';
 /** Where path suggestions can be listed for this tab. */
 function pathSource(tab: TerminalTab): PathSource {
   if (tab.protocol === 'local') return 'local';
-  // Remote files are read over an SFTP channel of the session's own connection.
+  // Remote files are read over an SFTP channel of the session's own connection (in a
+  // container: through its shell).
   if (tab.protocol === 'ssh' || tab.protocol === 'mosh') return 'remote';
+  if (tab.protocol === 'container' && tab.container?.action.type === 'shell') return 'remote';
   return 'none';
 }
 
@@ -3999,21 +4001,28 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const target =
       tab.protocol === 'serial' && tab.serial
         ? ({ type: 'serial', ...tab.serial } as const)
-        : tab.protocol === 'local'
+        : tab.protocol === 'container' && tab.container
           ? ({
-              type: 'local',
-              cwd: tab.cwd ?? null,
-              profileId: tab.profileId ?? null,
-              command: tab.command ? { ...tab.command, env: [] } : null,
+              type: 'container',
+              place: tab.container.place,
+              container: tab.container.container,
+              action: tab.container.action,
             } as const)
-          : tab.hostId
-            ? ({ type: 'host', hostId: tab.hostId } as const)
-            : ({
-                type: 'quick',
-                host: tab.quick?.host ?? '',
-                port: tab.quick?.port ?? null,
-                username: tab.quick?.username ?? null,
-              } as const);
+          : tab.protocol === 'local'
+            ? ({
+                type: 'local',
+                cwd: tab.cwd ?? null,
+                profileId: tab.profileId ?? null,
+                command: tab.command ? { ...tab.command, env: [] } : null,
+              } as const)
+            : tab.hostId
+              ? ({ type: 'host', hostId: tab.hostId } as const)
+              : ({
+                  type: 'quick',
+                  host: tab.quick?.host ?? '',
+                  port: tab.quick?.port ?? null,
+                  username: tab.quick?.username ?? null,
+                } as const);
     // Opened once the mount has stuck: a mount undone at once (React's StrictMode mounts twice
     // in development) would otherwise start a shell or connection only to close it again,
     // leaving an empty session log behind.
@@ -4808,9 +4817,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const refocusTerminal = () => {
     setTimeout(() => termRef.current?.focus(), 60);
   };
-  /** Keeps the answer to the integration prompt on the saved host (not on a quick connection). */
+  /**
+   * Keeps the answer to the integration prompt on the saved host (not on a quick connection,
+   * nor for a container: its shell is not the host's).
+   */
   const rememberIntegration = (mode: 'on' | 'off') => {
-    if (!host) return;
+    if (!host || tab.protocol === 'container') return;
     saveHost.mutate({
       ...host,
       config: { ...host.config, ssh: { ...host.config.ssh, shellIntegration: mode } },

@@ -19,6 +19,8 @@ mosh-proto = { path = "../crates/mosh-proto" }
 vault = { path = "../crates/vault" }
 term-intel = { path = "../crates/term-intel" }
 session-log = { path = "../crates/session-log" }
+container-engine = { path = "../crates/container-engine" }
+sftp-engine = { path = "../crates/sftp-engine" }
 sync = { path = "../crates/sync", features = ["fuzzing"] }
 # Without the default `fido2-hid` feature: the parsers need no HID stack (hidapi, libudev).
 hw-keys = { path = "../crates/hw-keys", default-features = false, features = ["fuzzing"] }
@@ -88,6 +90,20 @@ bench = false
 [[bin]]
 name = "session_log_reader"
 path = "fuzz_targets/session_log_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "container_listings"
+path = "fuzz_targets/container_listings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "container_files"
+path = "fuzz_targets/container_files.rs"
 test = false
 doc = false
 bench = false

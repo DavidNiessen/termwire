@@ -9,6 +9,7 @@ import {
   CloudDownload,
   Code2,
   Columns2,
+  Container,
   Copy,
   Download,
   Equal,
@@ -75,8 +76,9 @@ import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { useScheme } from '@/features/appearance/resolve';
 import { useAppearance, type ThemeMode } from '@/features/appearance/store';
-import { VAULT_TAB, isHiddenPane, useApp } from '@/stores/app';
+import { VAULT_TAB, isHiddenPane, useApp, type TerminalTab } from '@/stores/app';
 
+import { openContainersPicker } from '../containers/picker';
 import { editorOfPane } from '../editor/CodeEditor';
 import { openGuide } from '../guide/store';
 import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../editor/dataCommands';
@@ -160,6 +162,16 @@ interface PaletteProps {
 export function CommandPalette(props: PaletteProps) {
   const open = useApp((s) => s.paletteOpen);
   return open ? <Palette {...props} /> : null;
+}
+
+/**
+ * Whether shell integration can be loaded into a terminal's shell from the palette: one on a host
+ * or in a container (whose shells are not started with it), or a local one that needs a loader.
+ */
+function integrationLoadable(term: TerminalTab): boolean {
+  if (term.protocol === 'ssh' || term.protocol === 'mosh') return true;
+  if (term.protocol === 'container') return term.container?.action.type === 'shell';
+  return needsIntegrationLoader(term);
 }
 
 function Palette({ onLock, onImport }: PaletteProps) {
@@ -441,7 +453,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
               {termAction('copyLastOutput', <Copy />, ['block', 'clipboard'])}
               {termAction('hints', <MousePointerClick />, ['quick select', 'url', 'ip', 'hash'])}
               {termAction('copyMode', <TextCursor />, ['vi', 'select', 'keyboard', 'scrollback'])}
-              {term.protocol === 'ssh' || term.protocol === 'mosh' || needsIntegrationLoader(term)
+              {integrationLoadable(term)
                 ? action(
                     t('terminal.installIntegration'),
                     <Wand2 />,
@@ -887,6 +899,15 @@ function Palette({ onLock, onImport }: PaletteProps) {
               ['files', 'local', 'sftp'],
               'newExplorer',
             )}
+            {action(t('containers.open'), <Container />, () => openContainersPicker(), [
+              'docker',
+              'podman',
+              'kubernetes',
+              'kubectl',
+              'pod',
+              'compose',
+              'logs',
+            ])}
             {action(
               t('shortcuts.connect'),
               <Plug />,

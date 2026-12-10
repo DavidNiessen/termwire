@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronRight,
+  Container,
   Copy,
   FolderInput,
   FolderOpen,
@@ -52,6 +53,8 @@ import {
 } from '@/lib/queries';
 import { useApp } from '@/stores/app';
 
+import { hostHasShell } from '../containers/list';
+import { openContainersPicker } from '../containers/picker';
 import { arrowFocus } from '../focus/arrowFocus';
 import { useSessions } from '../terminal/sessions';
 import { draggedIds, dropAttr, hostsToMove, startHostDrag, useHostDrag } from './hostDrag';
@@ -160,6 +163,15 @@ export function HostsView({ onImport }: { onImport: () => void }) {
       icon: <FolderOpen />,
       onSelect: () => sessions.openExplorer(h),
     },
+    ...(hostHasShell(h)
+      ? [
+          {
+            label: t('containers.open'),
+            icon: <Container />,
+            onSelect: () => openContainersPicker(h.id),
+          },
+        ]
+      : []),
     { separator: true },
     {
       label: t('common.edit'),
@@ -419,6 +431,10 @@ export function HostsView({ onImport }: { onImport: () => void }) {
                 <Button variant="secondary" onClick={() => sessions.openSerialPicker()}>
                   <Usb className="size-4" />
                   {t('hosts.serial')}
+                </Button>
+                <Button variant="secondary" onClick={() => openContainersPicker()}>
+                  <Container className="size-4" />
+                  {t('containers.title')}
                 </Button>
                 <CreateButton onHost={createHost} onGroup={createGroup} onImport={onImport} />
               </>

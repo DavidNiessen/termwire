@@ -10,6 +10,7 @@ import {
   CircleCheck,
   CircleX,
   Columns2,
+  Container,
   Copy,
   FolderOpen,
   History,
@@ -21,6 +22,7 @@ import {
   Pencil,
   Plus,
   Rows2,
+  ScrollText,
   Command,
   SquareTerminal,
   X,
@@ -111,6 +113,13 @@ function TabIcon({ tab }: { tab: Tab }) {
   const cls = 'size-3.5 shrink-0';
   switch (tab.kind) {
     case 'terminal': {
+      if (tab.protocol === 'container') {
+        return tab.container?.action.type === 'logs' ? (
+          <ScrollText className={cls} />
+        ) : (
+          <Container className={cls} />
+        );
+      }
       const profile = profileOf(tab);
       return profile ? (
         <ProfileIcon kind={profile.kind} className="size-3.5" />
