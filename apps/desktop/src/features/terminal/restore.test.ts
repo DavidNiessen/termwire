@@ -228,6 +228,117 @@ describe('restoring tabs', () => {
   });
 });
 
+describe('restoring containers', () => {
+  const web = {
+    runtime: 'kubernetes' as const,
+    target: 'web-6d4-x2',
+    label: 'web-6d4-x2',
+    sudo: false,
+    context: 'prod',
+    namespace: 'shop',
+    container: null,
+    workload: { kind: 'Deployment', name: 'web' },
+    user: null,
+  };
+
+  it('keeps the container of shells, logs and file explorers, never the session', () => {
+    const tabs: Tab[] = [
+      term('c', {
+        protocol: 'container',
+        hostId: null,
+        title: 'web-6d4-x2',
+        container: {
+          place: { type: 'host', hostId: 'h1' },
+          container: web,
+          action: { type: 'shell', shell: null },
+        },
+      }),
+      term('l', {
+        protocol: 'container',
+        hostId: null,
+        container: { place: { type: 'local' }, container: web, action: { type: 'logs' } },
+      }),
+      {
+        id: 'x',
+        kind: 'explorer',
+        title: 'web',
+        place: {
+          kind: 'container',
+          place: { type: 'host', hostId: 'h1' },
+          container: web,
+          path: '/app',
+        },
+      },
+    ];
+    const snap = snapshot(tabs, 'c');
+    expect(JSON.stringify(snap)).not.toContain('secret-session');
+    const { tabs: restored } = restoreTabs(JSON.parse(JSON.stringify(snap)) as SavedTabs);
+    const [shell, logs, files] = restored;
+    expect(shell).toMatchObject({
+      protocol: 'container',
+      status: 'connecting',
+      sessionId: null,
+      container: {
+        place: { type: 'host', hostId: 'h1' },
+        container: web,
+        action: { type: 'shell' },
+      },
+    });
+    expect(logs).toMatchObject({
+      container: { place: { type: 'local' }, action: { type: 'logs' } },
+    });
+    expect(files).toMatchObject({
+      kind: 'explorer',
+      place: { kind: 'container', container: web, path: '/app' },
+    });
+  });
+
+  it('skips containers it does not understand', () => {
+    const { tabs } = restoreTabs({
+      tabs: [
+        { kind: 'terminal', tab: { title: 'a', hostId: null, protocol: 'container' } },
+        {
+          kind: 'terminal',
+          tab: {
+            title: 'b',
+            hostId: null,
+            protocol: 'container',
+            container: {
+              place: { type: 'cloud' },
+              container: web,
+              action: { type: 'shell' },
+            } as never,
+          },
+        },
+        {
+          kind: 'terminal',
+          tab: {
+            title: 'c',
+            hostId: null,
+            protocol: 'container',
+            container: {
+              place: { type: 'local' },
+              container: web,
+              action: { type: 'rm' },
+            } as never,
+          },
+        },
+        {
+          kind: 'explorer',
+          title: 'd',
+          place: {
+            kind: 'container',
+            place: { type: 'local' },
+            container: { runtime: 'lxc' },
+          } as never,
+        },
+      ],
+      active: null,
+    });
+    expect(tabs).toEqual([]);
+  });
+});
+
 describe('restoring editor panes of splits', () => {
   it('saves their folder and files, and leaves out editors without any', () => {
     const local = { type: 'local' as const };

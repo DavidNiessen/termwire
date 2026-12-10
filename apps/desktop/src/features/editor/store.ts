@@ -10,6 +10,8 @@ import { create } from 'zustand';
 import type { FsSource, GitHubRepo } from '@/lib/ipc';
 import type { FileRef } from '@/stores/app';
 
+import { containerKey } from '../containers/model';
+
 import type { ViewerKind } from './fileTypes';
 
 /** What the quick-open dialog lists: files, languages, tasks, or the active file's commits. */
@@ -133,6 +135,8 @@ export function sourceKey(source: FsSource): string {
       return `host:${source.hostId}`;
     case 'session':
       return `session:${source.sessionId}`;
+    case 'container':
+      return `container:${containerKey(source)}`;
   }
 }
 

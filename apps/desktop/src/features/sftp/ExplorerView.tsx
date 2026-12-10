@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * File explorers: browse this device or a saved host (over SFTP). A file explorer is a tab of
- * its own or a pane of a split tab, next to terminals and other file explorers; between the
+ * File explorers: browse this device, a saved host (over SFTP) or a container. A file explorer
+ * is a tab of its own or a pane of a split tab, next to terminals and other file explorers; between the
  * file explorers of a split, files are copied (local ↔ remote and remote ↔ remote) by dragging
  * or with the copy buttons.
  */
@@ -14,6 +14,7 @@ import {
   ChevronDown,
   Code2,
   Columns2,
+  Container,
   Copy,
   Download,
   ExternalLink,
@@ -323,15 +324,18 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
   const selectedEntries = entries.filter((e) => sel.selected.has(e.path));
   const targetsFor = (e: FileEntry) => (sel.selected.has(e.path) ? selectedEntries : [e]);
   const host = source.kind === 'remote' ? hosts.find((h) => h.id === source.hostId) : null;
+  // What the place is called in the header: the host, this device or the container.
+  const placeLabel =
+    source.kind === 'container' ? placeName(source, hosts) : (host?.label ?? t('sftp.local'));
 
   // The other file explorers of the split: copies go to the folder one of them shows.
   const tabs = useApp((s) => s.tabs);
   const targets = useMemo(() => siblingExplorers(paneId, tabs), [paneId, tabs]);
   const dirs = useShownDirs((s) => s.dirs);
   const transferLabel = (to: ExplorerTab) =>
-    source.kind === 'local' && to.place.kind === 'remote'
+    source.kind === 'local' && to.place.kind !== 'local'
       ? t('sftp.uploadTo', { name: placeName(to.place, hosts) })
-      : source.kind === 'remote' && to.place.kind === 'local'
+      : source.kind !== 'local' && to.place.kind === 'local'
         ? t('sftp.downloadToDevice')
         : t('sftp.copyToTarget');
   const transfer = (items: FileEntry[], to: ExplorerTab) => {
@@ -424,7 +428,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
           ]
         : []),
       ...copyItems(targets),
-      ...(source.kind === 'remote'
+      ...(source.kind !== 'local'
         ? [
             {
               label: count > 1 ? `${t('sftp.download')} (${String(count)})` : t('sftp.download'),
@@ -730,7 +734,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
   return (
     <section
       ref={sectionRef}
-      aria-label={host?.label ?? t('sftp.local')}
+      aria-label={placeLabel}
       className={cn(
         // Sized by the pane, not the window: a split can make it narrow.
         '@container flex h-full min-h-0 min-w-0 flex-col transition-shadow',
@@ -750,19 +754,23 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
               <button
                 type="button"
                 // Starts with the place it shows (only an icon in a narrow pane).
-                aria-label={t('sftp.chooseHostFrom', { place: host?.label ?? t('sftp.local') })}
+                aria-label={t('sftp.chooseHostFrom', { place: placeLabel })}
                 title={t('sftp.chooseHost')}
                 className="hover:bg-text/[0.06] data-[state=open]:bg-text/[0.08] -ml-1 flex min-w-0 items-center gap-1.5 rounded-lg py-0.5 pr-1 pl-1 text-left @3xs:gap-2 @3xs:pr-1.5"
               >
                 {host ? (
                   <OsIcon os={host.os} size="sm" />
+                ) : source.kind === 'container' ? (
+                  <span className="bg-accent-soft text-accent-text flex size-7 shrink-0 items-center justify-center rounded-lg">
+                    <Container className="size-3.5" />
+                  </span>
                 ) : (
                   <span className="bg-accent-soft text-accent-text flex size-7 shrink-0 items-center justify-center rounded-lg">
                     <HardDrive className="size-3.5" />
                   </span>
                 )}
                 <span className="hidden min-w-0 truncate text-[13px] font-semibold @3xs:block">
-                  {host?.label ?? t('sftp.local')}
+                  {placeLabel}
                 </span>
                 <ChevronDown className="text-subtle size-3.5 shrink-0" />
               </button>

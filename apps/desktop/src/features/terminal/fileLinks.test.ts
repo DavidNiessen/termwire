@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { FileEntry } from '@/lib/ipc';
 
-import { candidatePath, findCandidates, makeListing, parseOpenReport } from './fileLinks';
+import {
+  candidatePath,
+  findCandidates,
+  makeListing,
+  parseOpenReport,
+  sourcesOf,
+} from './fileLinks';
 
 const paths = (text: string) => findCandidates(text).map((c) => [c.path, c.line, c.column]);
 
@@ -225,5 +231,41 @@ describe('tw reports', () => {
     expect(parseOpenReport(`wrong;open;/x;a`, nonce)).toBeNull();
     expect(parseOpenReport(`${nonce};rm;/x;a`, nonce)).toBeNull();
     expect(parseOpenReport(`${nonce};open;/x;a`, null)).toBeNull();
+  });
+});
+
+describe("where a terminal's files are", () => {
+  const container = {
+    place: { type: 'host' as const, hostId: 'h1' },
+    container: {
+      runtime: 'docker' as const,
+      target: 'web',
+      label: 'web',
+      sudo: false,
+      context: null,
+      namespace: null,
+      container: null,
+      workload: null,
+      user: null,
+    },
+  };
+
+  it("reads a container shell's files through its session, else the container itself", () => {
+    const tab = {
+      id: 't',
+      kind: 'terminal' as const,
+      title: 'web',
+      hostId: null,
+      protocol: 'container' as const,
+      sessionId: 's1',
+      status: 'connected' as const,
+      unread: false,
+      container: { ...container, action: { type: 'shell' as const, shell: null } },
+    };
+    expect(sourcesOf(tab)).toEqual([
+      { type: 'session', sessionId: 's1' },
+      { type: 'container', ...container },
+    ]);
+    expect(sourcesOf({ ...tab, sessionId: null })).toEqual([{ type: 'container', ...container }]);
   });
 });

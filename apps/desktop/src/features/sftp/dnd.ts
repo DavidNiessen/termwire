@@ -17,7 +17,7 @@ import { create } from 'zustand';
 import type { FileEntry } from '@/lib/ipc';
 
 import { isSameOrInside, isWindowsPath, parentDir, samePath } from './paths';
-import type { PaneSource } from './store';
+import { placeKey, type PaneSource } from './store';
 
 export interface DragItem {
   path: string;
@@ -47,6 +47,7 @@ export interface DropSource {
 }
 
 export function fsKey(source: PaneSource): string {
+  if (source.kind === 'container') return placeKey(source);
   return source.kind === 'local' ? 'local' : `host:${source.hostId}`;
 }
 

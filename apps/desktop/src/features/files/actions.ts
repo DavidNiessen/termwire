@@ -16,6 +16,7 @@ import { useApp, type FileRef, type TerminalTab } from '@/stores/app';
 import { sourceKey } from '../editor/store';
 import { baseName, joinPath, parentDir } from '../sftp/paths';
 import { revealInExplorer } from '../sftp/store';
+import { containerTab } from '../containers/actions';
 import { localTerminalTab } from '../terminal/tabActions';
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
@@ -187,7 +188,13 @@ function terminalOfSession(sessionId: string) {
  */
 export function terminalTabAt(source: FsSource, dir: string): TerminalTab | null {
   if (source.type === 'local') return localTerminalTab(dir);
+  if (source.type === 'container') return containerTab(source, { type: 'shell', shell: null }, dir);
   const fromSession = source.type === 'session' ? terminalOfSession(source.sessionId) : undefined;
+  // A container tab's files: another shell in that container.
+  if (fromSession?.kind === 'terminal' && fromSession.container) {
+    const { action, ...placed } = fromSession.container;
+    return containerTab(placed, action.type === 'shell' ? action : undefined, dir);
+  }
   const hostId =
     source.type === 'remote'
       ? source.hostId
@@ -230,7 +237,22 @@ export function revealInFileExplorer(source: FsSource, dir: string): void {
     revealInExplorer({ kind: 'local', path: dir });
     return;
   }
+  if (source.type === 'container') {
+    revealInExplorer({
+      kind: 'container',
+      place: source.place,
+      container: source.container,
+      path: dir,
+    });
+    return;
+  }
   const tab = source.type === 'session' ? terminalOfSession(source.sessionId) : undefined;
+  // A container tab's files: that container.
+  if (tab?.kind === 'terminal' && tab.container) {
+    const { place, container } = tab.container;
+    revealInExplorer({ kind: 'container', place, container, path: dir });
+    return;
+  }
   const hostId =
     source.type === 'remote' ? source.hostId : tab?.kind === 'terminal' ? tab.hostId : null;
   if (!hostId) {
