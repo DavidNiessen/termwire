@@ -121,6 +121,22 @@ pub struct ShellOptions {
     pub shell: Option<String>,
 }
 
+/// Checks a shell the user asked for (`bash`, `/bin/zsh`): one program, no options or
+/// arguments, as it becomes a word of the command line.
+///
+/// # Errors
+///
+/// When it is empty, starts with `-`, or holds white space or control characters.
+pub fn check_shell(shell: &str) -> Result<(), InvalidRef> {
+    if plain(shell) && !shell.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        Ok(())
+    } else {
+        Err(InvalidRef(
+            "the shell must be one program, such as bash or /bin/zsh",
+        ))
+    }
+}
+
 /// The command line of an interactive shell in the container, to run in a terminal.
 #[must_use]
 pub fn shell_argv(r: &ContainerRef, opts: &ShellOptions) -> Vec<String> {
@@ -196,6 +212,15 @@ mod tests {
                 name: "api".into(),
             }),
             user: None,
+        }
+    }
+
+    #[test]
+    fn a_shell_is_one_program() {
+        assert!(check_shell("bash").is_ok());
+        assert!(check_shell("/bin/zsh").is_ok());
+        for bad in ["", "-c", "bash -l", "sh\nrm", "a\tb", "fish\0"] {
+            assert!(check_shell(bad).is_err(), "{bad:?}");
         }
     }
 

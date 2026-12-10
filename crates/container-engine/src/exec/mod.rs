@@ -15,6 +15,7 @@
 //!   fetch and push with progress);
 //! * [`Exec::stream`]: its stdin and stdout as one byte stream (file reads and writes).
 
+mod container;
 mod local;
 pub mod quote;
 mod ssh;
@@ -25,6 +26,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 
+pub use container::InContainer;
 pub use local::LocalExec;
 pub use ssh::SshExec;
 /// Options of [`Exec::output`]: stdin, a limit on stdout + stderr and a timeout. `env` is only

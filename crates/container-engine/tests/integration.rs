@@ -3,7 +3,7 @@
 //! coreutils), started and removed by the tests. Run with
 //! `cargo test -p container-engine --features integration --test integration`.
 
-use container_engine::exec::{Exec, ExecOptions, LocalExec, Prefixed, argv};
+use container_engine::exec::{Exec, ExecOptions, InContainer, LocalExec, Prefixed, argv};
 use container_engine::files::ExecFs;
 use container_engine::{ContainerRef, ContainerState, Runtime, cli, discover};
 use sftp_engine::{EntryKind, FileSystem, FsError, RemoveLimits, WriteMode};
@@ -217,4 +217,34 @@ async fn a_stopped_container_reads_as_a_lost_connection() {
         .output();
     let e = fs.list("/").await.expect_err("stopped");
     assert!(matches!(e, FsError::ConnectionLost(_)), "{e:?}");
+}
+
+#[tokio::test]
+async fn runs_programs_in_a_container_that_was_recreated() {
+    let first = Running::start(IMAGES[0]);
+    let local: Arc<dyn Exec> = Arc::new(LocalExec::new(Vec::new(), Vec::new()));
+    let c = InContainer::new(local, first.reference()).expect("valid");
+    let hostname = || async {
+        c.output(&argv(&["cat", "/etc/hostname"]), ExecOptions::default())
+            .await
+            .expect("runs")
+    };
+    let before = hostname().await;
+    assert!(before.success());
+    // Recreated with the same name (as Compose does): another container, found by name.
+    drop(first);
+    let again = hostname().await;
+    assert!(!again.success(), "the container is gone");
+    let second = Running::start(IMAGES[0]);
+    let after = hostname().await;
+    assert!(
+        after.success(),
+        "{}",
+        String::from_utf8_lossy(&after.stderr)
+    );
+    assert_ne!(
+        before.stdout, after.stdout,
+        "a new container has a new hostname"
+    );
+    drop(second);
 }

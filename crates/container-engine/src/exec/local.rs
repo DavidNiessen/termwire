@@ -66,6 +66,22 @@ impl LocalExec {
         })
     }
 
+    /// The variables a program started here gets on top of this process's environment, `PATH`
+    /// included: for programs started in another way (in a pseudo terminal).
+    #[must_use]
+    pub fn vars(&self) -> Vec<(String, String)> {
+        let mut vars: Vec<_> = self
+            .env
+            .iter()
+            .filter(|(k, _)| !k.eq_ignore_ascii_case("PATH"))
+            .cloned()
+            .collect();
+        if let Ok(path) = std::env::join_paths(&self.path) {
+            vars.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+        }
+        vars
+    }
+
     fn command(&self, argv: &[String]) -> Result<Command, ExecError> {
         let Some((name, args)) = argv.split_first() else {
             return Err(ExecError::Io("no program to run".into()));
@@ -419,6 +435,24 @@ mod tests {
 
     fn local() -> LocalExec {
         LocalExec::new(Vec::new(), Vec::new())
+    }
+
+    #[test]
+    fn hands_on_its_path_with_the_variables() {
+        let dirs = vec![PathBuf::from("/opt/a/bin"), PathBuf::from("/usr/bin")];
+        let l = LocalExec::new(
+            vec![
+                ("KUBECONFIG".into(), "/k".into()),
+                ("PATH".into(), "/short".into()),
+            ],
+            dirs.clone(),
+        );
+        let vars = l.vars();
+        assert!(vars.contains(&("KUBECONFIG".into(), "/k".into())));
+        let path: Vec<_> = vars.iter().filter(|(k, _)| k == "PATH").collect();
+        assert_eq!(path.len(), 1);
+        let joined = std::env::join_paths(&dirs).expect("join");
+        assert_eq!(path[0].1, joined.to_string_lossy());
     }
 
     #[tokio::test]
