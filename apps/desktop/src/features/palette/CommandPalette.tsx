@@ -9,6 +9,7 @@ import {
   CloudDownload,
   Code2,
   Columns2,
+  Container,
   Copy,
   Download,
   Equal,
@@ -77,6 +78,7 @@ import { useScheme } from '@/features/appearance/resolve';
 import { useAppearance, type ThemeMode } from '@/features/appearance/store';
 import { VAULT_TAB, isHiddenPane, useApp } from '@/stores/app';
 
+import { openContainersPicker } from '../containers/picker';
 import { editorOfPane } from '../editor/CodeEditor';
 import { openGuide } from '../guide/store';
 import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../editor/dataCommands';
@@ -887,6 +889,15 @@ function Palette({ onLock, onImport }: PaletteProps) {
               ['files', 'local', 'sftp'],
               'newExplorer',
             )}
+            {action(t('containers.open'), <Container />, () => openContainersPicker(), [
+              'docker',
+              'podman',
+              'kubernetes',
+              'kubectl',
+              'pod',
+              'compose',
+              'logs',
+            ])}
             {action(
               t('shortcuts.connect'),
               <Plug />,

@@ -98,6 +98,7 @@ import { useTabRestore } from '../features/terminal/restore';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../features/terminal/settings';
 import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
 import { useAppearanceSync } from '../features/appearance/sync';
+import { ContainersDialog } from '../features/containers/ContainersDialog';
 import { useTabTitles } from '../features/terminal/tabTitle';
 import { toggleSettings, useFocusReturn } from '../features/focus/focusReturn';
 import { cycleRegion, flashPane, focusProjectExplorer, inOverlay } from '../features/focus/regions';
@@ -672,6 +673,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
       <NewTabDialog />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <SerialDialog />
+      <ContainersDialog />
       <GlobalPrompts />
       <GitHosts />
       <AgentApprovals />
@@ -1126,6 +1128,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
       <NewTabDialog />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <SerialDialog />
+      <ContainersDialog />
       <GlobalPrompts />
       <GitHosts />
       <AgentApprovals />
