@@ -4,7 +4,7 @@
  * and screenshotted without a real server. It is never part of the Tauri runtime path.
  */
 import { KEY_SETS, PUT_PART, type IntegrationKeys } from '../../features/terminal/integrationKeys';
-import type { SessionEvent } from './index';
+import type { ContainerPlace, ContainerRef, SessionEvent } from './index';
 import { ConPtyScreen } from './mockConpty';
 import {
   mockCopyContent,
@@ -14,6 +14,7 @@ import {
   mockIsDir,
   mockList,
   mockRemoveTree,
+  type MockFsSource,
 } from './mockFs';
 import { MockTmux } from './mockTmux';
 
@@ -28,7 +29,11 @@ interface FakeSession {
   user: string;
   cwd: string;
   /** The mock file system the shell's commands see. */
-  files: { type: 'local' } | { type: 'session'; sessionId: string };
+  files: MockFsSource;
+  /** What ends the prompt: `$`, or `#` for root in a container. */
+  sigil: string;
+  /** A container's logs, followed: what is typed goes nowhere. */
+  logs: boolean;
   /** Inside an escape sequence sent by the terminal. */
   escape: boolean;
   /** The escape sequence being read (after ESC). */
@@ -161,7 +166,7 @@ export function mockOnOutput(f: ((text: string) => void) | null): void {
 const OSC = (body: string) => `\x1b]${body}\x07`;
 
 const promptText = (s: FakeSession) =>
-  `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m$ ${mark(s, 'B')}`;
+  `\x1b[1;32m${s.user}@${s.host}\x1b[0m:\x1b[1;34m${s.cwd}\x1b[0m${s.sigil} ${mark(s, 'B')}`;
 /**
  * The keys the scripts bind (see `integrationKeys.ts`): PowerShell's, keys a keyboard has, or
  * bash's, keys no keyboard sends. Reported at each prompt, before the editor's mark.
@@ -180,7 +185,7 @@ const editorMark = (s: FakeSession) =>
 const mark = (s: FakeSession, kind: string) => OSC(`${s.screen ? '633' : '133'};${kind}`);
 const drawMark = (s: FakeSession) => (editorMode(s) ? OSC('133;P;k=i') : '');
 /** The prompt as it shows (without colours and marks). */
-const visiblePrompt = (s: FakeSession) => `${s.user}@${s.host}:${s.cwd}$ `;
+const visiblePrompt = (s: FakeSession) => `${s.user}@${s.host}:${s.cwd}${s.sigil} `;
 /**
  * How the integration takes a new line in the command (bash: its key, PowerShell: Alt+Enter)
  * and, in PowerShell, its continuation prompt.
@@ -286,7 +291,7 @@ function drawPrompt(s: FakeSession) {
   s.row = 0;
   const path = absolute(s, '.');
   if (!s.marks) {
-    out(s, `${s.user}@${s.host}:${s.cwd}$ `);
+    out(s, `${s.user}@${s.host}:${s.cwd}${s.sigil} `);
     return;
   }
   if (s.chips) {
@@ -814,25 +819,40 @@ export function mockSessionOpen(
       host?: string;
       username?: string | null;
       cwd?: string | null;
+      place?: ContainerPlace;
+      container?: ContainerRef;
+      action?: { type: 'shell' | 'logs' };
     };
   };
+  const box = req.target.type === 'container' ? req.target : null;
   const host =
     req.target.type === 'local'
       ? 'localhost'
-      : (req.target.host ?? hostLabel(req.target.hostId ?? '') ?? 'server');
+      : box
+        ? (box.container?.label ?? 'container')
+        : (req.target.host ?? hostLabel(req.target.hostId ?? '') ?? 'server');
   const local = req.target.type === 'local';
   const s: FakeSession = {
     channel,
     line: '',
     host,
     // This device's mock home is /home/you; hosts' is /home/deploy (see mockFs).
-    user: req.target.username ?? (local ? 'you' : 'deploy'),
+    // Containers' (see mockFs): root at `/`.
+    user: box ? 'root' : (req.target.username ?? (local ? 'you' : 'deploy')),
     // A local shell starts in its requested directory (as the real one does, if it exists).
     cwd:
       local && req.target.cwd && mockIsDir({ type: 'local' }, req.target.cwd)
         ? req.target.cwd.replace(/^\/home\/you(?=\/|$)/, '~')
-        : '~',
-    files: local ? { type: 'local' } : { type: 'session', sessionId: id },
+        : box
+          ? '/'
+          : '~',
+    files: local
+      ? { type: 'local' }
+      : box?.place && box.container
+        ? { type: 'container', place: box.place, container: box.container }
+        : { type: 'session', sessionId: id },
+    sigil: box ? '#' : '$',
+    logs: box?.action?.type === 'logs',
     escape: false,
     seq: '',
     nonce: crypto.randomUUID().replace(/-/g, ''),
@@ -843,7 +863,8 @@ export function mockSessionOpen(
     pending: null,
     jobText: new Map(),
     scripted: null,
-    marks: !PLAIN_SHELLS.includes(host),
+    // A container's shell has no integration (its scripts are not loaded there).
+    marks: !box && !PLAIN_SHELLS.includes(host),
     loading: null,
     chips: termwirePrompt(),
     screen: local && windows() ? new ConPtyScreen(req.cols ?? 80, req.rows ?? 24) : null,
@@ -862,6 +883,14 @@ export function mockSessionOpen(
     channel.onmessage({ type: 'status', status: 'connected' });
     // SSH sessions follow the host's setting (Ask by default): the mock shells have integration
     // already, except behind `gateway`.
+    if (s.logs) {
+      followLogs(s, id);
+      return;
+    }
+    if (box) {
+      prompt(s);
+      return;
+    }
     if (req.target.type !== 'local') {
       const mode = integration(req.target.hostId ?? '') ?? 'ask';
       channel.onmessage({ type: 'shellIntegration', mode });
@@ -876,6 +905,25 @@ export function mockSessionOpen(
     greet(s);
   }, 350);
   return id;
+}
+
+/** A container's logs: its last lines, then a new one now and then while the tab is open. */
+function followLogs(s: FakeSession, id: string) {
+  const at = (ago: number) => new Date(Date.now() - ago).toISOString();
+  const lines = [
+    `${at(9000)} INFO  Starting ${s.host}`,
+    `${at(8200)} INFO  Loaded configuration from /app/config.yml`,
+    `${at(7400)} INFO  Listening on 0.0.0.0:8000`,
+    `${at(3100)} INFO  GET /health 200 1.2ms`,
+    `${at(1200)} \x1b[33mWARN\x1b[0m  Slow query took 812ms`,
+  ];
+  out(s, `${lines.join('\r\n')}\r\n`);
+  let n = 0;
+  s.follow = setInterval(() => {
+    if (sessions.get(id) !== s) return;
+    n += 1;
+    out(s, `${at(0)} INFO  GET /items/${String(n)} 200 3.4ms\r\n`);
+  }, 2000);
 }
 
 /** What a shell prints when it starts: the server's greeting, then its prompt. */
@@ -895,7 +943,7 @@ export function slowOpen(): boolean {
 
 export function mockSessionWrite(args: Record<string, unknown>): null {
   const s = sessions.get(args.id as string);
-  if (!s) return null;
+  if (!s || s.logs) return null;
   if (s.scripted) {
     s.scripted.push(args.data as string);
     return null;
