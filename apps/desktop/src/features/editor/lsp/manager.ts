@@ -451,6 +451,19 @@ async function refreshServerDocument(client: LanguageClient, uri: string): Promi
   if (text !== null) refillLibraryDoc(id, text);
 }
 
+/**
+ * Tells the running servers of the folders `uris` (files) are in that they changed on disk
+ * without the editor (a refactoring wrote files that are not open).
+ */
+export function notifyFilesChanged(uris: readonly string[]): void {
+  const m = monacoRef;
+  if (!m || uris.length === 0) return;
+  for (const client of clients.values()) {
+    const root = m.Uri.file(client.root).toString().replace(/\/?$/, '/');
+    client.filesChanged(uris.filter((u) => m.Uri.parse(u).toString().startsWith(root)));
+  }
+}
+
 /** Tells servers that a document was saved. */
 export function notifySaved(model: editor.ITextModel): void {
   const key = useLsp.getState().byUri[model.uri.toString()];

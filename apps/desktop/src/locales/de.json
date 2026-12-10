@@ -2347,6 +2347,8 @@
     "renameFailed": "Umbenennen fehlgeschlagen: {{error}}",
     "nothingToRename": "Der Language Server hat nichts zum Umbenennen gefunden",
     "renamed": "{{from}} in {{to}} umbenannt",
+    "renaming": "{{name}} wird umbenannt…",
+    "renamingFiles": "{{name}} wird umbenannt: {{done}} von {{total}} Dateien",
     "renameStopped": "Das Umbenennen wurde abgebrochen: {{error}}",
     "undo": "Rückgängig",
     "undone": "Umbenennung rückgängig gemacht",

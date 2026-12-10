@@ -606,6 +606,22 @@ async function stage(text: string): Promise<{ staged: string | null; rest: strin
   return { staged: stageId, rest: text.slice(i) };
 }
 
+/**
+ * Writes `text` to the file `ref` in `encoding` (in pieces when large), without a document: a
+ * refactoring changing files that are not open. The core's answer.
+ */
+export async function writeText(ref: FileRef, text: string, encoding: string, mode: SaveMode) {
+  const { staged, rest } = await stage(text);
+  return commands.fsWriteText({
+    source: ref.source,
+    path: ref.path,
+    text: rest,
+    encoding,
+    mode,
+    staged,
+  });
+}
+
 /** Writes `bytes` to the file `ref` (in pieces when large); the core's answer. */
 export async function writeBytes(ref: FileRef, bytes: Uint8Array, mode: SaveMode) {
   const { staged, rest } = await stage(toBase64(bytes));

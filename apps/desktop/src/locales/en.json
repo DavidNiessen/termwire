@@ -2347,6 +2347,8 @@
     "renameFailed": "Couldn't rename: {{error}}",
     "nothingToRename": "The language server found nothing to rename",
     "renamed": "Renamed {{from}} to {{to}}",
+    "renaming": "Renaming {{name}}…",
+    "renamingFiles": "Renaming {{name}}: {{done}} of {{total}} files",
     "renameStopped": "The rename stopped: {{error}}",
     "undo": "Undo",
     "undone": "Rename undone",
