@@ -11,21 +11,23 @@ Open a **shell** in a Docker or Podman container or a Kubernetes pod, **follow i
 
 Open the **Containers** dialog:
 
-- for a **saved host**: right-click it in the **Hosts** view, or use the button at the bottom of its inspector, and choose **Containers…**;
-- for **this device**: choose **Containers…** in the command palette or the new tab menu.
+- for a **saved host**: right-click it in the **Hosts** view and choose **Containers…**, or use the **Containers on this host** button at the bottom of its inspector;
+- for **this device**: choose **Containers…** in the command palette or the new tab dialog, or **Containers** at the top of the **Hosts** view.
 
-The dialog shows which runtimes it found (and why one cannot be used, for example when its daemon is not running), then lists what runs there:
+**Look on** switches between this device and your saved hosts (hosts reached only over Telnet are not offered; on phones and tablets there is no "this device"). **Shell** chooses the shell to start, **Best available** by default, and the filter finds containers and pods by name, image, Compose project, namespace or workload.
+
+The dialog shows which runtimes it found (and why one cannot be used, for example when its daemon is not running), then lists what runs there (**Refresh** looks again):
 
 - **Docker and Podman containers**, running ones first and grouped by Compose project, with their image, status and published ports;
 - **Kubernetes pods** of a context and namespace you choose (all namespaces, or one you type when you may not list them). For a pod with several containers, choose the container; the pod's default container is preselected.
 
 For each one, open:
 
-| Action    | Opens                                                                                                   |
-| --------- | ------------------------------------------------------------------------------------------------------- |
-| **Shell** | A terminal tab with a login shell in the container: `bash`, else `zsh`, `ash` or `sh`, whichever it has |
-| **Logs**  | A terminal tab that follows the container's logs, starting with the last 500 lines                      |
-| **Files** | A [file explorer](/guide/sftp) tab with the container's files                                           |
+| Action    | Opens                                                                                                                                    |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Shell** | A terminal tab with a login shell in the container: the one chosen under **Shell**, or the first of `bash`, `zsh`, `ash` and `sh` it has |
+| **Logs**  | A terminal tab that follows the container's logs, starting with the last 500 lines                                                       |
+| **Files** | A [file explorer](/guide/sftp) tab with the container's files                                                                            |
 
 A shell and the files need a running container; logs can be read from a stopped one too.
 
@@ -34,7 +36,7 @@ A shell and the files need a running container; logs can be read from a stopped 
 A container's shell works like an SSH session:
 
 - **Ctrl/⌘+click** a file name in the output to open it in the [editor](/guide/editor), and the [project explorer](/guide/files) and [autocomplete](/guide/autocomplete) list the container's files.
-- [Shell integration](/guide/shell-integration) is offered once the prompt shows. Termwire asks every time, as a container's shell is not the host's.
+- [Shell integration](/guide/shell-integration) is offered once the prompt shows. Termwire asks every time, as a container's shell is not the host's; to load it later, choose **Enable command blocks in this session** in the command palette.
 - Splitting the tab opens another shell in the same container, or a file explorer with its files.
 - The session is recorded to [session logs](/guide/session-logs) as a container session, if logging is on.
 
