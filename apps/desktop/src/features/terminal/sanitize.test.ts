@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  forProgram,
   isMultiLine,
+  pasteKeys,
   plainTerminalText,
   sanitizePaste,
   stripControls,
@@ -20,6 +22,17 @@ describe('terminal text sanitizing', () => {
     expect(isMultiLine('one line')).toBe(false);
     expect(isMultiLine('rm -rf ~\n')).toBe(true);
     expect(isMultiLine('a\rb')).toBe(true);
+  });
+
+  it('marks a paste all the way to the program, which gets the marks only if it asked', () => {
+    const keys = pasteKeys('echo one \\\n  two\r\nls');
+    expect(keys).toBe('\x1b[200~echo one \\\r  two\rls\x1b[201~');
+    expect(forProgram(keys, true)).toBe(keys);
+    // Without bracketed paste, as a terminal sends a paste: each line break is Enter.
+    expect(forProgram(keys, false)).toBe('echo one \\\r  two\rls');
+    // Keys around it are kept either way.
+    expect(forProgram(`x${keys}\r`, false)).toBe('xecho one \\\r  two\rls\r');
+    expect(forProgram('plain keys\r', false)).toBe('plain keys\r');
   });
 
   it('writes banners as plain text', () => {

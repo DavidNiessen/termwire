@@ -7,9 +7,10 @@ import { askConfirm, askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Badge, Select, TagInput } from '@/components/ui/controls';
-import { Field, Input, Textarea } from '@/components/ui/input';
+import { Field, Input, SearchInput, Textarea } from '@/components/ui/input';
 import { EmptyState, PageHeader } from '@/components/ui/misc';
 import { ContextMenu, Dialog } from '@/components/ui/overlay';
+import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { newId, type Snippet, type SnippetPackage } from '@/lib/ipc';
 import { EMPTY } from '@/lib/empty';
 import {
@@ -26,6 +27,7 @@ import { useApp } from '@/stores/app';
 
 import { AiGenerateButton } from '../ai/AiGenerateButton';
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
+import { textKeys } from '../terminal/sanitize';
 import { protocolFor } from '../terminal/sessions';
 
 /** Extracts `{{name:default}}` placeholders (mirrors `Snippet::variables` in the core). */
@@ -206,7 +208,8 @@ export function RunSnippetDialog({
         sessionId: null,
         status: 'connecting',
         unread: false,
-        initialInput: `${script}\r`,
+        // Several lines stay one script, as pasted (see `textKeys`).
+        initialInput: `${textKeys(script)}\r`,
       });
     }
     save.mutate({ ...snippet, targets, runCount: snippet.runCount + 1 });
@@ -333,12 +336,12 @@ export function SnippetsView() {
         className="px-4 pt-4 sm:px-8 sm:pt-7"
       />
       <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
-        <Input
-          className="sm:max-w-xs"
+        <SearchInput
+          className="w-full sm:max-w-xs"
           aria-label={t('common.search')}
           placeholder={t('snippets.search')}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onValueChange={setQuery}
         />
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           <Button
@@ -363,7 +366,7 @@ export function SnippetsView() {
         </div>
       </div>
       {packages.length > 0 ? (
-        <div className="flex [scrollbar-width:none] gap-1.5 overflow-x-auto px-4 pt-4 sm:px-8">
+        <ScrollStrip className="flex gap-1.5 px-4 pt-4 sm:px-8">
           <button
             type="button"
             aria-pressed={pkg === null}
@@ -422,7 +425,7 @@ export function SnippetsView() {
               </Button>
             </div>
           ) : null}
-        </div>
+        </ScrollStrip>
       ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8">
         {filtered.length === 0 ? (

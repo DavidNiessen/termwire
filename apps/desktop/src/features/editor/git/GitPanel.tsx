@@ -168,9 +168,7 @@ export function remoteMenu(
   const s = repo.status;
   const onBranch = Boolean(s.branch);
   const tracked = onBranch && Boolean(s.upstream);
-  // An entry that asks something (a dialog, a confirmation) `takesFocus`: it opens once the
-  // menu has closed, so its first field keeps the keyboard. Entries are grouped in submenus by
-  // what they act on, as in VS Code, so the menu stays short.
+  // Entries are grouped in submenus by what they act on, as in VS Code, so the menu stays short.
   return [
     {
       label: t('git.menu.pull'),
@@ -199,13 +197,11 @@ export function remoteMenu(
           disabled: busy || !tracked,
           danger: true,
           onSelect: () => void pushRepo(repo, true),
-          takesFocus: true,
         },
         {
           label: t('git.publishMenu'),
           disabled: busy || !onBranch,
           onSelect: () => void publishRepo(repo),
-          takesFocus: true,
         },
       ],
     },
@@ -227,14 +223,12 @@ export function remoteMenu(
           icon: <GitMerge />,
           disabled: busy || !onBranch,
           onSelect: () => openBranchPicker(repo, 'merge'),
-          takesFocus: true,
         },
         {
           label: t('git.ops.rebaseMenu'),
           icon: <GitPullRequestArrow />,
           disabled: busy || !onBranch,
           onSelect: () => openBranchPicker(repo, 'rebase'),
-          takesFocus: true,
         },
       ],
     },
@@ -242,7 +236,7 @@ export function remoteMenu(
       label: t('git.menu.remote'),
       icon: <Globe />,
       items: [
-        { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo), takesFocus: true },
+        { label: t('git.addRemoteMenu'), onSelect: () => void addRemote(repo) },
         ...(onGitHub === null
           ? [
               {
@@ -250,14 +244,12 @@ export function remoteMenu(
                 icon: <GitHubMark />,
                 disabled: busy,
                 onSelect: () => void publishToGitHub(repo),
-                takesFocus: true,
               },
             ]
           : []),
         {
           label: t('git.removeRemoteMenu'),
           onSelect: () => void removeRemote(repo),
-          takesFocus: true,
         },
       ],
     },
@@ -269,13 +261,11 @@ export function remoteMenu(
           label: t('git.stash.menu'),
           disabled: busy,
           onSelect: () => void stashChanges(repo, false),
-          takesFocus: true,
         },
         {
           label: t('git.stash.menuUntracked'),
           disabled: busy,
           onSelect: () => void stashChanges(repo, true),
-          takesFocus: true,
         },
         {
           label: t('git.stash.popLatest'),
@@ -293,7 +283,6 @@ export function remoteMenu(
           label: t('git.tags.createMenu'),
           disabled: busy,
           onSelect: () => openCreateTag(repo),
-          takesFocus: true,
         },
         {
           label: t('git.tags.pushAllMenu'),
@@ -322,7 +311,6 @@ export function remoteMenu(
                 icon: <GitFork />,
                 disabled: busy,
                 onSelect: () => forkOnGitHub(repo, onGitHub),
-                takesFocus: true,
               },
             ],
           },
@@ -334,7 +322,6 @@ export function remoteMenu(
       icon: <CloudDownload />,
       onSelect: () =>
         openClone({ source: repo.source, parent: parentPath(repo.status.root), near }),
-      takesFocus: true,
     },
   ];
 }

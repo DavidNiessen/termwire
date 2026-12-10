@@ -285,8 +285,10 @@ function windowsWordTokens(line: string, w: Word, base: TokenKind, dialect: Shel
 }
 
 /**
- * Tokens of `line`. `known` says whether a command exists (`null`: cannot tell). A command
- * word that ends at `cursor` is still being typed and is never marked unknown.
+ * Tokens of `line`, which may be a command of several lines: a line break separates commands
+ * (as `;` does) unless the escape character before it continues the line. `known` says whether
+ * a command exists (`null`: cannot tell). A command word that ends at `cursor` is still being
+ * typed and is never marked unknown.
  */
 export function tokenizeLine(
   line: string,
@@ -326,9 +328,28 @@ export function tokenizeLine(
       i++;
       continue;
     }
+    // A line continuation (the escape character right before a line break): the command goes
+    // on in the next line.
+    if (c === esc && line[i + 1] === '\n') {
+      i += 2;
+      continue;
+    }
+    // A line break ends the command, as `;` does: the next line starts another one.
+    if (c === '\n') {
+      i++;
+      expectCommand = true;
+      afterWrapper = false;
+      shape = undefined;
+      optionValue = false;
+      continue;
+    }
     if (c === '#' && dialect !== 'cmd' && (i === 0 || /\s/.test(line[i - 1] ?? ''))) {
-      tokens.push({ start: i, end: n, kind: 'comment' });
-      break;
+      // To the end of its line.
+      const eol = line.indexOf('\n', i);
+      const end = eol < 0 ? n : eol;
+      tokens.push({ start: i, end, kind: 'comment' });
+      i = end;
+      continue;
     }
     const op = OPERATORS.find((o) => line.startsWith(o, i));
     if (op) {
@@ -345,8 +366,10 @@ export function tokenizeLine(
     const start = i;
     while (i < n) {
       const ch = line[i] ?? '';
-      if (ch === ' ' || ch === '\t') break;
+      if (ch === ' ' || ch === '\t' || ch === '\n') break;
       if (ch === esc) {
+        // A line continuation ends the word.
+        if (line[i + 1] === '\n') break;
         i += 2;
         continue;
       }

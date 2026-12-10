@@ -13,6 +13,8 @@ import {
 
 import { cn } from '@/lib/cn';
 
+import { ScrollStrip } from './ScrollStrip';
+
 export const Switch = forwardRef<
   HTMLButtonElement,
   SwitchPrimitive.SwitchProps & { label?: string }
@@ -22,7 +24,7 @@ export const Switch = forwardRef<
       ref={ref}
       aria-label={label}
       className={cn(
-        'data-[state=checked]:bg-accent bg-surface-4 border-border-strong relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 disabled:opacity-50 data-[state=checked]:border-transparent',
+        'data-[state=checked]:bg-accent bg-surface-4 border-border-strong relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 disabled:cursor-default disabled:opacity-50 data-[state=checked]:border-transparent',
         // Touch: a 44px hit area around the 24px track.
         "pointer-coarse:before:absolute pointer-coarse:before:-inset-x-1 pointer-coarse:before:-inset-y-2.5 pointer-coarse:before:content-['']",
         className,
@@ -62,6 +64,40 @@ interface SegmentedProps<T extends string> {
   ariaLabel: string;
 }
 
+/**
+ * The keyboard of a radio group (`Segmented`, `IconSegmented`): one tab stop, the chosen option
+ * (or the first), and the arrow keys, Home and End move to another option and choose it.
+ */
+function radioKeys<T extends string>(values: T[], value: T, onChange: (v: T) => void) {
+  const current = Math.max(0, values.indexOf(value));
+  return {
+    tabIndex: (v: T) => (values.indexOf(v) === current ? 0 : -1),
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      const n = values.length;
+      const to =
+        e.key === 'ArrowRight' || e.key === 'ArrowDown'
+          ? (current + 1) % n
+          : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+            ? (current - 1 + n) % n
+            : e.key === 'Home'
+              ? 0
+              : e.key === 'End'
+                ? n - 1
+                : null;
+      const next = to === null ? undefined : values[to];
+      if (next === undefined) return;
+      // The key is the group's: nothing around it (a list, a tab strip) moves as well.
+      e.preventDefault();
+      e.stopPropagation();
+      onChange(next);
+      e.currentTarget
+        .closest('[role="radiogroup"]')
+        ?.querySelectorAll<HTMLElement>('[role="radio"]')
+        [to ?? 0]?.focus();
+    },
+  };
+}
+
 export function Segmented<T extends string>({
   value,
   onChange,
@@ -69,11 +105,20 @@ export function Segmented<T extends string>({
   className,
   ariaLabel,
 }: SegmentedProps<T>) {
+  const keys = radioKeys(
+    options.map((o) => o.value),
+    value,
+    onChange,
+  );
   return (
-    <div
+    <ScrollStrip
       role="radiogroup"
       aria-label={ariaLabel}
-      className={cn('bg-text/[0.07] inline-flex items-center rounded-full p-1', className)}
+      // Where it does not fit, it scrolls (see `ScrollStrip`) rather than wrap or squeeze.
+      className={cn(
+        'bg-text/[0.07] inline-flex max-w-full items-center rounded-full p-1',
+        className,
+      )}
     >
       {options.map((o) => (
         <button
@@ -81,9 +126,11 @@ export function Segmented<T extends string>({
           type="button"
           role="radio"
           aria-checked={value === o.value}
+          tabIndex={keys.tabIndex(o.value)}
+          onKeyDown={keys.onKeyDown}
           onClick={() => onChange(o.value)}
           className={cn(
-            'flex h-7 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-colors duration-150 pointer-coarse:h-10 [&>svg]:size-3.5',
+            'flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold whitespace-nowrap transition-colors duration-150 pointer-coarse:h-10 [&>svg]:size-3.5',
             value === o.value ? 'bg-accent text-accent-fg' : 'text-muted hover:text-text',
           )}
         >
@@ -91,7 +138,7 @@ export function Segmented<T extends string>({
           {o.label}
         </button>
       ))}
-    </div>
+    </ScrollStrip>
   );
 }
 
@@ -108,6 +155,11 @@ export function IconSegmented<T extends string>({
 }: Omit<SegmentedProps<T>, 'options'> & {
   options: { value: T; label: string; icon: ReactNode }[];
 }) {
+  const keys = radioKeys(
+    options.map((o) => o.value),
+    value,
+    onChange,
+  );
   return (
     <div
       role="radiogroup"
@@ -121,6 +173,8 @@ export function IconSegmented<T extends string>({
             role="radio"
             aria-checked={value === o.value}
             aria-label={o.label}
+            tabIndex={keys.tabIndex(o.value)}
+            onKeyDown={keys.onKeyDown}
             onClick={() => onChange(o.value)}
             className={cn(
               'flex h-6 w-7 items-center justify-center rounded-full transition-colors duration-150 pointer-coarse:h-10 pointer-coarse:w-11 [&>svg]:size-3.5',

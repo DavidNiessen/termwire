@@ -202,11 +202,12 @@ export function useWindowControls(p: PlatformInfo): {
 
 /**
  * The title bar without tabs or vault actions, for the screens shown before the vault is
- * unlocked (create, unlock, restore, pairing): a window drag region (double-click toggles
- * maximize) with the same window controls and macOS traffic-light inset as the main title bar (TitleBar.tsx).
+ * unlocked (create, unlock, restore, pairing) and above the phone layout when a desktop window
+ * is made that narrow: a window drag region (double-click toggles maximize) with the same window
+ * controls and macOS traffic-light inset as the main title bar (TitleBar.tsx).
  * Renders nothing where the OS draws the window frame (mobile, native decorations).
  */
-export function WindowBar() {
+export function WindowBar({ className }: { className?: string }) {
   const platform = usePlatform();
   const controls = useWindowControls(platform);
   if (platform.mobile || platform.nativeDecorations) return null;
@@ -217,6 +218,7 @@ export function WindowBar() {
       className={cn(
         'drag-region flex h-12 shrink-0 items-center gap-1 select-none',
         mac ? 'pl-[84px]' : controls.start.length ? 'pl-0' : 'pl-2',
+        className,
       )}
     >
       {controls.kind === 'linux' && controls.start.length > 0 ? (

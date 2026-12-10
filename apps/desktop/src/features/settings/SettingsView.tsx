@@ -12,17 +12,17 @@ import {
   Cloud,
   Info,
   Keyboard,
-  Monitor,
+  Lock,
   Palette,
-  Search,
   Settings2,
   Shield,
   SquareTerminal,
 } from 'lucide-react';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Input } from '@/components/ui/input';
+import { useEdgeFadeOf } from '@/components/ui/edgeFade';
+import { SearchInput } from '@/components/ui/input';
 import { PageHeader, SettingsQueryProvider } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import type { VaultStatus } from '@/lib/ipc';
@@ -53,6 +53,9 @@ type Section = SettingsSection;
 /** The headings the sections are grouped under (in this order). */
 type Group = 'personalize' | 'workspace' | 'general' | 'intelligence' | 'data' | 'about';
 
+/** The width of the settings view below which its sections are a strip (see `strip`). */
+const STRIP_BELOW = 720;
+
 export function SettingsView({
   status,
   onStatus,
@@ -65,6 +68,21 @@ export function SettingsView({
 }) {
   const { t } = useTranslation();
   const bp = useBreakpoint();
+  // The sections are a strip above the settings, rather than a column beside them, on a phone
+  // and wherever the view is too narrow for both side by side (a small window, side panels).
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (!root) return;
+    const sizes = new ResizeObserver(([entry]) => {
+      if (entry) setNarrow(entry.contentRect.width < STRIP_BELOW);
+    });
+    sizes.observe(root);
+    return () => sizes.disconnect();
+  }, [root]);
+  const strip = bp === 'phone' || narrow;
+  const [nav, setNav] = useState<HTMLElement | null>(null);
+  const navFade = useEdgeFadeOf(strip ? nav : null);
   const platform = usePlatform();
   // Over an effect or a picture the list sits on a panel, like the cards beside it. Its corners
   // are as round as the pills inside (18px) plus its padding (8px), so they nest evenly.
@@ -72,7 +90,15 @@ export function SettingsView({
   const [section, setSection] = useState<Section>(
     () => useSettingsTarget.getState().target?.section ?? 'appearance',
   );
+  // The open section in view in the strip, also when it was opened from elsewhere.
+  useEffect(() => {
+    if (!strip) return;
+    nav
+      ?.querySelector(`[data-settings-section="${section}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [strip, nav, section]);
   const [query, setQuery] = useState('');
+  const content = useRef<HTMLDivElement>(null);
   // Asked to show a section (and card) from elsewhere (`openSettings`): go there, then forget
   // the request. One made before this view showed set the first section above.
   useEffect(() => {
@@ -97,6 +123,11 @@ export function SettingsView({
     });
   }, []);
   const q = query.trim().toLowerCase();
+  // Another section, or other search results, start at their top rather than where the last
+  // one was scrolled to. A card asked for (`openSettings`) is scrolled to once this has run.
+  useLayoutEffect(() => {
+    content.current?.scrollTo({ top: 0 });
+  }, [section, q]);
   const items: { id: Section; group: Group; icon: ReactNode; label: string }[] = [
     { id: 'appearance', group: 'personalize', icon: <Palette />, label: t('settings.appearance') },
     { id: 'terminal', group: 'workspace', icon: <SquareTerminal />, label: t('settings.terminal') },
@@ -161,7 +192,7 @@ export function SettingsView({
     }
   };
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={setRoot} className="flex h-full min-h-0 flex-col">
       {bp === 'phone' ? null : (
         <PageHeader
           title={t('nav.settings')}
@@ -169,16 +200,19 @@ export function SettingsView({
           className="px-4 pt-4 sm:px-8 sm:pt-7"
         />
       )}
-      <div className={cn('flex min-h-0 flex-1', bp === 'phone' ? 'flex-col' : 'flex-row')}>
+      <div className={cn('flex min-h-0 flex-1', strip ? 'flex-col' : 'flex-row')}>
         {/* The arrow keys move between the sections (Enter or Space opens one). */}
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
         <nav
+          ref={setNav}
+          // As a strip, the sections scroll sideways (see `ScrollStrip`).
+          style={navFade}
           aria-label={t('nav.settings')}
           onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[data-settings-section]', 'both')}
           className={cn(
             'on-backdrop',
-            bp === 'phone'
-              ? 'flex gap-1 overflow-x-auto px-4 pt-4'
+            strip
+              ? 'flex shrink-0 [scrollbar-width:none] gap-1 overflow-x-auto px-4 pt-4 sm:px-8'
               : // A column of its own that scrolls when the window is too short for every
                 // section, on a panel or not.
                 [
@@ -189,23 +223,17 @@ export function SettingsView({
                 ],
           )}
         >
-          <div className={cn('relative', bp === 'phone' ? 'w-44 shrink-0' : 'mb-2')}>
-            <Search className="text-subtle pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
-            <Input
-              type="search"
-              aria-label={t('settings.search')}
-              placeholder={t('settings.search')}
-              className="h-9 rounded-full pl-8 text-[13px]"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setQuery('');
-              }}
-            />
-          </div>
+          <SearchInput
+            compact
+            className={strip ? 'w-44 shrink-0' : 'mb-2'}
+            aria-label={t('settings.search')}
+            placeholder={t('settings.search')}
+            value={query}
+            onValueChange={setQuery}
+          />
           {items.map((i, n) => (
             <Fragment key={i.id}>
-              {bp !== 'phone' && i.group !== items[n - 1]?.group ? (
+              {!strip && i.group !== items[n - 1]?.group ? (
                 <div
                   aria-hidden
                   className={cn(
@@ -238,7 +266,11 @@ export function SettingsView({
             </Fragment>
           ))}
         </nav>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-6 pb-8 sm:px-8">
+        <div
+          ref={content}
+          data-settings-content
+          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-6 pb-8 sm:px-8"
+        >
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
             {q ? (
               // Searching: every section, each row and card filtered (see SettingsQueryProvider).
@@ -262,7 +294,7 @@ export function SettingsView({
               sectionContent(section)
             )}
             <p className="text-subtle flex items-center gap-1.5 pt-2 text-xs">
-              <Monitor className="size-3.5" />
+              <Lock aria-hidden className="size-3.5 shrink-0" />
               {t('settings.storedEncrypted')}
             </p>
           </div>

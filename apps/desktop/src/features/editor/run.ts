@@ -13,6 +13,7 @@ import type { FsSource, PlatformInfo } from '@/lib/ipc';
 import { useApp } from '@/stores/app';
 
 import { sendInput, terminalRegistry } from '../terminal/registry';
+import { textKeys } from '../terminal/sanitize';
 import { autoSaveAll, saveDoc } from './documents';
 import { useEditor, type EditorDoc } from './store';
 import { editorTerminal } from './terminal';
@@ -71,7 +72,8 @@ export function runCommand(doc: EditorDoc, windows = windowsLocal(doc)): string 
  * (`run` false: only types it, for the user to run). Returns the terminal's id.
  */
 export function toTerminal(paneId: string, text: string, run = true): string | null {
-  const input = run ? `${text}\r` : text;
+  // Several lines (a selection) stay one command, as pasted (see `textKeys`).
+  const input = `${textKeys(text)}${run ? '\r' : ''}`;
   const term = editorTerminal(paneId, input);
   if (!term?.existing) return term?.id ?? null;
   // An existing terminal takes it now; one still starting gets it once it has connected.

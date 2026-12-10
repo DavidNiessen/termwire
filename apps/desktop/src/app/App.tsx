@@ -104,6 +104,11 @@ const TOAST_GLASS = {
   '--normal-bg': 'var(--glass-pop)',
   '--normal-border': 'var(--glass-border)',
   '--normal-text': 'var(--text)',
+  // The close button inside the toast, at the end of its first line, rather than over its
+  // rounded corner, half outside it, at the start.
+  '--toast-close-button-start': 'unset',
+  '--toast-close-button-end': '10px',
+  '--toast-close-button-transform': 'translateY(16px)',
 } as CSSProperties;
 
 function Root() {
@@ -287,7 +292,8 @@ function Root() {
         richColors
         closeButton
         style={TOAST_GLASS}
-        toastOptions={{ className: 'font-sans glass rounded-[16px]!' }}
+        // Room at the end for the close button.
+        toastOptions={{ className: 'font-sans glass rounded-[16px]! pr-10!' }}
       />
     </>
   );

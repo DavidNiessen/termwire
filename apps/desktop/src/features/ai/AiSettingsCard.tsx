@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Badge, Switch } from '@/components/ui/controls';
-import { Card, Row } from '@/components/ui/misc';
+import { Card, CardIntro, Row } from '@/components/ui/misc';
 import { commands, errorMessage } from '@/lib/ipc';
 import { useSettings } from '@/lib/queries';
 
@@ -54,12 +54,7 @@ export function AiSettingsCard() {
   return (
     <>
       <Card title={t('ai.title')}>
-        <div className="flex gap-3">
-          <div className="bg-accent-soft text-accent-text flex size-10 shrink-0 items-center justify-center rounded-xl">
-            <Brain className="size-5" />
-          </div>
-          <p className="text-muted text-[13px]">{t('ai.description')}</p>
-        </div>
+        <CardIntro icon={<Brain />}>{t('ai.description')}</CardIntro>
         <Row label={t('ai.enable')} description={t('ai.enableHint')}>
           <Switch
             label={t('ai.enable')}
@@ -67,9 +62,11 @@ export function AiSettingsCard() {
             onCheckedChange={(v) => void enable(v)}
           />
         </Row>
-        <Row label={t('ai.useSelection')}>
+        <Row label={t('ai.useSelection')} description={t('ai.useSelectionHint')}>
           <Switch
             label={t('ai.useSelection')}
+            // It only shapes the requests of an AI that is on.
+            disabled={!settings.enabled}
             checked={settings.useSelection}
             onCheckedChange={(v) => update({ useSelection: v })}
           />
@@ -78,9 +75,10 @@ export function AiSettingsCard() {
       <Card title={t('ai.model')}>
         {status ? (
           <div className="grid gap-3">
-            <div className="flex items-center gap-2">
-              <HardDrive className="text-muted size-4" />
-              <span className="text-[13px] font-medium">{status.modelName}</span>
+            {/* On a narrow screen the badge and size go under the name rather than squeeze it. */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <HardDrive className="text-muted size-4 shrink-0" />
+              <span className="min-w-0 text-[13px] font-medium break-all">{status.modelName}</span>
               <Badge
                 tone={
                   status.state === 'ready' || status.state === 'installed'
@@ -92,7 +90,9 @@ export function AiSettingsCard() {
               >
                 {t(`ai.state.${status.state}`)}
               </Badge>
-              <span className="text-subtle ml-auto text-xs">{formatBytes(status.total ?? 0)}</span>
+              <span className="text-subtle ml-auto text-xs whitespace-nowrap">
+                {formatBytes(status.total ?? 0)}
+              </span>
             </div>
             {status.state === 'downloading' ? (
               <div

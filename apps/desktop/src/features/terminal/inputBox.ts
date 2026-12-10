@@ -253,6 +253,7 @@ export interface InputBoxDeps {
   /** What to show, or `null` (nothing is edited here). */
   content: () => BoxContent | null;
   /** Colours of one line of the command; `cursor` is in that line (-1: not in it). */
+  /** The colours of command `line` (all its lines), `cursor` where the caret is in it. */
   styles?: (line: string, cursor: number) => BoxStyle[];
   /** The caret is not to be drawn now (block rendering holds the view still). */
   caretHidden?: () => boolean;
@@ -320,19 +321,13 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
   };
   const caret = () => caretOf(true);
 
-  /** The colours of the command (offsets in all of it). */
+  /**
+   * The colours of the command (offsets in all of it), read as a whole: a line it continues
+   * (the escape character before its line break) goes on in the next one.
+   */
   const stylesOf = (c: BoxContent): BoxStyle[] => {
     const cursor = c.cursor === null ? -1 : Math.min(c.cursor, c.text.length);
-    const styled: BoxStyle[] = [];
-    let at = 0;
-    for (const line of c.text.split('\n')) {
-      const inLine = cursor >= at && cursor <= at + line.length ? cursor - at : -1;
-      for (const s of deps.styles?.(line, inLine) ?? []) {
-        styled.push({ ...s, start: s.start + at, end: s.end + at });
-      }
-      at += line.length + 1;
-    }
-    return styled;
+    return deps.styles?.(c.text, cursor) ?? [];
   };
 
   /** The terminal's cell size, and where the box is drawn (and its row at the top). */

@@ -4,10 +4,16 @@ import type { Terminal } from '@xterm/xterm';
 
 import { caretHidden } from './blockView/caret';
 import { overlayRow, type BoxCell } from './inputBox';
+import { textKeys } from './sanitize';
 
 export interface TerminalHandle {
   term: Terminal;
   write: (data: string) => void;
+  /**
+   * Whether a paste reaches it whole (the command edited at its prompt takes it, or its program
+   * uses bracketed paste), not line by line.
+   */
+  pastesWhole?: () => boolean;
   focus: () => void;
   sessionId: () => string | null;
   /** The shell's working directory, when it reports one (OSC 7). */
@@ -73,6 +79,15 @@ export function terminalAt(el: Element): TerminalHandle | undefined {
 /** Sends input to one or many terminals (broadcast). */
 export function sendInput(tabIds: string[], data: string): void {
   for (const id of tabIds) terminalRegistry.get(id)?.write(data);
+}
+
+/**
+ * Types `text` (a snippet, a command from the history or an answer) into terminals `tabIds`, and
+ * runs it with `run`. Several lines stay one command (see `textKeys`): the command edited at a
+ * prompt takes them whole, as a shell with bracketed paste does; elsewhere they run in turn.
+ */
+export function typeText(tabIds: string[], text: string, run = false): void {
+  sendInput(tabIds, `${textKeys(text)}${run ? '\r' : ''}`);
 }
 
 /**

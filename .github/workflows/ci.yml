@@ -99,7 +99,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @termwire/desktop exec playwright install --with-deps chromium
-      # The real shells of `real-shells.spec.ts` (bash comes with the runner).
+      # The real shells of `real-shells.spec.ts` (bash and PowerShell come with the runner).
       - run: sudo apt-get update && sudo apt-get install -y zsh fish
       - run: pnpm --filter @termwire/desktop e2e -- --trace off --shard ${{ matrix.shard }}/3
       - if: failure()

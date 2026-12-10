@@ -120,6 +120,35 @@ describe('splitMarks', () => {
     expect(splitMarks(`${rest}C\x07`).pieces).toEqual([{ mark: 'C', raw: C }]);
   });
 
+  it('goes on past a long report cut off at the end, its rest hidden in the next writes', () => {
+    const names = Array.from({ length: 600 }, (_, i) => `Get-Thing${String(i)}`).join(',');
+    const report = OSC(`633;P;TermwireCommands=${names}`);
+    const first = splitMarks(`out${report.slice(0, 2000)}`);
+    expect(first.rest).toBe('');
+    expect(first.open).toBe(true);
+    expect(first.pieces).toEqual([{ text: 'out' }, { text: report.slice(0, 2000) }]);
+    expect(visible(report.slice(0, 2000))).toBe(false);
+    const middle = splitMarks(report.slice(2000, 4000), true);
+    expect(middle).toEqual({
+      pieces: [{ text: report.slice(2000, 4000), hidden: true }],
+      rest: '',
+      open: true,
+    });
+    const last = splitMarks(`${report.slice(4000)}after${A}`, true);
+    expect(last.open).toBe(false);
+    expect(last.pieces).toEqual([
+      { text: report.slice(4000), hidden: true },
+      { text: 'after' },
+      { mark: 'A', raw: A },
+    ]);
+  });
+
+  it('ends a report it went on past at an escape that starts something else', () => {
+    const { pieces, open } = splitMarks(`tail of it\x1b[31mred`, true);
+    expect(open).toBe(false);
+    expect(pieces).toEqual([{ text: 'tail of it', hidden: true }, { text: '\x1b[31mred' }]);
+  });
+
   it('reads the line the shell reports', () => {
     expect(splitMarks(OSC(`633;P;Line=${NONCE};ls`)).pieces).toEqual([
       { mark: 'line', raw: OSC(`633;P;Line=${NONCE};ls`), value: `${NONCE};ls` },
@@ -261,6 +290,18 @@ describe('attachPromptEditor', () => {
     await settle();
     expect(moves).toEqual([{ line: 1, input: 1, background: true }]);
     expect(movedAtReport).toEqual([1]);
+  });
+
+  it('keeps a long report that comes in several writes out of the background', async () => {
+    const { editor, moves, screen } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    const names = Array.from({ length: 300 }, (_, i) => `Get-Thing${String(i)}`).join(',');
+    const report = OSC(`633;P;TermwireCommands=${names}`);
+    for (let i = 0; i < report.length; i += 1000) editor.write(report.slice(i, i + 1000));
+    await settle();
+    expect(moves).toEqual([]);
+    expect(screen()).toEqual(['me$ ']);
   });
 
   it('takes output that comes before the prompt is drawn as background output', async () => {
@@ -646,6 +687,65 @@ describe('attachPromptEditor', () => {
     expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~ls\x1b[201~${ACCEPT_KEY}`]);
   });
 
+  it('edits the prompt after Ctrl+C at once: it put nothing into the shell’s line', async () => {
+    const { editor, sent, moves } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('sleep 9\r');
+    await settle();
+    editor.write(`sleep 9\r\n${C}`);
+    await settle();
+    // Ctrl+C, and again, for the command running: the caller sends them to the shell's terminal.
+    expect(editor.input('\x03')).toBe(false);
+    expect(editor.input('\x03')).toBe(false);
+    editor.write(`^C\r\n${OSC('133;D;130')}${ZSH_PROMPT}`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(sent).toEqual([`${CLEAR_KEY}\x1b[200~sleep 9\x1b[201~${ACCEPT_KEY}`]);
+    // What a process the command started writes after it goes above the prompt, not under the
+    // command edited (as it would while the shell's line was being taken).
+    editor.write('error: process did not exit\r\n');
+    await settle();
+    expect(moves.at(-1)).toMatchObject({ background: true });
+  });
+
+  it('takes the shell’s line after Ctrl+C when keys were typed with it', async () => {
+    for (const keys of [
+      ['ls', '\x03'],
+      ['\x03', 'ls'],
+    ]) {
+      const { editor, sent } = setup();
+      editor.write(ZSH_PROMPT);
+      await settle();
+      editor.input('sleep 9\r');
+      await settle();
+      editor.write(`sleep 9\r\n${C}`);
+      await settle();
+      for (const k of keys) expect(editor.input(k)).toBe(false);
+      editor.write(`^C\r\n${OSC('133;D;130')}${ZSH_PROMPT}`);
+      await settle();
+      expect(editor.state()).toBe('taking');
+      expect(sent.at(-1)).toBe(TAKE_KEY);
+      editor.end();
+    }
+  });
+
+  it('takes the shell’s line after Ctrl+C typed once the command ended', async () => {
+    const { editor, sent } = setup();
+    editor.write(ZSH_PROMPT);
+    await settle();
+    editor.input('true\r');
+    await settle();
+    editor.write(`true\r\n${C}${OSC('133;D;0')}`);
+    await settle();
+    // Not for a command: the shell's line editor gets it (it may draw ^C and a prompt).
+    expect(editor.input('\x03')).toBe(false);
+    editor.write(ZSH_PROMPT);
+    await settle();
+    expect(editor.state()).toBe('taking');
+    expect(sent.at(-1)).toBe(TAKE_KEY);
+  });
+
   it('still takes the shell’s line when it comes after it was given up on', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -919,6 +1019,108 @@ describe('attachPromptEditor', () => {
       background: true,
       from: { line: 0, col: 4 },
     });
+  });
+
+  it('through ConPTY asks again before a command runs when the shell did not draw the prompt under output', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { editor, sent, moves } = setup({ repaints: true });
+      editor.write(REDRAW_PROMPT);
+      await settle();
+      await vi.advanceTimersByTimeAsync(PAINTED_MS);
+      editor.write('LATE\r\n');
+      await settle();
+      await vi.advanceTimersByTimeAsync(60);
+      expect(sent).toEqual([KEY_SETS.csi.redraw]);
+      // No answer: a program still reading keys took the key (cmd.exe asking whether to end a
+      // batch job). The output stays where it is, and the command edited goes under it.
+      await vi.advanceTimersByTimeAsync(3100);
+      await settle();
+      expect(editor.backgroundFrom()).toBeNull();
+      editor.input('ls');
+      await settle();
+      expect(editor.view()?.anchor).toEqual({ line: 1, col: 0 });
+      // Once more before the command runs, else the shell shows it over the output.
+      editor.input('\r');
+      await settle();
+      expect(sent).toEqual([
+        KEY_SETS.csi.redraw,
+        KEY_SETS.csi.redraw,
+        `${CLEAR_KEY}ls${ACCEPT_KEY}`,
+      ]);
+      editor.write(`${REDRAWN}ls\r\n${C}`);
+      await settle();
+      expect(moves.at(-1)).toEqual({
+        line: 1,
+        input: 1,
+        background: true,
+        from: { line: 0, col: 4 },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('through ConPTY does not ask again at a command when the shell drew the prompt under output', async () => {
+    const { editor, sent } = setup({ repaints: true });
+    editor.write(REDRAW_PROMPT);
+    await settle();
+    await wait(PAINTED_MS);
+    editor.write('JOB1\r\n');
+    await settle();
+    await wait(60);
+    editor.write(REDRAWN);
+    await settle();
+    editor.input('ls\r');
+    await settle();
+    expect(sent).toEqual([KEY_SETS.csi.redraw, `${CLEAR_KEY}ls${ACCEPT_KEY}`]);
+  });
+
+  it('through ConPTY looks for output of the background that came while the shell’s line was not taken', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { editor, sent } = setup({ repaints: true });
+      editor.write(A);
+      // Typed while a command ran: the shell's line is asked for.
+      expect(editor.input('ls')).toBe(false);
+      editor.write(REDRAW_PROMPT.slice(A.length));
+      await settle();
+      expect(editor.state()).toBe('taking');
+      expect(sent).toEqual([TAKE_KEY]);
+      await vi.advanceTimersByTimeAsync(PAINTED_MS);
+      editor.write('LATE\r\n');
+      await settle();
+      // No answer (a program still reading keys took the key): edited without it, and the
+      // shell is asked to draw the prompt under what came meanwhile.
+      await vi.advanceTimersByTimeAsync(5100);
+      await settle();
+      expect(editor.state()).toBe('editing');
+      expect(editor.backgroundFrom()).toEqual({ line: 0, col: 4 });
+      await vi.advanceTimersByTimeAsync(60);
+      expect(sent).toEqual([TAKE_KEY, KEY_SETS.csi.redraw]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('through ConPTY after Ctrl+C takes output before the prompt is drawn as background output', async () => {
+    const { editor, moves } = setup({ repaints: true });
+    editor.write(REDRAW_PROMPT);
+    await settle();
+    editor.input('cargo run\r');
+    await settle();
+    editor.write(`cargo run\r\n${C}`);
+    await settle();
+    expect(editor.input('\x03')).toBe(false);
+    // cmd.exe asks, PowerShell starts its prompt, and cargo reports the end of the program it
+    // ran before the prompt is drawn.
+    editor.write(`Terminate batch job (Y/N)? ${OSC('133;D;1')}${A}${keysReport('csi')}`);
+    editor.write(OSC(`633;P;Editor=${NONCE};redraw`));
+    editor.write("\r\nerror: process didn't exit successfully\r\n");
+    editor.write(`${P}me$ ${B}`);
+    await settle();
+    expect(editor.state()).toBe('editing');
+    expect(moves.at(-1)).toMatchObject({ background: true });
   });
 
   it('through ConPTY leaves a right prompt beside the command alone', async () => {

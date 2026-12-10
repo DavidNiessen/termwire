@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Search, X } from 'lucide-react';
 import {
   forwardRef,
   useId,
+  useRef,
   useState,
   type InputHTMLAttributes,
   type ReactNode,
@@ -127,6 +128,84 @@ export const PasswordInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HT
     );
   },
 );
+
+interface SearchInputProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'onChange' | 'type'
+> {
+  value: string;
+  onValueChange: (value: string) => void;
+  /** Smaller and round, for a search beside a list (the settings' sections). */
+  compact?: boolean;
+  /** Classes of the field itself; `className` lays out the whole (its width, its place). */
+  inputClassName?: string;
+}
+
+/**
+ * A search field: a magnifier at its start and, once something is typed, a button that clears it
+ * (in place of the browser's own, which follows no theme). Escape clears it too, and only goes on
+ * to close what the field is in once it is empty.
+ */
+export function SearchInput({
+  value,
+  onValueChange,
+  compact = false,
+  className,
+  inputClassName,
+  onKeyDown,
+  ...props
+}: SearchInputProps) {
+  const { t } = useTranslation();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className={cn('relative min-w-0', className)}>
+      <Search
+        aria-hidden
+        className={cn(
+          'text-subtle pointer-events-none absolute top-1/2 left-3 -translate-y-1/2',
+          compact ? 'size-3.5' : 'size-4',
+        )}
+      />
+      <Input
+        ref={input}
+        type="search"
+        value={value}
+        onChange={(e) => onValueChange(e.target.value)}
+        onKeyDown={(e) => {
+          onKeyDown?.(e);
+          if (e.defaultPrevented || e.key !== 'Escape' || !value) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onValueChange('');
+        }}
+        className={cn(
+          '[&::-webkit-search-cancel-button]:hidden',
+          compact ? 'h-9 rounded-full pr-8 pl-8 text-[13px]' : 'pr-9 pl-9',
+          inputClassName,
+        )}
+        {...props}
+      />
+      {value ? (
+        <button
+          type="button"
+          className={cn(
+            'text-subtle hover:text-text absolute inset-y-0 right-0 flex items-center justify-center transition-colors pointer-coarse:w-11',
+            compact ? 'w-8' : 'w-9',
+          )}
+          onClick={() => {
+            onValueChange('');
+            input.current?.focus();
+          }}
+          aria-label={t('common.clearSearch')}
+          // Escape clears it from the field: one tab stop fewer.
+          tabIndex={-1}
+        >
+          <X className={compact ? 'size-3.5' : 'size-4'} />
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 interface FieldProps {
   label: ReactNode;

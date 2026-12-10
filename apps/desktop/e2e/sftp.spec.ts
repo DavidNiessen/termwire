@@ -202,6 +202,33 @@ test('right-click acts on the whole selection', async ({ page }) => {
   await expect(p.locator('footer')).toContainText('1 of 10 selected');
 });
 
+test('dialogs opened from the context menu take the keyboard', async ({ page }) => {
+  const p = local(page);
+  // Rename: the name is focused and selected, so typing replaces it.
+  await row(p, 'report.pdf').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const name = page.getByRole('dialog').getByRole('textbox', { name: 'New name' });
+  await expect(name).toBeFocused();
+  // Still focused once the menu has finished closing (it gives focus back in a later task).
+  await page.waitForTimeout(100);
+  await expect(name).toBeFocused();
+  await page.keyboard.type('summary.pdf');
+  await page.keyboard.press('Enter');
+  await expect(row(p, 'summary.pdf')).toBeVisible();
+  // Permissions: the same for the mode field.
+  await row(p, 'summary.pdf').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Permissions' }).click();
+  await page.waitForTimeout(100);
+  await expect(page.getByRole('dialog').getByRole('textbox')).toBeFocused();
+  await page.keyboard.press('Escape');
+  // Delete: the confirming button has the keyboard, so Enter confirms.
+  await row(p, 'summary.pdf').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await page.waitForTimeout(100);
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Delete' })).toBeFocused();
+  await page.keyboard.press('Escape');
+});
+
 test('drags a selection into a folder and back up via the path bar', async ({ page }) => {
   const p = local(page);
   await row(p, 'deploy.sh').click();

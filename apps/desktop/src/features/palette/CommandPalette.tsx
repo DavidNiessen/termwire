@@ -64,10 +64,12 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 
 import { OsIcon } from '@/components/OsIcon';
 import { Kbd } from '@/components/ui/controls';
 import { Dialog } from '@/components/ui/overlay';
+import { cn } from '@/lib/cn';
 import { useHosts, useSnippets } from '@/lib/queries';
 import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
@@ -127,7 +129,8 @@ import { EntryIcon } from '../files/fileIcons';
 import { ProfileIcon } from '../terminal/ProfileMenu';
 import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
 import { useSessions } from '../terminal/sessions';
-import { sendInput, terminalRegistry, type TerminalAction } from '../terminal/registry';
+import { terminalRegistry, typeText, type TerminalAction } from '../terminal/registry';
+import { renderSnippet, snippetVariables } from '../snippets/SnippetsView';
 import {
   activeTerminal as activeTerminalTab,
   duplicate,
@@ -136,8 +139,14 @@ import {
 } from '../terminal/tabActions';
 import { primaryBinding, useKeymap, type ShortcutId } from './shortcuts';
 
+/*
+ * Items take the text colour rather than the dim one of their group's heading. On the
+ * highlighted item, secondary text (an address, a path) turns from subtle to muted: subtle is
+ * only sure to read on the plain background, not on the highlight.
+ */
 const itemCls =
-  'flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] data-[selected=true]:bg-surface-3 [&>svg]:size-4 [&>svg]:text-muted';
+  'group text-text flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] data-[selected=true]:bg-surface-3 [&>svg]:size-4 [&>svg]:text-muted';
+const secondaryCls = 'text-subtle group-data-[selected=true]:text-muted';
 
 interface PaletteProps {
   onLock: () => void;
@@ -179,6 +188,14 @@ function Palette({ onLock, onImport }: PaletteProps) {
   const run = (fn: () => void) => () => {
     close();
     fn();
+  };
+  /** Runs a snippet in terminal `id`, its variables at their defaults (as the side panel does). */
+  const runSnippet = (id: string, script: string) => {
+    if (snippetVariables(script).some((v) => !v.default)) {
+      toast.error(t('snippets.needsVariables'));
+      return;
+    }
+    typeText([id], renderSnippet(script, {}), true);
   };
   const activeTerminal = tabs.find((x) => x.id === activeTab && x.kind === 'terminal');
   // Panes of splits and editor terminal panels are reached through their tab.
@@ -324,7 +341,9 @@ function Palette({ onLock, onImport }: PaletteProps) {
                 >
                   <EntryIcon name={r.path} kind="file" className="size-4" />
                   <span className="truncate">{r.path.split(/[\\/]/).pop()}</span>
-                  <span className="text-subtle min-w-0 flex-1 truncate text-[12px]">{r.path}</span>
+                  <span className={cn(secondaryCls, 'min-w-0 flex-1 truncate text-[12px]')}>
+                    {r.path}
+                  </span>
                 </Command.Item>
               ))}
             </Command.Group>
@@ -366,7 +385,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
               >
                 <OsIcon os={h.os} size="sm" />
                 <span className="text-text flex-1 truncate">{h.label}</span>
-                <span className="text-subtle truncate text-xs">{h.address}</span>
+                <span className={cn(secondaryCls, 'truncate text-xs')}>{h.address}</span>
               </Command.Item>
             ))}
           </Command.Group>
@@ -398,7 +417,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
                 <Command.Item
                   key={s.id}
                   value={`snippet ${s.label} ${s.script} ${s.id}`}
-                  onSelect={run(() => sendInput([activeTerminal.id], `${s.script}\r`))}
+                  onSelect={run(() => runSnippet(activeTerminal.id, s.script))}
                   className={itemCls}
                 >
                   <Code2 />
@@ -1070,7 +1089,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
                 <span className="text-text flex-1 truncate">
                   {t('explorerTab.onNamed', { name: h.label })}
                 </span>
-                <span className="text-subtle truncate text-xs">{h.address}</span>
+                <span className={cn(secondaryCls, 'truncate text-xs')}>{h.address}</span>
               </Command.Item>
             ))}
           </Command.Group>

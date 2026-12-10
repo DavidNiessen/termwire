@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
+import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { useAppearance } from '@/features/appearance/store';
 import { cn } from '@/lib/cn';
 import { beginLayoutDrag } from '@/lib/layoutDrag';
@@ -494,10 +495,10 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
   const { t } = useTranslation();
   const focusPane = useApp((s) => s.focusPane);
   return (
-    <div
+    <ScrollStrip
       role="tablist"
       aria-label={t('panes.label')}
-      className="border-border flex shrink-0 [scrollbar-width:none] gap-1.5 overflow-x-auto border-b px-2 py-1.5"
+      className="border-border flex shrink-0 gap-1.5 border-b px-2 py-1.5"
     >
       {panes.map((p) => (
         <button
@@ -521,7 +522,7 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
           {p.title}
         </button>
       ))}
-    </div>
+    </ScrollStrip>
   );
 }
 

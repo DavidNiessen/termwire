@@ -13,6 +13,7 @@ import { ContextMenu, Dialog } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import { commands, errorMessage, newId, type ForwardKind, type PortForwardRule } from '@/lib/ipc';
+import { usePlatform } from '@/lib/platform';
 import { useDeleteForward, useForwards, useHosts, useSaveForward } from '@/lib/queries';
 
 /** OpenSSH-equivalent flag shown for each rule (mirrors `PortForwardRule::openssh_flag`). */
@@ -213,6 +214,8 @@ function RuleEditor({ rule, onClose }: { rule: PortForwardRule; onClose: () => v
 
 export function ForwardingView() {
   const { t } = useTranslation();
+  // Phones and tablets have no double-click to point to.
+  const platform = usePlatform();
   const rules = useForwards().data ?? EMPTY;
   const hosts = useHosts().data ?? EMPTY;
   const del = useDeleteForward();
@@ -251,7 +254,7 @@ export function ForwardingView() {
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader
         title={t('nav.forwarding')}
-        description={t('forwarding.description')}
+        description={t(platform.mobile ? 'forwarding.descriptionTouch' : 'forwarding.description')}
         className="px-4 pt-4 sm:px-8 sm:pt-7"
         actions={
           <Button variant="primary" onClick={() => setEditing(blank())}>

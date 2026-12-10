@@ -172,7 +172,7 @@ import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
 import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
 import { commandShapes } from './commandShapes';
 import { gpuRenderers, type GpuRendererHandle } from './gpuRenderers';
-import { KeyOrder } from './keyOrder';
+import { KeyOrder, watchAnswers } from './keyOrder';
 import { keyPlatform, keyReplay } from './keyReplay';
 import { attachInputBox, boxLastRow, boxedSelection, type InputBox } from './inputBox';
 import { attachInputHighlight, solidColor, type InputHighlighter } from './inputHighlight';
@@ -180,7 +180,14 @@ import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
 import { AuthPromptDialog, HostKeyDialog, type PendingPrompt } from './Prompts';
 import { compileRules, highlightKeywords, recolourHighlights, type Rule } from './highlight';
 import { confirmAndOpen, linkHandler } from './links';
-import { plainTerminalText, sanitizePaste, stripControls, visibleControls } from './sanitize';
+import {
+  forProgram,
+  pasteKeys,
+  plainTerminalText,
+  sanitizePaste,
+  stripControls,
+  visibleControls,
+} from './sanitize';
 import { parseOsc777, parseOsc9, rateLimiter, type ProgramNotification } from './notify';
 import { isPasswordPrompt } from './passwordPrompt';
 import { reviewPaste } from './pasteGuard';
@@ -385,6 +392,33 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    * Sent once the id is there; `null` when no session is opening.
    */
   const pendingInputRef = useRef<string[] | null>(null);
+  /** Keys read against the output that came before them (see `keyOrder.ts`). */
+  const keyOrderRef = useRef<KeyOrder | null>(null);
+  /**
+   * Writes `data` to the session now (or holds it while the session opens). A paste's bracketed
+   * paste marks are dropped here unless the program asked for them (see `pasteKeys`).
+   */
+  const writeNow = useCallback((data: string) => {
+    const id = sessionRef.current;
+    if (!id) {
+      pendingInputRef.current?.push(data);
+      return;
+    }
+    const keys = forProgram(data, termRef.current?.modes.bracketedPasteMode ?? false);
+    if (keys) void commands.sessionWrite(id, keys).catch(() => undefined);
+  }, []);
+  /**
+   * Sends `data` to the session: the one way keys reach the program. After the terminal's
+   * answer to what the program asked it before (see `KeyOrder.toSession`).
+   */
+  const toSession = useCallback(
+    (data: string) => {
+      const order = keyOrderRef.current;
+      if (order) order.toSession(data, () => writeNow(data));
+      else writeNow(data);
+    },
+    [writeNow],
+  );
   /** The session's shell integration nonce: command lines the shell reports carry it. */
   const nonceRef = useRef<string | null>(null);
   const [prompt, setPrompt] = useState<PendingPrompt | null>(null);
@@ -702,10 +736,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const lastTypedRef = useRef(0);
   /** The command at a bash or zsh prompt, edited in the app (see `promptEditor.ts`). */
   const promptEditorRef = useRef<PromptEditor | null>(null);
-  /** Keys read against the output that came before them (see `keyOrder.ts`). */
-  const keyOrderRef = useRef<KeyOrder | null>(null);
   /** The terminal's selected text, with the input box over it (see `inputBox.ts`). */
   const selectionTextRef = useRef<() => string>(() => '');
+  /** Pastes text from the clipboard (see `safePaste`), to every pane typing here reaches. */
+  const pasteRef = useRef<(text: string) => void>(() => undefined);
   const lastOutputRef = useRef(0);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
   const aiRef = useRef(ai);
@@ -922,7 +956,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       e.preventDefault();
       e.stopPropagation();
       const text = e.clipboardData?.getData('text/plain') ?? '';
-      if (text) void safePaste(term, text, settingsRef.current.pasteGuard);
+      if (text) pasteRef.current(text);
     };
     el.addEventListener('paste', onPaste, true);
 
@@ -981,22 +1015,34 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       }
     });
     const broadcastPanes = () => broadcastTargets(tab.id);
-    /** Sends to the session as it is. */
-    const sendRaw = (data: string) => {
-      const id = sessionRef.current;
-      if (id) void commands.sessionWrite(id, data).catch(() => undefined);
-      else pendingInputRef.current?.push(data);
-    };
+    /** Sends to the session as it is (but see `toSession`). */
+    const sendRaw = toSession;
     /** Keys for the shell: the command edited at the prompt takes them, else the session. */
     const typeKeys = (data: string) => {
       if (!promptEditorRef.current?.input(data)) sendRaw(data);
+    };
+    /**
+     * Whether a paste reaches this terminal whole: the command edited at the prompt takes it,
+     * or the program asked for bracketed paste. Otherwise each line break runs a line.
+     */
+    const pastesWhole = () =>
+      term.modes.bracketedPasteMode || (promptEditorRef.current?.line() ?? null) !== null;
+    pasteRef.current = (text) => {
+      const panes = broadcastPanes() ?? [tab.id];
+      const whole = panes.every((p) =>
+        p === tab.id ? pastesWhole() : (terminalRegistry.get(p)?.pastesWhole?.() ?? false),
+      );
+      void safePaste(term, text, settingsRef.current.pasteGuard, whole);
     };
     /**
      * Keys typed wait behind a key that waits for the output before it (see `keyOrder.ts`), so
      * they reach the shell in the order they were typed.
      */
     const keyOrder = new KeyOrder();
+    keyOrder.questionAfterPrompt = () => promptEditorRef.current?.asksAfterPrompt() ?? false;
     keyOrderRef.current = keyOrder;
+    /** Tells the terminal's answers from keys typed. */
+    const answers = watchAnswers(term);
     /** Handles a key that waited (see `keyReplay.ts`); `null`: keys never wait. */
     const replayKey = keyReplay(term);
     /** Keys that waited, handled now. */
@@ -1808,6 +1854,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onResize(() => promptEditor.refresh());
 
     onTyped(term, (data) => {
+      // The terminal's answer to what the program asked (where the cursor is): for this
+      // session only, at once (keys sent meanwhile wait for it), and not typing. While
+      // integration loads, it waits with the keys (see `typed`).
+      if (!bootRef.current && answers.answer()) {
+        writeNow(data);
+        return;
+      }
       lastTypedRef.current = Date.now();
       // Typing keeps where block rendering is scrolled to: the prompt stays in view at the
       // bottom.
@@ -2434,6 +2487,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     terminalRegistry.set(tab.id, {
       term,
       write: typeKeys,
+      pastesWhole,
       focus: () => term.focus(),
       sessionId: () => sessionRef.current,
       cwd: () => ac.cwd(),
@@ -2511,6 +2565,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Keys still waiting go with the terminal.
       keyOrder.dispose();
       keyOrderRef.current = null;
+      answers.dispose();
       showCaret();
       blockView.dispose();
       blockViewRef.current = null;
@@ -2537,12 +2592,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    * Writes to this terminal's session only (never broadcast): to the command edited at the
    * prompt, if one is.
    */
-  const writeSession = useCallback((data: string) => {
-    if (promptEditorRef.current?.input(data)) return;
-    const id = sessionRef.current;
-    if (id) void commands.sessionWrite(id, data).catch(() => undefined);
-    else pendingInputRef.current?.push(data);
-  }, []);
+  const writeSession = useCallback(
+    (data: string) => {
+      if (!promptEditorRef.current?.input(data)) toSession(data);
+    },
+    [toSession],
+  );
 
   /**
    * Replaces the line at the prompt with `text`, and runs it when `run` is set. Only `run`
@@ -2564,7 +2619,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    */
   const replaceLine = useCallback(
     (raw: string, run: boolean) => {
-      const term = termRef.current;
       // A line still waiting to be typed (cmd) is replaced by this one: only its clearing went out.
       if (typingRef.current !== null) {
         clearTimeout(typingRef.current);
@@ -2582,12 +2636,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       writeSession(clearLineKeys(dialect));
       const type = () => {
         if (text.includes('\n')) {
-          // Bracketed paste keeps a multi-line command together.
-          term?.paste(sanitizePaste(text));
-          setTimeout(() => {
-            writeSession('\r');
-            jumpToPromptRef.current();
-          }, 30);
+          // As one paste, which keeps a multi-line command together where the shell uses
+          // bracketed paste (see `pasteKeys`); to this terminal only, Enter right after it.
+          writeSession(`${pasteKeys(sanitizePaste(text))}\r`);
+          jumpToPromptRef.current();
         } else {
           const line = stripControls(text);
           writeSession(run ? `${line}\r` : line);
@@ -3204,7 +3256,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       case 'paste':
         void readText()
           .then((text) => {
-            if (text) void safePaste(term, text, settingsRef.current.pasteGuard);
+            if (text) pasteRef.current(text);
           })
           .catch(() => undefined);
         return true;
@@ -3479,8 +3531,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (settingsRef.current.rightClickPaste) {
       void readText()
         .then((text) => {
-          if (text && termRef.current)
-            void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
+          if (text) pasteRef.current(text);
         })
         .catch(() => undefined);
       return;
@@ -3967,7 +4018,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           sessionRef.current = id;
           updateTab(tab.id, { sessionId: id });
           // What was typed or answered meanwhile, in order (a shell may be waiting for it).
-          const pending = pendingInputRef.current?.join('') ?? '';
+          const pending = forProgram(
+            pendingInputRef.current?.join('') ?? '',
+            term.modes.bracketedPasteMode,
+          );
           pendingInputRef.current = null;
           if (pending) void commands.sessionWrite(id, pending).catch(() => undefined);
           // Resized while it opened (fitted to its pane): otherwise the PTY keeps the old size
@@ -5205,8 +5259,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                 onSelect: () =>
                   void readText()
                     .then((text) => {
-                      if (text && termRef.current)
-                        void safePaste(termRef.current, text, settingsRef.current.pasteGuard);
+                      if (text) pasteRef.current(text);
                     })
                     .catch(() => undefined),
               },
@@ -5597,18 +5650,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
 /**
  * Pastes `raw` (from the clipboard) into `term`, the only way text is pasted: without
- * bracketed paste marks and control characters (see `sanitizePaste`). The user sees the text
- * and confirms first when the program does not use bracketed paste (so every line break runs
- * what is before it), and, with the paste guard on, when the core rates it as a high-risk
- * command pasted at a shell.
+ * bracketed paste marks and control characters (see `sanitizePaste`), as one paste (see
+ * `pasteKeys`) that each pane it reaches takes as it can. The user sees the text and confirms
+ * first when a pane takes it line by line (`whole` is false: the program does not use bracketed
+ * paste and the command is not edited here, so every line break runs what is before it), and,
+ * with the paste guard on, when the core rates it as a high-risk command pasted at a shell.
  */
-async function safePaste(term: Terminal, raw: string, guard: boolean): Promise<void> {
+async function safePaste(
+  term: Terminal,
+  raw: string,
+  guard: boolean,
+  whole: boolean,
+): Promise<void> {
   const text = sanitizePaste(raw);
   if (!text) return;
   // Rated only where it would run: at a shell, not inside a full-screen program.
   const atShell = guard && term.buffer.active.type === 'normal';
   const risk = atShell ? await commands.termAssessRisk(text).catch(() => null) : null;
-  const review = reviewPaste(text, term.modes.bracketedPasteMode, risk);
+  const review = reviewPaste(text, whole, risk);
   if (review) {
     const preview = (
       <span className="bg-text/[0.06] text-text mt-2 block max-h-48 overflow-auto rounded-lg p-2 font-mono text-[12px] whitespace-pre">
@@ -5655,5 +5714,6 @@ async function safePaste(term: Terminal, raw: string, guard: boolean): Promise<v
     term.focus();
     if (!ok) return;
   }
-  term.paste(text);
+  // Typed in, as xterm's own paste is: it goes where typed keys go, in order with them.
+  term.input(pasteKeys(text), true);
 }

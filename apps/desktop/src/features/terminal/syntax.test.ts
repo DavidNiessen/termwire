@@ -101,8 +101,61 @@ describe('command line syntax', () => {
     ]);
   });
 
+  it('reads a command of several lines: continued lines go on, others start a command', () => {
+    expect(kinds('git commit \\\n  -m "a\nb" \\\n  --amend\nls # one\nwc', -1, shapes)).toEqual([
+      ['git', 'command'],
+      ['commit', 'subcommand'],
+      ['-m', 'option'],
+      ['"a\nb"', 'string'],
+      ['--amend', 'option'],
+      ['ls', 'command'],
+      ['# one', 'comment'],
+      ['wc', 'command'],
+    ]);
+    const ps = (line: string) =>
+      tokenizeLine(line, (c) => c === 'gh', -1, 'powerShell').map((t) => [
+        line.slice(t.start, t.end),
+        t.kind,
+      ]);
+    // PowerShell continues a line with a backtick (the user's `gh api` command).
+    expect(ps("gh api `\n  -f 'names[]=ssh' `\n  -f x")).toEqual([
+      ['gh', 'command'],
+      ['api', 'argument'],
+      ['-f', 'option'],
+      ["'names[]=ssh'", 'string'],
+      ['-f', 'option'],
+      ['x', 'argument'],
+    ]);
+    expect(ps('gh api\n-f x').map(([, k]) => k)).toEqual([
+      'command',
+      'argument',
+      'unknownCommand',
+      'argument',
+    ]);
+    // cmd with a caret.
+    const cmd = 'dir ^\n  /s';
+    expect(tokenizeLine(cmd, () => true, -1, 'cmd').map((t) => cmd.slice(t.start, t.end))).toEqual([
+      'dir',
+      '/s',
+    ]);
+  });
+
   it('never throws on odd input', () => {
-    for (const line of ['"', "'", '$(', '\\', '| |', '$((1+', 'a\\', '${', '((', '#']) {
+    for (const line of [
+      '"',
+      "'",
+      '$(',
+      '\\',
+      '| |',
+      '$((1+',
+      'a\\',
+      '${',
+      '((',
+      '#',
+      '\\\n',
+      '\n\n',
+      'a\\\n',
+    ]) {
       expect(() => tokenizeLine(line, known, line.length)).not.toThrow();
     }
   });

@@ -164,6 +164,12 @@ export interface PromptEditor {
    * everything the app sends to the shell's line editor goes with them.
    */
   keys: () => IntegrationKeys | null;
+  /**
+   * Whether the shell asks the terminal where the cursor is after each prompt, as it starts
+   * reading keys: PowerShell (its keys, `ps`) where the terminal sees its questions, .NET on
+   * Linux and macOS (on Windows the console knows where the cursor is; Mosh answers itself).
+   */
+  asksAfterPrompt: () => boolean;
   /** Resolves once the output written so far is handled (end-to-end tests). */
   handled: () => Promise<void>;
   /** Draws the line again (after a resize). */
@@ -226,30 +232,56 @@ interface Spot {
 
 /** A piece of shell output: text, or one of the marks this follows. */
 type Piece =
-  | { text: string }
+  /**
+   * `hidden`: the rest of an OSC sequence that began in an earlier write (a long report): it
+   * goes to the terminal as it comes, and shows nothing.
+   */
+  | { text: string; hidden?: boolean }
   | { mark: 'A' | 'B' | 'C' | 'D' | 'P'; raw: string }
   | { mark: 'editor' | 'line' | 'keys' | 'got'; raw: string; value: string };
 
 // eslint-disable-next-line no-control-regex
 const MARK = /\x1b\](133|633);([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
 
-/** Splits shell output at the marks this follows; `rest` is an unfinished sequence at its end. */
-export function splitMarks(data: string): { pieces: Piece[]; rest: string } {
+/**
+ * Splits shell output at the marks this follows; `rest` is an unfinished sequence at its end,
+ * kept for the next write. An OSC sequence too long to keep that way (a report of hundreds of
+ * names) goes on as it comes: `open` says the output ended inside it, and the next write
+ * (`inOsc`) starts with the rest of it, up to its end (a hidden piece).
+ */
+export function splitMarks(
+  data: string,
+  inOsc = false,
+): { pieces: Piece[]; rest: string; open: boolean } {
+  const pieces: Piece[] = [];
   let rest = '';
+  let open = false;
   let s = data;
+  if (inOsc) {
+    // It ends at BEL or ST, which are part of it; any other escape ends it too, and starts what
+    // comes next (so does the ESC of an ST cut off at the end, kept for the next write below).
+    const bel = s.indexOf('\x07');
+    const esc = s.indexOf('\x1b');
+    const end = bel < 0 ? esc : esc < 0 ? bel : Math.min(bel, esc);
+    if (end < 0) return { pieces: s ? [{ text: s, hidden: true }] : [], rest, open: true };
+    const cut = s[end] === '\x07' ? end + 1 : s[end + 1] === '\\' ? end + 2 : end;
+    if (cut > 0) pieces.push({ text: s.slice(0, cut), hidden: true });
+    s = s.slice(cut);
+  }
   // An OSC sequence cut off at the end waits for the rest of it.
+  let tail = '';
   const esc = s.lastIndexOf('\x1b');
-  if (esc >= 0 && esc >= s.length - 512) {
-    const tail = s.slice(esc);
-    const open =
-      tail === '\x1b' ||
-      (tail.startsWith('\x1b]') && !tail.includes('\x07') && !tail.includes('\x1b\\'));
-    if (open) {
-      rest = tail;
+  if (esc >= 0) {
+    const t = s.slice(esc);
+    if (t === '\x1b' || (t.startsWith('\x1b]') && !t.includes('\x07') && !t.includes('\x1b\\'))) {
+      if (esc >= s.length - 512) rest = t;
+      else {
+        tail = t;
+        open = true;
+      }
       s = s.slice(0, esc);
     }
   }
-  const pieces: Piece[] = [];
   let at = 0;
   for (const m of s.matchAll(MARK)) {
     const [raw, code, body = ''] = m;
@@ -260,7 +292,9 @@ export function splitMarks(data: string): { pieces: Piece[]; rest: string } {
     at = m.index + raw.length;
   }
   if (at < s.length) pieces.push({ text: s.slice(at) });
-  return { pieces, rest };
+  // Where it starts: an OSC sequence as any other, hidden by `visible`.
+  if (tail) pieces.push({ text: tail });
+  return { pieces, rest, open };
 }
 
 function markOf(code: string, body: string, raw: string): Piece | null {
@@ -273,6 +307,11 @@ function markOf(code: string, body: string, raw: string): Piece | null {
   if (body.startsWith('P;Keys=')) return { mark: 'keys', raw, value: body.slice(7) };
   if (body.startsWith('P;Got=')) return { mark: 'got', raw, value: body.slice(6) };
   return null;
+}
+
+/** Whether a piece of output shows anything (see `visible`). */
+function shows(p: { text: string; hidden?: boolean }): boolean {
+  return !p.hidden && visible(p.text);
 }
 
 /** `text` without OSC sequences (titles, reports, marks). */
@@ -291,6 +330,17 @@ export function visible(text: string): boolean {
     // eslint-disable-next-line no-control-regex
     .replace(/\x1b[()][\dA-Za-z]|\x1b[@-~]/g, '');
   return /\S/.test(bare.replace(/\p{Cc}/gu, ' '));
+}
+
+/**
+ * Whether keys that went to the shell while a command ran can be in its line at its next
+ * prompt, after `data` (`before`: they could before it). Ctrl+C is not one of them: it
+ * interrupts the command and puts nothing into a line, so after Ctrl+C alone the next prompt is
+ * edited at once, without asking the shell for its line (which a program still reading keys
+ * could answer in its place, as `cmd.exe` asking whether to end a batch job).
+ */
+function typedIntoLine(data: string, before: boolean): boolean {
+  return before || data.replaceAll('\x03', '') !== '';
 }
 
 export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): PromptEditor {
@@ -319,6 +369,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   let echo: { text: string; at: Spot; timer: ReturnType<typeof setTimeout> | null } | null = null;
   /** Keys went to the shell since its last prompt (it may have them in its line). */
   let typedAhead = false;
+  /** A command runs: between its start and end marks (`OSC 133;C` and `133;D`). */
+  let running = false;
   /** After Enter, the shell drew its prompt again (see the `P` mark). */
   let redrawnAfterSend = false;
   /**
@@ -410,6 +462,13 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   } | null = null;
   /** The shell did not draw its prompt again when asked: not asked again at this prompt. */
   let redrawFailed = false;
+  /**
+   * Where the output starts that the shell was asked to draw its prompt under and did not (a
+   * program still reading keys took the key, as `cmd.exe` asking whether to end a batch job):
+   * it is asked once more before a command runs, else the shell shows the command where its
+   * prompt still is, over that output.
+   */
+  let unanswered: Spot | null = null;
   /** What shows on the row the command starts on after it, as the prompt was painted. */
   let besideInput = '';
   /** Where another program paints the screen: the prompt's first row, as shown. */
@@ -426,6 +485,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
   /** After Enter, the shell drew its prompt again under such output (see the `B` mark). */
   let bgAfterSend: { line: number; col: number } | null = null;
   let carry = '';
+  /** The output so far ended inside a long OSC sequence (see `splitMarks`). */
+  let inOsc = false;
   let chain: Promise<void> = Promise.resolve();
   let disposed = false;
 
@@ -692,12 +753,17 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     deps.onRedraw?.(from);
     toShell(keys.redraw);
     if (bgOut.timer) clearTimeout(bgOut.timer);
-    // No answer: the output stays where it is, as where the shell binds no such key.
+    // No answer: the output stays where it is, as where the shell binds no such key (the
+    // command edited goes under it), until a command runs (see `submit`).
     const asked = bgOut;
     asked.timer = setTimeout(() => {
       enqueue(() => {
         if (bgOut !== asked) return;
         redrawFailed = true;
+        if (state === 'editing') {
+          drop(unanswered);
+          unanswered = { row: markerAt(asked.from.row.line), col: asked.from.col };
+        }
         dropBackground();
         deps.onChange?.();
       });
@@ -891,6 +957,8 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (lookTimer) clearTimeout(lookTimer);
     lookTimer = null;
     redrawFailed = false;
+    drop(unanswered);
+    unanswered = null;
     placing = null;
     bgBeforeDraw = null;
     bgAfterSend = null;
@@ -900,7 +968,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   const handle = async (pieces: Piece[]) => {
     // Only marks and reports (nothing that shows or moves the cursor): the line stays.
-    const quiet = pieces.every((p) => 'text' in p && !stripOsc(p.text));
+    const quiet = pieces.every((p) => 'text' in p && (p.hidden === true || !stripOsc(p.text)));
     if (state === 'editing' && quiet) {
       for (const p of pieces) if ('text' in p) write(p.text);
       return;
@@ -911,7 +979,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         if (drawing !== null) {
           drawing += p.text;
           write(p.text);
-        } else if (own && state === 'editing' && visible(p.text)) {
+        } else if (own && state === 'editing' && shows(p)) {
           if (!bgSinceDraw) {
             await settled();
             deps.onBackground?.();
@@ -927,14 +995,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           // Before the prompt is drawn (after its start mark, while the scripts work out what
           // it shows): output of a background process too, unless keys typed meanwhile may be
           // its echo. The prompt is drawn under it.
-          if (
-            own &&
-            state === 'prompt' &&
-            reported &&
-            !typedAhead &&
-            visible(p.text) &&
-            !bgSinceDraw
-          ) {
+          if (own && state === 'prompt' && reported && !typedAhead && shows(p) && !bgSinceDraw) {
             await settled();
             deps.onBackground?.();
             bgSinceDraw = true;
@@ -944,7 +1005,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             state === 'prompt' &&
             reported &&
             !typedAhead &&
-            visible(p.text) &&
+            shows(p) &&
             !bgBeforeDraw
           ) {
             // Where another program paints the screen, the prompt is drawn under it as well.
@@ -972,6 +1033,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
             restore = `${sent.text}\n`;
           }
           dropEcho();
+          running = false;
           // The command is edited where the shell's cursor waits after this prompt, not after
           // the last one (through ConPTY it shows there once the frame is painted).
           drop(anchor);
@@ -1094,6 +1156,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           break;
         }
         case 'C':
+          running = true;
           sinceSend = '';
           dropBackground();
           bgAfterSend = null;
@@ -1113,6 +1176,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           deps.onChange?.();
           break;
         case 'D':
+          running = false;
           write(p.raw);
           break;
         case 'keys': {
@@ -1185,6 +1249,10 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
           awaitingTake = false;
           takeLate = true;
           startEditing();
+          // Output that came meanwhile, after the command's start, was not looked at (the shell
+          // was to draw its line again): now it is.
+          await settled();
+          lookForBackground();
           await draw();
         } else if (awaitingTake) passOn('');
       });
@@ -1356,7 +1424,21 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     lastSent = text;
     sentFrom = at(firstPin);
     // Output of a process in the background shows after the command's start (see `bgOut`): the
-    // prompt goes under it first, and the command shows there.
+    // prompt goes under it first, and the command shows there. Asked once more if the shell did
+    // not answer before: whatever read the keys in its place may be gone.
+    const retry = at(unanswered);
+    drop(unanswered);
+    unanswered = null;
+    if (!bgOut && retry) {
+      const now = Date.now();
+      bgOut = {
+        from: { row: markerAt(retry.line), col: retry.col },
+        at: now,
+        last: now,
+        asked: false,
+        timer: null,
+      };
+    }
     if (bgOut && !bgOut.asked) sendRedraw();
     sendCommand(text);
     deps.onSubmit?.(text);
@@ -1427,7 +1509,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
     if (state !== 'editing') {
       // For the command running, or ahead into the shell's line (taken at its prompt); after
       // the command, while it still goes in parts.
-      typedAhead = true;
+      typedAhead = running ? typedIntoLine(data, typedAhead) : true;
       if (sending) {
         sendHeld += data;
         return true;
@@ -1477,9 +1559,11 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
 
   return {
     keys: () => keys,
+    asksAfterPrompt: () => keys?.name === 'ps' && !repaints(),
     handled: () => chain,
     write: (data, done) => {
-      const { pieces, rest } = splitMarks(carry + data);
+      const { pieces, rest, open } = splitMarks(carry + data, inOsc);
+      inOsc = open;
       // Where the app does not edit the line (no block rendering), output goes to
       // the terminal as it comes, without waiting for anything; only the shell's line is
       // looked at (Enter in it, see `ranInShell`).
@@ -1498,7 +1582,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       carry = rest;
       // Only text with no OSC sequence in it: a report the app reads as the terminal parses it
       // (the shell's jobs, its directory) keeps its place among what is handled.
-      const plain = pieces.every((p) => 'text' in p && !p.text.includes('\x1b]'));
+      const plain = pieces.every((p) => 'text' in p && !p.hidden && !p.text.includes('\x1b]'));
       if (plain && batch) {
         // One text, as if it had come at once.
         const last = batch.pieces.at(-1);
@@ -1631,12 +1715,14 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
       keys = null;
       drawing = null;
       typedAhead = false;
+      running = false;
       takeLate = false;
       awaitingTake = false;
       heldRuns = '';
       queued = '';
       restore = null;
       carry = '';
+      inOsc = false;
       sent?.from?.dispose();
       sent = null;
       lastSent = null;

@@ -110,6 +110,72 @@ test('asks before pasting a risky command', async ({ page, isMobile }) => {
   await expect.poll(() => text(page)).toContain('uptime');
 });
 
+/** Pastes `value` into the terminal as the clipboard does (a paste event on its textarea). */
+const pasteText = (page: Page, value: string) =>
+  page.evaluate((v) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', v);
+    document
+      .querySelector('.terminal-host textarea')
+      ?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  }, value);
+
+// Neither the fake bash nor PowerShell (whose PSReadLine has none) asks for bracketed paste:
+// the command edited at the prompt takes the lines all the same, as one command.
+for (const platform of ['linux', 'windows'] as const) {
+  test(`pastes several lines at the prompt as one command, run with Enter (${platform})`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'local terminals are a desktop feature');
+    if (platform === 'windows') await openPowerShell(page);
+    else {
+      await page.goto('/?platform=linux&prompt=termwire');
+      await page.getByLabel('Master password').fill('password');
+      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible();
+      await page.keyboard.press('Control+Shift+t');
+      await expect(
+        page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+      ).toBeVisible({ timeout: 10_000 });
+    }
+    const cont = platform === 'windows' ? '`' : '\\';
+    await pasteText(page, `echo one ${cont}\n  two ${cont}\n  three`);
+    // Nothing to confirm: no line runs before Enter.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(() => text(page)).toContain('  three');
+    const cards = page.getByTestId('block-card');
+    await expect(cards.filter({ hasText: 'echo one' })).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    // One command, its lines as pasted, run as one: the shell joins the continued lines.
+    const card = cards.filter({ hasText: 'echo one' });
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText('one two three');
+    await expect(cards.filter({ hasText: /not recognized|command not found/ })).toHaveCount(0);
+  });
+}
+
+test('asks before pasting lines that each run', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  // Without block rendering the shell edits its own line (its session started so: not in
+  // editor mode), and without bracketed paste every line break of a paste runs the line before
+  // it.
+  await page.goto('/?platform=linux&editor=0');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await classicRendering(page);
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to router');
+  await pasteText(page, 'echo first\necho second');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Paste 2 lines?');
+  await dialog.getByRole('button', { name: 'Paste' }).click();
+  await expect.poll(() => text(page)).toMatch(/\nfirst\n\S*deploy@router:~\$ echo second/);
+});
+
 test('opens suggestions below a prompt near the top and above one at the bottom', async ({
   page,
   isMobile,

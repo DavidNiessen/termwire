@@ -377,6 +377,26 @@ test('broadcasts typing to the terminals of a split, not to its other panes', as
           .length - 1,
     );
   await expect.poll(occurrences).toBe(2);
+  // A paste of several lines reaches each terminal as one paste: the command edited at each
+  // prompt takes it whole, nothing runs and nothing asks.
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', ' \\\n  zq8');
+    document
+      .querySelector('.terminal-host textarea')
+      ?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const lines = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __terminalText: () => string })
+          .__terminalText()
+          .split('\n')
+          .filter((l) => /^\s+zq8$/.test(l)).length,
+    );
+  await expect.poll(lines).toBe(2);
+  await expect(page.getByTestId('block-card').filter({ hasText: 'zq7' })).toHaveCount(0);
 
   // The menu of a terminal pane stops it, as does a click on a badge.
   await page
@@ -401,6 +421,46 @@ test('creates a snippet', async ({ page, isMobile }) => {
   await page.getByRole('textbox', { name: 'Script', exact: true }).fill('uptime');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Show uptime').first()).toBeVisible();
+});
+
+test('runs a snippet of several lines from the side panel as one command', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'the phone layout has no side panel');
+  await unlock(page);
+  await page.getByRole('button', { name: 'Snippets', exact: true }).click();
+  await page.getByRole('button', { name: 'New snippet' }).first().click();
+  await page.getByLabel('Description').fill('Greet');
+  await page
+    .getByRole('textbox', { name: 'Script', exact: true })
+    .fill('echo hello \\\n  world\necho bye');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Hosts', exact: true }).click();
+  await page
+    .getByRole('button', { name: /router/ })
+    .first()
+    .dblclick();
+  await expect.poll(activeTerminalText(page), { timeout: 10_000 }).toContain('Welcome to router');
+  await page.getByRole('button', { name: 'Side panel', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Side panel' });
+  const snippet = panel.locator('section').filter({ hasText: 'Greet' });
+  // Pasted: the whole script on the prompt, nothing run.
+  await snippet.getByRole('button', { name: 'Paste' }).click();
+  await expect.poll(activeTerminalText(page)).toContain('echo bye');
+  const cards = page.getByTestId('block-card');
+  await expect(cards.filter({ hasText: 'echo hello' })).toHaveCount(0);
+  // Enter runs it: the continued line with the first, then the next line.
+  const hello = cards.filter({ hasText: /echo hello[\s\S]*world[\s\S]*hello world/ });
+  const bye = cards.filter({ hasText: 'echo bye' });
+  await page.keyboard.press('Enter');
+  await expect(hello).toHaveCount(1);
+  await expect(bye).toHaveCount(1);
+  // Run types and runs it the same way.
+  await snippet.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(hello).toHaveCount(2);
+  await expect(bye).toHaveCount(2);
+  expect(await activeTerminalText(page)()).not.toContain('command not found');
 });
 
 test('deletes a snippet package and keeps its snippets', async ({ page, isMobile }) => {
@@ -1349,4 +1409,20 @@ test('keeps the window from scrolling past the app', async ({ page }) => {
     return result;
   });
   expect(offsets).toEqual({ window: 0, document: 0, body: 0, root: 0 });
+});
+
+test('a desktop window as narrow as a phone keeps its window controls', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 640 });
+  await unlock(page);
+  // The phone layout, with the bar the window is moved and closed by above it.
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await expect(page.locator('header.drag-region')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Minimize' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+  // A phone draws its own frame: no such bar there.
+  await page.goto('/?platform=android');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await expect(page.locator('header.drag-region')).toHaveCount(0);
 });
