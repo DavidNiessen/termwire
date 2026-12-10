@@ -7,6 +7,8 @@
 //! * [`discover()`], [`namespaces`], [`pods`] and [`locate`]: the runtimes of a place and what
 //!   runs in them, through `docker`, `podman` and `kubectl` themselves (so the user's contexts,
 //!   kubeconfig and permissions apply).
+//! * [`files::ExecFs`]: the files of a container, as a `sftp_engine::FileSystem` over short
+//!   `sh` scripts (containers have no SFTP).
 //! * [`cli`]: the command lines that open a shell in a container ([`cli::shell_argv`]),
 //!   follow its logs ([`cli::logs_argv`]) or run programs in it ([`cli::exec_prefix`]).
 //!
@@ -19,6 +21,7 @@
 pub mod cli;
 mod discover;
 pub mod exec;
+pub mod files;
 mod model;
 pub mod parse;
 

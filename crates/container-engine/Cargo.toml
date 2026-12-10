@@ -13,6 +13,13 @@ publish.workspace = true
 default = []
 # TypeScript types for the app's IPC layer (tauri-specta).
 specta = ["dep:specta"]
+# Runs the docker-backed integration tests (`cargo test -p container-engine --features integration`).
+integration = []
+
+# Against a docker daemon (integration.yml); without the feature it is an empty binary.
+[[test]]
+name = "integration"
+required-features = ["integration"]
 
 [dependencies]
 async-trait = "0.1"

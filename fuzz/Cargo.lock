@@ -3866,6 +3866,7 @@ dependencies = [
  "mosh-proto",
  "serde_json",
  "session-log",
+ "sftp-engine",
  "sync",
  "telnet-proto",
  "term-intel",
