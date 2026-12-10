@@ -67,6 +67,7 @@ export const sections: DocSection[] = [
       { text: 'Mosh', link: '/guide/mosh' },
       { text: 'Telnet', link: '/guide/telnet' },
       { text: 'Serial consoles', link: '/guide/serial' },
+      { text: 'Containers', link: '/guide/containers' },
       { text: 'Cloud inventory', link: '/guide/cloud-inventory' },
     ],
   },

@@ -26,6 +26,7 @@ The progress ring on each file shows how far the copy is; see [Transfers](#trans
 - <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> opens a file explorer on this device.
 - The command palette: **New file explorer tab**, or **File explorer on _host_** for any host.
 - On a host in the vault: **Open in file explorer** in its menu, or the folder button next to **Connect** in its details.
+- **Files** in the [Containers](/guide/containers) dialog browses a Docker or Podman container or Kubernetes pod, on this device or on a host.
 - **Show in file explorer** in the [project explorer](/guide/files) and the [editor's](/guide/editor) explorer shows that folder in a file explorer tab: one that shows the same place already (the active one first), or a new one.
 
 On phones, file explorers are session tabs like terminals: open them from **Connections → +** (the new-tab dialog) or the command palette.
@@ -119,7 +120,7 @@ Change detection is available in the desktop apps.
 
 ## Connections
 
-File explorer panes on a host and transfers reuse a pooled SSH connection per host (including its jump hosts, proxy and credentials) instead of logging in again for every operation, however many tabs show that host.
+File explorer panes on a host and transfers reuse a pooled SSH connection per host (including its jump hosts, proxy and credentials) instead of logging in again for every operation, however many tabs show that host. A container's files go through the same connection to its host; containers have no SFTP, so they are read with `sh` in the container (see [Containers](/guide/containers#files)).
 
 ## Project explorer or file explorer?
 

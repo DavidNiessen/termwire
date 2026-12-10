@@ -26,6 +26,7 @@ To make a similar host quickly, right-click an existing one and choose **Duplica
 - Type a connection string such as `ssh -p 2222 alice@example.com` into the search field and press <kbd>Enter</kbd> to [quick-connect](/guide/quick-start#_2-add-a-host) without saving a host.
 - Right-click a group and choose **Connect all** to open every host in the group and its subgroups.
 - Choose **Open in file explorer** to browse a host's files in a [file explorer tab](/guide/sftp) instead.
+- Choose **Containers…** to open a shell in, the logs of or the files of a Docker or Podman container or Kubernetes pod running on the host; see [Containers](/guide/containers).
 
 ### From the new-tab dialog
 

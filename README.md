@@ -78,6 +78,7 @@
 | Area              | What you get                                                                                                                                                                                                                                                      |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Connections       | SSH with post-quantum key exchange (`mlkem768x25519-sha256`), jump-host chains, HTTP/SOCKS proxies, agent forwarding with confirmation, env vars, startup snippets, keep-alive and auto-reconnect. Native Mosh (no external binary), Telnet, serial, local shell. |
+| Containers        | Shells, logs and files of Docker and Podman containers and Kubernetes pods, on this device or on a host over SSH, through the runtimes' own tools; tabs come back by container name or by the pod's workload after a rollout. |
 | Terminal          | A full terminal app for SSH and local shells: tabs (Ctrl/⌘+T, W, reopen), autocomplete from the commands installed on the machine, git branches and scripts, inline suggestions, syntax highlighting, command blocks and prompt, command history at the prompt (↑ or Ctrl+R), rebindable shortcuts; WebGL, truecolor, themes, split panes with broadcast input. |
 | File explorer     | File explorer tabs for this device and any host over SFTP, as many as you like, split into two panes on demand: local↔remote and remote↔remote copies, transfer queue with resume, drag and drop, permissions, edit locally and re-upload.                        |
 | Editor & files    | A code editor (Monaco) that opens beside the terminal, for local and remote files: Ctrl/⌘+click a file name in the terminal or run `tw open file:line`. Language servers installed with one click from pinned, checked downloads; git with gutter marks, inline blame, staging, commits and branches; Markdown with live preview, and viewers for images, video, audio, PDF, tables, archives and binary. A project explorer beside the terminal that follows its folder, locally and over SSH, with search and replace, source control, problems and an outline. |
@@ -164,8 +165,8 @@ Mobile builds use `pnpm tauri android build` and `pnpm tauri ios build` from `ap
 ```text
 apps/desktop/        Tauri app: React UI (src/) and Rust shell (src-tauri/)
 crates/              core libraries: vault, ssh-engine, sftp-engine, mosh-proto, telnet-proto,
-                     serial-io, hw-keys, sync, importers, cloud-inventory, session-log,
-                     term-intel, local-ai, mcp-server, core-model
+                     serial-io, container-engine, hw-keys, sync, importers, cloud-inventory,
+                     session-log, term-intel, local-ai, mcp-server, core-model
 plugins/mobile/      native Android (Kotlin) and iOS (Swift) services
 docs/                website and documentation (VitePress), deployed to GitHub Pages
 fuzz/                cargo-fuzz targets for every parser and decoder
