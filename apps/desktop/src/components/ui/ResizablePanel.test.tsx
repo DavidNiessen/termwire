@@ -57,14 +57,14 @@ describe('the stored panel widths', () => {
     localStorage.setItem(
       'termwire-panels',
       JSON.stringify({
-        state: { widths: { inspector: 9999, sidePanel: 'wide', settingsNav: 200, other: 3 } },
+        state: { widths: { inspector: 9999, sidePanel: 'wide', settingsNav: 250, other: 3 } },
         version: 1,
       }),
     );
     await usePanelWidths.persist.rehydrate();
     expect(usePanelWidths.getState().widths).toEqual({
       inspector: PANEL_LIMITS.inspector.max,
-      settingsNav: 200,
+      settingsNav: 250,
     });
   });
 });

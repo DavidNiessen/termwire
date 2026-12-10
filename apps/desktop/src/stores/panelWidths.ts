@@ -19,7 +19,7 @@ export interface PanelLimits {
 export const PANEL_LIMITS: Record<PanelId, PanelLimits> = {
   inspector: { min: 320, max: 640, initial: 380 },
   sidePanel: { min: 260, max: 600, initial: 320 },
-  settingsNav: { min: 176, max: 320, initial: 224 },
+  settingsNav: { min: 200, max: 320, initial: 224 },
 };
 
 /** `width` as a width a panel with `limits` may have (whole pixels within the limits). */
