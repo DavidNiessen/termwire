@@ -16,6 +16,8 @@ import type {
   ContainerRef_Serialize as ContainerRef,
   GitConflict,
 } from './bindings';
+import { containerKey } from '@/features/containers/model';
+
 import { readMockArchive } from './mockArchive';
 import { LOCAL_BINARY, LOCAL_FILES, REMOTE_BINARY, REMOTE_FILES } from './mockFiles';
 
@@ -46,8 +48,9 @@ interface MockTransfer {
   error: string | null;
   sourcePath: string;
   destinationPath: string;
-  fromHost: string | null;
-  toHost: string | null;
+  /** Where the files come from and go to, named as the core names them (`placeKey`). */
+  fromPlace: string;
+  toPlace: string;
 }
 
 type Source =
@@ -380,6 +383,20 @@ function applyCopy(snap: Map<string, Node>, dst: MemFs, dest: string, conflict: 
   }
 }
 
+/** The place of a transfer's end, as the core's `place_key` names it. */
+function placeKey(source: Source): string {
+  switch (source.type) {
+    case 'local':
+      return 'local';
+    case 'remote':
+      return `host:${source.hostId}`;
+    case 'session':
+      return `session:${source.sessionId}`;
+    case 'container':
+      return `container:${containerKey(source)}`;
+  }
+}
+
 function startTransfer(from: Source, path: string, to: Source, toDir: string, conflict: string) {
   const src = fsOf(from);
   const dst = fsOf(to);
@@ -396,8 +413,8 @@ function startTransfer(from: Source, path: string, to: Source, toDir: string, co
     error: null,
     sourcePath: norm(path),
     destinationPath: dest,
-    fromHost: from.type === 'remote' ? from.hostId : null,
-    toHost: to.type === 'remote' ? to.hostId : null,
+    fromPlace: placeKey(from),
+    toPlace: placeKey(to),
   };
   transfers.push(t);
   const steps = [
