@@ -24,6 +24,7 @@ import { useInlineBlame } from './git/blame';
 import { fileStatus, repoFor, useGit } from './git/status';
 import { githubOf, openPathOnGitHub, selectedLines } from './github/github';
 import { findUsages, renameSymbol } from './refactor/usages';
+import { defineEditorCommand, EditorCommand } from './monaco/commands';
 import { loadMonaco, type MonacoApi } from './monaco/loader';
 import { THEME_NAME } from './monaco/theme';
 import { installEditorMenu } from './editorMenu';
@@ -168,6 +169,16 @@ interface Props {
   /** Called with the editor once it exists (markdown scroll sync). */
   onEditor?: (ed: MonacoEditor.IStandaloneCodeEditor | null) => void;
 }
+
+/** The editor pane of editor `ed`. */
+function paneOfEditor(ed: MonacoEditor.ICodeEditor): string | null {
+  for (const [pane, e] of editors) if (e === ed) return pane;
+  return null;
+}
+
+// As commands for key bindings (keymaps), on the editor the keyboard is in.
+defineEditorCommand(EditorCommand.findUsages, (ed) => findUsages(ed, paneOfEditor(ed)));
+defineEditorCommand(EditorCommand.rename, (ed) => renameSymbol(ed, paneOfEditor(ed)));
 
 /**
  * "Find Usages" and "Rename…" in the editor's context menu, where the file's language has them
