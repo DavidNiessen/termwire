@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Select, Switch, TagInput } from '@/components/ui/controls';
 import { Field, Input, PasswordInput, Textarea } from '@/components/ui/input';
 import { Card, Row, SubHeadings } from '@/components/ui/misc';
-import { DropdownMenu } from '@/components/ui/overlay';
+import { DropdownMenu, PanelTitle } from '@/components/ui/overlay';
 import {
   commands,
   type Credential,
@@ -664,7 +664,7 @@ export function InspectorShell({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 shrink-0 items-center justify-between px-4">
-        <h2 className="text-[14px] font-semibold">{title}</h2>
+        <PanelTitle className="text-[14px] font-semibold">{title}</PanelTitle>
         <Button size="icon-sm" variant="ghost" aria-label={t('common.close')} onClick={onClose}>
           <X className="size-4" />
         </Button>

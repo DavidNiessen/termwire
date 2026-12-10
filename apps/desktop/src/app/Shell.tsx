@@ -616,7 +616,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
       <PaneDragLayer />
       <ExplorerGlobals />
       {showInspector && bp !== 'desktop' ? (
-        <Sheet open onOpenChange={(o) => !o && select(null)} title="">
+        <Sheet open onOpenChange={(o) => !o && select(null)}>
           <Inspector />
         </Sheet>
       ) : null}
@@ -1069,7 +1069,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
         </nav>
       ) : null}
       {selected ? (
-        <Sheet open onOpenChange={(o) => !o && select(null)} title="">
+        <Sheet open onOpenChange={(o) => !o && select(null)}>
           <Inspector />
         </Sheet>
       ) : null}

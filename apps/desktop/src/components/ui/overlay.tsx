@@ -372,6 +372,19 @@ export function PointMenu({
 }
 
 /** Slide-in side panel (desktop inspector); becomes a full-height sheet on small screens. */
+/** True inside a sheet that its content names (with a PanelTitle). */
+const NamedByContent = createContext(false);
+
+/**
+ * A panel's title (h2). In a sheet opened without a title, it is the sheet's title, so the
+ * sheet is named by the heading it shows and not by a hidden copy of it.
+ */
+export function PanelTitle({ children, className }: { children: ReactNode; className?: string }) {
+  const sheetTitle = useContext(NamedByContent);
+  const heading = <h2 className={className}>{children}</h2>;
+  return sheetTitle ? <DialogPrimitive.Title asChild>{heading}</DialogPrimitive.Title> : heading;
+}
+
 export function Sheet({
   open,
   onOpenChange,
@@ -381,11 +394,13 @@ export function Sheet({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  title: ReactNode;
+  /** Leave out when the content names the sheet with a PanelTitle. */
+  title?: ReactNode;
   /** The content brings its own heading: the title is only announced to screen readers. */
   hideTitle?: boolean;
   children: ReactNode;
 }) {
+  const named = title !== undefined;
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -396,17 +411,18 @@ export function Sheet({
           className="glass-pop animate-slide-up fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col rounded-t-[24px] border border-b-0 pb-[env(safe-area-inset-bottom)] focus:outline-none"
         >
           <div className="bg-surface-4 mx-auto mt-2 h-1 w-10 rounded-full" aria-hidden />
-          <DialogPrimitive.Title
-            className={cn(
-              'px-5 pt-3 pb-2 text-[15px] font-semibold',
-              (hideTitle || !title) && 'sr-only',
-            )}
-          >
-            {title}
-          </DialogPrimitive.Title>
+          {named ? (
+            <DialogPrimitive.Title
+              className={cn('px-5 pt-3 pb-2 text-[15px] font-semibold', hideTitle && 'sr-only')}
+            >
+              {title}
+            </DialogPrimitive.Title>
+          ) : null}
           <div className="min-h-0 flex-1 overflow-y-auto">
             {/* Under its title (h2). */}
-            <SubHeadings level={3}>{children}</SubHeadings>
+            <NamedByContent.Provider value={!named}>
+              <SubHeadings level={3}>{children}</SubHeadings>
+            </NamedByContent.Provider>
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
