@@ -130,9 +130,10 @@ export function VaultBadge({
       <Logo className="size-8" />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[14px] leading-tight font-extrabold">{name}</div>
+        {/* The space before "Unlocked" (which a flex box does not draw) makes the badge's text
+            read "personal Unlocked", as its name starts, and not "personalUnlocked". */}
         <div className="text-muted mt-0.5 flex items-center gap-1.5 text-[11.5px] leading-tight font-semibold">
-          <span className="bg-success size-1.5 rounded-full" aria-hidden />
-          {t('nav.unlocked')}
+          <span className="bg-success size-1.5 rounded-full" aria-hidden /> {t('nav.unlocked')}
         </div>
       </div>
       <ChevronsUpDown className="text-subtle size-4 shrink-0" />
