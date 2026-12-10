@@ -652,7 +652,7 @@ test('asks for proof before adding a PIN or a security key', async ({ page, isMo
 test('deletes a vault only after the user proves they can open it', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the vault switcher is in the desktop sidebar');
   await unlock(page);
-  await page.getByRole('button', { name: 'Vault personal: switch vault' }).click();
+  await page.getByRole('button', { name: 'personal, Unlocked: switch vault' }).click();
   await page.getByRole('menuitem', { name: 'Delete this vault…' }).click();
   const dialog = page.getByRole('dialog', { name: /Delete the vault/ });
   const confirm = dialog.getByRole('button', { name: 'Delete vault' });

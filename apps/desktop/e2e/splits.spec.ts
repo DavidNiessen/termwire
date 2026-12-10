@@ -177,7 +177,7 @@ test('copies to one of several file explorers of a split', async ({ page, isMobi
   // A second file explorer on a host, and a third beside it (this device, beside a host).
   await page.keyboard.press('Control+Shift+d');
   const second = explorers(page).nth(1);
-  await second.getByRole('button', { name: 'Choose a location' }).click();
+  await second.getByRole('button', { name: /: choose a location$/ }).click();
   await page.getByRole('menuitem', { name: 'api-prod-eu-1' }).click();
   await expect(row(second, 'logs')).toBeVisible();
   await page.keyboard.press('Control+Alt+Shift+d');
@@ -430,7 +430,7 @@ test('switches between a file explorer and a terminal of a split on a phone', as
     .getByRole('button', { name: 'File explorer on this device' })
     .click();
   const files = page.getByRole('region', { name: /This device|api-prod-eu-1/ });
-  await files.getByRole('button', { name: 'Choose a location' }).click();
+  await files.getByRole('button', { name: /: choose a location$/ }).click();
   await page.getByRole('menuitem', { name: 'api-prod-eu-1' }).click();
   await expect(row(files, 'logs')).toBeVisible();
 
