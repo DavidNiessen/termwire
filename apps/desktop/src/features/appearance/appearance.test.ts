@@ -12,7 +12,7 @@ import {
   parseHex,
   toHex,
 } from './color';
-import { themeTokens } from './derive';
+import { textBackdrops, themeTokens } from './derive';
 import { THEME_SCHEMA } from './model';
 import { DEFAULT_PREFS, cleanLibrary, cleanPrefs, legacyPrefs } from './prefs';
 import { ThemeError, normalizeTheme } from './validate';
@@ -119,6 +119,41 @@ describe('built-in themes', () => {
     expect(contrast(c.accentFg, c.accent), 'on accent').toBeGreaterThanOrEqual(4.5);
     expect(contrast(c.primaryFg, c.primary), 'on primary').toBeGreaterThanOrEqual(4.5);
   });
+
+  it.each(BUILTIN_THEMES.map((t) => [t.id, t] as const))(
+    '%s keeps its text readable on raised surfaces and fills',
+    (_, t) => {
+      const c = t.colors;
+      const tokens = themeTokens(t);
+      const token = (name: `--${string}`) => {
+        const value = tokens[name];
+        expect(value, name).toBeDefined();
+        return value ?? '';
+      };
+      // The page, panels and popovers, and on each a hovered row, a chip, a selected row.
+      const on = textBackdrops(t);
+      expect(on).toEqual(expect.arrayContaining([c.bg, c.panel]));
+      for (const name of [
+        '--text-muted',
+        '--text-subtle',
+        '--accent-text',
+        '--success',
+        '--warning',
+        '--danger',
+        '--info',
+      ] as const) {
+        for (const bg of on) {
+          expect(contrast(token(name), bg), `${name} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      for (const fill of ['success', 'warning', 'danger', 'info'] as const) {
+        expect(
+          contrast(token(`--${fill}-fg`), token(`--${fill}`)),
+          `on ${fill}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
 });
 
 describe('normalizeTheme', () => {

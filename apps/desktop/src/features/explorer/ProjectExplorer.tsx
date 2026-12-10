@@ -241,7 +241,7 @@ function ViewTab({
             aria-hidden
             className={cn(
               'absolute top-0 right-0 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] leading-none font-bold tabular-nums',
-              view === 'problems' ? 'bg-danger text-white' : 'bg-accent text-accent-fg',
+              view === 'problems' ? 'bg-danger text-danger-fg' : 'bg-accent text-accent-fg',
             )}
           >
             {count}

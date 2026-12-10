@@ -124,11 +124,11 @@ export function buildTheme(input: ThemeInput): editor.IStandaloneThemeData {
   const page = token('--bg', dark ? '#0d0c12ff' : '#eef0f5ff');
   const text = token('--text', dark ? '#f5f7faff' : '#0b0f12ff');
   const muted = token('--text-muted', dark ? '#aeb5bfff' : '#4a5260ff');
-  const subtle = token('--text-subtle', dark ? '#8a929dff' : '#5f6774ff');
+  const subtle = token('--text-subtle', dark ? '#9ea5aeff' : '#585f6bff');
   const accent = token('--accent', dark ? '#b3a6ffff' : '#5b47e0ff');
   const success = token('--success', '#4ade80ff');
   const warning = token('--warning', '#fbbf24ff');
-  const danger = token('--danger', '#f87171ff');
+  const danger = token('--danger', '#f98383ff');
   const info = token('--info', '#8ec5ffff');
   const border = token('--border-strong', dark ? '#ffffff21' : '#0b0f1221');
   const pop = over(token('--glass-pop', dark ? '#1a1a22ee' : '#ffffffdd'), page);

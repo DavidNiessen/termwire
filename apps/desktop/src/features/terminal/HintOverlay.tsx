@@ -84,7 +84,7 @@ export function HintOverlay({
               }}
               className={cn(
                 'absolute flex items-center rounded-[3px] px-[3px] font-bold uppercase shadow-sm',
-                live ? 'bg-warning text-black' : 'bg-surface-3 text-subtle opacity-40',
+                live ? 'bg-warning text-warning-fg' : 'bg-surface-3 text-subtle opacity-40',
               )}
               style={{
                 left: box.left,
