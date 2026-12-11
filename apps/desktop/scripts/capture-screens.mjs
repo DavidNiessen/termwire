@@ -13,9 +13,9 @@
  * `TERMWIRE_URL` points it at another server (default http://localhost:1420), and
  * `PW_CHROMIUM_PATH` at a Chromium to use instead of Playwright's own (as in the e2e config).
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { chromium } from '@playwright/test';
 
@@ -27,6 +27,16 @@ const HERO_LIFTS = join(ROOT, 'docs/.vitepress/theme/components/home/heroLifts.j
 /** Where the parts the website's app tour frames are in its screenshots (see `hotspot`). */
 const TOUR_HOTSPOTS = join(ROOT, 'docs/.vitepress/theme/components/home/tourHotspots.json');
 const README = join(ROOT, '.github/screenshots');
+/** The website's phone mockup, which the README's phone picture uses too (see `composePhones`). */
+const PHONE_MOCKUP = join(ROOT, 'docs/.vitepress/theme/components/phone');
+/** Where the colours the phone mockup extends above and below each phone shot are kept. */
+const PHONE_STRIPS = join(PHONE_MOCKUP, 'shots.json');
+/** The website's interface font, for the phone mockup's status bar in the README picture. */
+const INTER = join(
+  ROOT,
+  'docs/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
+);
+
 /**
  * The mock shell prints dates (e.g. "Last login"); a clock that starts here keeps them the same.
  * It keeps running: Termwire waits for a quiet prompt before it loads shell integration.
@@ -122,9 +132,18 @@ await withScale(2, async () => {
     savePng(join(README, `${name === 'agent' ? 'agent-approval' : name}.png`), png),
   );
   const phone = { ...PHONE, deviceScaleFactor: 2 };
-  await saveWebp('phone-hosts', await capture(phone, hostsScene));
-  await saveWebp('phone-terminal', await capture(phone, phoneTerminalScene));
-  await saveWebp('phone-editor', await capture(phone, phoneEditorScene));
+  const strips = {};
+  for (const [name, scene] of [
+    ['phone-hosts', hostsScene],
+    ['phone-terminal', phoneTerminalScene],
+    ['phone-editor', phoneEditorScene],
+  ]) {
+    const png = await capture(phone, scene);
+    await saveWebp(name, png);
+    strips[name] = await edgeStrips(png);
+  }
+  await writeFile(PHONE_STRIPS, `${JSON.stringify(strips, null, 2)}\n`);
+  written.push(relative(ROOT, PHONE_STRIPS));
   await savePng(join(README, 'phones.png'), await composePhones(phones));
 });
 
@@ -472,32 +491,97 @@ async function shot(page) {
   return page.screenshot({ animations: 'disabled', caret: 'initial' });
 }
 
-/** The README image of two phones side by side: the hosts list and a terminal session. */
-async function composePhones([hosts, terminal]) {
-  const src = (png) => `data:image/png;base64,${png.toString('base64')}`;
+/**
+ * The README image of two phones side by side, the hosts list and a terminal session, in the
+ * website's phone mockup (docs/.vitepress/theme/components/phone).
+ */
+async function composePhones(shots) {
+  const { phoneMarkup } = await import(pathToFileURL(join(PHONE_MOCKUP, 'mockup.js')).href);
+  const css = await readFile(join(PHONE_MOCKUP, 'mockup.css'), 'utf8');
+  const font = (await readFile(INTER)).toString('base64');
+  const phones = await Promise.all(
+    shots.map(async (png) => {
+      const { top, bottom } = await edgeStrips(png);
+      const src = `data:image/png;base64,${png.toString('base64')}`;
+      return `<div class="tw-phone" style="--top: ${top}; --bottom: ${bottom}">${phoneMarkup({ src, lazy: false })}</div>`;
+    }),
+  );
   const page = await browser.newPage({ ...DESKTOP_README });
   try {
     await page.setContent(`<!doctype html>
       <style>
+        @font-face {
+          font-family: 'Inter Variable';
+          font-weight: 100 900;
+          src: url(data:font/woff2;base64,${font}) format('woff2');
+        }
+        ${css}
+        :root { --font-sans: 'Inter Variable', system-ui, sans-serif; }
         html, body { margin: 0; height: 100%; }
+        /* The Basalt window frame behind two of its panes' worth of phone. */
         body {
-          display: flex; align-items: center; justify-content: center; gap: 69px;
-          background:
-            radial-gradient(60% 55% at 30% 0%, #3a2c7c 0%, rgb(58 44 124 / 0) 100%),
-            radial-gradient(45% 50% at 95% 100%, #24366c 0%, rgb(36 54 108 / 0) 100%),
-            #0d0c12;
+          display: flex; align-items: center; justify-content: center; gap: 88px;
+          background: #0c0e12;
         }
-        .phone {
-          width: 432px; height: 834px; overflow: hidden; border-radius: 50px;
-          border: 2px solid #46425a;
-          box-shadow: 0 40px 90px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.4);
-        }
-        .phone img { display: block; width: 100%; height: 100%; }
+        .tw-phone { width: 396px; }
       </style>
-      <div class="phone"><img src="${src(hosts)}" alt=""></div>
-      <div class="phone"><img src="${src(terminal)}" alt=""></div>`);
-    await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode())));
+      ${phones.join('')}`);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.images].map((img) => img.decode()));
+    });
     return await page.screenshot();
+  } finally {
+    await page.close();
+  }
+}
+
+/**
+ * The colours of `png`'s first and last pixel rows as CSS backgrounds (`top`, `bottom`), which
+ * the phone mockup extends into its status bar and home strip: one colour where a row is even,
+ * a gradient through its segments where it is not.
+ */
+async function edgeStrips(png) {
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(
+      async (data) => {
+        const img = new Image();
+        img.src = data;
+        await img.decode();
+        const { naturalWidth: w, naturalHeight: h } = img;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const SEGMENTS = 16;
+        const rgb = (c) => `rgb(${c.join(' ')})`;
+        const close = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
+        const strip = (y) => {
+          const row = ctx.getImageData(0, y, w, 1).data;
+          const stops = [];
+          for (let s = 0; s < SEGMENTS; s++) {
+            const from = Math.floor((s * w) / SEGMENTS);
+            const to = Math.floor(((s + 1) * w) / SEGMENTS);
+            const sum = [0, 0, 0];
+            for (let x = from; x < to; x++) for (let c = 0; c < 3; c++) sum[c] += row[x * 4 + c];
+            const colour = sum.map((v) => Math.round(v / (to - from)));
+            const at = Math.round(((from + to) / 2 / w) * 1000) / 10;
+            // Keeps a stop only where the colour changes, plus the last stop of an even run.
+            const prev = stops.at(-1);
+            if (prev && close(prev.colour, colour)) {
+              if (stops.length > 1 && close(stops.at(-2).colour, colour)) stops.pop();
+            }
+            stops.push({ colour, at });
+          }
+          if (stops.every((s) => close(s.colour, stops[0].colour))) return rgb(stops[0].colour);
+          return `linear-gradient(90deg, ${stops.map((s) => `${rgb(s.colour)} ${s.at}%`).join(', ')})`;
+        };
+        return { top: strip(0), bottom: strip(h - 1) };
+      },
+      `data:image/png;base64,${png.toString('base64')}`,
+    );
   } finally {
     await page.close();
   }

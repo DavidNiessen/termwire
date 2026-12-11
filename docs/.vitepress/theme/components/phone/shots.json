@@ -1,0 +1,14 @@
+{
+  "phone-hosts": {
+    "top": "rgb(12 14 18)",
+    "bottom": "rgb(12 14 18)"
+  },
+  "phone-terminal": {
+    "top": "rgb(12 14 18)",
+    "bottom": "rgb(12 14 18)"
+  },
+  "phone-editor": {
+    "top": "rgb(12 14 18)",
+    "bottom": "rgb(12 14 18)"
+  }
+}
