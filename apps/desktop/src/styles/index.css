@@ -808,13 +808,18 @@
   height: 1em;
   flex: none;
 }
-/* The empty line the shell leaves above the line typed on: its chips. */
+/*
+ * The empty line the shell leaves above the line typed on: its chips. Solid, in the terminal's
+ * background (in a see-through theme, about the colour that shows through it): what a program
+ * writes on that row after the prompt is drawn does not show through the chips.
+ */
 .terminal-host .vp-chip-row {
   display: flex;
   align-items: center;
   pointer-events: none;
   width: 100% !important;
   overflow: visible;
+  background: var(--vp-bg, var(--bg));
 }
 .vp-card-chips {
   margin-bottom: 4px;
@@ -843,11 +848,12 @@
   bottom: 0;
   z-index: 3;
 }
-/* Scrolled back: the prompt floats over the blocks, which show blurred under it. */
+/*
+ * Scrolled back: the prompt floats over the blocks. Solid, in the terminal's background, so the
+ * blocks under it do not show through its chips and the command typed.
+ */
 .vp-live.vp-live-floating {
-  background: color-mix(in oklab, var(--bg) 80%, transparent);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  background: var(--vp-bg, var(--bg));
   box-shadow: 0 -12px 24px -16px rgb(0 0 0 / 0.35);
 }
 /* The prompt held over the terminal while output of a background process settles. */
@@ -920,8 +926,8 @@
   z-index: 5;
   margin: 0;
   padding: 6px 4px 6px 10px;
-  background: color-mix(in oklab, var(--bg) 92%, transparent);
-  backdrop-filter: blur(8px);
+  /* Solid: the command's rows scroll under it. */
+  background: var(--vp-bg, var(--bg));
   width: 100%;
   cursor: pointer;
   color: var(--vp-fg, var(--text));
