@@ -505,11 +505,11 @@ export function reinsertLeaf(tree: PaneNode, id: string, spot: PaneSpot): PaneNo
 
   // The sibling as a node of the tree, or as a run of a split's children (merged into a split
   // of the same direction when the pane closed).
-  let found = false;
+  const state = { found: false };
   const walk = (n: PaneNode): PaneNode => {
-    if (found) return n;
+    if (state.found) return n;
     if (exactly(leaves(n))) {
-      found = true;
+      state.found = true;
       return wrap(n);
     }
     if (n.type === 'leaf') return n;
@@ -521,7 +521,7 @@ export function reinsertLeaf(tree: PaneNode, id: string, spot: PaneSpot): PaneNo
         if (!inside(ids)) break;
         run.push(...ids);
         if (end > start && exactly(run)) {
-          found = true;
+          state.found = true;
           const group: PaneNode = {
             type: 'split',
             direction: n.direction,
@@ -540,7 +540,7 @@ export function reinsertLeaf(tree: PaneNode, id: string, spot: PaneSpot): PaneNo
     return { ...n, children: n.children.map(walk) };
   };
   const out = walk(tree);
-  if (found) return normalize(out);
+  if (state.found) return normalize(out);
 
   // The sibling's panes are no longer together: next to the nearest of them.
   const ordered = all.filter((p) => present.has(p));

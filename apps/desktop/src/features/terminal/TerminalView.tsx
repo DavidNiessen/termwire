@@ -89,6 +89,7 @@ import type { Placement } from './autocomplete/placement';
 import { blockMenuItems, type BlockInfo, type BlockMenuState } from './blockView/blockMenu';
 import { hideCaretWhen } from './blockView/caret';
 import { JobsBar } from './JobsBar';
+import { keepClosedOutput, takeClosedOutput } from './closedOutput';
 import { logDoc, logOf, restoredCards, savedAt } from './savedLog';
 import {
   createJobTracker,
@@ -3049,7 +3050,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** Copies a card: its command line and output (a text card: its text). */
   /**
    * The output of the session this tab was restored from: its blocks above the new session,
-   * under a line telling when it was (see `savedLog.ts`).
+   * under a line telling when it was (see `savedLog.ts`). A closed terminal brought back has
+   * it in memory (see `closedOutput.ts`), one reopened on start in the vault.
    */
   const restoredLogRef = useRef<string | null>(null);
   useEffect(() => {
@@ -3057,8 +3059,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (!from || loadingSettings || !settings.restoreOutput || restoredLogRef.current !== null)
       return;
     restoredLogRef.current = from;
-    void commands
-      .getSettings(logDoc(from))
+    const closed = takeClosedOutput(from);
+    void (closed ? Promise.resolve(closed) : commands.getSettings(logDoc(from)))
       .then((v) => {
         const restored = restoredCards(v);
         if (!restored || restored.length === 0) return;
@@ -3125,6 +3127,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // saved tabs then); its output was only saved while the option is on.
       if (useApp.getState().tabs.some((x) => x.id === tab.id) || clearedTab(tab.id)) return;
       const { restoreTabs, restoreOutput } = settingsRef.current;
+      // Kept for "Reopen closed" while it remembers this terminal.
+      if (restoreOutput) keepClosedOutput(tab.id, logOf(cardsRef.current, Date.now()));
       if (restoreTabs && restoreOutput) {
         void commands.deleteSettings(logDoc(tab.id)).catch(() => undefined);
       }

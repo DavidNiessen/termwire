@@ -129,6 +129,7 @@ import { setBroadcast } from '../features/workspaces/broadcast';
 import { PaneDragLayer } from '../features/workspaces/PaneDragLayer';
 import { focusedPane, terminalOfTab } from '../features/workspaces/paneFocus';
 import type { Direction } from '../features/workspaces/paneTree';
+import { reopenClosed, watchClosed } from '../features/workspaces/reopen';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
 import { EditorPane } from '../features/editor/EditorPane';
 import { EditorMenuHost } from '../features/editor/editorMenu';
@@ -417,7 +418,7 @@ function useShortcuts(onLock: () => void) {
               break;
             }
           }
-          if (!s.reopenClosed()) {
+          if (!reopenClosed()) {
             const ref = takeClosedFile();
             if (ref) openInEditor(ref);
           }
@@ -1296,6 +1297,7 @@ export function Shell(props: ShellProps) {
   useProfileSetup(platform.localTerminal);
   useLaunchRequests();
   useEffect(() => watchEditorTabs(), []);
+  useEffect(() => watchClosed(), []);
   useEditorRestore();
   useProgramStatusWatcher();
   return (
