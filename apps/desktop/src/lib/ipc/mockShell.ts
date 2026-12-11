@@ -1287,7 +1287,8 @@ export const MOCK_COMMAND_NAMES = [
   'sleep',
   'sudo',
   'tail',
-  // Termwire's own command, which its shell integration defines.
+  // Termwire's own commands, which its shell integration defines (INTEGRATION_COMMANDS).
+  'termwire-open',
   'tw',
   'whoami',
 ];
