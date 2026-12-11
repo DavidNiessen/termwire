@@ -10,11 +10,11 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/DavidNiessen/termwire/actions/runs/48842834641"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-light.svg"><img alt="fuzz: running" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-dark.svg" height="28"></picture></a>
+<a href="https://github.com/DavidNiessen/termwire/actions/runs/48859790597"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-light.svg"><img alt="docs: running" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-dark.svg" height="28"></picture></a>
 <a href="https://github.com/DavidNiessen/termwire/issues"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-issues-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-issues-light.svg"><img alt="issues: 0 open" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-issues-dark.svg" height="28"></picture></a>
 <a href="https://github.com/DavidNiessen/termwire/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-stars-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-stars-light.svg"><img alt="stars: 0" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-stars-dark.svg" height="28"></picture></a>
 <a href="https://github.com/DavidNiessen/termwire/graphs/contributors"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-contributors-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-contributors-light.svg"><img alt="contributors: 2" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-contributors-dark.svg" height="28"></picture></a>
-<a href="https://github.com/DavidNiessen/termwire/pulls"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-light.svg"><img alt="pull requests: 12 open" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-dark.svg" height="28"></picture></a>
+<a href="https://github.com/DavidNiessen/termwire/pulls"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-light.svg"><img alt="pull requests: 13 open" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-dark.svg" height="28"></picture></a>
 </p>
 
 **A secure, serverless SSH client, terminal and code editor for Windows, macOS, Linux, Android and iOS, with SFTP, Mosh, Telnet and serial.** Your hosts, keys and snippets live in an end-to-end encrypted vault on your devices and sync only through storage you control. There are no accounts, no telemetry and no servers run by this project.
@@ -22,9 +22,9 @@
 [Website & docs](https://termwire.niessen.dev/) · [Download](https://termwire.niessen.dev/download) · [llms.txt](https://termwire.niessen.dev/llms.txt) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 <p align="center">
-  <img src=".github/screenshots/terminal.png" alt="A terminal session in the see-through Pulse theme, with the snippets side panel open" width="100%" />
+  <img src=".github/screenshots/terminal.png" alt="A terminal session in the Basalt theme, with command blocks and the snippets side panel open" width="100%" />
   <br />
-  <sub><b>Pulse</b>, the default terminal theme: see-through over the app's living background glow, side panel included.</sub>
+  <sub><b>Basalt</b>, the default theme: flat charcoal panes with a violet accent, command blocks and the side panel included.</sub>
 </p>
 
 <table>
@@ -87,7 +87,7 @@
 | Sync              | End-to-end encrypted, conflict-free sync through a folder (iCloud Drive, Dropbox, Syncthing…), WebDAV, S3-compatible storage or a Git repository over SSH, encrypted `.termwire` backups, QR pairing.                                                                                        |
 | Local AI          | Optional command generation with a small model that runs fully on the device: Ctrl+\` or `# what you want` at the prompt, and "fix with AI" for failed commands; in the editor, Ask AI, Explain with AI and Fix with AI. Suggestions are inserted or shown as a change to accept, never executed.                                                       |
 | AI agents         | Built-in [MCP](https://modelcontextprotocol.io) server: Claude Code, Claude Desktop, Cursor, VS Code or Codex can list hosts, run commands, read and write files, read your open terminals and type into them, and manage tunnels — locally, without seeing credentials, with your approval in the app. |
-| Design            | Native-feeling custom title bar per OS, dark/light themes and colour presets, a see-through default terminal theme over a living background glow, keyboard-first with a command palette, responsive from phone to desktop, English and German.                    |
+| Design            | Native-feeling custom title bar per OS, dark/light themes and colour presets, a quiet default theme of flat panes with animated and see-through themes to choose from, keyboard-first with a command palette, responsive from phone to desktop, English and German.                    |
 
 ## Security at a glance
 
@@ -173,7 +173,7 @@ docker/test-servers/ OpenSSH and friends for integration tests
 ```
 
 <p align="center">
-<a href="https://github.com/DavidNiessen/termwire/commits/main"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-light.svg"><img alt="1 394 commits to DavidNiessen/termwire in the last year" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-dark.svg" width="100%"></picture></a>
+<a href="https://github.com/DavidNiessen/termwire/commits/main"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-light.svg"><img alt="1 424 commits to DavidNiessen/termwire in the last year" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-dark.svg" width="100%"></picture></a>
 </p>
 
 ## Project status
