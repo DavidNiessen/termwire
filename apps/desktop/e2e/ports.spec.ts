@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 const text = (page: Page) =>
@@ -79,6 +80,12 @@ test('a dev server port is offered, forwarded and opened in one click', async ({
   );
   await page.waitForTimeout(400);
   await page.screenshot({ path: `test-results/ports-panel-${test.info().project.name}.png` });
+  const axe = await new AxeBuilder({ page })
+    .include('[data-testid="ports-panel"]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  const serious = axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+  expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
 
   // Copy URL, then stop the forward.
   await row.getByRole('button', { name: 'Copy URL' }).click();
