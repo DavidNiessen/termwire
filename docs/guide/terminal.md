@@ -83,12 +83,12 @@ Programs that support it tell Termwire the command that brings them back, such a
 
 ### Where it works
 
-| Terminal                                            | Resume programs                                                                                                   |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Local shells (bash, zsh, fish, PowerShell, WSL)     | Yes, with [shell integration](/guide/shell-integration) for programs typed at the prompt                         |
-| SSH sessions, on desktop, tablets and phones        | Yes, with shell integration loaded (it carries the token to the shell)                                            |
-| cmd                                                 | No: programs that were its first process only                                                                     |
-| Mosh, Telnet, serial, containers                    | No: these sessions have no shell integration to carry the token, or no shell of yours                             |
+| Terminal                                        | Resume programs                                                                          |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Local shells (bash, zsh, fish, PowerShell, WSL) | Yes, with [shell integration](/guide/shell-integration) for programs typed at the prompt |
+| SSH sessions, on desktop, tablets and phones    | Yes, with shell integration loaded (it carries the token to the shell)                   |
+| cmd                                             | Only a program that was the terminal's first process                                     |
+| Mosh, Telnet, serial, containers                | No: these sessions have no shell integration to carry the token, or no shell of yours    |
 
 When Termwire itself runs as root, its terminals do not offer programs to register.
 
@@ -105,8 +105,8 @@ A report is `ESC ] 7577 ; <body> ST` (`ST` is `ESC \` or `BEL`), written to the 
 | `argv`  | the command, as comma-separated base64 elements, one literal argument each; the first is a command name or an absolute path |
 | `cwd`   | optional: the base64 absolute directory to run it in                                                                        |
 | `clear` | `1` forgets your record: send it when you exit on purpose (not on `SIGHUP` or `SIGTERM`)                                    |
-| `need`  | optional: comma-separated keys the terminal must understand, else it ignores the report                                    |
-| `mac`   | always last: the lowercase hex SHA-256 of the body before `:mac=`, a `:`, and the token                                    |
+| `need`  | optional: comma-separated keys the terminal must understand, else it rejects the report                                     |
+| `mac`   | always last: the lowercase hex SHA-256 of the body before `:mac=`, a `:`, and the token                                     |
 
 The token is only used to compute `mac`; never print it. Because of it, text that merely passes through the terminal (a file shown with `cat`, a server's output) cannot register anything. Termwire ignores a report with a wrong `mac`, a `time` more than five minutes from its clock, or one older than the last report of that `pid`. A report that passes those checks but is otherwise invalid (a relative program path, a control character in an argument) is rejected and removes that process's record. Reports of up to 8 KiB, up to 64 arguments of up to 4 KiB each, and 8 programs per terminal are kept.
 
