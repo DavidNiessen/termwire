@@ -535,46 +535,48 @@ export function ConfigEditor({
       </Card>
 
       <Card title={t('hosts.integration')}>
-        <Field label={t('hosts.shellIntegration')} hint={t('hosts.shellIntegrationHint')}>
-          {(id) => (
-            <Select
-              id={id}
-              value={ssh.shellIntegration ?? ''}
-              onChange={(e) =>
-                setSsh({
-                  shellIntegration: (e.target.value || null) as ShellIntegrationMode | null,
-                })
-              }
-            >
-              <option value="">
-                {inheritedHint ? t('hosts.inherited') : t('hosts.shellIntegrationDefault')}
-              </option>
-              <option value="ask">{t('hosts.shellIntegrationAsk')}</option>
-              <option value="on">{t('hosts.shellIntegrationOn')}</option>
-              <option value="off">{t('hosts.shellIntegrationOff')}</option>
-            </Select>
-          )}
-        </Field>
-        <Field label={t('hosts.resumePrograms')} hint={t('hosts.resumeProgramsHint')}>
-          {(id) => (
-            <Select
-              id={id}
-              value={ssh.resumePrograms ?? ''}
-              onChange={(e) =>
-                setSsh({
-                  resumePrograms: (e.target.value || null) as ProgramResumeMode | null,
-                })
-              }
-            >
-              <option value="">
-                {inheritedHint ? t('hosts.inherited') : t('hosts.resumeProgramsDefault')}
-              </option>
-              <option value="on">{t('hosts.resumeProgramsOn')}</option>
-              <option value="ask">{t('hosts.resumeProgramsAsk')}</option>
-              <option value="off">{t('hosts.resumeProgramsOff')}</option>
-            </Select>
-          )}
-        </Field>
+        <div className="grid gap-3">
+          <Field label={t('hosts.shellIntegration')} hint={t('hosts.shellIntegrationHint')}>
+            {(id) => (
+              <Select
+                id={id}
+                value={ssh.shellIntegration ?? ''}
+                onChange={(e) =>
+                  setSsh({
+                    shellIntegration: (e.target.value || null) as ShellIntegrationMode | null,
+                  })
+                }
+              >
+                <option value="">
+                  {inheritedHint ? t('hosts.inherited') : t('hosts.shellIntegrationDefault')}
+                </option>
+                <option value="ask">{t('hosts.shellIntegrationAsk')}</option>
+                <option value="on">{t('hosts.shellIntegrationOn')}</option>
+                <option value="off">{t('hosts.shellIntegrationOff')}</option>
+              </Select>
+            )}
+          </Field>
+          <Field label={t('hosts.resumePrograms')} hint={t('hosts.resumeProgramsHint')}>
+            {(id) => (
+              <Select
+                id={id}
+                value={ssh.resumePrograms ?? ''}
+                onChange={(e) =>
+                  setSsh({
+                    resumePrograms: (e.target.value || null) as ProgramResumeMode | null,
+                  })
+                }
+              >
+                <option value="">
+                  {inheritedHint ? t('hosts.inherited') : t('hosts.resumeProgramsDefault')}
+                </option>
+                <option value="on">{t('hosts.resumeProgramsOn')}</option>
+                <option value="ask">{t('hosts.resumeProgramsAsk')}</option>
+                <option value="off">{t('hosts.resumeProgramsOff')}</option>
+              </Select>
+            )}
+          </Field>
+        </div>
       </Card>
 
       <Card title={t('hosts.mosh')}>
