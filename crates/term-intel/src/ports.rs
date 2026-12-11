@@ -254,9 +254,10 @@ mod tests {
 
     #[test]
     fn bounds_the_lines_read_and_the_ports_returned() {
+        use std::fmt::Write as _;
         let mut big = String::new();
         for i in 1..=2000u32 {
-            big.push_str(&format!("{i}: 0100007F:{i:04X} 00000000:0000 0A\n"));
+            let _ = writeln!(big, "{i}: 0100007F:{i:04X} 00000000:0000 0A");
         }
         assert_eq!(listeners(&big, false).len(), MAX_PORTS);
         // The same socket listed many times counts once.

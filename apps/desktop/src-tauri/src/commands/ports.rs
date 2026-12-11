@@ -161,18 +161,17 @@ pub async fn ports_listening(
         }
     };
     // The session's own SFTP channel (autocomplete opens one), else one of ours, kept.
-    let fs = match completions.session_fs(&session_id).or(cached) {
-        Some(fs) => fs,
-        None => {
-            let Ok(Ok(sftp)) = tokio::time::timeout(READ_TIMEOUT, conn.sftp()).await else {
-                return Ok(None);
-            };
-            let fs: Arc<dyn sftp_engine::FileSystem> = Arc::new(sftp_engine::Remote::new(sftp));
-            if let Some(l) = ports.links.lock().get_mut(&session_id) {
-                l.fs = Some(Arc::clone(&fs));
-            }
-            fs
+    let fs = if let Some(fs) = completions.session_fs(&session_id).or(cached) {
+        fs
+    } else {
+        let Ok(Ok(sftp)) = tokio::time::timeout(READ_TIMEOUT, conn.sftp()).await else {
+            return Ok(None);
+        };
+        let fs: Arc<dyn sftp_engine::FileSystem> = Arc::new(sftp_engine::Remote::new(sftp));
+        if let Some(l) = ports.links.lock().get_mut(&session_id) {
+            l.fs = Some(Arc::clone(&fs));
         }
+        fs
     };
     let read = |path: &'static str| {
         let fs = Arc::clone(&fs);
