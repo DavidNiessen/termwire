@@ -99,11 +99,27 @@ function confirmUnsaved(): Promise<boolean> {
   return editor?.confirmUnsavedAll() ?? Promise.resolve(true);
 }
 
-/** Plain toasts are frosted glass like the app's other floating layers. */
+/**
+ * Plain toasts are frosted glass like the app's other floating layers; success, info, warning
+ * and error ones are the same glass with a touch of the theme's status colour, in which their
+ * text is set (the theme keeps it readable on such a tint).
+ */
+const statusToast = (kind: 'success' | 'info' | 'warning' | 'error', token: string) => ({
+  [`--${kind}-bg`]: `color-mix(in oklab, var(--glass-pop), var(${token}) 8%)`,
+  [`--${kind}-border`]: `color-mix(in oklab, var(${token}) 35%, transparent)`,
+  [`--${kind}-text`]: `var(${token})`,
+});
+
 const TOAST_GLASS = {
   '--normal-bg': 'var(--glass-pop)',
+  '--normal-bg-hover': 'var(--surface-4)',
   '--normal-border': 'var(--glass-border)',
+  '--normal-border-hover': 'var(--border-strong)',
   '--normal-text': 'var(--text)',
+  ...statusToast('success', '--success'),
+  ...statusToast('info', '--info'),
+  ...statusToast('warning', '--warning'),
+  ...statusToast('error', '--danger'),
   // The close button inside the toast, at the end of its first line, rather than over its
   // rounded corner, half outside it, at the start.
   '--toast-close-button-start': 'unset',
