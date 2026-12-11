@@ -70,8 +70,8 @@ export function AgentApprovals() {
       setQueue((q) => q.filter((r) => r.id !== e.payload));
     }).then(keep);
     // A link opened: maybe its host was allowed for good (the settings list it).
-    void listen<AuditEntry>(AUDIT_EVENT, (e) => {
-      if (e.payload.tool === 'open_link') void qc.invalidateQueries({ queryKey: ['agentStatus'] });
+    void listen<AuditEntry | null>(AUDIT_EVENT, (e) => {
+      if (e.payload?.tool === 'open_link') void qc.invalidateQueries({ queryKey: ['agentStatus'] });
     }).then(keep);
     void listen<string>(OPEN_TERMINAL_EVENT, (e) => {
       commands

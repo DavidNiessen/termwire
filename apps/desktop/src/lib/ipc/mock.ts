@@ -1374,7 +1374,7 @@ const handlers: Record<string, Handler> = {
       outcome: a.decision === 'deny' ? 'denied' : 'ok',
       message: null,
     });
-    void tauriEmit('agent://audit', null);
+    void tauriEmit('agent://audit', agent.audit[0]);
     return null;
   },
   agent_audit_log: () => [...agent.audit],
