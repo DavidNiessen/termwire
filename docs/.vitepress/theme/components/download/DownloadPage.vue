@@ -219,11 +219,13 @@ const published = computed(() => {
           <Transition name="device" mode="out-in">
             <div v-if="info.mobile" key="mobile" class="phones">
               <PhoneMockup
+                class="phone"
                 shot="phone-hosts"
                 alt="Termwire's hosts list on a phone"
                 :lazy="false"
               />
               <PhoneMockup
+                class="phone"
                 shot="phone-terminal"
                 alt="A terminal session on a phone"
                 :lazy="false"

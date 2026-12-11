@@ -16,7 +16,15 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { Fragment, useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
@@ -43,7 +51,8 @@ import { shortenHome } from '../terminal/ContextBar';
 import { terminalCwd, useTerminalCwd } from '../terminal/cwdStore';
 import { useTabTooltip } from '../terminal/tabTitle';
 import { MIN_PANE, requestClose, splitPane } from '../terminal/tabActions';
-import { TerminalSlot } from '../terminal/TerminalLayer';
+import { OverTerminals, TerminalSlot } from '../terminal/TerminalLayer';
+import { usePaneLook, type PaneLook } from '../terminal/terminalTheme';
 import { canBroadcast, setBroadcast, terminalPanes } from './broadcast';
 import { PaneActions, refocus, splitItems, useHint, useShortcutLabel } from './PaneActions';
 import { startDrag } from './paneDrag';
@@ -141,7 +150,16 @@ function paneMenu(
  * A pane header: the pane's kind, title and working directory on the left, its actions at the
  * right; the header moves the pane when dragged and maximizes it when double-clicked.
  */
-function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | ExplorerTab }) {
+function PaneHeader({
+  ws,
+  pane,
+  look,
+}: {
+  ws: WorkspaceTab;
+  pane: TerminalTab | ExplorerTab;
+  /** The colours of the terminal's own scheme, where it paints the pane. */
+  look: PaneLook | null;
+}) {
   const { t } = useTranslation();
   const shortcut = useShortcutLabel();
   const toggleZoom = useApp((s) => s.toggleZoom);
@@ -155,6 +173,7 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
     <ContextMenu items={items}>
       <div
         data-pane-header={pane.id}
+        style={look?.vars as CSSProperties | undefined}
         className="group/header text-muted @container flex h-8 shrink-0 cursor-grab items-center gap-2 pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing pointer-coarse:h-11"
         onPointerDown={(e) =>
           startDrag(e, { kind: 'pane', id: pane.id, wsId: ws.id, title: pane.title })
@@ -242,9 +261,18 @@ function Pane({
   const zoomed = ws.zoomed === pane.id;
   const shown = !ws.zoomed || zoomed;
   const many = ws.panes.length > 1 && !ws.zoomed;
+  // A terminal in a colour scheme of its own (a host's or its group's) paints the whole pane.
+  const look = usePaneLook(pane.kind === 'terminal' ? pane : null);
+  // The pane's element, which its marks are drawn over (see OverTerminals).
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const dimmed = dim && many && !focused;
+  const broadcasting = ws.broadcast && pane.kind === 'terminal';
+  const marked = focused && many;
   return (
     <div
+      ref={setEl}
       data-drop-tab={ws.id}
+      style={look ? { background: look.background } : undefined}
       data-drop-pane={pane.id}
       data-focused={focused || undefined}
       className={cn(
@@ -272,7 +300,7 @@ function Pane({
         <EditorPane tab={pane} ws={ws} active={active && shown} />
       ) : (
         <>
-          {header ? <PaneHeader ws={ws} pane={pane} /> : null}
+          {header ? <PaneHeader ws={ws} pane={pane} look={look} /> : null}
           {pane.kind === 'terminal' ? (
             <TerminalSlot id={pane.id} visible={active && shown} className="min-h-0 flex-1" />
           ) : (
@@ -282,29 +310,36 @@ function Pane({
           )}
         </>
       )}
-      {/* Drawn above the terminal layer: unfocused panes dimmed (a setting), broadcast. */}
-      {dim && many && !focused ? (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 z-[2] bg-[var(--bg)] opacity-40"
-        />
-      ) : null}
-      {ws.broadcast && pane.kind === 'terminal' ? (
-        <div
-          aria-hidden
-          className={cn(
-            'ring-danger pointer-events-none absolute inset-0 z-[2] ring-inset',
-            focused ? 'ring-2' : 'ring-1',
-          )}
-        />
-      ) : null}
-      {/* Which pane has the keyboard: an accent edge around it. */}
-      {focused && many ? (
-        <div
-          aria-hidden
-          data-focus-mark
-          className="ring-accent/45 rounded-pane pointer-events-none absolute inset-0 z-[3] ring-1 ring-inset"
-        />
+      {/*
+       * Drawn over the pane's terminal too: unfocused panes dimmed (a setting), the broadcast
+       * ring, and an accent edge around the pane that has the keyboard.
+       */}
+      {dimmed || broadcasting || marked ? (
+        <OverTerminals target={el} visible={active && shown}>
+          {dimmed ? (
+            <div
+              aria-hidden
+              className="absolute inset-0 rounded-[inherit] bg-[var(--bg)] opacity-40"
+            />
+          ) : null}
+          {broadcasting ? (
+            <div
+              aria-hidden
+              data-broadcast-ring
+              className={cn(
+                'ring-danger absolute inset-0 rounded-[inherit] ring-inset',
+                focused ? 'ring-2' : 'ring-1',
+              )}
+            />
+          ) : null}
+          {marked ? (
+            <div
+              aria-hidden
+              data-focus-mark
+              className="ring-accent/45 absolute inset-0 rounded-[inherit] ring-1 ring-inset"
+            />
+          ) : null}
+        </OverTerminals>
       ) : null}
     </div>
   );

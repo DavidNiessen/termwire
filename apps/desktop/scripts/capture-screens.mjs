@@ -13,18 +13,29 @@
  * `TERMWIRE_URL` points it at another server (default http://localhost:1420), and
  * `PW_CHROMIUM_PATH` at a Chromium to use instead of Playwright's own (as in the e2e config).
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { chromium } from '@playwright/test';
 
 const BASE = (process.env.TERMWIRE_URL ?? 'http://localhost:1420').replace(/\/$/, '');
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DOCS = join(ROOT, 'docs/public/screens');
-/** Where the hero's floating interface parts are described (see `heroScene`). */
-const HERO_LIFTS = join(ROOT, 'docs/.vitepress/theme/components/home/heroLifts.json');
+/** Where the hero's floating interface parts and its chips' anchors are (see `heroScene`). */
+const HERO_SCENE = join(ROOT, 'docs/.vitepress/theme/components/home/heroScene.json');
+/** Where the parts the website's app tour frames are in its screenshots (see `hotspot`). */
+const TOUR_HOTSPOTS = join(ROOT, 'docs/.vitepress/theme/components/home/tourHotspots.json');
 const README = join(ROOT, '.github/screenshots');
+/** The website's phone mockup, which the README's phone picture uses too (see `composePhones`). */
+const PHONE_MOCKUP = join(ROOT, 'docs/.vitepress/theme/components/phone');
+/** Where the colours the phone mockup extends above and below each phone shot are kept. */
+const PHONE_STRIPS = join(PHONE_MOCKUP, 'shots.json');
+/** The website's interface font, for the phone mockup's status bar in the README picture. */
+const INTER = join(
+  ROOT,
+  'docs/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
+);
 
 /**
  * The mock shell prints dates (e.g. "Last login"); a clock that starts here keeps them the same.
@@ -64,7 +75,8 @@ const TERMINAL_LIFTS = [
 ];
 const EDITOR_LIFTS = [
   { sel: 'header.drag-region', z: 16 },
-  { sel: 'aside[data-explorer]', z: 26 },
+  // The explorer's whole column: its pane is drawn by a box around the explorer itself.
+  { sel: '[data-region="explorer"]', z: 26, radiusOf: '.rounded-pane' },
   { sel: '[data-editor-pane] [data-pane-header]', z: 40 },
   { sel: '[data-editor-pane] footer[aria-label="Status bar"]', z: 48 },
 ];
@@ -76,8 +88,35 @@ const HOSTS_LIFTS = [
   { sel: 'form:has(> input[aria-label^="Find a host"])', z: 48, radiusOf: 'input' },
   { sel: 'main button[class*="rounded-[var(--radius-card)]"]', z: 26, step: 9 },
 ];
+/*
+ * The parts of each hero screen its chips point at: a CSS selector and which of its matches on
+ * screen (`nth`, from the end when negative). The website places each chip by its part's box.
+ */
+const TERMINAL_ANCHORS = {
+  failed: { sel: '[data-testid="block-card"][data-failed]' },
+  context: { sel: '[data-testid="block-card"]:not([data-failed]) .vp-card-head' },
+  autocomplete: { sel: '[data-testid="autocomplete"]' },
+  ghost: { sel: '[data-testid="ghost-text"]' },
+};
+const EDITOR_ANCHORS = {
+  opened: { sel: '[data-testid="block-card"]', nth: -1 },
+  editor: { sel: '[data-editor-pane]' },
+  explorer: { sel: '[data-region="explorer"]' },
+  blame: { sel: '[data-editor-pane] .tw-git-blame' },
+  status: { sel: '[data-editor-pane] footer[aria-label="Status bar"]' },
+};
+const HOSTS_ANCHORS = {
+  vault: { sel: 'nav.bg-sidebar' },
+  omnibox: { sel: 'form:has(> input[aria-label^="Find a host"])' },
+  groups: { sel: 'main button[class*="rounded-[var(--radius-card)]"]', nth: 2 },
+  hosts: { sel: 'main button[class*="rounded-[var(--radius-card)]"]', nth: -1 },
+};
 
 const written = [];
+/** The app tour's parts, by screenshot, as the scenes note them (`hotspot`). */
+const hotspots = {};
+/** Whether the scenes being shot are the website's, whose app tour frames `hotspots`. */
+let noteHotspots = false;
 /** The browser of the current scale factor (see `withScale`). */
 let browser;
 
@@ -90,21 +129,28 @@ const phones = await withScale(3, () =>
 );
 
 await withScale(DESKTOP_DOCS.deviceScaleFactor, async () => {
+  noteHotspots = true;
   await desktopScenes(DESKTOP_DOCS, (name, png) => saveWebp(name, png));
-  // Website only: the hero's three screens, each with a clean plate and its floating parts.
-  const lifts = {};
-  for (const [name, scene, specs] of [
-    ['terminal-pro', terminalProScene, TERMINAL_LIFTS],
-    ['editor-pro', editorSplitScene, EDITOR_LIFTS],
-    ['hosts', async (page) => page, HOSTS_LIFTS],
+  noteHotspots = false;
+  await writeFile(TOUR_HOTSPOTS, `${JSON.stringify(hotspots, null, 2)}\n`);
+  written.push(relative(ROOT, TOUR_HOTSPOTS));
+  // Website only: the hero's three screens, each with a clean plate, its floating parts and
+  // where its chips point.
+  const heroScenes = {};
+  for (const [name, scene, specs, anchors] of [
+    ['terminal-pro', terminalProScene, TERMINAL_LIFTS, TERMINAL_ANCHORS],
+    ['editor-pro', editorSplitScene, EDITOR_LIFTS, EDITOR_ANCHORS],
+    ['hosts', async (page) => page, HOSTS_LIFTS, HOSTS_ANCHORS],
   ]) {
-    const hero = await capture(DESKTOP_DOCS, async (page) => heroScene(await scene(page), specs));
+    const hero = await capture(DESKTOP_DOCS, async (page) =>
+      heroScene(await scene(page), specs, anchors),
+    );
     await saveWebp(name, hero.full);
     await saveWebp(`${name}-base`, hero.base);
-    lifts[name] = hero.lifts;
+    heroScenes[name] = { lifts: hero.lifts, anchors: hero.anchors };
   }
-  await writeFile(HERO_LIFTS, `${JSON.stringify(lifts, null, 2)}\n`);
-  written.push(relative(ROOT, HERO_LIFTS));
+  await writeFile(HERO_SCENE, `${JSON.stringify(heroScenes, null, 2)}\n`);
+  written.push(relative(ROOT, HERO_SCENE));
 });
 
 await withScale(2, async () => {
@@ -112,9 +158,18 @@ await withScale(2, async () => {
     savePng(join(README, `${name === 'agent' ? 'agent-approval' : name}.png`), png),
   );
   const phone = { ...PHONE, deviceScaleFactor: 2 };
-  await saveWebp('phone-hosts', await capture(phone, hostsScene));
-  await saveWebp('phone-terminal', await capture(phone, phoneTerminalScene));
-  await saveWebp('phone-editor', await capture(phone, phoneEditorScene));
+  const strips = {};
+  for (const [name, scene] of [
+    ['phone-hosts', hostsScene],
+    ['phone-terminal', phoneTerminalScene],
+    ['phone-editor', phoneEditorScene],
+  ]) {
+    const png = await capture(phone, scene);
+    await saveWebp(name, png);
+    strips[name] = await edgeStrips(png);
+  }
+  await writeFile(PHONE_STRIPS, `${JSON.stringify(strips, null, 2)}\n`);
+  written.push(relative(ROOT, PHONE_STRIPS));
   await savePng(join(README, 'phones.png'), await composePhones(phones));
 });
 
@@ -150,6 +205,7 @@ async function desktopScenes(options, save) {
 // Scenes. Each gets an unlocked app and returns one or more PNG buffers.
 
 async function hostsScene(page) {
+  await hotspot(page, 'hosts', 'form:has(> input[aria-label^="Find a host"])', 'input');
   return shot(page);
 }
 
@@ -160,10 +216,12 @@ async function terminalAndAgentScene(page) {
   const panel = page.getByRole('complementary', { name: 'Side panel' });
   await panel.getByRole('heading', { name: 'Snippets' }).waitFor();
   await panel.getByText('Disk usage').first().waitFor();
+  await hotspot(page, 'terminal', '[data-region="sidePanel"]', '.rounded-pane');
   const terminal = await shot(page);
 
   await page.evaluate(() => window.__mockAgentRequest('systemctl restart nginx'));
   await page.getByRole('dialog').getByText('systemctl restart nginx').waitFor();
+  await hotspot(page, 'agent', '[role="dialog"]');
   return [terminal, await shot(page)];
 }
 
@@ -192,6 +250,7 @@ async function workspaceScene(page) {
     await page.keyboard.type(`${command}\r`);
     await waitForBlocks(page, before + WORKSPACE_HOSTS.length);
   }
+  await hotspot(page, 'workspace', 'button[aria-label="Broadcast input"]');
   return shot(page);
 }
 
@@ -201,7 +260,15 @@ async function workspaceScene(page) {
  */
 async function terminalProScene(page) {
   await openHost(page, 'router');
-  await run(page, ['uname -a', 'systemctl status nginx', 'false', 'df -h', 'ls']);
+  // Enough commands to fill the screen; a mistyped one fails, as the hero's chip says.
+  await run(page, [
+    'uptime',
+    'uname -a',
+    'systemctl status nginx',
+    'sytemctl restart nginx',
+    'df -h',
+    'ls',
+  ]);
   await page.keyboard.type('git ch');
   await page
     .getByTestId('autocomplete')
@@ -223,7 +290,7 @@ async function editorSplitScene(page) {
   await page.keyboard.press('Meta+t');
   await waitForPrompt(page);
   await page.waitForTimeout(SHELL_READY_MS);
-  await run(page, [`cd ${PROJECT}`, 'ls']);
+  await run(page, ['uptime', 'df -h', `cd ${PROJECT}`, 'ls']);
   for (const file of ['style.css', 'app.ts']) await twOpen(page, file);
   await page.getByRole('button', { name: 'Project explorer', exact: true }).click();
   const explorer = page.getByRole('complementary', { name: 'Project explorer' });
@@ -236,6 +303,8 @@ async function editorSplitScene(page) {
   await page.mouse.down();
   await page.mouse.move(divider.x - width * 0.08, y, { steps: 8 });
   await page.mouse.up();
+  // The line's blame note, which one of the hero's chips points at.
+  await page.locator('[data-editor-pane] .tw-git-blame').first().waitFor();
   return page;
 }
 
@@ -246,39 +315,89 @@ async function editorGitScene(page) {
   await explorer.getByRole('tab', { name: /^Source control/ }).click();
   await page.getByRole('tree', { name: 'Changes' }).getByText('TODO.md').waitFor();
   await explorer.getByRole('textbox').first().fill('Show the latency of each check');
+  await hotspot(page, 'editor', '[data-region="explorer"]', '.rounded-pane');
   return shot(page);
 }
 
 /**
- * The scene as it is (`full`), the same scene with the parts in `specs` hidden so the window's
- * own background shows where they were (`base`), and where each part is, in image pixels.
+ * Where the parts `list` names are on the page, in the website images' pixels: for each,
+ * every match on screen, with its corners (its own, or those of the element inside it that
+ * `radiusOf` names, which draws its shape) and its height above the window (`z`, stepped by
+ * `step` between repeated matches).
  */
-async function heroScene(page, specs) {
-  const scale = DESKTOP_DOCS.deviceScaleFactor;
-  const lifts = await page.evaluate(
-    ([list, k]) =>
-      list.flatMap(({ sel, z, step = 0, radiusOf }) =>
+function measure(page, list) {
+  return page.evaluate(
+    ([parts, k]) =>
+      parts.flatMap(({ sel, z = 0, step = 0, radiusOf }) =>
         [...document.querySelectorAll(sel)]
           .map((el) => [el, el.getBoundingClientRect()])
           // Only parts on screen (cards scrolled away and hidden panes are left out).
           .filter(([, r]) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight)
           .map(([el, r], i) => {
-            // A part's corners, or those of an element inside it that draws its shape.
             const shape = (radiusOf && el.querySelector(radiusOf)) || el;
             const own = parseFloat(getComputedStyle(shape).borderTopLeftRadius) || 0;
-            const radius = Math.min(own, r.height / 2);
             return {
               x: Math.round(r.x * k),
               y: Math.round(r.y * k),
               w: Math.round(r.width * k),
               h: Math.round(r.height * k),
-              r: Math.round(radius * k),
+              r: Math.round(Math.min(own, r.height / 2) * k),
               z: z + (i % 3) * step,
             };
           }),
       ),
-    [specs, scale],
+    [list, DESKTOP_DOCS.deviceScaleFactor],
   );
+}
+
+/**
+ * Notes where the part the website's app tour frames in screenshot `name` is (see
+ * `TOUR_HOTSPOTS`), as the scene is shot. Only the website's images keep them.
+ */
+async function hotspot(page, name, sel, radiusOf) {
+  if (!noteHotspots) return;
+  const [box] = await measure(page, [{ sel, radiusOf }]);
+  if (!box) throw new Error(`no ${sel} on the ${name} screen`);
+  const { x, y, w, h, r } = box;
+  hotspots[name] = { x, y, w, h, r };
+}
+
+/**
+ * The boxes of the parts in `anchors` (see TERMINAL_ANCHORS), in image pixels, by name.
+ */
+async function anchorBoxes(page, anchors) {
+  const boxes = await page.evaluate(
+    ([list, k]) =>
+      Object.fromEntries(
+        Object.entries(list).map(([name, { sel, nth = 0 }]) => {
+          const shown = [...document.querySelectorAll(sel)]
+            .map((el) => el.getBoundingClientRect())
+            .filter((r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight);
+          const r = shown.at(nth);
+          if (!r) return [name, null];
+          const box = { x: r.x, y: r.y, w: r.width, h: r.height };
+          return [
+            name,
+            Object.fromEntries(Object.entries(box).map(([a, v]) => [a, Math.round(v * k)])),
+          ];
+        }),
+      ),
+    [anchors, DESKTOP_DOCS.deviceScaleFactor],
+  );
+  for (const [name, box] of Object.entries(boxes)) {
+    if (!box) throw new Error(`no ${anchors[name].sel} on screen for the hero's ${name} chip`);
+  }
+  return boxes;
+}
+
+/**
+ * The scene as it is (`full`), the same scene with the parts in `specs` hidden so the window's
+ * own background shows where they were (`base`), where each part is, in image pixels, and the
+ * boxes of the parts the chips point at (`anchors`).
+ */
+async function heroScene(page, specs, anchors) {
+  const lifts = await measure(page, specs);
+  const anchorsAt = await anchorBoxes(page, anchors);
   const full = await shot(page);
   await page.evaluate(
     (sels) =>
@@ -288,7 +407,7 @@ async function heroScene(page, specs) {
     specs.map((s) => s.sel),
   );
   const base = await shot(page);
-  return { full, base, lifts };
+  return { full, base, lifts, anchors: anchorsAt };
 }
 
 async function phoneTerminalScene(page) {
@@ -438,32 +557,97 @@ async function shot(page) {
   return page.screenshot({ animations: 'disabled', caret: 'initial' });
 }
 
-/** The README image of two phones side by side: the hosts list and a terminal session. */
-async function composePhones([hosts, terminal]) {
-  const src = (png) => `data:image/png;base64,${png.toString('base64')}`;
+/**
+ * The README image of two phones side by side, the hosts list and a terminal session, in the
+ * website's phone mockup (docs/.vitepress/theme/components/phone).
+ */
+async function composePhones(shots) {
+  const { phoneMarkup } = await import(pathToFileURL(join(PHONE_MOCKUP, 'mockup.js')).href);
+  const css = await readFile(join(PHONE_MOCKUP, 'mockup.css'), 'utf8');
+  const font = (await readFile(INTER)).toString('base64');
+  const phones = await Promise.all(
+    shots.map(async (png) => {
+      const { top, bottom } = await edgeStrips(png);
+      const src = `data:image/png;base64,${png.toString('base64')}`;
+      return `<div class="tw-phone" style="--top: ${top}; --bottom: ${bottom}">${phoneMarkup({ src, lazy: false })}</div>`;
+    }),
+  );
   const page = await browser.newPage({ ...DESKTOP_README });
   try {
     await page.setContent(`<!doctype html>
       <style>
+        @font-face {
+          font-family: 'Inter Variable';
+          font-weight: 100 900;
+          src: url(data:font/woff2;base64,${font}) format('woff2');
+        }
+        ${css}
+        :root { --font-sans: 'Inter Variable', system-ui, sans-serif; }
         html, body { margin: 0; height: 100%; }
+        /* The Basalt window frame behind two of its panes' worth of phone. */
         body {
-          display: flex; align-items: center; justify-content: center; gap: 69px;
-          background:
-            radial-gradient(60% 55% at 30% 0%, #3a2c7c 0%, rgb(58 44 124 / 0) 100%),
-            radial-gradient(45% 50% at 95% 100%, #24366c 0%, rgb(36 54 108 / 0) 100%),
-            #0d0c12;
+          display: flex; align-items: center; justify-content: center; gap: 88px;
+          background: #0c0e12;
         }
-        .phone {
-          width: 432px; height: 834px; overflow: hidden; border-radius: 50px;
-          border: 2px solid #46425a;
-          box-shadow: 0 40px 90px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.4);
-        }
-        .phone img { display: block; width: 100%; height: 100%; }
+        .tw-phone { width: 396px; }
       </style>
-      <div class="phone"><img src="${src(hosts)}" alt=""></div>
-      <div class="phone"><img src="${src(terminal)}" alt=""></div>`);
-    await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode())));
+      ${phones.join('')}`);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.images].map((img) => img.decode()));
+    });
     return await page.screenshot();
+  } finally {
+    await page.close();
+  }
+}
+
+/**
+ * The colours of `png`'s first and last pixel rows as CSS backgrounds (`top`, `bottom`), which
+ * the phone mockup extends into its status bar and home strip: one colour where a row is even,
+ * a gradient through its segments where it is not.
+ */
+async function edgeStrips(png) {
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(
+      async (data) => {
+        const img = new Image();
+        img.src = data;
+        await img.decode();
+        const { naturalWidth: w, naturalHeight: h } = img;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const SEGMENTS = 16;
+        const rgb = (c) => `rgb(${c.join(' ')})`;
+        const close = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
+        const strip = (y) => {
+          const row = ctx.getImageData(0, y, w, 1).data;
+          const stops = [];
+          for (let s = 0; s < SEGMENTS; s++) {
+            const from = Math.floor((s * w) / SEGMENTS);
+            const to = Math.floor(((s + 1) * w) / SEGMENTS);
+            const sum = [0, 0, 0];
+            for (let x = from; x < to; x++) for (let c = 0; c < 3; c++) sum[c] += row[x * 4 + c];
+            const colour = sum.map((v) => Math.round(v / (to - from)));
+            const at = Math.round(((from + to) / 2 / w) * 1000) / 10;
+            // Keeps a stop only where the colour changes, plus the last stop of an even run.
+            const prev = stops.at(-1);
+            if (prev && close(prev.colour, colour)) {
+              if (stops.length > 1 && close(stops.at(-2).colour, colour)) stops.pop();
+            }
+            stops.push({ colour, at });
+          }
+          if (stops.every((s) => close(s.colour, stops[0].colour))) return rgb(stops[0].colour);
+          return `linear-gradient(90deg, ${stops.map((s) => `${rgb(s.colour)} ${s.at}%`).join(', ')})`;
+        };
+        return { top: strip(0), bottom: strip(h - 1) };
+      },
+      `data:image/png;base64,${png.toString('base64')}`,
+    );
   } finally {
     await page.close();
   }

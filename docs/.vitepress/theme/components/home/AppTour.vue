@@ -13,8 +13,13 @@ import { withBase } from 'vitepress';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { addScene } from '../../composables/scroll';
+// Measured from the app as the screenshots are taken (apps/desktop/scripts/capture-screens.mjs).
+import SPOTS from './tourHotspots.json';
 
-/** A part of a screenshot, in its pixels (2000 × 1250), measured from the image: box and radius. */
+/**
+ * A part of a screenshot, in its pixels (2000 × 1250): box and radius, measured in the app as
+ * the screenshot is taken, so the frame stays on the part when the screenshots change.
+ */
 interface Hotspot {
   x: number;
   y: number;
@@ -49,7 +54,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'terminal',
     alt: 'A terminal session with the snippets side panel open',
-    hotspot: { x: 1621, y: 66, w: 359, h: 756, r: 16, label: 'Side panel' },
+    hotspot: { ...SPOTS.terminal, label: 'Side panel' },
     tone: 'var(--iris-400)',
     link: { text: 'The terminal', href: '/guide/terminal' },
   },
@@ -66,7 +71,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'editor',
     alt: 'A terminal with a file open in an editor pane beside it, and the project explorer showing the git changes, with a commit message ready',
-    hotspot: { x: 10, y: 122, w: 332, h: 396, r: 12, label: 'Source control' },
+    hotspot: { ...SPOTS.editor, label: 'Source control' },
     tone: 'var(--mint-400)',
     link: { text: 'The editor', href: '/guide/editor' },
   },
@@ -82,7 +87,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'hosts',
     alt: 'The hosts view with groups, tagged host cards and the omnibox',
-    hotspot: { x: 340, y: 201, w: 1442, h: 55, r: 27, label: 'Omnibox' },
+    hotspot: { ...SPOTS.hosts, label: 'Omnibox' },
     tone: 'var(--cyan-400)',
     link: { text: 'Hosts & groups', href: '/guide/hosts-and-groups' },
   },
@@ -98,7 +103,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'workspace',
     alt: 'A split tab with four terminals side by side and broadcast input turned on',
-    hotspot: { x: 1862, y: 8, w: 42, h: 42, r: 21, label: 'Broadcast' },
+    hotspot: { ...SPOTS.workspace, label: 'Broadcast' },
     tone: 'var(--amber-400)',
     link: { text: 'Split panes & broadcast', href: '/guide/workspaces' },
   },
@@ -115,7 +120,7 @@ const CHAPTERS: Chapter[] = [
     ],
     image: 'agent',
     alt: 'An approval dialog for a command that Claude Code wants to run on a host',
-    hotspot: { x: 674, y: 427, w: 652, h: 396, r: 28, label: 'Your call' },
+    hotspot: { ...SPOTS.agent, label: 'Your call' },
     tone: 'var(--rose-400)',
     link: { text: 'AI agents (MCP)', href: '/guide/ai-agents' },
   },

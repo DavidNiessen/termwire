@@ -174,7 +174,8 @@ import {
 } from './copyMode';
 import { CopyModeOverlay } from './CopyModeOverlay';
 import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
-import { needsIntegrationLoader, tabProfile, useProfiles } from './profiles';
+import { needsIntegrationLoader } from './profiles';
+import { useTerminalThemeId } from './terminalTheme';
 import { commandShapes } from './commandShapes';
 import { gpuRenderers, type GpuRendererHandle } from './gpuRenderers';
 import { KeyOrder, watchAnswers } from './keyOrder';
@@ -799,11 +800,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   /** Called when a command block finishes (kept current by an effect). */
   const blockFinishedRef = useRef<(b: Block) => void>(() => undefined);
 
-  const profiles = useProfiles();
   // A host's theme and font size, its own or the closest group's that sets one.
   const inherited = useMemo(() => (host ? inheritedTerminal(host, groups) : null), [host, groups]);
   // The host's theme, else (local shells) the theme of the tab's profile, else the default.
-  const themeId = inherited?.theme ?? tabProfile(profiles, tab)?.theme ?? settings.theme;
+  const themeId = useTerminalThemeId(tab);
   /** The colour scheme's colours, which the built-in output highlights are drawn in. */
   const scheme = useMemo(() => themeColors(themeId, appTheme), [themeId, appTheme]);
   const schemeRef = useRef(scheme);

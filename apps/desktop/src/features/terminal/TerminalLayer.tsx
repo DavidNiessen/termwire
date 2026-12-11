@@ -4,8 +4,21 @@
  * and focus mode only render an empty *slot* where a terminal should appear, and the layer
  * lays the terminal over its slot. Moving a terminal between a tab and a split therefore never
  * unmounts it — its xterm instance, scrollback and session stay alive.
+ *
+ * Whatever must show over a terminal from outside it (a split pane's focus mark, its broadcast
+ * ring, the dimming of unfocused panes) is drawn in the layer too, above the terminals
+ * (`OverTerminals`): a pane is its own stacking context (a frosted pane's backdrop filter makes
+ * it one), so nothing inside it can rise above the layer.
  */
-import { memo, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  memo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
 
 import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
 import { useApp, type TerminalTab } from '@/stores/app';
@@ -45,6 +58,17 @@ function subscribe(l: () => void) {
 function slotResized() {
   place?.();
 }
+
+/** Something drawn over element `target`, above the terminals (see `OverTerminals`). */
+interface Cover {
+  host: HTMLElement;
+  target: HTMLElement;
+  visible: boolean;
+}
+
+const covers = new Set<Cover>();
+/** Where the mounted layer keeps the covers' elements, above its terminals. */
+let coverRoot: HTMLElement | null = null;
 
 /** Where terminal `id` should appear; `visible` is false while its tab or pane is hidden. */
 export function TerminalSlot({
@@ -129,6 +153,7 @@ export function TerminalLayer() {
     const measure = () => {
       const base = layer.getBoundingClientRect();
       const boxes: [HTMLElement, Box, string][] = [];
+      const coverBoxes = placeCovers(base);
       // All boxes are read before any is written (a write would make the next read lay out).
       for (const el of layer.querySelectorAll<HTMLElement>(':scope > [data-terminal-box]')) {
         const slot = slots.get(el.dataset.terminalBox ?? '');
@@ -179,6 +204,7 @@ export function TerminalLayer() {
         if (prev?.shadow !== shadow) el.style.boxShadow = shadow;
         if (prev?.radius !== radius) el.style.borderRadius = radius;
       }
+      coverBoxes();
     };
     place = measure;
     const onResize = () => measure();
@@ -210,7 +236,9 @@ export function TerminalLayer() {
             // Its box (left, top, width, height) is set on the DOM, see above; until it has
             // one, the whole layer.
             data-terminal-box={tab.id}
-            className="absolute top-0 left-0 flex h-full min-h-0 w-full flex-col overflow-hidden"
+            // Its own stacking context: what is layered inside a terminal (its prompt, its
+            // menus) stays under the covers drawn above the terminals.
+            className="absolute top-0 left-0 isolate flex h-full min-h-0 w-full flex-col overflow-hidden"
             aria-hidden={!on}
             style={{
               visibility: on ? 'visible' : 'hidden',
@@ -221,6 +249,86 @@ export function TerminalLayer() {
           </div>
         );
       })}
+      {/* After the terminals, so drawn above them. */}
+      <div ref={coverRootRef} className="pointer-events-none absolute inset-0" data-covers />
     </div>
   );
+}
+
+/** Mounts the layer's cover root (and the covers registered before it). */
+function coverRootRef(el: HTMLDivElement | null) {
+  coverRoot = el;
+  if (el) for (const c of covers) el.append(c.host);
+}
+
+/**
+ * Reads where every cover's target is (relative to the layer's box `base`) and returns the
+ * write that lays each cover over its target, so that the layer reads all boxes before it
+ * writes any.
+ */
+function placeCovers(base: DOMRect): () => void {
+  const placed = [...covers].map((c) => {
+    const r = c.target.getBoundingClientRect();
+    const shown = c.visible && r.width > 0 && r.height > 0;
+    const radius = getComputedStyle(c.target).borderRadius;
+    return [c, [r.left - base.left, r.top - base.top, r.width, r.height], shown, radius] as const;
+  });
+  return () => {
+    for (const [{ host }, [left, top, width, height], shown, radius] of placed) {
+      const s = host.style;
+      s.visibility = shown ? 'visible' : 'hidden';
+      if (!shown) continue;
+      s.transform = `translate(${px(left)}, ${px(top)})`;
+      s.width = px(width);
+      s.height = px(height);
+      s.borderRadius = radius;
+    }
+  };
+}
+
+/**
+ * Draws `children` over element `target` (its box and rounded corners) and above every
+ * terminal: a pane's marks, which the terminal laid over the pane's slot would otherwise
+ * hide. The children fill the cover (`absolute inset-0`, `rounded-[inherit]`) and take no
+ * pointer events. Hidden while `visible` is false, as a hidden pane's terminal is.
+ *
+ * `target` is the element itself (from a callback ref), not a ref object: a parent's ref is
+ * only set after its children's effects have run.
+ */
+export function OverTerminals({
+  target,
+  visible,
+  children,
+}: {
+  target: HTMLElement | null;
+  visible: boolean;
+  children: ReactNode;
+}) {
+  const [host] = useState(() => {
+    const el = document.createElement('div');
+    el.dataset.cover = '';
+    Object.assign(el.style, {
+      position: 'absolute',
+      top: '0',
+      left: '0',
+      visibility: 'hidden',
+      pointerEvents: 'none',
+    });
+    return el;
+  });
+  useLayoutEffect(() => {
+    if (!target) return;
+    const cover: Cover = { host, target, visible };
+    covers.add(cover);
+    coverRoot?.append(host);
+    const ro = new ResizeObserver(slotResized);
+    ro.observe(target);
+    place?.();
+    return () => {
+      ro.disconnect();
+      covers.delete(cover);
+      host.remove();
+    };
+  }, [host, target, visible]);
+  return createPortal(children, host);
 }

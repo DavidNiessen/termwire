@@ -7,10 +7,12 @@
  *    app leaning back below it like a screen on a desk. Scrolling lifts the copy away while the
  *    window rises, stands upright and grows to fill the stage; status chips fly out of it
  *    to the parts of the app they describe.
- * 2. Held full-size, the app shows three things in turn, each wiping in from the right with
- *    its own chips and caption: the terminal (command blocks, autocomplete, Termwire's prompt),
- *    the editor beside it (a file opened from the terminal, the project explorer, git) and the
- *    vault's home view (hosts, groups, the omnibox).
+ * 2. Held full-size, the app shows three things in turn, each with its own chips and caption:
+ *    the terminal (command blocks, autocomplete, inline suggestions), the editor beside it (a file
+ *    opened from the terminal, the project explorer, git) and the vault's home view (hosts,
+ *    groups, the omnibox). Between two of them the floating parts settle back into the window,
+ *    the screen goes dark and the next one lights up, and its parts lift off: never two screens
+ *    on top of each other.
  *
  * Progress comes from the scroll engine, and `render()` turns it into a `transform` and an
  * `opacity` written straight onto each moving part. Not a custom property on the section: in
@@ -52,7 +54,7 @@ import Live from '../Live.vue';
 import PhoneMockup from '../PhoneMockup.vue';
 import AcceptLine from './AcceptLine.vue';
 import DecryptLine from './DecryptLine.vue';
-import LIFTS from './heroLifts.json';
+import SCENE from './heroScene.json';
 import ShaderBackdrop from './ShaderBackdrop.vue';
 import StreamText from './StreamText.vue';
 import { depthFor, unrotate, zoomByDepth, type Vec3 } from './depthZoom';
@@ -104,7 +106,7 @@ useScene(root, {
  * The interface floats off the window. Each act's screen is shown as a clean plate (the app with
  * those parts hidden, so its own background shows where they were), and the parts themselves
  * hover above it at their own heights: slices of the full screenshot at the exact boxes and
- * corner radii the capture script measured (heroLifts.json). As the window tilts with the scroll
+ * corner radii the capture script measured (heroScene.json). As the window tilts with the scroll
  * and the pointer, they move against the background beneath them.
  */
 const SHOT_W = 2000;
@@ -115,7 +117,7 @@ const SCREENS = [
   { name: 'hosts', act: 3 },
 ] as const;
 const lifts = SCREENS.flatMap(({ name, act }) =>
-  LIFTS[name].map((l, i) => ({
+  SCENE[name].lifts.map((l, i) => ({
     key: `${name}-${i}`,
     act,
     z: l.z,
@@ -161,186 +163,234 @@ const { shown, cursor, busy } = useTypist(
   ['type', 'type', 'type', 'output'],
 );
 
+/** A part of a screen the capture script measured (heroScene.json), in screenshot pixels. */
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+type Screen = (typeof SCREENS)[number]['name'];
+
+interface ChipSpec {
+  icon: typeof Rows3;
+  title: string;
+  sub: string;
+  tone: 'iris' | 'mint' | 'cyan' | 'rose';
+  /** The act (1: the terminal, 2: the editor, 3: the vault) and when in its arrival it comes. */
+  act: 1 | 2 | 3;
+  d: number;
+  /** How far above the window it floats (px at full size). */
+  z: number;
+  /**
+   * The part it points at (heroScene.json), or two: the first for across, the second for down.
+   * `at`: the point on that part (0…1 of its width and height), `off`: then moved by this much
+   * (percent of the window), and `ax`: which point of the chip is there, from its left (0) to
+   * its right edge (1), always at its middle height.
+   */
+  anchor: string | [string, string];
+  at: [number, number];
+  off?: [number, number];
+  /** Instead of the part's: across the window (percent), for a chip that must stay inside it. */
+  x?: number;
+  ax: number;
+  /** On phones (a phone, not the window): its side and height, in percent of the phone. */
+  phone: ['l' | 'r', number];
+}
+
 /**
- * Chips: where each one rests on the window (percent of its box), how far it flies out when its
- * act ends (percent of the viewport), its depth, which act it belongs to (1: the terminal,
- * 2: the editor, 3: the vault) and when in that act it appears. Each sits next to the feature
- * it names.
+ * Chips: each one names a part of the act's screen and sits by it, at the box the capture script
+ * measured for that part, so it stays on its part when the screenshots change.
  */
-const chips = [
+const CHIPS: ChipSpec[] = [
   // Act one: the terminal.
   {
     icon: Rows3,
     title: 'Command blocks',
     sub: 'per command · failures in red',
-    x: 82,
-    y: 65,
-    dx: 16,
-    dy: -8,
-    z: 150,
-    d: 0.25,
-    act: 1,
     tone: 'iris',
+    act: 1,
+    d: 0.3,
+    z: 150,
+    anchor: 'failed',
+    at: [1, 0.5],
+    off: [-1.5, 0],
+    ax: 1,
+    phone: ['r', 30],
+  },
+  {
+    icon: GitBranch,
+    title: 'Context on every block',
+    sub: 'folder · branch · changes · time',
+    tone: 'mint',
+    act: 1,
+    d: 0.38,
+    z: 110,
+    anchor: 'context',
+    at: [0, 0.5],
+    off: [16, 0],
+    ax: 0,
+    phone: ['l', 14],
   },
   {
     icon: ListTree,
     title: 'Autocomplete',
     sub: '~600 tools · no AI needed',
-    x: 45,
-    y: 93,
-    dx: 4,
-    dy: 14,
-    z: 170,
-    d: 0.35,
-    act: 1,
     tone: 'cyan',
+    act: 1,
+    d: 0.46,
+    z: 170,
+    anchor: 'autocomplete',
+    at: [1, 0],
+    off: [1.2, -0.5],
+    ax: 0,
+    phone: ['l', 58],
   },
   {
     icon: History,
-    title: 'History at the prompt',
-    sub: '↑ or Ctrl+R · fuzzy',
-    x: 30,
-    y: 16,
-    dx: -16,
-    dy: -12,
-    z: 110,
-    d: 0.45,
-    act: 1,
-    tone: 'mint',
-  },
-  {
-    icon: Sparkles,
-    title: '# ask in plain words',
-    sub: 'on-device AI · off by default',
-    x: 76,
-    y: 36,
-    dx: 14,
-    dy: 14,
-    z: 130,
-    d: 0.5,
-    act: 1,
+    title: 'Inline suggestions',
+    sub: '→ accepts · from your history',
     tone: 'rose',
-  },
-  {
-    icon: GitBranch,
-    title: 'Prompt chips',
-    sub: 'directory · branch · changes',
-    x: 16,
-    y: 80,
-    dx: -12,
-    dy: 10,
-    z: 90,
-    d: 0.55,
     act: 1,
-    tone: 'iris',
+    d: 0.54,
+    z: 130,
+    anchor: 'ghost',
+    at: [1, 0.5],
+    off: [32, 0],
+    ax: 0,
+    phone: ['r', 80],
   },
   // Act two: the editor beside the terminal.
   {
     icon: Columns2,
     title: 'Opens beside the terminal',
     sub: 'tw open · ⌘/Ctrl+click a path',
-    x: 51,
-    y: 30,
-    dx: 0,
-    dy: 0,
-    z: 170,
-    d: 0.25,
-    act: 2,
     tone: 'iris',
+    act: 2,
+    d: 0,
+    z: 170,
+    anchor: ['editor', 'opened'],
+    at: [0, 0.5],
+    ax: 0.5,
+    phone: ['l', 14],
   },
   {
     icon: FolderTree,
     title: 'Project explorer',
     sub: 'follows your cd · search, replace',
-    x: 10,
-    y: 44,
-    dx: 0,
-    dy: 0,
-    z: 130,
-    d: 0.35,
-    act: 2,
     tone: 'mint',
+    act: 2,
+    d: 0.1,
+    z: 130,
+    anchor: 'explorer',
+    at: [0.08, 0.42],
+    ax: 0,
+    phone: ['r', 36],
   },
   {
     icon: GitBranch,
     title: 'Git, built in',
     sub: 'gutter · blame · stage · commit',
-    x: 79,
-    y: 46,
-    dx: 0,
-    dy: 0,
-    z: 150,
-    d: 0.45,
-    act: 2,
     tone: 'cyan',
+    act: 2,
+    d: 0.2,
+    z: 150,
+    anchor: 'blame',
+    at: [1, 1],
+    off: [0, 6],
+    ax: 1,
+    phone: ['l', 58],
   },
   {
     icon: Braces,
     title: 'Language servers',
     sub: 'one click · pinned · hash-checked',
-    x: 62,
-    y: 91,
-    dx: 0,
-    dy: 0,
-    z: 120,
-    d: 0.55,
-    act: 2,
     tone: 'rose',
+    act: 2,
+    d: 0.3,
+    z: 120,
+    anchor: 'status',
+    at: [0.98, 0],
+    off: [0, -14],
+    ax: 1,
+    phone: ['r', 80],
   },
   // Act three: the vault's home view.
   {
     icon: Lock,
     title: 'Encrypted vault',
     sub: 'XChaCha20-Poly1305 · Argon2id',
-    x: 19,
-    y: 8,
-    dx: 0,
-    dy: 0,
-    z: 150,
-    d: 0.2,
-    act: 3,
     tone: 'iris',
+    act: 3,
+    d: 0,
+    z: 150,
+    anchor: 'vault',
+    at: [1, 0.93],
+    off: [1.5, 0],
+    ax: 0,
+    phone: ['l', 14],
   },
   {
     icon: Search,
     title: 'Omnibox',
     sub: 'type ssh user@host, press Enter',
-    x: 70,
-    y: 24,
-    dx: 0,
-    dy: 0,
-    z: 170,
-    d: 0.3,
-    act: 3,
     tone: 'cyan',
+    act: 3,
+    d: 0.1,
+    z: 170,
+    anchor: 'omnibox',
+    at: [0.6, 0.5],
+    ax: 0.5,
+    phone: ['r', 36],
   },
   {
     icon: FolderTree,
     title: 'Groups pass settings down',
     sub: 'per-setting inheritance',
-    x: 72,
-    y: 33,
-    dx: 0,
-    dy: 0,
-    z: 130,
-    d: 0.4,
-    act: 3,
     tone: 'mint',
+    act: 3,
+    d: 0.2,
+    z: 130,
+    anchor: 'groups',
+    at: [1, 0.5],
+    x: 98.5,
+    ax: 1,
+    phone: ['l', 58],
   },
   {
     icon: FileInput,
     title: 'Bring your setup',
     sub: '~/.ssh/config · PuTTY · AWS',
-    x: 32,
-    y: 72,
-    dx: 0,
-    dy: 0,
-    z: 120,
-    d: 0.5,
-    act: 3,
     tone: 'rose',
+    act: 3,
+    d: 0.3,
+    z: 120,
+    anchor: 'hosts',
+    at: [1, 0.5],
+    x: 98.5,
+    ax: 1,
+    phone: ['r', 80],
   },
 ];
+
+/** Where each chip rests: on the window (percent of its box), and on a phone. */
+const chips = CHIPS.map((c) => {
+  const screen: Screen = SCREENS[c.act - 1]!.name;
+  const anchors = SCENE[screen].anchors as Record<string, Box>;
+  const [across, down] = typeof c.anchor === 'string' ? [c.anchor, c.anchor] : c.anchor;
+  const bx = anchors[across];
+  const by = anchors[down];
+  if (!bx || !by) throw new Error(`heroScene.json has no ${String(c.anchor)} on ${screen}`);
+  const [ox, oy] = c.off ?? [0, 0];
+  return {
+    ...c,
+    x: c.x ?? ((bx.x + c.at[0] * bx.w) / SHOT_W) * 100 + ox,
+    y: ((by.y + c.at[1] * by.h) / SHOT_H) * 100 + oy,
+    // On a phone, each hangs off one side, centred on its edge.
+    px: c.phone[0] === 'l' ? 3 : 97,
+    py: c.phone[1],
+  };
+});
 
 /* ------------------------------------------------------------------ render */
 
@@ -350,9 +400,21 @@ const chips = [
  *   ae          the same, eased out
  *   b  0 → 1 over p 0.44 … 0.6  the editor takes over
  *   v  0 → 1 over p 0.68 … 0.84 the vault's home view takes over
+ *
+ * A takeover (b or v as t) runs in turns, so two screens never show through each other: the
+ * outgoing parts settle back into their screen (`sinkIn`) and their chips follow them in, that
+ * screen goes dark (`dark`), the next one lights up (`lit`), and its parts lift off (`lift`)
+ * while its chips arrive one by one.
  */
 const c01 = (n: number) => (n < 0 ? 0 : n > 1 ? 1 : n);
 const f = (n: number, digits = 3) => n.toFixed(digits);
+const sinkIn = (t: number) => 1 - c01(t / 0.4);
+const dark = (t: number) => c01((t - 0.36) / 0.14);
+const lit = (t: number) => c01((t - 0.5) / 0.14);
+const lift = (t: number) => {
+  const r = c01((t - 0.58) / 0.42);
+  return r * (2 - r);
+};
 
 /** Phones get a phone and no lifted interface; tablets no detail text beneath the window. */
 const phoneMq = typeof window === 'undefined' ? null : window.matchMedia('(max-width: 640px)');
@@ -374,6 +436,7 @@ interface Parts {
   bars: HTMLElement[];
   screens: HTMLElement[];
   phones: HTMLElement[];
+  phoneScreens: HTMLElement[];
   plx: { el: HTMLElement; k: number }[];
   lifts: { el: HTMLElement; z: number; act: number }[];
   chips: { el: HTMLElement; c: (typeof chips)[number] }[];
@@ -430,8 +493,9 @@ function collect(el: HTMLElement): Parts {
     act: one('.act'),
     actText: one('.act-text'),
     bars: all('.act-bars i'),
-    screens: all('.s2, .s3'),
+    screens: all('.screen'),
     phones: all('.phone-2, .phone-3'),
+    phoneScreens: all('.phone .tw-phone-screen'),
     plx: all('.plx').map((p) => ({ el: p, k: Number(p.dataset.k) })),
     lifts: all('.lift').map((l, i) => ({ el: l, z: lifts[i]?.z ?? 0, act: lifts[i]?.act ?? 1 })),
     chips: all('.chip').map((c, i) => ({ el: c, c: chips[i]! })),
@@ -526,56 +590,57 @@ function render() {
     `translateZ(${f(-HALO_Z / zoom, 2)}px) scale(1.15) rotate(${f(p * 300, 1)}deg)`,
   );
 
+  // How much of each act's screen shows, and how high its parts float (a share of their height).
+  const screenOf = [1 - dark(b), lit(b) * (1 - dark(v)), lit(v)];
+  const heightOf = [sinkIn(b), lift(b) * sinkIn(v), lift(v)];
   if (phone) {
-    // On a phone: the same frame, its screen cross-fading to the editor, then to the vault.
-    fade(P.phones[0], b * 2.5 - 0.5);
-    fade(P.phones[1], v * 2.5 - 0.5);
+    // On a phone: the same frame, its screen going dark and lighting up with the next app view.
+    // The later phones (the same frame) cover it from when their screen starts to light up.
+    fade(P.phones[0], b >= 0.5 ? 1 : 0);
+    fade(P.phones[1], v >= 0.5 ? 1 : 0);
+    P.phoneScreens.forEach((el, i) => put(el, 'opacity', f(screenOf[i] ?? 0)));
   } else {
-    // The editor, then the vault view, cross-fade in beneath the parts that change over.
-    fade(P.screens[0], (b - 0.3) * 3);
-    fade(P.screens[1], (v - 0.3) * 3);
-    // Each act's lifted parts lift off towards the viewer and fade as the next act's drop in.
-    const in2 = c01((b - 0.35) * 2.2);
-    const in3 = c01((v - 0.35) * 2.2);
-    const out2 = c01(v * 2);
-    const liftActs = [
-      { mid: 0.3, rise: c01(b * 2) * 180, o: 1 - b * 2.4 },
-      { mid: 0.62, rise: (1 - in2) * 180 + out2 * 180, o: in2 * c01(1 - v * 2.4) },
-      { mid: 0.9, rise: (1 - in3) * 180, o: in3 },
-    ];
+    P.screens.forEach((el, i) => fade(el, screenOf[i] ?? 0));
+    const mids = [0.3, 0.62, 0.9];
     for (const { el, z, act: n } of P.lifts) {
-      const L = liftActs[n - 1]!;
-      if (!fade(el, L.o)) continue;
+      if (!fade(el, screenOf[n - 1] ?? 0)) continue;
+      // Flat on its screen at k 0, where the plate and the part make the screenshot again.
+      const k = heightOf[n - 1] ?? 0;
+      const mid = mids[n - 1] ?? 0;
       put(
         el,
         'transform',
-        `translate3d(${f(tx * z * -0.04, 2)}px, ${f((L.mid - p) * z * 0.5, 2)}px, ${f((z * (0.35 + a * 0.65) + L.rise) / zoom, 2)}px)`,
+        `translate3d(${f(tx * z * -0.04 * k, 2)}px, ${f((mid - p) * z * 0.5 * k, 2)}px, ${f((z * (0.35 + a * 0.65) * k) / zoom, 2)}px)`,
       );
     }
   }
 
   /*
-   * Chips: each act's arrive one by one (the first act's as the window rises), pinned to the
-   * parts they name, drift with the scroll and the pointer by their depth, and fly outwards and
-   * fade when the next act takes over; the last act's stay. They grow from 70% as they arrive,
-   * by coming closer to the eye like the window: their whole offset is divided by that growth
-   * and the move towards the eye added.
+   * Chips: each act's arrive one by one (the first act's as the window rises), next to the
+   * parts they name, drift a little with the scroll and the pointer by their depth, and settle
+   * into the window and fade with their parts when the next act takes over; the last act's
+   * stay. They grow from 70% as they arrive, by coming closer to the eye like the window: their
+   * whole offset is divided by that growth and the move towards the eye added. On a phone they
+   * float lower still, so that coming closer does not push them off the screen's edge.
    */
   P.chips.forEach(({ el, c }, i) => {
     const [cin, out, mid] =
       c.act === 1
-        ? [c01((a - c.d) * 5), b, 0.3]
+        ? [c01((a - c.d) * 5), c01(b / 0.3), 0.3]
         : c.act === 2
-          ? [c01((b - c.d) * 4), v, 0.62]
-          : [c01((v - c.d) * 4), 0, 0.9];
-    if (!fade(el, cin * (1 - out * 1.6))) return;
-    const depth = c.z / 100;
+          ? [c01((b - 0.58 - c.d * 0.5) * 6), c01(v / 0.3), 0.62]
+          : [c01((v - 0.58 - c.d * 0.5) * 6), 0, 0.9];
+    if (!fade(el, cin * (1 - out))) return;
+    // Not too high: under the perspective, a chip floats away from the part it names.
+    const height = c.z * (phone ? 0.3 : 0.5) * (1 - out);
+    const depth = height / 100;
     const k = 0.7 + cin * 0.3;
     const e = depthFor(eye, G.chips[i] ?? eye, k);
-    const x = `calc(${f((tx * depth * 3) / k + e.x, 2)}px + ${f((c.dx * out) / k)}vw)`;
-    const y = `calc(${f((ty * depth * -3 + (1 - cin) * 24) / k + e.y, 2)}px + ${f(((mid - p) * depth * 16 + c.dy * out) / k)}vh)`;
-    const z = `${f((c.z * cin) / zoom / k + e.z, 2)}px`;
-    put(el, 'transform', `translate(-50%, -50%) translate3d(${x}, ${y}, ${z})`);
+    const x = `${f((tx * depth * 3) / k + e.x, 2)}px`;
+    const y = `calc(${f((ty * depth * -3 + (1 - cin) * 24) / k + e.y, 2)}px + ${f(((mid - p) * depth * 8) / k)}vh)`;
+    const z = `${f((height * cin) / zoom / k + e.z, 2)}px`;
+    const ax = phone ? 50 : c.ax * 100;
+    put(el, 'transform', `translate(${f(-ax, 1)}%, -50%) translate3d(${x}, ${y}, ${z})`);
   });
 
   // The words beneath the window arrive as it lands; three bars fill with the acts.
@@ -755,13 +820,15 @@ const LEDE =
           <PhoneMockup class="phone phone-2" shot="phone-editor" alt="" />
           <PhoneMockup class="phone phone-3" shot="phone-hosts" alt="" />
           <div
-            v-for="(c, i) in chips"
+            v-for="c in chips"
             :key="c.title"
             class="chip"
-            :class="[`tone-${c.tone}`, `c${i + 1}`, `chip-act-${c.act}`]"
+            :class="`tone-${c.tone}`"
             :style="{
-              '--x': `${c.x}%`,
-              '--y': `${c.y}%`,
+              '--x': `${c.x.toFixed(2)}%`,
+              '--y': `${c.y.toFixed(2)}%`,
+              '--px': `${c.px}%`,
+              '--py': `${c.py}%`,
             }"
             aria-hidden="true"
           >
@@ -960,8 +1027,11 @@ h1 .plx {
     translate: 0 80px;
   }
 }
-.device {
+/* The window's width, on the stage: the words beneath it on tablets are placed by it too. */
+.stage {
   --w: min(1100px, 86vw, calc((100svh - 330px) * 1.6));
+}
+.device {
   position: relative;
   width: var(--w);
   aspect-ratio: 16 / 10;
@@ -1013,7 +1083,7 @@ h1 .plx {
   object-fit: cover;
   object-position: top;
 }
-/* The editor, then the vault view, cross-fade in beneath the parts that change over. */
+/* The editor, then the vault view, light up in turn (see render()). */
 .s2,
 .s3 {
   opacity: 0;
@@ -1028,7 +1098,6 @@ h1 .plx {
     transparent 70%
   );
   opacity: var(--glare, 0);
-  mix-blend-mode: screen;
 }
 .phone {
   display: none;
@@ -1038,8 +1107,8 @@ h1 .plx {
  * The lifted interface: aligned with the screenshot inside the window's border, in the device's
  * 3D space (the window itself clips, which would flatten them). Each slice rises to its height
  * as the window stands up and drifts a little with the scroll by its height. When the act
- * changes, its parts lift off towards the viewer and fade while the next act's parts drop down
- * into place, so the window itself never has to move.
+ * changes, its parts settle back into their screen before it goes dark, and the next act's
+ * parts lift off once theirs has lit up, so the window itself never has to move.
  */
 .lifts {
   position: absolute;
@@ -1067,8 +1136,8 @@ h1 .plx {
 }
 
 /*
- * Chips: each act's arrive one by one, pinned to the parts they name, and drift outwards and
- * fade when the next act takes over; the last act's stay.
+ * Chips: each act's arrive one by one next to the parts they name, and settle into the window
+ * and fade with them when the next act takes over; the last act's stay.
  */
 .chip {
   position: absolute;
@@ -1272,7 +1341,7 @@ h1 .plx {
 /* ------------------------------------------------------- smaller screens */
 /* Tablets: no room beside the window, so each act's words sit beneath it. */
 @media (max-width: 1000px) {
-  .device {
+  .stage {
     --w: min(1160px, 92vw, calc((100svh - 330px) * 1.6));
   }
   /* Left-aligned like a terminal, in a box as wide as the longest line so it never shifts. */
@@ -1289,6 +1358,18 @@ h1 .plx {
   }
   .act-title {
     font-size: clamp(20px, 5.4vw, 30px);
+  }
+}
+
+/*
+ * Portrait tablets: the window is as wide as the screen and far less tall, so the words sit
+ * right beneath it instead of at the foot of the screen, with nothing between them. It lands
+ * centred 7svh above the middle (see render()), and is 1.6 times as wide as it is high.
+ */
+@media (min-width: 641px) and (max-width: 1000px) and (orientation: portrait) {
+  .act {
+    top: calc(43svh + var(--w) / 3.2 + 5svh);
+    bottom: auto;
   }
 }
 
@@ -1344,17 +1425,19 @@ h1 .plx {
     position: absolute;
     inset: 0;
   }
-  /* On a phone: the same frame, its screen cross-fading to the editor, then to the vault. */
+  /* On a phone: the same frame, its screen changing to the editor, then to the vault. */
   .phone-2,
   .phone-3 {
     opacity: 0;
     visibility: hidden;
   }
   /*
-   * Chips hang off the phone's sides, left and right in turn, so they never cover its screen:
-   * each is centred on an edge, half over the frame and half beside it.
+   * Chips hang off the phone's sides, left and right in turn, so they never cover much of its
+   * screen: each is centred on an edge, half over the frame and half beside it.
    */
   .chip {
+    left: var(--px);
+    top: var(--py);
     padding: 6px 10px 6px 6px;
     gap: 7px;
     width: max-content;
@@ -1367,58 +1450,6 @@ h1 .plx {
   .chip-icon {
     width: 22px;
     height: 22px;
-  }
-  .c1 {
-    --x: 3% !important;
-    --y: 13% !important;
-  }
-  .c2 {
-    --x: 97% !important;
-    --y: 30% !important;
-  }
-  .c3 {
-    --x: 3% !important;
-    --y: 48% !important;
-  }
-  .c4 {
-    --x: 97% !important;
-    --y: 66% !important;
-  }
-  .c5 {
-    --x: 3% !important;
-    --y: 84% !important;
-  }
-  .c6 {
-    --x: 3% !important;
-    --y: 16% !important;
-  }
-  .c7 {
-    --x: 97% !important;
-    --y: 38% !important;
-  }
-  .c8 {
-    --x: 3% !important;
-    --y: 60% !important;
-  }
-  .c9 {
-    --x: 97% !important;
-    --y: 82% !important;
-  }
-  .c10 {
-    --x: 3% !important;
-    --y: 16% !important;
-  }
-  .c11 {
-    --x: 97% !important;
-    --y: 38% !important;
-  }
-  .c12 {
-    --x: 3% !important;
-    --y: 60% !important;
-  }
-  .c13 {
-    --x: 97% !important;
-    --y: 82% !important;
   }
   .cue {
     display: none;

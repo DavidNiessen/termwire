@@ -12,6 +12,7 @@ import { computed, ref } from 'vue';
 import { useScene } from '../../composables/scroll';
 
 import { REPO_URL } from '../../../site';
+import { useInView } from '../../composables/motion';
 import { OS_LABEL, usePlatform } from '../../composables/platform';
 import GithubIcon from '../chrome/GithubIcon.vue';
 
@@ -22,7 +23,17 @@ const label = computed(() =>
 
 const box = ref<HTMLElement | null>(null);
 const headline = ref<HTMLElement | null>(null);
-useScene(headline, { mode: 'enter', enterEnd: 0.42 });
+/*
+ * The letters get layers of their own only while they move: kept for good, they would be nineteen
+ * layers more for the browser to arrange in every frame of the whole page.
+ */
+useScene(headline, {
+  mode: 'enter',
+  enterEnd: 0.42,
+  onProgress: (p, el) => el.classList.toggle('moving', p > 0 && p < 1),
+});
+/** The tint at the bottom of the box turns only while the box is on screen. */
+const inView = useInView(box);
 
 /** Letters with a scatter that is the same on server and client. */
 let seed = 7;
@@ -55,7 +66,13 @@ function move(e: PointerEvent) {
 
 <template>
   <section class="cta">
-    <div ref="box" v-parallax="0.08" class="box container" @pointermove="move">
+    <div
+      ref="box"
+      v-parallax="0.08"
+      class="box container"
+      :class="{ live: inView }"
+      @pointermove="move"
+    >
       <div class="halo" aria-hidden="true" />
       <h2 ref="headline" class="big">
         <span class="sr-only">Take back your keys.</span>
@@ -140,6 +157,10 @@ function move(e: PointerEvent) {
   filter: blur(120px);
   opacity: 0.08;
   animation: spin 16s linear infinite;
+  animation-play-state: paused;
+}
+.live .halo {
+  animation-play-state: running;
 }
 @keyframes spin {
   to {
@@ -172,13 +193,15 @@ function move(e: PointerEvent) {
   --e: calc(1 - (1 - var(--e0)) * (1 - var(--e0)) * (1 - var(--e0)));
   display: inline-block;
   color: var(--text);
-  transform: translate3d(
+  /* 2D: a 3D transform would give every letter a layer of its own for good (see .moving). */
+  transform: translate(
       calc(var(--sx) * (1 - var(--e)) * 1px),
-      calc(var(--sy) * (1 - var(--e)) * 1px),
-      0
+      calc(var(--sy) * (1 - var(--e)) * 1px)
     )
     rotate(calc(var(--sr) * (1 - var(--e)) * 1deg));
   opacity: calc(0.1 + var(--e) * 0.9);
+}
+.moving .ch {
   will-change: transform, opacity;
 }
 .line.accent .ch {
