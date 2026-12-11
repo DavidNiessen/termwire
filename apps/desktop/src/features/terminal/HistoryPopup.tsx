@@ -443,7 +443,7 @@ export function HistoryPopup({
           </>
         )}
       </div>
-      <div className="text-subtle border-border shrink-0 truncate border-t px-2.5 py-1 text-[11px]">
+      <div className="text-subtle border-border shrink-0 border-t px-2.5 py-1 text-[11px] leading-snug">
         {onPreview
           ? t('terminal.history.hintBrowse')
           : t('terminal.history.hint', { run: formatShortcut(platform, 'Mod+↵') })}

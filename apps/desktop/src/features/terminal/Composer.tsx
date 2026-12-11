@@ -66,16 +66,19 @@ export function Composer({
         className="text-text block w-full resize-none bg-transparent px-3 py-2 text-[13px] outline-none"
       />
       <div className="border-border flex flex-wrap items-center gap-2 border-t px-3 py-2">
-        <span className="text-subtle mr-auto text-[11px]">{t('terminal.composer.hint')}</span>
-        <Button size="sm" variant="ghost" onClick={onClose}>
-          {t('common.cancel')}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => onInsert(text)} disabled={!text.trim()}>
-          {t('terminal.insert')} <Kbd>{formatShortcut(platform, 'Mod+Shift+↵')}</Kbd>
-        </Button>
-        <Button size="sm" variant="primary" onClick={() => onRun(text)} disabled={!text.trim()}>
-          {t('terminal.run')} <Kbd>{formatShortcut(platform, 'Mod+↵')}</Kbd>
-        </Button>
+        <span className="text-subtle mr-auto text-xs">{t('terminal.composer.hint')}</span>
+        {/* The buttons wrap as one, at the right (under the hint on a phone). */}
+        <div className="ml-auto flex items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onInsert(text)} disabled={!text.trim()}>
+            {t('terminal.insert')} <Kbd>{formatShortcut(platform, 'Mod+Shift+↵')}</Kbd>
+          </Button>
+          <Button size="sm" variant="primary" onClick={() => onRun(text)} disabled={!text.trim()}>
+            {t('terminal.run')} <Kbd>{formatShortcut(platform, 'Mod+↵')}</Kbd>
+          </Button>
+        </div>
       </div>
     </div>
   );

@@ -497,7 +497,7 @@ function PaneTree({
   );
 }
 
-/** Phones: one pane at a time, chosen from a row of chips. */
+/** Phones: one pane at a time, chosen from a row of tabs. */
 function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
   const { t } = useTranslation();
   const focusPane = useApp((s) => s.focusPane);
@@ -515,8 +515,10 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
           aria-selected={p.id === ws.focused}
           onClick={() => focusPane(ws.id, p.id)}
           className={cn(
-            'flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium',
-            p.id === ws.focused ? 'bg-surface-3 text-text' : 'text-muted',
+            'relative flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-tab)] px-2.5 text-[12px] font-medium pointer-coarse:h-9',
+            // Touch: a 44px tall hit area, into the strip's padding.
+            "pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1 pointer-coarse:before:content-['']",
+            p.id === ws.focused ? 'bg-text/[0.08] text-text' : 'text-muted hover:bg-text/[0.05]',
           )}
         >
           {p.kind === 'terminal' ? (

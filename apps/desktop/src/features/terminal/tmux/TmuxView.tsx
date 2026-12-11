@@ -192,7 +192,7 @@ export function TmuxView({
                 type="button"
                 aria-label={t('terminal.tmux.closeWindow', { name: w.name || w.id })}
                 onClick={() => client.killWindow(w.id)}
-                className="hover:bg-text/[0.08] -mr-1 flex size-6 shrink-0 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus:opacity-100"
+                className="hover:bg-text/[0.08] -mr-1 flex size-6 shrink-0 items-center justify-center rounded-[5px] opacity-0 group-hover:opacity-100 focus:opacity-100"
               >
                 <X className="size-3" />
               </button>

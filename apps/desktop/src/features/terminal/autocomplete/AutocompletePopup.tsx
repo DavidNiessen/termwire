@@ -137,7 +137,7 @@ export function AutocompletePopup({
               )}
               {/* Outlined, not filled: on the selected row a fill would be a third layer under
                   its text (the popover, the selection, the badge). */}
-              <span className="text-muted shrink-0 rounded border border-[var(--border-strong)] px-1.5 text-[11px]">
+              <span className="text-muted border-border-strong shrink-0 rounded-[5px] border px-1.5 text-[11px]">
                 {t(`terminal.autocomplete.kind.${item.kind}`)}
               </span>
             </div>
@@ -154,7 +154,7 @@ export function AutocompletePopup({
           ) : null}
         </div>
       ) : null}
-      <div className="text-subtle border-border mt-1 shrink-0 border-t px-2.5 pt-1 text-[11px]">
+      <div className="text-subtle border-border mt-1 shrink-0 border-t px-2.5 pt-1 text-[11px] leading-snug">
         {t('terminal.autocomplete.hint')}
       </div>
     </div>
