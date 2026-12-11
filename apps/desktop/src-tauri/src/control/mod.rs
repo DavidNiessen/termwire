@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Terminal control with `tw` from inside terminals (`tw run`, `tw send`, `tw key`,
-//! `tw capture`, `tw wait`, `tw events`, `tw ls`, `tw close`).
+//! `tw capture`, `tw wait`, `tw events`, `tw ls`, `tw close`), and links that `tw open URL` or
+//! `termwire-browser` (the `$BROWSER` of SSH sessions) ask to open in the browser.
 //!
 //! The shell integration announces a request with `OSC 633 ; P ; TermwireCtl=<nonce>;<dir>`
 //! (see [`term_intel::control`]); the request itself, with the session's key, is in a private
@@ -8,7 +9,8 @@
 //! channel (the local disk, or the SSH session's SFTP). Requests that do not carry the key are
 //! ignored without an answer. The calls go through the same tools, approvals, read-only mode,
 //! host scope, secret masking and activity log as AI agents (see [`crate::agent`]), as caller
-//! `tw` in that terminal.
+//! `tw` in that terminal. A second key, given to SSH shells for `termwire-browser`, only opens
+//! links (see [`term_intel::control::KeyScope`]).
 //!
 //! Bounds: at most [`MAX_ACTIVE`] requests of a terminal at a time, a burst of
 //! [`BURST`] and then [`RATE`] requests a second, and a folder is taken once.
@@ -47,6 +49,8 @@ pub struct SessionControl {
     id: String,
     /// The shell integration's key; empty: no request is trusted.
     key: String,
+    /// The key that only opens links (for `$BROWSER`); empty: none.
+    link_key: String,
     events: broadcast::Sender<ControlEvent>,
     limits: Mutex<Limits>,
     active: AtomicUsize,
@@ -71,16 +75,18 @@ impl std::fmt::Debug for SessionControl {
 impl Drop for SessionControl {
     fn drop(&mut self) {
         zeroize::Zeroize::zeroize(&mut self.key);
+        zeroize::Zeroize::zeroize(&mut self.link_key);
     }
 }
 
 impl SessionControl {
-    pub fn new(app: tauri::AppHandle, id: String, key: String) -> Self {
+    pub fn new(app: tauri::AppHandle, id: String, key: String, link_key: String) -> Self {
         let (events, _) = broadcast::channel(256);
         Self {
             app,
             id,
             key,
+            link_key,
             events,
             limits: Mutex::new(Limits {
                 tokens: BURST,
@@ -97,6 +103,15 @@ impl SessionControl {
         term_intel::control::valid_key(&self.key).then_some(term_intel::scripts::Control {
             key: &self.key,
             terminal: &self.id,
+            link_key: None,
+        })
+    }
+
+    /// [`Self::vars`] with the key for links: the shell sets `$BROWSER` to `termwire-browser`.
+    pub fn vars_with_links(&self) -> Option<term_intel::scripts::Control<'_>> {
+        self.vars().map(|c| term_intel::scripts::Control {
+            link_key: term_intel::control::valid_key(&self.link_key).then_some(&self.link_key),
+            ..c
         })
     }
 

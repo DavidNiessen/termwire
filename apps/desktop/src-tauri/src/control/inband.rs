@@ -10,7 +10,8 @@ use std::time::Duration;
 use tauri::Manager;
 use term_intel::Notice;
 use term_intel::control::{
-    self, Command, EXIT_ERROR, EXIT_TIMEOUT, EXIT_USAGE, EXIT_WAIT_FAILED, REQUEST_FILE, STDIN_FILE,
+    self, Command, EXIT_ERROR, EXIT_TIMEOUT, EXIT_USAGE, EXIT_WAIT_FAILED, KeyScope, REQUEST_FILE,
+    STDIN_FILE,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast::error::RecvError;
@@ -33,8 +34,8 @@ pub(super) async fn handle(ctl: &Arc<SessionControl>, dir: &str) {
         log::debug!("tw request in terminal {}: no file channel", ctl.id);
         return;
     };
-    let argv = match take_request(fs.as_ref(), dir, &ctl.key).await {
-        Ok(argv) => argv,
+    let (argv, scope) = match take_request(fs.as_ref(), dir, &ctl.key, &ctl.link_key).await {
+        Ok(taken) => taken,
         Err(e) => {
             // Not the shell's: whoever printed the report gets no answer.
             log::debug!("tw request in terminal {} ignored: {e}", ctl.id);
@@ -48,6 +49,11 @@ pub(super) async fn handle(ctl: &Arc<SessionControl>, dir: &str) {
         gone: false,
     };
     let (code, message) = match control::parse_command(&argv) {
+        // `termwire-browser` (the key for links) may only open links.
+        Ok(cmd) if scope == KeyScope::Links && !matches!(cmd, Command::Open { .. }) => (
+            EXIT_ERROR,
+            Some("this key only opens links (use tw in the terminal)".into()),
+        ),
         Ok(cmd) => {
             let stdin = if matches!(cmd, Command::Send { text: None, .. }) {
                 read_stdin(reply.fs.as_ref(), dir).await
@@ -80,9 +86,15 @@ fn file_system(app: &tauri::AppHandle, id: &str) -> Option<Arc<dyn FileSystem>> 
         .session_fs(id)
 }
 
-/// Reads the request in `dir` and, if it carries `key`, deletes it (the shell takes that as
-/// "received") and returns its arguments. Anything else is left alone.
-async fn take_request(fs: &dyn FileSystem, dir: &str, key: &str) -> Result<Vec<String>, String> {
+/// Reads the request in `dir` and, if it carries `key` or `link_key`, deletes it (the shell
+/// takes that as "received") and returns its arguments and which key it carries. Anything
+/// else is left alone.
+async fn take_request(
+    fs: &dyn FileSystem,
+    dir: &str,
+    key: &str,
+    link_key: &str,
+) -> Result<(Vec<String>, KeyScope), String> {
     let folder = fs.lstat(dir).await.map_err(|e| e.to_string())?;
     if folder.kind != EntryKind::Dir {
         return Err("not a folder".into());
@@ -93,9 +105,9 @@ async fn take_request(fs: &dyn FileSystem, dir: &str, key: &str) -> Result<Vec<S
         return Err("no request file".into());
     }
     let data = read_at_most(fs, &path, control::MAX_REQUEST_BYTES).await?;
-    let argv = control::parse_request(&data, key).map_err(|e| e.to_string())?;
+    let taken = control::parse_request_scoped(&data, key, link_key).map_err(|e| e.to_string())?;
     fs.remove_file(&path).await.map_err(|e| e.to_string())?;
-    Ok(argv)
+    Ok(taken)
 }
 
 async fn read_at_most(fs: &dyn FileSystem, path: &str, max: usize) -> Result<Vec<u8>, String> {
@@ -342,6 +354,9 @@ async fn run(
         } => {
             let args = json!({ "terminal": target(t), "keys": keys });
             done(call("send_keys", args).await, json, reply, fail).await
+        }
+        Command::Open { links, json } => {
+            done(handler.open_links(&caller, links).await, json, reply, fail).await
         }
         Command::Close { target: t, json } => {
             let args = json!({ "terminal": t });

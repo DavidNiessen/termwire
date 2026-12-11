@@ -2,6 +2,7 @@
 //! The MCP tools offered to AI agents.
 
 pub mod editor;
+pub(crate) mod links;
 pub(crate) mod terminal;
 
 use core_model::{Group, Host, PortForwardRule, Snippet, SnippetId};
@@ -2008,6 +2009,7 @@ impl AgentHandler {
                     terminal: t.label.clone(),
                     host: t.host.clone(),
                 }),
+                link: None,
             };
             let host_id = Self::session_scope(&plan);
             match self

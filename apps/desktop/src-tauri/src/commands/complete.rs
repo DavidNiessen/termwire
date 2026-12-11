@@ -1330,13 +1330,25 @@ pub fn term_integration_send(
     };
     let nonce = sessions.nonce(&session_id).unwrap_or_default();
     let control = sessions.control(&session_id);
+    // Programs on a server open links through Termwire ($BROWSER is termwire-browser, which
+    // PowerShell does not get), unless turned off in Settings → AI agents.
+    let agent = app
+        .state::<std::sync::Arc<crate::agent::AgentState>>()
+        .settings();
+    let browser = ssh && kind != Some(Shell::PowerShell) && agent.open_links && agent.set_browser;
     let mut text = String::new();
     if let Some(kind) = kind {
         let script = script_with_control(
             kind,
             &nonce,
             options,
-            control.as_ref().and_then(|c| c.vars()),
+            control.as_ref().and_then(|c| {
+                if browser {
+                    c.vars_with_links()
+                } else {
+                    c.vars()
+                }
+            }),
         );
         for line in chunks(&script) {
             text.push_str(&line);
