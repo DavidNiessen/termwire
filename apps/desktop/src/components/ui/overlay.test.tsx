@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+import { fakeMatchMedia } from '@/test/media';
 
 import {
   ContextMenu,
@@ -202,6 +204,32 @@ describe('menu layout', () => {
     await openMenu();
     expect(screen.getByRole('menuitem', { name: 'Pull' })).toHaveAttribute('data-disabled');
     expect(screen.getByRole('menuitem', { name: 'Stash' })).not.toHaveAttribute('data-disabled');
+  });
+
+  it('shows submenus inline on a phone, under their name', async () => {
+    const media = vi
+      .spyOn(window, 'matchMedia')
+      .mockImplementation(fakeMatchMedia((query) => query === '(max-width: 639.98px)'));
+    try {
+      render(
+        <DropdownMenu
+          trigger={<button type="button">Open</button>}
+          items={[
+            { label: 'Commit…' },
+            { label: 'Stash', items: [{ label: 'Stash Changes…' }, { label: 'Pop' }] },
+          ]}
+        />,
+      );
+      await openMenu();
+      // No submenu to open: its entries are in the menu, in a group named after it.
+      expect(screen.queryByRole('menuitem', { name: 'Stash' })).toBeNull();
+      const group = screen.getByRole('group', { name: 'Stash' });
+      expect(group).toHaveTextContent('Stash');
+      expect(screen.getByRole('menuitem', { name: 'Stash Changes…' })).toBeVisible();
+      expect(screen.getByRole('menuitem', { name: 'Pop' })).toBeVisible();
+    } finally {
+      media.mockRestore();
+    }
   });
 });
 

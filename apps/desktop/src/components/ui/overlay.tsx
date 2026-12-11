@@ -14,6 +14,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
+import { useBreakpoint } from '@/lib/platform';
 
 import { SubHeadings } from './misc';
 
@@ -115,6 +116,8 @@ interface MenuKit {
   SubTrigger: typeof DropdownPrimitive.SubTrigger | typeof ContextPrimitive.SubTrigger;
   SubContent: typeof DropdownPrimitive.SubContent | typeof ContextPrimitive.SubContent;
   Portal: typeof DropdownPrimitive.Portal | typeof ContextPrimitive.Portal;
+  Group: typeof DropdownPrimitive.Group | typeof ContextPrimitive.Group;
+  Label: typeof DropdownPrimitive.Label | typeof ContextPrimitive.Label;
 }
 
 const DROPDOWN: MenuKit = {
@@ -124,6 +127,8 @@ const DROPDOWN: MenuKit = {
   SubTrigger: DropdownPrimitive.SubTrigger,
   SubContent: DropdownPrimitive.SubContent,
   Portal: DropdownPrimitive.Portal,
+  Group: DropdownPrimitive.Group,
+  Label: DropdownPrimitive.Label,
 };
 
 const CONTEXT: MenuKit = {
@@ -133,6 +138,8 @@ const CONTEXT: MenuKit = {
   SubTrigger: ContextPrimitive.SubTrigger,
   SubContent: ContextPrimitive.SubContent,
   Portal: ContextPrimitive.Portal,
+  Group: ContextPrimitive.Group,
+  Label: ContextPrimitive.Label,
 };
 
 /** Long menus (a block's actions) and the menus of the tool areas use smaller rows. */
@@ -206,13 +213,27 @@ function RunWhenGone({ pending }: { pending: RefObject<(() => void) | null> }) {
   return null;
 }
 
+/**
+ * How a menu shows: small rows, and submenus `inline` (on a phone: a phone has no room for a
+ * submenu beside its menu, so their entries follow their name in the menu itself).
+ */
+interface MenuLook {
+  dense: boolean;
+  inline: boolean;
+}
+
+/** The look of a menu: small rows as asked or as its area says, submenus inline on a phone. */
+function useMenuLook(dense: boolean | undefined): MenuLook {
+  return { dense: useDense(dense), inline: useBreakpoint() === 'phone' };
+}
+
 function renderEntries(
   items: MenuItemDef[],
   kit: MenuKit,
   later: (action: () => void) => void,
-  dense = false,
+  { dense, inline }: MenuLook,
 ): ReactNode {
-  const { Item, Separator: Sep, Sub, SubTrigger, SubContent, Portal } = kit;
+  const { Item, Separator: Sep, Sub, SubTrigger, SubContent, Portal, Group, Label } = kit;
   // Labels line up: where some entries have an icon, the others keep its place.
   const gutter = items.some((i) => !i.separator && i.icon !== undefined && i.icon !== null);
   const icon = (item: MenuEntry) =>
@@ -225,6 +246,22 @@ function renderEntries(
       return <Sep key={`sep-${String(i)}`} className="bg-border mx-1.5 my-1 h-px" />;
     }
     const cls = cn(menuItem, dense && denseItem, item.danger && 'text-danger [&>svg]:text-danger');
+    if (item.items && inline) {
+      // Its name as a heading, then its entries (a line apart from what comes before).
+      const after = i > 0 && !items[i - 1]?.separator;
+      return (
+        <Group
+          key={`sub-${String(i)}`}
+          aria-label={typeof item.label === 'string' ? item.label : undefined}
+        >
+          {after ? <Sep className="bg-border mx-1.5 my-1 h-px" /> : null}
+          <Label className="text-subtle flex items-center gap-2 px-2.5 pt-1.5 pb-1 text-[12px] font-medium [&>svg]:size-3.5">
+            {item.label}
+          </Label>
+          {renderEntries(item.items, kit, later, { dense, inline })}
+        </Group>
+      );
+    }
     if (item.items) {
       return (
         <Sub key={`sub-${String(i)}`}>
@@ -241,7 +278,7 @@ function renderEntries(
               sideOffset={dense ? 4 : 6}
               className={cn(menuContent, dense && denseContent)}
             >
-              {renderEntries(item.items, kit, later, dense)}
+              {renderEntries(item.items, kit, later, { dense, inline })}
             </SubContent>
           </Portal>
         </Sub>
@@ -274,7 +311,7 @@ export function DropdownMenu({
   /** Smaller rows (default: as the area says, see `DenseMenusProvider`). */
   dense?: boolean;
 }) {
-  const dense = useDense(denseProp);
+  const look = useMenuLook(denseProp);
   const { later, gone, onCloseAutoFocus } = useAfterClose();
   return (
     <DropdownPrimitive.Root>
@@ -283,10 +320,10 @@ export function DropdownMenu({
         <DropdownPrimitive.Content
           align={align}
           sideOffset={6}
-          className={cn(menuContent, dense && denseContent)}
+          className={cn(menuContent, look.dense && denseContent)}
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          {renderEntries(items, DROPDOWN, later, dense)}
+          {renderEntries(items, DROPDOWN, later, look)}
           {gone}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
@@ -304,17 +341,17 @@ export function ContextMenu({
   /** Smaller rows (default: as the area says, see `DenseMenusProvider`). */
   dense?: boolean;
 }) {
-  const dense = useDense(denseProp);
+  const look = useMenuLook(denseProp);
   const { later, gone, onCloseAutoFocus } = useAfterClose();
   return (
     <ContextPrimitive.Root>
       <ContextPrimitive.Trigger asChild>{children}</ContextPrimitive.Trigger>
       <ContextPrimitive.Portal>
         <ContextPrimitive.Content
-          className={cn(menuContent, dense && denseContent)}
+          className={cn(menuContent, look.dense && denseContent)}
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          {renderEntries(items, CONTEXT, later, dense)}
+          {renderEntries(items, CONTEXT, later, look)}
           {gone}
         </ContextPrimitive.Content>
       </ContextPrimitive.Portal>
@@ -337,7 +374,7 @@ export function PointMenu({
   /** Smaller rows, for long menus (default: as the area says, see `DenseMenusProvider`). */
   dense?: boolean;
 }) {
-  const dense = useDense(denseProp);
+  const look = useMenuLook(denseProp);
   // (It gives the keyboard back to no one: it was opened at a point, not from an element.)
   const { later, gone, onCloseAutoFocus } = useAfterClose(false);
   return (
@@ -351,14 +388,14 @@ export function PointMenu({
       </DropdownPrimitive.Trigger>
       <DropdownPrimitive.Portal>
         <DropdownPrimitive.Content
-          className={cn(menuContent, dense && denseContent)}
+          className={cn(menuContent, look.dense && denseContent)}
           align="start"
           side="bottom"
           sideOffset={2}
           collisionPadding={8}
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          {renderEntries(items, DROPDOWN, later, dense)}
+          {renderEntries(items, DROPDOWN, later, look)}
           {gone}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
