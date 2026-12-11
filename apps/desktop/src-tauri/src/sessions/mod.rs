@@ -529,6 +529,9 @@ pub fn finish(app: &tauri::AppHandle, id: &str) {
     if let Some(c) = app.try_state::<crate::commands::complete::CompletionState>() {
         c.detach(id);
     }
+    if let Some(p) = app.try_state::<crate::commands::ports::PortsState>() {
+        p.detach(app, id);
+    }
     crate::mobile::update_keep_alive(app);
 }
 

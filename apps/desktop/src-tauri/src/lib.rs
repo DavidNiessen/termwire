@@ -44,7 +44,7 @@ mod unlock;
 
 use commands::{
     agent as agent_cmd, ai, archive, complete, containers, data, editor, entities, files, fonts,
-    forwarding, git, github, keys, launch as launch_cmd, logs, platform, quick as quick_cmd,
+    forwarding, git, github, keys, launch as launch_cmd, logs, platform, ports, quick as quick_cmd,
     runbooks, search, sessions as session_cmd, sync as sync_cmd, update, vault as vault_cmd,
 };
 use state::AppState;
@@ -275,6 +275,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             forwarding::forward_status,
             forwarding::forward_start,
             forwarding::forward_stop,
+            ports::ports_listening,
+            ports::ports_forward,
+            ports::ports_forwards,
+            ports::ports_stop,
             ai::ai_status,
             ai::ai_install,
             ai::ai_cancel,
@@ -448,6 +452,7 @@ pub fn run() {
         app.manage(git::remote::GitOps::default());
         app.manage(net::ConnectionPool::default());
         app.manage(forwarding::ForwardManager::default());
+        app.manage(ports::PortsState::default());
         app.manage(files::FilesState::new());
         app.manage(containers::ContainersState::default());
         app.manage(editor::EditorState::default());

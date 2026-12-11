@@ -773,6 +773,22 @@ export const commands = {
 	forwardStart: (ruleId: string, options?: InvokeOptions) => __TAURI_INVOKE<ForwardStatus>("forward_start", { ruleId }, options),
 	/**  Stops a running rule. */
 	forwardStop: (ruleId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("forward_stop", { ruleId }, options),
+	/**
+	 *  The ports the machine of an SSH terminal session listens on, from its `/proc/net/tcp` and
+	 *  `/proc/net/tcp6`. `None` when they cannot be read: not a shell on an SSH host, no SFTP, or
+	 *  no `/proc` (not Linux).
+	 */
+	portsListening: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ListeningPort[] | null>("ports_listening", { sessionId }, options),
+	/**
+	 *  Forwards a port of a terminal session's machine to this device: the same port number on
+	 *  `127.0.0.1` when it is free, else one the system picks. Forwarding a port that already is
+	 *  returns that forward.
+	 */
+	portsForward: (req: PortForwardRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PortForward>("ports_forward", { req }, options),
+	/**  The forwards running for a terminal session. */
+	portsForwards: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<PortForward[]>("ports_forwards", { sessionId }, options),
+	/**  Stops a forward made for a terminal session. */
+	portsStop: (forwardId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ports_stop", { forwardId }, options),
 	/**  Model installation status. */
 	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus_Serialize>("ai_status", undefined, options),
 	/**  Starts downloading and verifying the model in the background. */
@@ -3423,6 +3439,16 @@ export type LinesRequest = {
 	lines: number[],
 };
 
+/**  A port a machine listens on (on its loopback interface or on every interface). */
+export type ListeningPort = {
+	port: number,
+	/**
+	 *  What a forward connects to on the machine: `localhost` (every interface), or the
+	 *  loopback address listened on (`127.0.0.1`, `::1`).
+	 */
+	host: string,
+};
+
 /**  A program for a local terminal to run in place of the shell. */
 export type LocalCommand = LocalCommand_Serialize | LocalCommand_Deserialize;
 
@@ -4196,6 +4222,45 @@ export type Pod_Serialize = {
 	node: string | null,
 	/**  RFC 3339. */
 	created: string | null,
+};
+
+/**
+ *  A forward made for a terminal session: `localhost:local_port` here reaches
+ *  `remote_host:remote_port` on the session's machine.
+ */
+export type PortForward = {
+	id: string,
+	sessionId: string,
+	remoteHost: string,
+	remotePort: number,
+	localPort: number,
+	connections: number,
+};
+
+export type PortForwardRequest = PortForwardRequest_Serialize | PortForwardRequest_Deserialize;
+
+export type PortForwardRequest_Deserialize = {
+	sessionId: string,
+	/**
+	 *  The session's saved host: its pooled connection carries the forward when the session
+	 *  has no SSH connection of its own (Mosh).
+	 */
+	hostId?: string | null,
+	/**  `localhost` or a loopback address on the session's machine. */
+	remoteHost: string,
+	remotePort: number,
+};
+
+export type PortForwardRequest_Serialize = {
+	sessionId: string,
+	/**
+	 *  The session's saved host: its pooled connection carries the forward when the session
+	 *  has no SSH connection of its own (Mosh).
+	 */
+	hostId: string | null,
+	/**  `localhost` or a loopback address on the session's machine. */
+	remoteHost: string,
+	remotePort: number,
 };
 
 /**  A saved tunnel. */
