@@ -7,7 +7,7 @@ description: "Choose, edit, import and export themes for the whole app: colours,
 
 A **theme** decides how all of Termwire looks: the colours of the app, the panels (frosted glass or flat), what is behind the window, the fonts, and the colours of the terminal and the editor. Everything is in **Settings → Appearance**, with a live preview at the top and a tab for each part.
 
-The default is **Pulse · Iris**: glass panels over a slowly moving glow, in light or dark following your system.
+The default is **Basalt**: flat charcoal panes with a violet accent, set apart by thin gaps of the window's colour, and **Basalt Light** in light mode. It follows your system's light or dark setting. If you used Termwire before Basalt and never chose a theme, you get Basalt too; a theme you chose stays.
 
 ## Choosing a theme
 
@@ -21,6 +21,7 @@ Included themes:
 
 | Kind                              | Themes                                                                                                                                                                                                  |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Basalt (the default)              | Basalt and Basalt Light                                                                                                                                                                                 |
 | Pulse (glass over a glow)         | Iris, Glacier, Ember, Rose, Moss and Mono, each dark and light                                                                                                                                          |
 | Flat (solid panels, no animation) | Graphite, Paper, Slate, Nord, Dracula, Tokyo Night and Tokyo Night Day, Catppuccin Mocha and Latte, Gruvbox Dark and Light, Solarized Dark and Light, Everforest, High Contrast and High Contrast Light |
 | Animated                          | Aurora and Aurora Light (smoke), Ember Smoke, Crimson Pixel (dithered pixel smoke), Halftone Noir, Synthwave, Deep Space (starfield), Digital Rain, Constellation, Tide (contour lines), Plasma         |
@@ -30,7 +31,7 @@ Every included theme is checked for readable text: body text has a contrast of a
 
 ## Editing a theme
 
-Change anything in the **Colours**, **Background**, **Terminal**, **Editor** or **Fonts** tabs and it applies at once. The included themes stay as they are: your first change saves a copy, _"Pulse · Iris (custom)"_, which takes the theme's place. Rename a copy by clicking its name above the tabs; **Reset** brings back the colours of the theme it was made from. **New theme** starts from the default, and a theme's **⋯** menu has **Edit**, **Duplicate**, **Export**, **Copy as JSON** and, for your own themes, **Delete**.
+Change anything in the **Colours**, **Background**, **Terminal**, **Editor** or **Fonts** tabs and it applies at once. The included themes stay as they are: your first change saves a copy, _"Basalt (custom)"_, which takes the theme's place. Rename a copy by clicking its name above the tabs; **Reset** brings back the colours of the theme it was made from. **New theme** starts from the default, and a theme's **⋯** menu has **Edit**, **Duplicate**, **Export**, **Copy as JSON** and, for your own themes, **Delete**.
 
 ### Colours and surfaces
 
@@ -73,7 +74,7 @@ The colours belong to the theme, so they are exported and synced with it. The re
 
 ### Fonts
 
-A theme has three fonts: **Interface** (everything), **Headings** (page titles and the wordmark) and **Monospace** (terminal and editor). Each can be one of the included fonts (Manrope, Archivo, JetBrains Mono), a font **installed** on your computer, or a font file you **import**. **Other…** takes any family name; Termwire says whether it can find it.
+A theme has three fonts: **Interface** (everything), **Headings** (page titles and the wordmark) and **Monospace** (terminal and editor). Each can be one of the included fonts (Inter, Manrope, Archivo, JetBrains Mono), a font **installed** on your computer, or a font file you **import**. **Other…** takes any family name; Termwire says whether it can find it. Basalt uses Inter for the interface and the headings; the Pulse themes use Manrope and Archivo.
 
 **Import font** adds `.ttf`, `.otf`, `.woff` or `.woff2` files up to 2 MB. They are saved encrypted in the vault, so they sync to your other devices and are included when you export a theme that uses them.
 
