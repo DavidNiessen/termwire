@@ -170,9 +170,12 @@ test('the setting sits with reopening tabs, on desktops only', async ({ page, is
 test('phones and tablets running mobile systems show none of it', async ({ page }) => {
   await page.goto('/?platform=android');
   await unlock(page);
-  const settings = page.getByRole('button', { name: 'Settings', exact: true });
-  if (await settings.isVisible()) await settings.click();
-  else await page.getByRole('tab', { name: /^Settings/ }).click();
+  // The sidebar's button on tablets, the navigation's tab on phones.
+  await page
+    .getByRole('button', { name: 'Settings', exact: true })
+    .or(page.getByRole('tab', { name: /^Settings/ }))
+    .first()
+    .click();
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('reopen');
   await page.getByRole('switch', { name: 'Reopen tabs on start' }).click();
   await expect(page.getByRole('switch', { name: 'Resume programs' })).toBeVisible();
