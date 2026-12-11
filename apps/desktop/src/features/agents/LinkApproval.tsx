@@ -177,7 +177,7 @@ function LinkItem({
             : link.site}
         </span>
       </div>
-      <pre className="bg-surface-2 max-h-40 overflow-auto rounded-[var(--radius-control)] p-2.5 font-mono text-xs break-all whitespace-pre-wrap select-text">
+      <pre className="bg-text/[0.05] max-h-40 overflow-auto rounded-[var(--radius-control)] p-2.5 font-mono text-xs break-all whitespace-pre-wrap select-text">
         {link.url}
       </pre>
       {notes.map((n) => (
