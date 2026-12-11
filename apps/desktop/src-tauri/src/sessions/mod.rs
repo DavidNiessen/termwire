@@ -50,6 +50,8 @@ struct Handle {
     blocks: Blocks,
     nonce: String,
     status: StatusSignal,
+    /// Label of the window that opened it.
+    window: String,
 }
 
 /// A random nonce for a new session (32 hex digits). The shell integration scripts append it
@@ -319,6 +321,7 @@ impl SessionManager {
         &self,
         channel: Channel<SessionEvent>,
         info: SessionInfo,
+        window: &str,
     ) -> (String, mpsc::UnboundedReceiver<Input>, EventSink) {
         let id = uuid::Uuid::now_v7().to_string();
         let (tx, rx) = mpsc::unbounded_channel();
@@ -346,6 +349,7 @@ impl SessionManager {
                 blocks,
                 nonce,
                 status,
+                window: window.to_owned(),
             },
         );
         (id, rx, sink)
@@ -426,6 +430,14 @@ impl SessionManager {
         let tx = tx.ok_or_else(|| CmdError::new(ErrorCode::NotFound, "prompt expired"))?;
         let _ = tx.send(response);
         Ok(())
+    }
+
+    /// Closes the sessions window `label` opened (it is going away).
+    #[cfg_attr(mobile, allow(dead_code))]
+    pub fn close_window(&self, label: &str) {
+        for h in self.sessions.lock().values().filter(|h| h.window == label) {
+            let _ = h.input.send(Input::Close);
+        }
     }
 
     /// Closes every session (e.g. when the vault locks).

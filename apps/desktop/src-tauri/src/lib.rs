@@ -30,6 +30,7 @@ mod mobile;
 mod net;
 mod password_routes;
 mod prefs;
+mod quick;
 #[cfg(desktop)]
 mod screen_lock;
 mod sessions;
@@ -43,8 +44,8 @@ mod unlock;
 
 use commands::{
     agent as agent_cmd, ai, archive, complete, containers, data, editor, entities, files, fonts,
-    forwarding, git, github, keys, launch as launch_cmd, logs, platform, runbooks, search,
-    sessions as session_cmd, sync as sync_cmd, update, vault as vault_cmd,
+    forwarding, git, github, keys, launch as launch_cmd, logs, platform, quick as quick_cmd,
+    runbooks, search, sessions as session_cmd, sync as sync_cmd, update, vault as vault_cmd,
 };
 use state::AppState;
 use tauri::Manager;
@@ -304,6 +305,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             launch_cmd::default_terminal_open_settings,
             launch_cmd::file_associations_status,
             launch_cmd::file_associations_set,
+            quick_cmd::quick_terminal_status,
+            quick_cmd::quick_terminal_save,
+            quick_cmd::quick_terminal_toggle,
+            quick_cmd::quick_terminal_hide,
+            quick_cmd::quick_terminal_open_main,
         ])
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()
@@ -326,8 +332,10 @@ pub fn export_bindings(path: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Sets up the main window. `show`: shows it (a first launch with `--toggle-quick` shows only
+/// the quick terminal).
 #[cfg(desktop)]
-fn configure_window(app: &tauri::App) {
+fn configure_window(app: &tauri::App, show: bool) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
@@ -347,7 +355,9 @@ fn configure_window(app: &tauri::App) {
     {
         let _ = window_vibrancy::apply_mica(&window, None);
     }
-    let _ = window.show();
+    if show {
+        let _ = window.show();
+    }
 }
 
 /// `termwire --wait <file>…` (see [`launch::wait`]): `Some(exit code)` when the command line
@@ -379,13 +389,21 @@ pub fn run() {
     {
         app = app
             .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+                // `termwire --toggle-quick` (bound to a key where apps cannot register one).
+                if quick::wants_toggle(&args) && quick::status(app).settings.enabled {
+                    quick::toggle(app);
+                    return;
+                }
                 // A second launch (`termwire -e htop`, an ssh:// link): open its tabs here.
                 launch::handle_args(app, &args, &cwd);
                 if let Some(w) = app.get_webview_window("main") {
+                    // It is hidden after a first launch that showed only the quick terminal.
+                    let _ = w.show();
                     let _ = w.unminimize();
                     let _ = w.set_focus();
                 }
             }))
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build())
             .plugin(
                 tauri_plugin_window_state::Builder::new()
                     .with_state_flags(
@@ -393,6 +411,8 @@ pub fn run() {
                             & !tauri_plugin_window_state::StateFlags::DECORATIONS
                             & !tauri_plugin_window_state::StateFlags::VISIBLE,
                     )
+                    // The quick terminal's place comes from its settings.
+                    .with_denylist(&[quick::LABEL])
                     .build(),
             )
             .plugin(tauri_plugin_updater::Builder::new().build());
@@ -456,9 +476,18 @@ pub fn run() {
             let cwd = std::env::current_dir()
                 .map(|d| d.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            launch::handle_args(app.handle(), &argv, &cwd);
+            quick::init(app.handle(), &data_dir);
+            // `termwire --toggle-quick` started the app: only the quick terminal shows (if it
+            // is on; the main window shows when it is needed, e.g. to unlock).
+            let quick_only =
+                quick::wants_toggle(&argv) && quick::status(app.handle()).settings.enabled;
+            if quick_only {
+                quick::toggle(app.handle());
+            } else {
+                launch::handle_args(app.handle(), &argv, &cwd);
+            }
             std::thread::spawn(launch::integration::upgrade);
-            configure_window(app);
+            configure_window(app, !quick_only);
             sleep::start(app.handle());
         }
         Ok(())
