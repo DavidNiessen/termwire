@@ -1411,7 +1411,6 @@
     "closeOthers": "Andere Tabs schließen",
     "closeRight": "Tabs rechts schließen",
     "reopen": "Geschlossene wiederherstellen",
-    "reopenNamed": "„{{title}}“ wiederherstellen",
     "closedTab": "Tab „{{title}}“ geschlossen",
     "closedPane": "Bereich „{{title}}“ geschlossen",
     "closedSplit": "Geteilten Tab „{{title}}“ geschlossen",

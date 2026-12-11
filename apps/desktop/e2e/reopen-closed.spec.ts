@@ -170,9 +170,13 @@ test('closes the pane shown on a phone and undoes it', async ({ page, isMobile }
   await expect(terminals(page)).toHaveCount(1);
   await expect(row(page, 'logs')).toBeHidden();
 
-  // The tab menu lists what can be reopened itself (no room for a submenu beside it).
+  // The tab menu lists what can be reopened itself, under its name (no room for a submenu
+  // beside it).
   await switcher.getByRole('button', { name: /^Close pane api-prod-eu-1/ }).click();
   await page.getByRole('button', { name: 'Tab actions' }).click();
-  await page.getByRole('menuitem', { name: /^Reopen “api-prod-eu-1” · in / }).click();
+  await page
+    .getByRole('group', { name: 'Reopen closed' })
+    .getByRole('menuitem', { name: /^api-prod-eu-1 · in / })
+    .click();
   await expect(switcher.getByRole('tab')).toHaveCount(2);
 });

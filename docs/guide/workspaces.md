@@ -78,7 +78,7 @@ Broadcast sends exactly what you type, including mistakes, to every host at once
 
 ## Phones
 
-Phones show one pane at a time: the chips above the pane switch between the panes of a tab, terminals, file explorers and editors alike, and the **×** on the chip of the pane shown closes it (**Undo** appears at the top of the screen, and the tab's **⋮** menu lists the last five things you closed to reopen). Dragging is not available there; a file explorer's **Split** menu splits it (with another file explorer or a terminal) and its **Close pane** closes it too. Broadcast is in the command palette and the tab's menu there.
+Phones show one pane at a time: the chips above the pane switch between the panes of a tab, terminals, file explorers and editors alike, and the **×** on the chip of the pane shown closes it (**Undo** appears at the top of the screen, and the tab's **⋮** menu lists the last five things you closed under **Reopen closed**). Dragging is not available there; a file explorer's **Split** menu splits it (with another file explorer or a terminal) and its **Close pane** closes it too. Broadcast is in the command palette and the tab's menu there.
 
 ## Tips
 

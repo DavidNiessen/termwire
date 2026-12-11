@@ -1137,10 +1137,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
             {action(t('lock.lockNow'), <Lock />, onLock)}
           </Command.Group>
           {closed.length > 0 ? (
-            <Command.Group
-              heading={t('palette.closed')}
-              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-            >
+            <Command.Group heading={t('palette.closed')} className={groupCls}>
               {closed.map((item) => {
                 const key = closedKey(item);
                 const detail = closedDetail(item);
