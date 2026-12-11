@@ -62,7 +62,7 @@ fn open(
     };
     let mut info = sessions::SessionInfo::for_target(&request.target, host_label);
     // A local terminal of the session host to attach to again: found first, as the session
-    // takes over its shell integration nonce.
+    // takes over its id, shell integration nonce and control key (see `Takeover`).
     #[cfg(desktop)]
     let found = match &request.target {
         sessions::SessionTarget::Local {
@@ -91,13 +91,17 @@ fn open(
         expected
     });
     #[cfg(desktop)]
-    let nonce = found.as_ref().map(|(_, hosted)| hosted.nonce.clone());
+    let takeover = found.as_ref().map(|(_, hosted)| {
+        let meta = crate::session_host::Meta::read(hosted);
+        sessions::Takeover {
+            id: meta.terminal,
+            nonce: Some(hosted.nonce.clone()),
+            control_key: meta.control_key,
+        }
+    });
     #[cfg(mobile)]
-    let nonce = None;
-    let (id, input, sink) = match nonce {
-        Some(nonce) => manager.register_with_nonce(app, events, info, window, Some(nonce)),
-        None => manager.register(app, events, info, window),
-    };
+    let takeover = None;
+    let (id, input, sink) = manager.register(app, events, info, window, takeover);
     let started = match found {
         #[cfg(desktop)]
         Some((client, hosted)) => {

@@ -25,7 +25,7 @@ use std::sync::Arc;
 pub const SUBCOMMAND: &str = "session-host";
 
 /// The app's data kept with a terminal in the host.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Meta {
     /// The vault the terminal was opened in (its name on this device).
@@ -37,6 +37,29 @@ pub struct Meta {
     pub shell: Option<String>,
     pub os: Option<String>,
     pub wsl_distro: Option<String>,
+    /// The id of the session that started it, which its shell has as `TERMWIRE_TERMINAL`: a
+    /// session attaching to it takes it over (if no open session has it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<String>,
+    /// The terminal control key its shell has (`tw`, see [`crate::control`]): a session
+    /// attaching to it takes it over, so `tw` keeps working. Kept like the shell integration
+    /// nonce, by the host of this user only; never sent to the UI.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control_key: Option<String>,
+}
+
+impl std::fmt::Debug for Meta {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Meta")
+            .field("owner", &self.owner)
+            .field("label", &self.label)
+            .field("profile_id", &self.profile_id)
+            .field("shell", &self.shell)
+            .field("os", &self.os)
+            .field("wsl_distro", &self.wsl_distro)
+            .field("terminal", &self.terminal)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Meta {
@@ -210,4 +233,33 @@ pub fn owner(app: &tauri::AppHandle) -> Option<String> {
         .lock()
         .as_ref()
         .map(|o| o.name.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Meta;
+
+    #[test]
+    fn meta_keeps_what_an_attaching_session_takes_over() {
+        let meta = Meta {
+            owner: "personal".into(),
+            label: "zsh".into(),
+            terminal: Some("0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b".into()),
+            control_key: Some("ab".repeat(32)),
+            ..Meta::default()
+        };
+        let json = serde_json::to_string(&meta).unwrap_or_default();
+        assert_eq!(serde_json::from_str::<Meta>(&json).ok(), Some(meta.clone()));
+        // Never in logs.
+        assert!(!format!("{meta:?}").contains(&"ab".repeat(32)));
+        // Documents of earlier builds have neither.
+        let old: Meta =
+            serde_json::from_str(r#"{"owner":"personal","label":"zsh"}"#).unwrap_or_default();
+        assert_eq!((&old.terminal, &old.control_key), (&None, &None));
+        assert!(
+            !serde_json::to_string(&old)
+                .unwrap_or_default()
+                .contains("controlKey")
+        );
+    }
 }

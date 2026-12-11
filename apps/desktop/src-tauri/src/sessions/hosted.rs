@@ -84,6 +84,8 @@ pub(crate) fn create(
         shell: described.shell,
         os: described.os,
         wsl_distro: described.wsl_distro,
+        terminal: Some(id.to_owned()),
+        control_key: sink.control().map(|c| c.key.to_owned()),
     };
     let spec = spec_of(cmd, cols, rows, sink.nonce(), &meta);
     if let Err(e) = spec.check() {

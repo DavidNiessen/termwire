@@ -476,36 +476,54 @@ impl EventSink {
     }
 }
 
+/// What a session attaching to a terminal of the session host takes over from the session
+/// that started it, as its shell has them in its environment: its id (`TERMWIRE_TERMINAL`,
+/// unless an open session has it), its shell integration nonce and its terminal control key.
+#[derive(Default)]
+pub struct Takeover {
+    pub id: Option<String>,
+    pub nonce: Option<String>,
+    pub control_key: Option<String>,
+}
+
+/// The id of a new session: `wanted` (taken over, see [`Takeover`]) if it is a session id and
+/// no open session (`taken`) has it, else a new one.
+fn session_id(wanted: Option<String>, taken: impl Fn(&str) -> bool) -> String {
+    wanted
+        .filter(|id| uuid::Uuid::parse_str(id).is_ok() && !taken(id))
+        .unwrap_or_else(|| uuid::Uuid::now_v7().to_string())
+}
+
 impl SessionManager {
-    /// Registers a new session and returns its id, input receiver and event sink.
+    /// Registers a new session and returns its id, input receiver and event sink. A session
+    /// attaching to a terminal of the session host takes over what its shell has from the
+    /// session that started it (see [`Takeover`]).
     pub fn register(
         &self,
         app: &tauri::AppHandle,
         channel: Channel<SessionEvent>,
         info: SessionInfo,
         window: &str,
+        takeover: Option<Takeover>,
     ) -> (String, mpsc::UnboundedReceiver<Input>, EventSink) {
-        self.register_with_nonce(app, channel, info, window, None)
-    }
-
-    /// Registers a new session like [`Self::register`], with the shell integration nonce of the
-    /// shell it attaches to if it has one (a terminal in the session host).
-    pub fn register_with_nonce(
-        &self,
-        app: &tauri::AppHandle,
-        channel: Channel<SessionEvent>,
-        info: SessionInfo,
-        window: &str,
-        nonce: Option<String>,
-    ) -> (String, mpsc::UnboundedReceiver<Input>, EventSink) {
-        let id = uuid::Uuid::now_v7().to_string();
+        let Takeover {
+            id: old_id,
+            nonce,
+            control_key,
+        } = takeover.unwrap_or_default();
+        // Held until the session is in: the id taken over cannot be taken twice.
+        let mut sessions = self.sessions.lock();
+        let id = session_id(old_id, |id| sessions.contains_key(id));
         let (tx, rx) = mpsc::unbounded_channel();
         let prompts: PromptMap = Arc::default();
         let nonce = nonce.unwrap_or_else(new_nonce);
+        let key = control_key
+            .filter(|k| term_intel::control::valid_key(k))
+            .unwrap_or_else(new_key);
         let control = Arc::new(crate::control::SessionControl::new(
             app.clone(),
             id.clone(),
-            new_key(),
+            key,
             new_key(),
         ));
         let blocks: Blocks = Arc::new(Mutex::new(term_intel::BlockRecorder::with_nonce(&nonce)));
@@ -526,7 +544,7 @@ impl SessionManager {
             resume.clone(),
             keep.clone(),
         );
-        self.sessions.lock().insert(
+        sessions.insert(
             id.clone(),
             Handle {
                 input: tx,
@@ -735,9 +753,6 @@ fn now_ms() -> i64 {
 /// Removes a finished session from the manager.
 pub fn finish(app: &tauri::AppHandle, id: &str) {
     use tauri::Manager;
-    if let Some(m) = app.try_state::<SessionManager>() {
-        m.remove(id);
-    }
     if let Some(a) = app.try_state::<Arc<crate::agent::AgentState>>() {
         a.session_ended(id);
     }
@@ -747,12 +762,17 @@ pub fn finish(app: &tauri::AppHandle, id: &str) {
     if let Some(p) = app.try_state::<crate::commands::ports::PortsState>() {
         p.detach(app, id);
     }
+    // Last: a session attaching to the same terminal of the session host may take the id over
+    // once it is free (see [`Takeover`]).
+    if let Some(m) = app.try_state::<SessionManager>() {
+        m.remove(id);
+    }
     crate::mobile::update_keep_alive(app);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FLUSH_INTERVAL, STATUS_INTERVAL, forward_output, forward_status};
+    use super::{FLUSH_INTERVAL, STATUS_INTERVAL, forward_output, forward_status, session_id};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
@@ -838,5 +858,17 @@ mod tests {
         assert_eq!(sent.load(Ordering::SeqCst), 2);
         drop(tx);
         task.await.expect("ends with its senders");
+    }
+
+    #[test]
+    fn an_attaching_session_takes_the_terminal_id_over_while_it_is_free() {
+        let old = "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b".to_owned();
+        assert_eq!(session_id(Some(old.clone()), |_| false), old);
+        // An open session has it, or it is no session id: a new one.
+        let fresh = session_id(Some(old.clone()), |id| id == old);
+        assert_ne!(fresh, old);
+        assert!(uuid::Uuid::parse_str(&fresh).is_ok());
+        assert_ne!(session_id(Some("x; rm -rf".into()), |_| false), "x; rm -rf");
+        assert_ne!(session_id(None, |_| false), session_id(None, |_| false));
     }
 }
