@@ -568,6 +568,8 @@ useScene(root, {
 @media (max-width: 900px) {
   .anatomy {
     height: 380vh;
+    /* The stack is wider here than its share of the screen on a desktop: keep its layers as far apart. */
+    --gap-max: clamp(70px, 13.5vw, 110px);
   }
   .layout {
     grid-template-columns: minmax(0, 1fr);
@@ -607,7 +609,8 @@ useScene(root, {
     order: 2;
   }
   .stack {
-    --w: min(330px, 64vw);
+    /* Grows with the screen, so a tablet held upright does not show a phone-sized stack. */
+    --w: min(500px, 64vw);
   }
   .module {
     font-size: 9px;
