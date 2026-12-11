@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Pieces shared by the viewers: their toolbar, its buttons, and the file's media URL. */
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 
 import { Tooltip } from '@/components/ui/controls';
 import { cn } from '@/lib/cn';
@@ -10,11 +10,12 @@ import { mediaUrl } from '../media';
 import { sourceKey, type EditorDoc } from '../store';
 import { virtualBytes, virtualUrl } from '../virtualFiles';
 
+/** A viewer's toolbar: what does not fit on one line (a narrow pane, a phone) wraps. */
 export function ViewerBar({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div
       className={cn(
-        'flex h-9 shrink-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto border-b border-[var(--border)] px-2',
+        'flex min-h-9 shrink-0 flex-wrap items-center gap-0.5 border-b border-[var(--border)] px-2 py-0.5',
         className,
       )}
     >
@@ -45,7 +46,7 @@ export function ToolButton({
         disabled={disabled}
         onClick={onClick}
         className={cn(
-          'flex size-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:opacity-40 [&>svg]:size-4',
+          'flex size-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:opacity-40 pointer-coarse:size-10 [&>svg]:size-4',
           pressed
             ? 'bg-text/[0.08] text-accent-text'
             : 'text-muted hover:bg-text/[0.08] hover:text-text',
@@ -63,6 +64,22 @@ export function BarText({ children }: { children: ReactNode }) {
       {children}
     </span>
   );
+}
+
+/** Whether the element `ref` holds is narrower than `width` px (it follows its size). */
+export function useNarrow(ref: RefObject<HTMLElement | null>, width: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const box = entries.at(-1)?.contentRect;
+      if (box && box.width > 0) setNarrow(box.width < width);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, width]);
+  return narrow;
 }
 
 export const Gap = () => <span className="min-w-2 flex-1" />;

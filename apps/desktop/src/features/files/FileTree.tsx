@@ -16,6 +16,7 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { create } from 'zustand';
@@ -28,8 +29,10 @@ import { useEditorSettings } from '../editor/settings';
 import { sourceKey } from '../editor/store';
 import { EntryIcon } from './fileIcons';
 import { listingKey, REMOTE_REFRESH, useFolderWatch } from './listing';
+import { useRowHeight } from './rowHeight';
 
-const ROW = 26;
+/** Row height with a mouse (taller with a finger: see rowHeight.ts). */
+const ROW_FINE = 26;
 const OVERSCAN = 12;
 const DRAG_THRESHOLD = 5;
 /**
@@ -156,6 +159,7 @@ export function FileTree({
 }: FileTreeProps) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const ROW = useRowHeight(ROW_FINE);
   // Hidden files follow Settings → Editor → Files.
   const showHidden = useEditorSettings().settings.showHidden;
   const expanded = useExpanded((s) => s.byTree[treeId]);
@@ -554,14 +558,23 @@ export function FileTree({
           );
         })}
       </div>
-      {drag ? (
-        <div
-          className="bg-surface-3 border-border-strong pointer-events-none fixed z-[60] max-w-64 truncate rounded-[10px] border px-3 py-1.5 text-[12.5px] font-semibold shadow-[var(--shadow)]"
-          style={{ left: drag.x + 14, top: drag.y + 12 }}
-        >
-          {drag.paths[0]?.split(/[\\/]/).pop()}
-        </div>
-      ) : null}
+      {/* In the body: a pane's backdrop filter would make it the box `fixed` places it in. */}
+      {drag
+        ? createPortal(
+            <div
+              className="bg-surface-3 border-border-strong pointer-events-none fixed z-[60] max-w-64 truncate rounded-[10px] border px-3 py-1.5 text-[12.5px] font-semibold shadow-[var(--shadow)]"
+              // Beside the pointer, on its left in the right half of the window so it stays in view.
+              style={
+                drag.x > window.innerWidth / 2
+                  ? { right: window.innerWidth - drag.x + 14, top: drag.y + 12 }
+                  : { left: drag.x + 14, top: drag.y + 12 }
+              }
+            >
+              {drag.paths[0]?.split(/[\\/]/).pop()}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

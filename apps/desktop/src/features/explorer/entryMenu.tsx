@@ -176,6 +176,7 @@ export function entryMenu(
     },
     {
       label: t('files.revealInExplorer'),
+      icon: <FolderOpen />,
       onSelect: () => revealInFileExplorer(source, dir),
     },
     ...(source.type !== 'local'

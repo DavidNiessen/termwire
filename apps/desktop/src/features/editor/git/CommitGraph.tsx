@@ -234,7 +234,7 @@ function CommitDetail({
             role="treeitem"
             aria-selected={false}
             data-git-commit-file={f.path}
-            className="hover:bg-text/[0.05] flex h-7 items-center rounded-md pr-1"
+            className="hover:bg-text/[0.05] flex h-7 items-center rounded-md pr-1 pointer-coarse:h-11"
           >
             <button
               type="button"
@@ -472,7 +472,7 @@ export function GraphGroup({ repo, near }: { repo: Repo; near: string | undefine
           type="button"
           disabled={list.isFetchingNextPage}
           onClick={() => void list.fetchNextPage()}
-          className="text-accent-text hover:bg-text/[0.05] h-7 w-full rounded-md pl-6 text-left text-[12.5px] disabled:opacity-60"
+          className="text-accent-text hover:bg-text/[0.05] h-7 w-full rounded-md pl-6 text-left text-[12.5px] disabled:opacity-60 pointer-coarse:h-11"
         >
           {list.isFetchingNextPage ? t('common.loading') : t('git.graph.loadMore')}
         </button>

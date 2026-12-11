@@ -95,7 +95,10 @@ export function MediaViewer({
         ) : kind === 'video' ? (
           // Captions are not part of a plain video file.
           // eslint-disable-next-line jsx-a11y/media-has-caption
-          <video {...common} className="max-h-full max-w-full rounded-lg shadow-[var(--shadow)]" />
+          <video
+            {...common}
+            className="max-h-full max-w-full rounded-[var(--radius-card)] shadow-[var(--shadow)]"
+          />
         ) : (
           <div className="bg-surface-2 border-border flex w-full max-w-xl flex-col items-center gap-4 rounded-[var(--radius-card)] border p-5">
             <div className="bg-accent-soft text-accent-text flex size-20 items-center justify-center rounded-full">

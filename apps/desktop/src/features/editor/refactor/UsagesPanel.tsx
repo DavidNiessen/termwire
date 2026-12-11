@@ -49,7 +49,7 @@ function HeaderButton({
         type="button"
         aria-label={label}
         onClick={onClick}
-        className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors [&>svg]:size-3.5"
+        className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-11 [&>svg]:size-3.5"
       >
         {children}
       </button>
@@ -101,7 +101,7 @@ function ItemRow({
       aria-selected={false}
       aria-level={2}
       className={cn(
-        'hover:bg-text/[0.05] flex h-6 items-center gap-1.5 rounded-md pr-2 pl-6',
+        'hover:bg-text/[0.05] flex h-6 items-center gap-1.5 rounded-md pr-2 pl-6 pointer-coarse:h-11',
         check && !check.on && 'opacity-50',
       )}
     >
@@ -146,7 +146,7 @@ function FileGroup({
   const on = excluded ? keys.filter((k) => !excluded.has(k)).length : keys.length;
   return (
     <div role="treeitem" aria-expanded={open} aria-selected={false} aria-label={group.name}>
-      <div className="hover:bg-text/[0.05] flex h-7 items-center gap-1.5 rounded-md px-1">
+      <div className="hover:bg-text/[0.05] flex h-7 items-center gap-1.5 rounded-md px-1 pointer-coarse:h-11">
         <button
           type="button"
           data-usage-row

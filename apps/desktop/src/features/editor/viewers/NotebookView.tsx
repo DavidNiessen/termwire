@@ -219,7 +219,7 @@ function CodeCell({
     <div data-cell="code" className="flex flex-col gap-1">
       <div className="flex gap-2">
         <Prompt label="In" count={cell.executionCount} />
-        <pre className="bg-surface-2 min-w-0 flex-1 overflow-x-auto rounded-lg border border-[var(--border)] px-3 py-2 font-mono text-[12.5px] leading-[1.5]">
+        <pre className="bg-surface-2 min-w-0 flex-1 overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border)] px-3 py-2 font-mono text-[12.5px] leading-[1.5]">
           {html === null ? (
             <code>{cell.source}</code>
           ) : (

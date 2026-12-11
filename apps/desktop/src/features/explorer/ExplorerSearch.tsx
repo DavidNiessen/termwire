@@ -209,7 +209,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
             aria-label={t('explorer.toggleReplace')}
             aria-expanded={showReplace}
             onClick={() => setShowReplace(!showReplace)}
-            className="text-subtle hover:bg-text/[0.08] hover:text-text -ml-1 flex w-6 shrink-0 items-center justify-center rounded-md transition-colors"
+            className="text-subtle hover:bg-text/[0.08] hover:text-text -ml-1 flex w-6 shrink-0 items-center justify-center rounded-md transition-colors pointer-coarse:w-9"
           >
             <ChevronRight
               className={cn('size-3.5 transition-transform', showReplace && 'rotate-90')}
@@ -241,7 +241,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
                     setQuery('');
                     input.current?.focus();
                   }}
-                  className="text-subtle hover:bg-text/[0.08] hover:text-text absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md transition-colors"
+                  className="text-subtle hover:bg-text/[0.08] hover:text-text absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md transition-colors pointer-coarse:size-9"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -290,7 +290,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
                       true,
                     )
                   }
-                  className="text-subtle hover:bg-text/[0.08] hover:text-text absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40"
+                  className="text-subtle hover:bg-text/[0.08] hover:text-text absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40 pointer-coarse:size-9"
                 >
                   <ReplaceAll className="size-3.5" />
                 </button>
@@ -301,7 +301,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
       </div>
       {active ? (
         <>
-          <div className="flex h-8 shrink-0 items-center gap-0.5 px-2.5">
+          <div className="flex h-8 shrink-0 items-center gap-0.5 px-2.5 pointer-coarse:h-11">
             <SearchToggle
               label={t('editor.matchCase')}
               on={opts.caseSensitive}
@@ -387,7 +387,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
                             preview: true,
                           })
                         }
-                        className="hover:bg-text/[0.05] focus-visible:bg-text/[0.05] flex h-7 w-full items-center gap-1.5 rounded-md pr-2 pl-2 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                        className="hover:bg-text/[0.05] focus-visible:bg-text/[0.05] flex h-7 w-full items-center gap-1.5 rounded-md pr-2 pl-2 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] pointer-coarse:h-11"
                       >
                         <EntryIcon name={base} kind="file" className="size-3.5" />
                         <span className="text-text shrink-0 truncate font-semibold">
@@ -408,7 +408,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
                     type="button"
                     data-result
                     onClick={() => setAllNames(!allNames)}
-                    className="text-accent-text hover:bg-text/[0.05] focus-visible:bg-text/[0.05] flex h-6 w-full items-center rounded-md pl-7 text-left text-[12px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    className="text-accent-text hover:bg-text/[0.05] focus-visible:bg-text/[0.05] flex h-6 w-full items-center rounded-md pl-7 text-left text-[12px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] pointer-coarse:h-10"
                   >
                     {allNames
                       ? t('explorer.fewerNames')

@@ -31,6 +31,7 @@ import { commands, errorMessage } from '@/lib/ipc';
 
 import { copyText } from '../../files/actions';
 import { EntryIcon } from '../../files/fileIcons';
+import { useRowHeight } from '../../files/rowHeight';
 import { sourceKey, useEditor, type EditorDoc } from '../store';
 import {
   allFolders,
@@ -46,7 +47,8 @@ import { extractArchive, openArchiveEntry } from './archiveActions';
 import { BarText, formatBytes, Gap, ToolButton, ViewerBar } from './common';
 import { ViewerError } from './ViewerError';
 
-const ROW = 28;
+/** Row height with a mouse (taller with a finger: see files/rowHeight.ts). */
+const ROW_FINE = 28;
 const OVERSCAN = 12;
 
 /** What a viewer showed, per document: kept while it is switched away from and back. */
@@ -71,6 +73,7 @@ function formatTime(ms: number | null): string {
 }
 
 export function ArchiveViewer({ paneId, doc }: { paneId: string; doc: EditorDoc }) {
+  const ROW = useRowHeight(ROW_FINE);
   const { t } = useTranslation();
   const ref = doc.ref;
   const listing = useQuery({

@@ -91,7 +91,7 @@ export function OutlinePanel({ paneId }: { paneId: string | null }) {
       >
         <div
           className={cn(
-            'hover:bg-text/[0.05] flex h-7 items-center gap-1 rounded-md pr-2 text-[13px]',
+            'hover:bg-text/[0.05] flex h-7 items-center gap-1 rounded-md pr-2 text-[13px] pointer-coarse:h-11',
             current === it && 'bg-text/[0.08] text-text',
           )}
           style={{ paddingLeft: 4 + depth * 14 }}
@@ -108,7 +108,7 @@ export function OutlinePanel({ paneId }: { paneId: string | null }) {
                   return n;
                 })
               }
-              className="text-subtle hover:text-text -mx-1 flex size-6 shrink-0 items-center justify-center"
+              className="text-subtle hover:text-text -mx-1 flex size-6 shrink-0 items-center justify-center pointer-coarse:h-11 pointer-coarse:w-9"
             >
               <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
             </button>

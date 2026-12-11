@@ -122,7 +122,8 @@ export function editorOptions(
     unicodeHighlight: { ambiguousCharacters: true, invisibleCharacters: true },
     folding: !compact,
     glyphMargin: !compact,
-    lineDecorationsWidth: compact ? 4 : 10,
+    // Room for the change bars of git (git/gutter.ts) and a gap before the text.
+    lineDecorationsWidth: compact ? 8 : 10,
     lineNumbersMinChars: compact ? 3 : 4,
     // The app's own menu instead (see editorMenu.tsx).
     contextmenu: false,

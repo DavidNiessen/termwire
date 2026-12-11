@@ -86,7 +86,7 @@ export function ProblemsPanel({ near }: { near?: string | undefined }) {
                     return n;
                   })
                 }
-                className="hover:bg-text/[0.05] flex h-7 w-full items-center gap-1.5 rounded-md px-1 text-left text-[13px]"
+                className="hover:bg-text/[0.05] flex h-7 w-full items-center gap-1.5 rounded-md px-1 text-left text-[13px] pointer-coarse:h-11"
               >
                 <ChevronRight
                   className={cn(
@@ -128,7 +128,7 @@ export function ProblemsPanel({ near }: { near?: string | undefined }) {
                           aria-label={t('editorAi.fixProblem', { message: p.message })}
                           title={t('editorAi.fix')}
                           onClick={() => void fixProblem(id, p, () => jump(id, p))}
-                          className="text-muted hover:text-accent-text hover:bg-text/[0.08] absolute top-0.5 right-1 flex size-6 items-center justify-center rounded-md opacity-0 group-hover/problem:opacity-100 focus-visible:opacity-100"
+                          className="text-muted hover:text-accent-text hover:bg-text/[0.08] absolute top-0.5 right-1 flex size-6 items-center justify-center rounded-md opacity-0 group-hover/problem:opacity-100 focus-visible:opacity-100 pointer-coarse:size-10 pointer-coarse:opacity-100"
                         >
                           <Sparkles className="size-3.5" />
                         </button>

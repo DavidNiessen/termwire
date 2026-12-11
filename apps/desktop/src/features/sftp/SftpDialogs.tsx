@@ -58,7 +58,7 @@ const SHOWN = 6;
 function NameList({ names }: { names: string[] }) {
   const { t } = useTranslation();
   return (
-    <ul className="bg-surface-2 space-y-0.5 rounded-lg px-3 py-2 font-mono text-[12px]">
+    <ul className="bg-surface-2 space-y-0.5 rounded-[var(--radius-control)] px-3 py-2 font-mono text-[12px]">
       {names.slice(0, SHOWN).map((n) => (
         <li key={n} className="truncate">
           {n}

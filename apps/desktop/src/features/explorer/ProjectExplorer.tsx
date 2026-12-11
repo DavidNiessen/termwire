@@ -190,7 +190,7 @@ function IconButton({
         aria-pressed={pressed}
         onClick={onClick}
         className={cn(
-          'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-tab)] transition-colors [&>svg]:size-3.5',
+          'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-11 [&>svg]:size-3.5',
           pressed
             ? 'bg-text/[0.08] text-accent-text'
             : 'text-muted hover:bg-text/[0.05] hover:text-text',
@@ -230,7 +230,7 @@ function ViewTab({
         data-view={view}
         onClick={() => useExplorer.getState().setView(view)}
         className={cn(
-          'relative flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-9 [&>svg]:size-4',
+          'relative flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-11 [&>svg]:size-4',
           current === view
             ? 'bg-text/[0.08] text-accent-text'
             : 'text-muted hover:bg-text/[0.05] hover:text-text',
@@ -398,7 +398,7 @@ function FilesPane({
       {/* The folder itself, as the open top node of the tree (its actions show on hover). */}
       <div
         className={cn(
-          'group/root hover:bg-text/[0.05] mx-1 mt-1 flex h-8 shrink-0 items-center gap-0.5 rounded-[var(--radius-tab)] pr-0.5 pl-1.5',
+          'group/root hover:bg-text/[0.05] mx-1 mt-1 flex h-8 shrink-0 items-center gap-0.5 rounded-[var(--radius-tab)] pr-0.5 pl-1.5 pointer-coarse:h-11',
           searching && 'hidden',
         )}
       >
@@ -440,7 +440,7 @@ function FilesPane({
             <LocateFixed />
           </IconButton>
         ) : null}
-        <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/root:opacity-100 group-hover/root:opacity-100">
+        <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/root:opacity-100 group-hover/root:opacity-100 pointer-coarse:opacity-100">
           {up && owner ? (
             <IconButton label={t('explorer.up')} onClick={() => pin(up)}>
               <ArrowUp />
@@ -459,7 +459,7 @@ function FilesPane({
               <button
                 type="button"
                 aria-label={t('editor.more')}
-                className="text-muted hover:bg-text/[0.05] hover:text-text flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors"
+                className="text-muted hover:bg-text/[0.05] hover:text-text flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-11"
               >
                 <MoreHorizontal className="size-3.5" />
               </button>
@@ -634,7 +634,7 @@ function ProjectExplorerBody({ className }: { className?: string }) {
         aria-label={t('explorer.label')}
         // ←/→ move between the views (Enter or Space shows one).
         onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[role="tab"]', 'horizontal')}
-        className="flex h-8 shrink-0 items-center gap-0.5 border-b border-[var(--border)] px-1 pointer-coarse:h-11"
+        className="flex h-8 shrink-0 items-center gap-0.5 border-b border-[var(--border)] px-1 pointer-coarse:h-12"
       >
         <ViewTab
           view="files"

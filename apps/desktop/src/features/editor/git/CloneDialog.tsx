@@ -247,7 +247,7 @@ function CloneDialog({ req, close }: { req: CloneRequest; close: () => void }) {
               : t('git.clone.filteredBody', { count: r.filtered })}
           </p>
           {r.filteredPaths.length ? (
-            <ul className="bg-text/[0.04] max-h-32 overflow-y-auto rounded-lg px-3 py-2 font-mono text-[12px]">
+            <ul className="bg-text/[0.04] max-h-32 overflow-y-auto rounded-[var(--radius-control)] px-3 py-2 font-mono text-[12px]">
               {r.filteredPaths.map((p) => (
                 <li key={p} className="truncate">
                   {p}

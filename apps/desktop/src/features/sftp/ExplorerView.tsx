@@ -19,8 +19,10 @@ import {
   Download,
   ExternalLink,
   Files,
+  FolderOpen,
   FolderPlus,
   HardDrive,
+  KeyRound,
   MoreHorizontal,
   Pencil,
   RefreshCw,
@@ -415,7 +417,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
     const count = targets.length;
     return [
       ...(one?.kind === 'dir'
-        ? [{ label: t('sftp.open'), onSelect: () => navigate(one.path) }]
+        ? [{ label: t('sftp.open'), icon: <FolderOpen />, onSelect: () => navigate(one.path) }]
         : []),
       ...(one && one.kind !== 'dir'
         ? [
@@ -442,6 +444,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
         : []),
       {
         label: t('sftp.permissions'),
+        icon: <KeyRound />,
         onSelect: () => {
           void askText({
             title: t('sftp.permissionsTitle'),
@@ -1172,7 +1175,12 @@ function DragPreview() {
         role="status"
         aria-live="polite"
         className="bg-surface-3 border-border-strong pointer-events-none fixed z-[60] flex max-w-72 items-center gap-2 rounded-[10px] border px-3 py-1.5 text-[12.5px] shadow-[var(--shadow)]"
-        style={{ left: drag.x + 14, top: drag.y + 12 }}
+        // Beside the pointer, on its left in the right half of the window so it stays in view.
+        style={
+          drag.x > window.innerWidth / 2
+            ? { right: window.innerWidth - drag.x + 14, top: drag.y + 12 }
+            : { left: drag.x + 14, top: drag.y + 12 }
+        }
       >
         {drag.items.length > 1 ? (
           <Files className="text-accent size-4 shrink-0" />

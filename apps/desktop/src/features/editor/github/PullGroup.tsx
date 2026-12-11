@@ -143,7 +143,7 @@ function PullGroupOn({
     >
       <GitHubGate host={gh.repo.host} compact error={list.error} retryKey={pullsKey(gh.repo)}>
         <div className="flex items-center gap-1 py-0.5 pr-1 pl-6">
-          <label className="bg-text/[0.05] focus-within:ring-accent/60 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 focus-within:ring-1">
+          <label className="bg-text/[0.05] focus-within:ring-accent/60 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 focus-within:ring-1 pointer-coarse:h-11">
             <Search className="text-subtle size-3.5 shrink-0" />
             <input
               type="search"
@@ -181,7 +181,7 @@ function PullGroupOn({
                 aria-label={t('github.pulls.filterLabel', {
                   filter: t(`github.pulls.filter.${filter}`),
                 })}
-                className="text-muted hover:text-text hover:bg-text/[0.05] flex h-7 max-w-[9rem] shrink-0 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium"
+                className="text-muted hover:text-text hover:bg-text/[0.05] flex h-7 max-w-[9rem] shrink-0 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium pointer-coarse:h-11"
               >
                 <span className="truncate">{t(`github.pulls.filterShort.${filter}`)}</span>
                 <ChevronDown className="size-3 shrink-0 opacity-70" />
@@ -194,7 +194,7 @@ function PullGroupOn({
             type="button"
             data-github-suggest-create
             onClick={() => openNewPull(near, repo)}
-            className="text-accent-text hover:bg-text/[0.05] flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pl-6 text-left text-[12.5px] font-medium"
+            className="text-accent-text hover:bg-text/[0.05] flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pl-6 text-left text-[12.5px] font-medium pointer-coarse:h-11"
           >
             <GitPullRequestCreate className="size-3.5 shrink-0" />
             <span className="truncate">
@@ -219,7 +219,7 @@ function PullGroupOn({
           <button
             type="button"
             onClick={() => void openUrl(`${repoUrl(gh.repo)}/pulls`)}
-            className="text-accent-text hover:bg-text/[0.05] flex h-7 w-full items-center gap-1.5 rounded-md pl-6 text-left text-[12.5px]"
+            className="text-accent-text hover:bg-text/[0.05] flex h-7 w-full items-center gap-1.5 rounded-md pl-6 text-left text-[12.5px] pointer-coarse:h-11"
           >
             {t('github.pulls.more', { count: more })}
             <SquareArrowOutUpRight className="size-3" />
@@ -279,7 +279,7 @@ function PullRow({
         aria-label={`#${String(p.number)} ${p.title}`}
         data-github-pull={p.number}
         data-current={current || undefined}
-        className="group hover:bg-text/[0.05] flex h-7 items-center gap-1 rounded-md pr-1"
+        className="group hover:bg-text/[0.05] flex h-7 items-center gap-1 rounded-md pr-1 pointer-coarse:h-11"
       >
         <button
           type="button"

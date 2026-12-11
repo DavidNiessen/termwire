@@ -311,6 +311,15 @@ function CheckoutButton({ target, d }: { target: PullTarget; d: PullDetail }) {
   );
 }
 
+/** The fills an avatar takes, each with the text colour the theme keeps readable on it. */
+const AVATAR_TONES = [
+  'bg-accent text-accent-fg',
+  'bg-info text-info-fg',
+  'bg-success text-success-fg',
+  'bg-warning text-warning-fg',
+  'bg-merged text-merged-fg',
+] as const;
+
 /** A person: the first letter of their login in a colour of their own. */
 function Avatar({ login, className }: { login: string | null; className?: string }) {
   const name = login ?? '?';
@@ -319,9 +328,9 @@ function Avatar({ login, className }: { login: string | null; className?: string
   return (
     <span
       aria-hidden
-      style={{ background: `var(--graph-${String((hash % 7) + 1)})` }}
       className={cn(
-        'inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white uppercase',
+        'inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold uppercase',
+        AVATAR_TONES[hash % AVATAR_TONES.length],
         className,
       )}
     >
