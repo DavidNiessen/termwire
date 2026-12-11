@@ -2,10 +2,8 @@
 /** Termwire's own theme (no VitePress default theme): landing pages, docs and search. */
 import type { Theme } from 'vitepress';
 
-import '@fontsource-variable/geist';
-import '@fontsource-variable/geist-mono';
-import '@fontsource/instrument-serif/400.css';
-import '@fontsource/instrument-serif/400-italic.css';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
 import 'lenis/dist/lenis.css';
 import './styles/tokens.css';
 import './styles/base.css';

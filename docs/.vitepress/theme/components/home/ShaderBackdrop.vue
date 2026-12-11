@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 /**
- * A WebGL aurora: domain-warped noise in the brand colours that drifts slowly and leans toward
- * the pointer. It renders at a fraction of the screen resolution (it is soft anyway), pauses
+ * A WebGL smoke: domain-warped noise in the accent's violet and a cool blue, drifting slowly
+ * and leaning toward the pointer. It is kept faint, a texture behind the headline rather than a
+ * light of its own, so the page stays as flat and quiet as the app. It renders at a fraction of the screen resolution (it is soft anyway), pauses
  * off screen or in a background tab, and draws a single still frame for reduced motion. Without
  * WebGL the CSS gradient underneath stays.
  */
@@ -16,7 +17,7 @@ const ready = ref(false);
 const { isDark } = useData();
 
 /**
- * Touch screens (phones, tablets) get a lighter aurora: fewer pixels, fewer frames and medium
+ * Touch screens (phones, tablets) get a lighter smoke: fewer pixels, fewer frames and medium
  * float precision. It is a soft, slow blur, so the difference does not show; the battery and
  * the scrolling do.
  */
@@ -54,18 +55,16 @@ void main() {
     fbm(p * 1.5 + 2.0 * q + vec2(8.3, 2.8) - t)
   );
   float f = fbm(p * 1.1 + 2.3 * r);
-  vec3 iris = vec3(0.48, 0.40, 0.96);
-  vec3 cyan = vec3(0.33, 0.82, 0.95);
-  vec3 rose = vec3(1.0, 0.48, 0.72);
-  vec3 col = mix(iris, cyan, clamp(r.x * 1.5 - 0.35, 0.0, 1.0));
-  col = mix(col, rose, clamp(q.y * q.y * 1.4 - 0.3, 0.0, 1.0) * 0.55);
+  vec3 violet = vec3(0.647, 0.58, 1.0);
+  vec3 blue = vec3(0.486, 0.62, 0.9);
+  vec3 col = mix(violet, blue, clamp(r.x * 1.5 - 0.35, 0.0, 1.0));
   float intensity = smoothstep(0.3, 0.95, f);
   float band = smoothstep(1.15, 0.0, length((p - vec2(0.0, 0.42)) * vec2(0.55, 1.35)));
-  float glow = exp(-3.5 * length(p - m));
-  float a = intensity * band + glow * 0.22 * intensity;
-  vec3 bg = mix(vec3(0.027, 0.024, 0.043), vec3(0.984, 0.98, 1.0), uLight);
-  vec3 outc = mix(bg, col, clamp(a, 0.0, 1.0) * mix(0.9, 0.42, uLight));
-  outc *= mix(1.0, 0.82, smoothstep(0.35, 1.15, length(uv - 0.5)) * (1.0 - uLight));
+  float lamp = exp(-3.5 * length(p - m));
+  float a = intensity * band + lamp * 0.12 * intensity;
+  vec3 bg = mix(vec3(0.047, 0.055, 0.071), vec3(0.945, 0.949, 0.957), uLight);
+  vec3 outc = mix(bg, col, clamp(a, 0.0, 1.0) * mix(0.3, 0.2, uLight));
+  outc *= mix(1.0, 0.9, smoothstep(0.35, 1.15, length(uv - 0.5)) * (1.0 - uLight));
   gl_FragColor = vec4(outc, 1.0);
 }`;
 
@@ -109,7 +108,7 @@ function draw(now: number) {
 }
 
 /**
- * About 30 frames a second (20 on touch screens): the aurora drifts slowly, and the main thread
+ * About 30 frames a second (20 on touch screens): the smoke drifts slowly, and the main thread
  * has scrolling to do. On touch screens it holds still while the page is being scrolled, so the
  * GPU has every frame for the scroll itself; it drifts on as soon as the page rests.
  */
@@ -218,8 +217,8 @@ onBeforeUnmount(() => {
   inset: 0;
   overflow: hidden;
   background:
-    radial-gradient(50% 45% at 30% 22%, rgb(var(--glow-1) / 0.4), transparent 70%),
-    radial-gradient(40% 40% at 72% 30%, rgb(var(--glow-2) / 0.28), transparent 70%), var(--bg);
+    radial-gradient(50% 45% at 30% 22%, rgb(var(--glow-1) / 0.1), transparent 70%),
+    radial-gradient(40% 40% at 72% 30%, rgb(var(--glow-2) / 0.06), transparent 70%), var(--bg);
   mask-image: linear-gradient(to bottom, #000 55%, transparent);
   -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
 }

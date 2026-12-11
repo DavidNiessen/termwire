@@ -23,20 +23,21 @@ export const BOOT_CSS = `
 html.booting #boot,html.boot-out #boot{display:grid}
 html.booting{overflow:hidden;scrollbar-gutter:stable}
 html.booting #app *,html.booting #app *::before,html.booting #app *::after{animation-play-state:paused!important}
-#boot{position:fixed;inset:0;z-index:1000;place-items:center;background:#07060b;color:#f3f2f8;font:500 13px/1.7 ${MONO};-webkit-font-smoothing:antialiased;touch-action:none}
-html:not(.dark) #boot{background:#fbfaff;color:#0e0c1a}
+#boot{position:fixed;inset:0;z-index:1000;place-items:center;background:#0c0e12;color:#e6e8eb;font:500 13px/1.7 ${MONO};-webkit-font-smoothing:antialiased;touch-action:none}
+html:not(.dark) #boot{background:#f1f2f4;color:#16181d}
 #boot .b-in{display:grid;justify-items:center;gap:28px;width:min(320px,84vw)}
-#boot .b-mark{width:64px;height:64px;filter:drop-shadow(0 12px 32px rgb(123 102 245/.45))}
+#boot .b-mark{width:56px;height:56px}
 #boot .b-chev{stroke-dasharray:420;stroke-dashoffset:420;opacity:0;animation:b-draw .7s cubic-bezier(.65,0,.35,1) .1s forwards}
 #boot .b-cur{transform-box:fill-box;transform-origin:left center;transform:scaleX(0);animation:b-grow .35s cubic-bezier(.16,1,.3,1) .7s forwards,b-blink 1s steps(1) 1.2s infinite}
 #boot .b-log{display:grid;gap:2px;width:100%;margin:0;padding:0;list-style:none}
 #boot .b-log li{display:grid;grid-template-columns:5ch 1fr auto;gap:12px;white-space:nowrap;clip-path:inset(0 100% 0 0);animation:b-type .32s steps(14,end) calc(.55s + var(--i)*.2s) forwards}
-#boot .b-log .b-k{color:#86839b}
-#boot .b-log .b-ok{color:#5fd69b;opacity:0;animation:b-show .01s linear calc(.8s + var(--i)*.2s) forwards}
-html:not(.dark) #boot .b-log .b-k{color:#69667e}
-html:not(.dark) #boot .b-log .b-ok{color:#0f7a4a}
-#boot .b-wire{position:relative;width:100%;height:2px;border-radius:2px;background:rgb(127 120 160/.18);overflow:hidden}
-#boot .b-wire::after{content:'';position:absolute;inset:0;border-radius:inherit;background:linear-gradient(90deg,#9d8bff,#5ad7f0);transform-origin:left;transform:scaleX(0);animation:b-fill 1.6s cubic-bezier(.16,1,.3,1) .4s forwards}
+#boot .b-log .b-k{color:#8e939d}
+#boot .b-log .b-ok{color:#6fd08c;opacity:0;animation:b-show .01s linear calc(.8s + var(--i)*.2s) forwards}
+html:not(.dark) #boot .b-log .b-k{color:#5d626d}
+html:not(.dark) #boot .b-log .b-ok{color:#116631}
+#boot .b-wire{position:relative;width:100%;height:2px;border-radius:2px;background:rgb(140 145 155/.2);overflow:hidden}
+#boot .b-wire::after{content:'';position:absolute;inset:0;border-radius:inherit;background:#a594ff;transform-origin:left;transform:scaleX(0);animation:b-fill 1.6s cubic-bezier(.16,1,.3,1) .4s forwards}
+html:not(.dark) #boot .b-wire::after{background:#5b47e0}
 html.boot-out #boot{pointer-events:none;animation:b-wipe .8s cubic-bezier(.7,0,.2,1) .18s forwards}
 html.boot-out #boot .b-in{animation:b-leave .45s cubic-bezier(.7,0,.84,0) .12s forwards}
 html.boot-out #boot .b-wire::after{animation:b-done .22s ease-out forwards}

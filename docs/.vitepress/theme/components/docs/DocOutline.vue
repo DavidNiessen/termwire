@@ -111,12 +111,10 @@ function toTop() {
   font-size: 13px;
 }
 .title {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--text-3);
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .rail-wrap {
   position: relative;
@@ -136,8 +134,7 @@ function toTop() {
   top: 0;
   width: 2px;
   border-radius: 2px;
-  background: linear-gradient(var(--accent), var(--accent-2));
-  box-shadow: 0 0 10px var(--accent);
+  background: var(--accent);
   transition:
     transform 0.45s var(--ease-out),
     height 0.45s var(--ease-out),

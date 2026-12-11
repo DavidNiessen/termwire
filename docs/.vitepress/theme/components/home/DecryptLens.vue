@@ -221,8 +221,8 @@ onBeforeUnmount(() => {
   background: var(--border);
 }
 .specs div {
-  padding: 14px 16px;
-  background: var(--bg);
+  padding: 12px 14px;
+  background: var(--bg-elev);
 }
 .specs dt {
   font-size: 12px;
@@ -239,8 +239,8 @@ onBeforeUnmount(() => {
   position: relative;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--bg-elev), var(--bg-soft));
-  box-shadow: var(--shadow-lg);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
   cursor: none;
   user-select: none;
@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 18px;
+  padding: 11px 16px;
   border-bottom: 1px solid var(--border);
   font-size: 12.5px;
 }
@@ -281,7 +281,7 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: 1fr 1.3fr 1.3fr 1.2fr;
   gap: 16px;
-  padding: 14px 18px;
+  padding: 12px 16px;
   border-bottom: 1px dashed var(--border);
   white-space: nowrap;
 }
@@ -301,8 +301,7 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 10px 0;
   color: var(--text);
-  background:
-    linear-gradient(90deg, rgb(var(--glow-1) / 0.08), rgb(var(--glow-2) / 0.06)), var(--bg-elev);
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-elev);
   -webkit-mask-image: radial-gradient(
     circle var(--r) at var(--lx) var(--ly),
     #000 70%,
@@ -318,12 +317,12 @@ onBeforeUnmount(() => {
 }
 @keyframes flash {
   from {
-    filter: brightness(1.8) blur(2px);
+    filter: brightness(1.4);
   }
 }
 .host {
-  color: var(--accent-strong);
-  font-weight: 600;
+  color: var(--accent-text);
+  font-weight: 500;
 }
 .auth {
   color: var(--ok);
@@ -340,9 +339,6 @@ onBeforeUnmount(() => {
   margin: calc(var(--r) * -1) 0 0 calc(var(--r) * -1);
   border-radius: 50%;
   border: 1px solid color-mix(in oklab, var(--accent) 60%, transparent);
-  box-shadow:
-    0 0 40px rgb(var(--glow-1) / 0.35),
-    inset 0 0 40px rgb(var(--glow-1) / 0.15);
   pointer-events: none;
   transition: opacity 0.4s;
 }
@@ -351,7 +347,7 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: -6px;
   border-radius: 50%;
-  border: 1px dashed color-mix(in oklab, var(--accent-2) 50%, transparent);
+  border: 1px dashed color-mix(in oklab, var(--accent) 35%, transparent);
   animation: spin 18s linear infinite;
 }
 @keyframes spin {
@@ -370,12 +366,12 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 2px 8px;
+  border-radius: 6px;
   background: var(--accent);
   color: var(--on-accent);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 @media (max-width: 960px) {

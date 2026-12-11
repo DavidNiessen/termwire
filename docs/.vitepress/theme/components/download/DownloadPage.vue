@@ -270,18 +270,15 @@ const published = computed(() => {
 }
 .hero {
   position: relative;
-  padding: calc(var(--nav-h) + 72px) 0 40px;
+  padding: calc(var(--nav-h) + 56px) 0 40px;
   isolation: isolate;
 }
 .aurora {
   position: absolute;
   inset: 0 0 -20%;
   z-index: -1;
-  background:
-    radial-gradient(40% 50% at 20% 10%, rgb(var(--glow-1) / 0.3), transparent 70%),
-    radial-gradient(35% 45% at 85% 25%, rgb(var(--glow-2) / 0.22), transparent 70%),
-    radial-gradient(30% 30% at 60% 80%, rgb(var(--glow-3) / 0.1), transparent 70%);
-  filter: blur(10px);
+  /* One faint wash of the accent behind the heading; the page itself stays flat. */
+  background: radial-gradient(40% 50% at 20% 10%, rgb(var(--glow-1) / 0.08), transparent 70%);
   animation: drift 18s var(--ease-in-out) infinite alternate;
 }
 @keyframes drift {
@@ -297,26 +294,26 @@ const published = computed(() => {
 }
 .copy {
   display: grid;
-  gap: 20px;
+  gap: 18px;
   justify-items: start;
 }
 .display {
-  font-size: clamp(42px, 5.6vw, 76px);
+  font-size: clamp(38px, 5vw, 66px);
 }
 .status {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
-  border-radius: 999px;
+  padding: 5px 10px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border);
   background: var(--surface);
   font-size: 12.5px;
   color: var(--text-2);
 }
 .status a {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .dot {
   width: 8px;
@@ -325,7 +322,6 @@ const published = computed(() => {
 }
 .dot.ok {
   background: var(--ok);
-  box-shadow: 0 0 10px var(--ok);
 }
 .dot.warn {
   background: var(--warn);
@@ -348,31 +344,34 @@ const published = computed(() => {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   width: min(100%, 560px);
-  padding: 4px;
-  border-radius: 16px;
+  padding: 3px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--bg-soft);
 }
+/* The checked segment: a raised tile that slides to the chosen platform. */
 .switch-pill {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc((100% - 8px) / 5);
-  border-radius: 12px;
-  background: var(--text);
-  box-shadow: 0 8px 24px -8px rgb(var(--glow-1) / 0.6);
-  transition: transform 0.55s var(--ease-spring);
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 5);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    0 1px 2px rgb(0 0 0 / 0.2);
+  transition: transform 0.45s var(--ease-out);
 }
 .switch-btn {
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 4px;
-  padding: 10px 4px;
-  border-radius: 12px;
+  gap: 3px;
+  padding: 8px 4px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--text-2);
   transition: color 0.3s;
 }
@@ -380,21 +379,23 @@ const published = computed(() => {
   color: var(--text);
 }
 .switch-btn.on {
-  color: var(--bg);
+  color: var(--text);
+}
+.switch-btn.on svg {
+  color: var(--accent-text);
 }
 .you {
   position: absolute;
-  top: 7px;
-  right: 10px;
+  top: 6px;
+  right: 8px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--ok);
-  box-shadow: 0 0 8px var(--ok);
 }
 .panel {
   display: grid;
-  gap: 16px;
+  gap: 14px;
   width: min(100%, 560px);
 }
 .req {
@@ -411,15 +412,15 @@ const published = computed(() => {
   justify-self: start;
 }
 .size {
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 1px 6px;
+  border-radius: 5px;
   background: rgb(0 0 0 / 0.08);
   font-size: 12px;
 }
 .skeleton {
   width: 280px;
-  height: 56px;
-  border-radius: 999px;
+  height: 44px;
+  border-radius: var(--radius-control);
   background: linear-gradient(90deg, var(--surface), var(--surface-3), var(--surface));
   background-size: 200% 100%;
   animation: shimmer 1.2s linear infinite;
@@ -444,7 +445,7 @@ const published = computed(() => {
   margin-top: 2px;
 }
 .soon a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -453,25 +454,24 @@ const published = computed(() => {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 .file {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 12px 16px;
-  border-radius: 14px;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--bg-elev);
   transition:
     border-color 0.25s,
     background-color 0.25s,
     transform 0.4s var(--ease-out);
 }
 .file:hover {
-  border-color: color-mix(in oklab, var(--accent) 50%, transparent);
-  background: var(--accent-soft);
-  transform: translateX(4px);
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
+  transform: translateX(3px);
 }
 .file-main {
   display: grid;
@@ -487,7 +487,7 @@ const published = computed(() => {
   color: var(--text-3);
 }
 .file-icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .note {
   font-size: 14px;
@@ -498,18 +498,15 @@ const published = computed(() => {
 .swap-leave-active {
   transition:
     opacity 0.25s,
-    transform 0.35s var(--ease-out),
-    filter 0.3s;
+    transform 0.35s var(--ease-out);
 }
 .swap-enter-from {
   opacity: 0;
   transform: translateY(10px);
-  filter: blur(4px);
 }
 .swap-leave-to {
   opacity: 0;
   transform: translateY(-6px);
-  filter: blur(4px);
 }
 
 .showcase {
@@ -521,18 +518,17 @@ const published = computed(() => {
 }
 .desk {
   position: relative;
-  border-radius: 16px;
-  padding: 5px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.03));
-  box-shadow:
-    var(--shadow-lg),
-    0 0 120px -30px rgb(var(--glow-1) / 0.6);
+  border-radius: var(--radius-lg);
+  padding: 4px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
   transform-style: preserve-3d;
 }
 .desk img {
   width: 100%;
   height: auto;
-  border-radius: 12px;
+  border-radius: var(--radius);
 }
 .glare {
   position: absolute;
@@ -540,7 +536,7 @@ const published = computed(() => {
   border-radius: inherit;
   background: radial-gradient(
     circle at var(--glare-x, 50%) var(--glare-y, 0%),
-    rgb(255 255 255 / 0.12),
+    rgb(255 255 255 / 0.07),
     transparent 50%
   );
   pointer-events: none;
@@ -564,34 +560,31 @@ const published = computed(() => {
 .device-leave-active {
   transition:
     opacity 0.35s,
-    transform 0.5s var(--ease-out),
-    filter 0.35s;
+    transform 0.5s var(--ease-out);
 }
 .device-enter-from {
   opacity: 0;
   transform: translateY(30px) rotateX(12deg) scale(0.95);
-  filter: blur(8px);
 }
 .device-leave-to {
   opacity: 0;
   transform: translateY(-20px) scale(0.97);
-  filter: blur(8px);
 }
 
 .extras {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
+  gap: 10px;
   margin-top: 40px;
 }
 .extra {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 16px 18px;
+  gap: 12px;
+  padding: 14px 16px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--bg-elev);
   transition:
     border-color 0.25s,
     transform 0.4s var(--ease-out);
@@ -602,13 +595,14 @@ const published = computed(() => {
 }
 .extra svg {
   flex: none;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .extra span {
   display: grid;
 }
 .extra strong {
   font-size: 14.5px;
+  font-weight: 600;
 }
 .extra em {
   font-style: normal;

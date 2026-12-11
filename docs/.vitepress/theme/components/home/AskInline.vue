@@ -274,17 +274,16 @@ const FACTS = [
   place-items: center;
   width: 1.05em;
   height: 1.05em;
-  border-radius: 0.22em;
+  border-radius: 0.16em;
   font-size: 0.9em;
   color: var(--on-accent);
-  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
-  box-shadow: 0 0 0.5em rgb(var(--glow-1) / 0.6);
+  background: var(--accent);
   vertical-align: 0.06em;
 }
 .facts {
   display: grid;
-  gap: 14px;
-  margin: 8px 0 0;
+  gap: 12px;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -296,11 +295,11 @@ const FACTS = [
   display: grid;
   place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border);
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-soft);
 }
 .facts strong {
@@ -316,9 +315,9 @@ const FACTS = [
   color: var(--text-2);
 }
 .more {
-  font-weight: 550;
+  font-weight: 500;
   font-size: 14.5px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .more:hover {
   text-decoration: underline;
@@ -328,23 +327,20 @@ const FACTS = [
 /* --------------------------------------------- terminal (dark in both themes) */
 .term {
   overflow: hidden;
-  border-radius: 18px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border-strong);
-  background:
-    radial-gradient(70% 60% at 100% 0%, rgb(var(--glow-1) / 0.16), transparent 70%), #0e0c16;
-  box-shadow:
-    0 40px 90px -30px rgb(0 0 0 / 0.6),
-    0 0 120px -50px rgb(var(--glow-1) / 0.8);
-  color: #e9e7f2;
+  background: #111318;
+  box-shadow: 0 40px 90px -30px rgb(0 0 0 / 0.6);
+  color: #e6e8eb;
 }
 .bar {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 11px 14px;
+  gap: 6px;
+  padding: 9px 12px;
   border-bottom: 1px solid rgb(255 255 255 / 0.08);
   font-size: 12px;
-  color: rgb(255 255 255 / 0.5);
+  color: #a3a8b1;
 }
 .bar i {
   width: 10px;
@@ -360,26 +356,24 @@ const FACTS = [
   align-items: center;
   gap: 5px;
   margin-left: auto;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 2px 8px;
+  border-radius: 6px;
   border: 1px solid rgb(255 255 255 / 0.1);
   transition:
     color 0.3s,
-    border-color 0.3s,
-    box-shadow 0.3s;
+    border-color 0.3s;
 }
 .model.busy {
   color: #fff;
-  border-color: var(--accent);
-  box-shadow: 0 0 16px rgb(var(--glow-1) / 0.6);
+  border-color: var(--iris-400);
 }
 .body {
   display: grid;
   align-content: start;
   gap: 4px;
   min-height: 250px;
-  padding: 18px 20px 20px;
-  font-size: 14.5px;
+  padding: 16px 18px 18px;
+  font-size: 14px;
   line-height: 1.6;
 }
 .body p {
@@ -394,10 +388,10 @@ const FACTS = [
   color: var(--mint-400);
 }
 .out {
-  color: rgb(255 255 255 / 0.45);
+  color: #858a94;
 }
 .old {
-  color: rgb(255 255 255 / 0.55);
+  color: #a3a8b1;
 }
 .now {
   margin-top: 6px;
@@ -408,8 +402,7 @@ const FACTS = [
   padding: 0 0.15em;
   border-radius: 4px;
   color: #fff;
-  background: rgb(var(--glow-1) / 0.35);
-  box-shadow: 0 0 12px rgb(var(--glow-1) / 0.6);
+  background: rgb(165 148 255 / 0.32);
   animation: hash-in 0.4s var(--ease-spring) both;
 }
 @keyframes hash-in {
@@ -424,14 +417,7 @@ const FACTS = [
 }
 /* The model thinking: a light runs over the request. */
 .cells.shimmer {
-  background: linear-gradient(
-    100deg,
-    #d9d4ff 30%,
-    #fff 45%,
-    rgb(var(--glow-2)) 50%,
-    #fff 55%,
-    #d9d4ff 70%
-  );
+  background: linear-gradient(100deg, #d9d4ff 30%, #fff 50%, #d9d4ff 70%);
   background-size: 250% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -449,15 +435,14 @@ const FACTS = [
   }
 }
 .k-scr {
-  color: var(--accent);
-  text-shadow: 0 0 8px rgb(var(--glow-1) / 0.9);
+  color: var(--iris-300);
 }
 .k-gone {
   color: transparent;
 }
 .k-cmd {
   color: var(--mint-400);
-  font-weight: 600;
+  font-weight: 500;
 }
 .k-flag {
   color: var(--cyan-400);
@@ -469,7 +454,7 @@ const FACTS = [
   color: var(--amber-400);
 }
 .k-arg {
-  color: #e9e7f2;
+  color: #e6e8eb;
 }
 .caret {
   display: inline-block;
@@ -477,7 +462,7 @@ const FACTS = [
   height: 1.15em;
   margin-left: 1px;
   vertical-align: -0.22em;
-  background: var(--accent);
+  background: var(--iris-400);
   animation: caret 1s steps(1) infinite;
 }
 .is-thinking .caret,
@@ -493,9 +478,9 @@ const FACTS = [
 .enter {
   margin-left: 10px;
   padding: 1px 7px;
-  border-radius: 6px;
-  border: 1px solid var(--accent);
-  background: var(--accent-soft);
+  border-radius: 5px;
+  border: 1px solid var(--iris-400);
+  background: rgb(165 148 255 / 0.14);
   color: #fff;
   font-size: 12px;
   animation: press 0.26s var(--ease-out) both;
@@ -510,7 +495,7 @@ const FACTS = [
   min-height: 2em;
   margin-top: 10px !important;
   font-size: 12.5px;
-  color: rgb(255 255 255 / 0.55);
+  color: #a3a8b1;
 }
 .thinking {
   display: inline-flex;
@@ -521,7 +506,7 @@ const FACTS = [
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--iris-400);
   animation: dot 0.9s var(--ease-in-out) infinite;
 }
 .thinking i:nth-child(2) {
@@ -551,12 +536,10 @@ const FACTS = [
   }
 }
 .risk {
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-weight: 500;
+  font-size: 12px;
 }
 .risk-low {
   color: var(--mint-400);

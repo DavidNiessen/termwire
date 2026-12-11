@@ -2,7 +2,7 @@
 <script setup lang="ts">
 /**
  * Bento grid of capabilities. Every card carries a small live demo (typing terminals, packets
- * hopping through a jump host, a security key waiting for a touch…) and a glow that follows the
+ * hopping through a jump host, a security key waiting for a touch…) and a faint light that follows the
  * pointer along its border. Demos only animate while the grid is on screen.
  */
 import {
@@ -282,12 +282,6 @@ const serviceName = computed(() => SERVICES[service.value]);
         <article v-parallax="-0.04" v-spotlight v-reveal="80" class="card span-2">
           <div class="visual route">
             <svg ref="routeSvg" viewBox="0 0 420 120" class="route-svg" aria-hidden="true">
-              <defs>
-                <linearGradient id="fg-route" x1="0" x2="1">
-                  <stop offset="0" style="stop-color: rgb(var(--glow-1))" />
-                  <stop offset="1" style="stop-color: rgb(var(--glow-2))" />
-                </linearGradient>
-              </defs>
               <path
                 id="fg-path"
                 d="M50 60 C 120 10, 160 10, 210 60 S 300 110, 370 60"
@@ -483,12 +477,12 @@ const serviceName = computed(() => SERVICES[service.value]);
   display: grid;
   gap: 18px;
   max-width: 900px;
-  margin-bottom: 48px;
+  margin-bottom: 40px;
 }
 .bento {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: 10px;
 }
 .bento {
   perspective: 1400px;
@@ -496,10 +490,9 @@ const serviceName = computed(() => SERVICES[service.value]);
 .card {
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--surface-2), var(--surface) 40%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  background: var(--bg-elev);
   overflow: hidden;
   transition:
     border-color 0.3s,
@@ -528,28 +521,28 @@ const serviceName = computed(() => SERVICES[service.value]);
 .visual {
   position: relative;
   height: 190px;
-  margin: 10px 10px 0;
-  border-radius: calc(var(--radius-lg) - 8px);
+  margin: 6px 6px 0;
+  border-radius: var(--radius-sm);
   background: var(--bg-soft);
   border: 1px solid var(--border);
   overflow: hidden;
 }
 .text {
-  padding: 20px 22px 24px;
+  padding: 16px 18px 18px;
 }
 .text h3 {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 17px;
+  gap: 9px;
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.014em;
 }
 .text h3 svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .text p {
-  margin-top: 8px;
+  margin-top: 6px;
   font-size: 14.5px;
   line-height: 1.6;
   color: var(--text-2);
@@ -557,7 +550,7 @@ const serviceName = computed(() => SERVICES[service.value]);
 .text code {
   font-family: var(--font-mono);
   font-size: 0.88em;
-  color: var(--accent-strong);
+  color: var(--text);
 }
 .ps {
   color: var(--ok);
@@ -605,9 +598,6 @@ const serviceName = computed(() => SERVICES[service.value]);
   height: calc(100% - 36px);
   padding: 14px 16px;
   font-size: 13px;
-  background:
-    radial-gradient(60% 80% at 10% 0%, rgb(var(--glow-1) / 0.18), transparent 70%),
-    radial-gradient(50% 70% at 100% 100%, rgb(var(--glow-2) / 0.12), transparent 70%);
 }
 .done {
   color: var(--text-3);
@@ -642,7 +632,7 @@ const serviceName = computed(() => SERVICES[service.value]);
 .ed-tabs span.on {
   color: var(--text);
   background: var(--bg-elev);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  box-shadow: inset 0 -1px 0 var(--accent);
 }
 .ed-tabs b,
 .git-file b {
@@ -737,7 +727,7 @@ const serviceName = computed(() => SERVICES[service.value]);
 .git-msg {
   margin: 4px 0 5px !important;
   padding: 4px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-strong);
   background: var(--bg-elev);
   white-space: nowrap;
@@ -777,14 +767,14 @@ const serviceName = computed(() => SERVICES[service.value]);
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 8px 12px;
-  border-radius: 10px;
+  padding: 7px 12px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-strong);
   background: var(--bg-elev);
   white-space: nowrap;
 }
 .lsp-a {
-  color: var(--accent);
+  color: var(--accent-text);
   opacity: 0;
 }
 .lsp-b {
@@ -885,7 +875,7 @@ const serviceName = computed(() => SERVICES[service.value]);
 }
 .route-line {
   fill: none;
-  stroke: url(#fg-route);
+  stroke: var(--accent);
   stroke-width: 2;
   stroke-dasharray: 5 7;
 }
@@ -898,11 +888,10 @@ const serviceName = computed(() => SERVICES[service.value]);
   }
 }
 .packet {
-  fill: rgb(var(--glow-1));
-  filter: drop-shadow(0 0 6px rgb(var(--glow-1)));
+  fill: var(--accent);
 }
 .packet.b {
-  fill: rgb(var(--glow-2));
+  fill: var(--accent-2);
 }
 .node {
   position: absolute;
@@ -917,8 +906,8 @@ const serviceName = computed(() => SERVICES[service.value]);
 }
 .node svg {
   box-sizing: content-box;
-  padding: 10px;
-  border-radius: 12px;
+  padding: 9px;
+  border-radius: var(--radius-control);
   background: var(--bg-elev);
   border: 1px solid var(--border-strong);
   color: var(--text);
@@ -930,8 +919,8 @@ const serviceName = computed(() => SERVICES[service.value]);
   left: 50%;
 }
 .n2 svg {
-  color: var(--accent);
-  box-shadow: 0 0 20px rgb(var(--glow-1) / 0.4);
+  color: var(--accent-text);
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
 }
 .n3 {
   left: 88.1%;
@@ -952,7 +941,7 @@ const serviceName = computed(() => SERVICES[service.value]);
   height: 72px;
   border-radius: 50%;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .ring {
   position: absolute;
@@ -1002,7 +991,6 @@ const serviceName = computed(() => SERVICES[service.value]);
   inset: 34px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 20px var(--accent);
 }
 .e {
   position: absolute;
@@ -1023,7 +1011,6 @@ const serviceName = computed(() => SERVICES[service.value]);
   margin-left: -3px;
   border-radius: 50%;
   background: var(--accent-2);
-  box-shadow: 0 0 8px var(--accent-2);
 }
 .e1 {
   transform: rotateX(70deg);
@@ -1066,10 +1053,10 @@ const serviceName = computed(() => SERVICES[service.value]);
   place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
+  color: var(--accent-text);
+  font-weight: 500;
 }
 /* Dashes running along the tunnel: a strip slid with a transform, so the compositor runs it. */
 .flow {
@@ -1112,9 +1099,9 @@ const serviceName = computed(() => SERVICES[service.value]);
   display: inline-block;
   margin-left: 6px;
   padding: 2px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--accent-soft);
-  color: var(--accent-strong);
+  color: var(--accent-text);
   border: 1px solid color-mix(in oklab, var(--accent) 40%, transparent);
 }
 .snippet-meta {
@@ -1150,15 +1137,15 @@ const serviceName = computed(() => SERVICES[service.value]);
   align-items: center;
   gap: 8px;
   width: fit-content;
-  padding: 8px 14px;
-  border-radius: 999px;
-  border: 1px solid rgb(var(--glow-3) / 0.4);
-  background: rgb(var(--glow-3) / 0.08);
+  padding: 6px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--border));
+  background: var(--accent-soft);
   font-size: 13px;
   color: var(--text);
 }
 .ai-prompt svg {
-  color: rgb(var(--glow-3));
+  color: var(--accent-text);
 }
 .ai-out {
   font-size: 13.5px;
@@ -1183,7 +1170,7 @@ const serviceName = computed(() => SERVICES[service.value]);
   flex: 1;
   height: var(--h);
   border-radius: 2px;
-  background: linear-gradient(to top, rgb(var(--glow-1) / 0.25), rgb(var(--glow-1) / 0.8));
+  background: color-mix(in oklab, var(--accent) 55%, transparent);
   transform-origin: bottom;
 }
 .live .bars span {
@@ -1216,8 +1203,8 @@ const serviceName = computed(() => SERVICES[service.value]);
   gap: 8px;
 }
 .chips span {
-  padding: 6px 12px;
-  border-radius: 999px;
+  padding: 4px 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-elev);
   font-size: 12px;
@@ -1248,9 +1235,9 @@ const serviceName = computed(() => SERVICES[service.value]);
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-top: 28px;
-  font-weight: 550;
-  color: var(--accent);
+  margin-top: 24px;
+  font-weight: 500;
+  color: var(--accent-text);
 }
 .all-link svg {
   transition: transform 0.3s var(--ease-out);

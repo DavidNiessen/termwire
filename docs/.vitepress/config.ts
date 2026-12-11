@@ -68,7 +68,7 @@ export default defineConfig({
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }],
     ['link', { rel: 'icon', type: 'image/png', sizes: '32x32', href: `${base}favicon-32.png` }],
     ['link', { rel: 'apple-touch-icon', sizes: '180x180', href: `${base}apple-touch-icon.png` }],
-    ['meta', { name: 'theme-color', content: '#07060b' }],
+    ['meta', { name: 'theme-color', content: '#0c0e12' }],
     // Lets CSS hide scroll-revealed content only when scripts run, so nothing stays invisible without them.
     ['script', {}, "document.documentElement.classList.add('js')"],
     ['meta', { name: 'color-scheme', content: 'dark light' }],

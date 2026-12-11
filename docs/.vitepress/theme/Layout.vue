@@ -47,6 +47,5 @@ onMounted(() => {
       <DocLayout v-else />
     </main>
     <SiteFooter v-if="layout !== 'doc'" />
-    <div class="grain" aria-hidden="true" />
   </div>
 </template>

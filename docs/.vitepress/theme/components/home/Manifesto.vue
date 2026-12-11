@@ -2,7 +2,7 @@
 <script setup lang="ts">
 /**
  * The promise, read at the speed of the scroll: a pinned statement whose words light up one by
- * one, with the important phrases igniting in the brand gradient. Each word knows its index and
+ * one, with the important phrases lighting up in the accent colour. Each word knows its index and
  * the section's progress, so the whole effect is one CSS `clamp()` per word. Screen readers get
  * the sentence once; with reduced motion it is simply lit.
  */
@@ -67,10 +67,10 @@ useScene(root, { mode: 'pin', rest: 1 });
   max-width: 1120px;
 }
 .statement {
-  margin-top: 22px;
-  font-size: clamp(30px, 4.3vw, 64px);
-  line-height: 1.12;
-  letter-spacing: -0.035em;
+  margin-top: 20px;
+  font-size: clamp(28px, 4vw, 56px);
+  line-height: 1.14;
+  letter-spacing: -0.03em;
   font-weight: 600;
   text-wrap: pretty;
 }
@@ -80,14 +80,10 @@ useScene(root, { mode: 'pin', rest: 1 });
   transition: color 0.15s linear;
 }
 .hot {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 400;
-  letter-spacing: -0.01em;
   color: var(--accent-text);
   opacity: calc(0.18 + var(--on) * 0.82);
 }
-/* A slow light that crosses behind the text as it is read. */
+/* A faint, slow light that crosses behind the text as it is read. */
 .orb {
   position: absolute;
   top: 50%;
@@ -95,7 +91,7 @@ useScene(root, { mode: 'pin', rest: 1 });
   width: 60vmax;
   height: 60vmax;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(var(--glow-1) / 0.16), transparent);
+  background: radial-gradient(closest-side, rgb(var(--glow-1) / 0.06), transparent);
   transform: translate(-50%, -50%);
   pointer-events: none;
 }

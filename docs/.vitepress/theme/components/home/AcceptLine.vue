@@ -81,7 +81,7 @@ const settled = useSettled(end.value + 6000);
 @keyframes ghost-in {
   from {
     opacity: 0;
-    filter: blur(10px);
+    filter: blur(6px);
   }
 }
 .word {
@@ -94,14 +94,14 @@ const settled = useSettled(end.value + 6000);
   display: inline-block;
   animation: accept 0.6s var(--ease-out) var(--at) both;
 }
-/* Ghost text first, as the terminal shows a suggestion, then a flash of colour as it lands. */
+/* Ghost text first, as the terminal shows a suggestion, then a touch of accent as it lands. */
 @keyframes accept {
   0% {
     color: color-mix(in oklab, var(--text) 24%, transparent);
     transform: translateY(0.02em);
   }
   30% {
-    color: rgb(var(--glow-2));
+    color: var(--accent-text);
     transform: translateY(-0.04em);
   }
   100% {
@@ -120,7 +120,6 @@ const settled = useSettled(end.value + 6000);
   width: 0.055em;
   border-radius: 0.03em;
   background: var(--accent);
-  box-shadow: 0 0 0.25em rgb(var(--glow-1) / 0.8);
   opacity: 0;
 }
 .ch::after {

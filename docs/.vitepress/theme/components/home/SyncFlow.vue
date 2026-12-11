@@ -233,10 +233,8 @@ const DEVICES = [
   position: relative;
   border-radius: var(--radius-xl);
   border: 1px solid var(--border);
-  background:
-    radial-gradient(50% 60% at 55% 50%, rgb(var(--glow-1) / 0.14), transparent 70%),
-    linear-gradient(180deg, var(--surface-2), var(--surface));
-  padding: 20px;
+  background: var(--bg-elev);
+  padding: 16px;
   overflow: hidden;
 }
 .panel::before {
@@ -253,31 +251,33 @@ const DEVICES = [
   position: relative;
   display: inline-grid;
   grid-template-columns: repeat(3, 1fr);
-  padding: 4px;
-  border-radius: 999px;
+  padding: 3px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border);
   background: var(--bg-soft);
   z-index: 1;
 }
+/* The checked segment: a raised tile that slides to the chosen backend. */
 .tab-pill {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc((100% - 8px) / 3);
-  border-radius: 999px;
-  background: var(--text);
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 6px;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
   overflow: hidden;
-  transition: transform 0.6s var(--ease-spring);
+  transition: transform 0.45s var(--ease-out);
 }
-/* The auto-cycle timer: the active pill fills with the accent before it moves on. */
+/* The auto-cycle timer: the active segment fills with a tint of the accent before it moves on. */
 .tab-timer {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     90deg,
     transparent,
-    color-mix(in oklab, var(--accent) 45%, transparent)
+    color-mix(in oklab, var(--accent) 24%, transparent)
   );
   transform-origin: left;
   animation: timer linear both;
@@ -295,17 +295,17 @@ const DEVICES = [
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-radius: 999px;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 6px;
   font-size: 13.5px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--text-2);
   white-space: nowrap;
   transition: color 0.3s;
 }
 .tab.on {
-  color: var(--bg);
+  color: var(--text);
 }
 .diagram {
   position: relative;
@@ -332,12 +332,11 @@ const DEVICES = [
 .beam {
   fill: none;
   stroke: var(--accent-2);
-  stroke-width: 3;
+  stroke-width: 2.5;
   stroke-linecap: round;
   stroke-dasharray: 14 86;
   stroke-dashoffset: 14;
   opacity: 0;
-  filter: drop-shadow(0 0 6px rgb(var(--glow-2) / 0.9));
   animation: beam 0.9s var(--ease-in-out) both;
 }
 @keyframes beam {
@@ -355,7 +354,6 @@ const DEVICES = [
 }
 .packet rect {
   fill: var(--accent);
-  filter: drop-shadow(0 0 8px rgb(var(--glow-1) / 0.9));
 }
 .packet .shackle {
   fill: none;
@@ -364,7 +362,6 @@ const DEVICES = [
 }
 .packet.back rect {
   fill: var(--accent-2);
-  filter: drop-shadow(0 0 8px rgb(var(--glow-2) / 0.9));
 }
 .device {
   position: absolute;
@@ -378,21 +375,19 @@ const DEVICES = [
 .device-icon {
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 64px;
-  border-radius: 20px;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius);
   border: 1px solid var(--border-strong);
   background: var(--bg-elev);
   box-shadow: var(--shadow-md);
   transition:
     transform 0.4s var(--ease-spring),
-    border-color 0.3s,
-    box-shadow 0.3s;
+    border-color 0.3s;
 }
 .device:hover .device-icon {
-  transform: translateY(-4px) scale(1.06);
+  transform: translateY(-3px);
   border-color: var(--accent);
-  box-shadow: 0 0 30px rgb(var(--glow-1) / 0.5);
 }
 .device-label {
   font-size: 14px;
@@ -421,8 +416,7 @@ const DEVICES = [
   width: 100%;
   aspect-ratio: 1;
   border-radius: 50%;
-  border: 1.5px solid var(--accent);
-  box-shadow: 0 0 30px rgb(var(--glow-1) / 0.6);
+  border: 1px solid var(--accent);
   transform: translate(-50%, -50%) scale(0.5);
   opacity: 0;
   pointer-events: none;
@@ -434,7 +428,7 @@ const DEVICES = [
 }
 @keyframes ring {
   0% {
-    opacity: 0.9;
+    opacity: 0.6;
     transform: translate(-50%, -50%) scale(0.5);
   }
   100% {
@@ -447,22 +441,20 @@ const DEVICES = [
   justify-items: center;
   gap: 6px;
   width: 100%;
-  padding: 22px 16px;
-  border-radius: 24px;
-  border: 1px solid color-mix(in oklab, var(--accent) 45%, transparent);
-  background: color-mix(in oklab, var(--bg-elev) 85%, transparent);
-  box-shadow:
-    0 0 60px rgb(var(--glow-1) / 0.35),
-    var(--shadow-md);
+  padding: 18px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in oklab, var(--accent) 40%, var(--border));
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-md);
   text-align: center;
-  backdrop-filter: blur(8px);
 }
 .storage-icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .storage-inner strong {
   font-size: 16px;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.014em;
 }
 .storage-ex {
   display: flex;
@@ -472,8 +464,8 @@ const DEVICES = [
   margin-top: 4px;
 }
 .ex {
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 1px 6px;
+  border-radius: 5px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-size: 11.5px;
@@ -496,10 +488,10 @@ const DEVICES = [
   }
 }
 .storage-note {
-  padding: 3px 10px;
-  border-radius: 999px;
+  padding: 2px 8px;
+  border-radius: 6px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 12px;
 }
 /* The storage card turns over: out to its edge, in from the other side. */
@@ -534,8 +526,8 @@ const DEVICES = [
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
-  border-radius: 999px;
+  padding: 6px 12px;
+  border-radius: var(--radius-control);
   border: 1px dashed var(--border-strong);
   font-size: 13px;
   color: var(--text-3);
@@ -546,7 +538,7 @@ const DEVICES = [
 }
 .nocloud b {
   color: var(--danger);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 12px;
 }
 @media (max-width: 720px) {
@@ -567,7 +559,7 @@ const DEVICES = [
   .device-icon {
     width: 44px;
     height: 44px;
-    border-radius: 14px;
+    border-radius: var(--radius-control);
   }
   .device-sub,
   .storage-ex {

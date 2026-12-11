@@ -177,28 +177,25 @@ const bodyHex = computed(() => shown.value.slice(0, -32));
 }
 .console {
   display: grid;
-  gap: 18px;
-  padding: 24px;
+  gap: 16px;
+  padding: 20px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--bg-elev), var(--bg-soft));
-  box-shadow: var(--shadow-lg);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-md);
 }
 .label {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
 }
 .label em {
   font-style: normal;
-  text-transform: none;
-  letter-spacing: 0;
   font-weight: 400;
+  color: var(--text-3);
 }
 .field {
   display: grid;
@@ -207,9 +204,9 @@ const bodyHex = computed(() => shown.value.slice(0, -32));
 textarea {
   width: 100%;
   resize: none;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   font-family: var(--font-mono);
   font-size: 14px;
@@ -222,7 +219,7 @@ textarea {
 }
 textarea:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 4px var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .kv {
   display: grid;
@@ -241,8 +238,8 @@ textarea:focus {
 }
 .out .hex {
   min-height: 5em;
-  padding: 12px 14px;
-  border-radius: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
   background: var(--code-bg);
   border: 1px solid var(--border);
   color: var(--text);
@@ -251,7 +248,7 @@ textarea:focus {
     background-color 0.3s;
 }
 .tag {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-soft);
   border-radius: 4px;
 }
@@ -291,8 +288,8 @@ textarea:focus {
   gap: 10px;
 }
 .act {
-  height: 42px;
-  padding: 0 16px;
+  height: 36px;
+  padding: 0 14px;
   font-size: 14px;
 }
 .act.danger:hover {
@@ -306,8 +303,8 @@ textarea:focus {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 12px 14px;
-  border-radius: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
   font-size: 14px;
   line-height: 1.5;
 }

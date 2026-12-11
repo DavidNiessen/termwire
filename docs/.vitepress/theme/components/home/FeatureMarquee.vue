@@ -112,8 +112,8 @@ onBeforeUnmount(() => {
 .marquee {
   position: relative;
   display: grid;
-  gap: 14px;
-  padding: 56px 0;
+  gap: 10px;
+  padding: 48px 0;
   overflow: hidden;
   mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
@@ -124,43 +124,34 @@ onBeforeUnmount(() => {
 .track {
   display: flex;
   width: max-content;
-  gap: 14px;
+  gap: 10px;
   will-change: transform;
 }
 .item {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 24px 14px 20px;
-  border-radius: 999px;
+  gap: 10px;
+  padding: 10px 18px 10px 14px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
-  font-size: clamp(16px, 1.6vw, 22px);
-  font-weight: 560;
-  letter-spacing: -0.02em;
+  background: var(--bg-elev);
+  font-size: clamp(15px, 1.4vw, 19px);
+  font-weight: 500;
+  letter-spacing: -0.016em;
   white-space: nowrap;
   color: var(--text-2);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
 }
 .row-1 .item {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 400;
-  font-size: clamp(18px, 1.9vw, 26px);
-  letter-spacing: -0.01em;
   color: var(--text);
-  padding: 12px 26px 12px 20px;
 }
 .spark {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 12px rgb(var(--glow-1) / 0.9);
 }
 .row-1 .spark {
   background: var(--accent-2);
-  box-shadow: 0 0 12px rgb(var(--glow-2) / 0.9);
 }
 /* Before the ticker runs (and with reduced motion) the second row sits offset. */
 .row-1 .track {
