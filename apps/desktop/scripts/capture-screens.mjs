@@ -72,8 +72,8 @@ const HOSTS_LIFTS = [
   { sel: 'header.drag-region', z: 16 },
   { sel: 'nav.bg-sidebar', z: 22 },
   { sel: 'main header.flex-wrap > div:last-child', z: 34 },
-  // The omnibox with its search icon and Connect button, a pill like the field inside it.
-  { sel: 'form:has(> input[aria-label^="Find a host"])', z: 48, round: true },
+  // The omnibox with its search icon and Connect button, rounded like the field inside it.
+  { sel: 'form:has(> input[aria-label^="Find a host"])', z: 48, radiusOf: 'input' },
   { sel: 'main button[class*="rounded-[var(--radius-card)]"]', z: 26, step: 9 },
 ];
 
@@ -209,7 +209,7 @@ async function terminalProScene(page) {
     .waitFor();
   // The inline suggestion (the rest of `checkout`, in grey) and the prompt's chips above it.
   await page.getByTestId('ghost-text').waitFor();
-  await page.locator('.terminal-host [data-testid="prompt-chips"]').last().waitFor();
+  await page.locator('[data-testid="prompt-chips"]:visible').last().waitFor();
   // Let the terminal's canvas catch up with the scroll the new prompt caused.
   await page.waitForTimeout(800);
   return page;
@@ -257,14 +257,16 @@ async function heroScene(page, specs) {
   const scale = DESKTOP_DOCS.deviceScaleFactor;
   const lifts = await page.evaluate(
     ([list, k]) =>
-      list.flatMap(({ sel, z, step = 0, round = false }) =>
+      list.flatMap(({ sel, z, step = 0, radiusOf }) =>
         [...document.querySelectorAll(sel)]
           .map((el) => [el, el.getBoundingClientRect()])
           // Only parts on screen (cards scrolled away and hidden panes are left out).
           .filter(([, r]) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight)
           .map(([el, r], i) => {
-            const own = parseFloat(getComputedStyle(el).borderRadius) || 0;
-            const radius = round ? r.height / 2 : Math.min(own, r.height / 2);
+            // A part's corners, or those of an element inside it that draws its shape.
+            const shape = (radiusOf && el.querySelector(radiusOf)) || el;
+            const own = parseFloat(getComputedStyle(shape).borderTopLeftRadius) || 0;
+            const radius = Math.min(own, r.height / 2);
             return {
               x: Math.round(r.x * k),
               y: Math.round(r.y * k),
@@ -410,9 +412,12 @@ async function waitForBlocks(page, count) {
   );
 }
 
-/** Waits until a terminal shows Termwire's prompt (its chips show where you type). */
+/**
+ * Waits until a terminal shows Termwire's prompt (its chips show where you type): in the
+ * terminal itself, or on the block view's surface drawn over it (which hides the terminal's own).
+ */
 async function waitForPrompt(page) {
-  await page.locator('.terminal-host [data-testid="prompt-chips"]').first().waitFor();
+  await page.locator('[data-testid="prompt-chips"]:visible').first().waitFor();
 }
 
 /** Parks the pointer, waits for fonts, transitions and a repaint, and takes a screenshot. */
