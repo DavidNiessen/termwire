@@ -191,6 +191,7 @@ impl Session {
             full_screen: st.screen.full_screen(),
             nonce: self.nonce.clone(),
             meta: self.meta.clone(),
+            screen: 0,
         }
     }
 
@@ -595,8 +596,11 @@ fn attach(
         bytes: 0,
         notify: notify.clone(),
     };
+    let mut screen = 0;
     if size.is_some() {
-        for chunk in st.screen.snapshot().chunks(proto::MAX_DATA) {
+        let snapshot = st.screen.snapshot();
+        screen = snapshot.len() as u64;
+        for chunk in snapshot.chunks(proto::MAX_DATA) {
             a.push(Item::Output(chunk.to_vec()));
         }
     }
@@ -607,7 +611,10 @@ fn attach(
     }
     st.screen.drop_queries();
     st.attached = Some(a);
-    let info = s.info(&st);
+    let info = SessionInfo {
+        screen,
+        ..s.info(&st)
+    };
     (info, generation, notify)
 }
 

@@ -5533,7 +5533,12 @@ export type SessionEvent_Deserialize =
  *  this id, and keeps running there when the app quits or the vault locks; `reattached`
  *  when the tab attached to it again (its screen follows as output).
  */
-{ type: "hosted"; hostedId: string; reattached: boolean } | 
+{ type: "hosted"; hostedId: string; reattached: boolean; 
+/**
+ *  How many bytes of the output that follows draw the terminal's screen and scrollback
+ *  again (reattached): shown, but not news (no detected ports, triggers or unread mark).
+ */
+screen: number } | 
 /**  Sent once connected (SSH): the host's "Resume programs" setting, `None` for the app's. */
 { type: "resumeMode"; mode?: ProgramResumeMode | null } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**
@@ -5569,7 +5574,12 @@ export type SessionEvent_Serialize =
  *  this id, and keeps running there when the app quits or the vault locks; `reattached`
  *  when the tab attached to it again (its screen follows as output).
  */
-{ type: "hosted"; hostedId: string; reattached: boolean } | 
+{ type: "hosted"; hostedId: string; reattached: boolean; 
+/**
+ *  How many bytes of the output that follows draw the terminal's screen and scrollback
+ *  again (reattached): shown, but not news (no detected ports, triggers or unread mark).
+ */
+screen: number } | 
 /**  Sent once connected (SSH): the host's "Resume programs" setting, `None` for the app's. */
 { type: "resumeMode"; mode: ProgramResumeMode | null } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**

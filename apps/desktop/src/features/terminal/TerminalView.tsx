@@ -465,6 +465,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [hostedAttach, setHostedAttach] = useState<'pending' | 'attached' | 'none'>(() =>
     tab.hosted ? 'pending' : 'none',
   );
+  /**
+   * The session host is drawing the screen and scrollback of the terminal attached to again:
+   * shown, but not news (no detected ports, triggers or unread mark for it).
+   */
+  const replayingRef = useRef(false);
   const [closedReason, setClosedReason] = useState<string | null>(null);
   const [ghost, setGhost] = useState<GhostView | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
@@ -2011,7 +2016,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const triggers = triggersRef.current;
       const ports = portsReachable && settingsRef.current.detectPorts;
       const buf = term.buffer.active;
-      if ((triggers.length === 0 && !ports) || buf.type !== 'normal') {
+      // Lines drawn again on attaching were checked when they were new (or while no tab showed
+      // them): the next check starts below them.
+      if ((triggers.length === 0 && !ports) || buf.type !== 'normal' || replayingRef.current) {
         scanFrom?.dispose();
         scanFrom = null;
         return;
@@ -3930,7 +3937,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       });
     };
     /** Output for the terminal itself (not tmux control mode). */
-    const showOutput = (raw: Uint8Array) => {
+    const showOutput = (raw: Uint8Array, shown?: () => void) => {
       lastOutputRef.current = Date.now();
       let bytes = raw;
       const boot = bootRef.current;
@@ -3942,7 +3949,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           readyRef.current = null;
         }
         if (r.done) endBoot();
-        if (!r.show) return;
+        if (!r.show) {
+          if (shown) term.write('', shown);
+          return;
+        }
         bytes = r.show;
       }
       // Through the command edited at the prompt (see `promptEditor.ts`). Highlighting reads the
@@ -3957,6 +3967,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const done = () => {
         parsed?.();
         highlighted?.();
+        shown?.();
       };
       if (editor && text !== null) editor.write(text, done);
       else term.write(bytes, done);
@@ -4086,6 +4097,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       tab.protocol === 'local' && current?.kind === 'terminal' ? (current.hosted ?? null) : null;
     /** Attached to a terminal that was running already: its shell needs nothing typed in. */
     let reattached = false;
+    /** Bytes of the output still to come that draw its screen again (see `hosted`). */
+    let replayLeft = 0;
     // A program that was the local terminal's first process starts in place of its shell. Asked
     // first (where the settings say so), the session opens once answered.
     let firstResume: ResumeProgram | null = null;
@@ -4123,6 +4136,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           break;
         case 'output': {
           const bytes = decodeBase64(ev.data);
+          // The screen drawn again on attaching (see `hosted`), up to its last byte.
+          const replayed = Math.min(replayLeft, bytes.length);
+          replayLeft -= replayed;
+          const replayEnd =
+            replayed > 0 && replayLeft === 0
+              ? () => {
+                  replayingRef.current = false;
+                }
+              : undefined;
           const splitter = splitterRef.current;
           if (settingsRef.current.tmuxIntegration || splitter.active) {
             for (const part of splitter.feed(bytes)) {
@@ -4131,8 +4153,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               else if (part.kind === 'enter') startTmux();
               else endTmux();
             }
-          } else showOutput(bytes);
-          if (!document.hasFocus() || useApp.getState().activeTab !== tab.id) {
+            if (replayEnd) term.write('', replayEnd);
+          } else showOutput(bytes, replayEnd);
+          if (
+            replayed < bytes.length &&
+            (!document.hasFocus() || useApp.getState().activeTab !== tab.id)
+          ) {
             updateTab(tab.id, { unread: true });
           }
           break;
@@ -4169,6 +4195,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           updateTab(tab.id, { hosted: ev.hostedId });
           if (ev.reattached) {
             reattached = true;
+            replayLeft = ev.screen;
+            replayingRef.current = ev.screen > 0;
             // Still running there: nothing to run again.
             takeResume();
             setResumeNote(null);
@@ -4208,6 +4236,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           setPrompt({ kind: 'auth', event: ev });
           break;
         case 'closed':
+          replayingRef.current = false;
           // Its programs ended with it; what they finished stays until it is seen.
           useProgramStatus.getState().ended(tab.id);
           setIntegrationAsk(false);

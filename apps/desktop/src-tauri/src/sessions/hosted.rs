@@ -179,6 +179,7 @@ pub(crate) fn run(
     sink.event(SessionEvent::Hosted {
         hosted_id: hid.to_string(),
         reattached,
+        screen: u32::try_from(info.screen).unwrap_or(u32::MAX),
     });
     sink.status(SessionPhase::Connected);
     let rec = super::record::Recorder::start(

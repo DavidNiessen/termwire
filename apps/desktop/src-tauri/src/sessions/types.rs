@@ -173,6 +173,9 @@ pub enum SessionEvent {
     Hosted {
         hosted_id: String,
         reattached: bool,
+        /// How many bytes of the output that follows draw the terminal's screen and scrollback
+        /// again (reattached): shown, but not news (no detected ports, triggers or unread mark).
+        screen: u32,
     },
     /// Sent once connected (SSH): the host's "Resume programs" setting, `None` for the app's.
     ResumeMode {

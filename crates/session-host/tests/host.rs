@@ -185,9 +185,23 @@ async fn sessions_keep_running_without_a_client_and_show_their_screen_again() {
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((again.cols, again.rows), (100, 30));
-    // The screen as it is now: what was printed before, and while nobody watched.
-    let screen = output_until(&mut events, "tick3").await;
-    assert!(screen.contains("hello"), "{screen}");
+    // The screen as it is now: what was printed before, and while nobody watched. The reply
+    // says how much of the output draws it.
+    let want = usize::try_from(again.screen).unwrap_or(usize::MAX);
+    assert!(want > 0);
+    let mut drawn = Vec::new();
+    while drawn.len() < want {
+        match tokio::time::timeout(Duration::from_secs(5), events.recv()).await {
+            Ok(Some(HostEvent::Output(d))) => drawn.extend_from_slice(&d),
+            Ok(Some(_)) => {}
+            other => panic!("the screen did not come: {other:?}"),
+        }
+    }
+    let screen = String::from_utf8_lossy(&drawn[..want]).into_owned();
+    assert!(
+        screen.contains("hello") && screen.contains("tick3"),
+        "{screen}"
+    );
     second
         .input(info.id, b"echo still here\r")
         .await

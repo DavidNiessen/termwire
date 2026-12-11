@@ -353,6 +353,10 @@ pub struct SessionInfo {
     /// See [`CreateSpec::meta`].
     #[serde(default)]
     pub meta: String,
+    /// In the reply to [`Op::Attach`] with a size: how many bytes of the output that follows
+    /// draw the screen again (the rest is new output). 0 elsewhere.
+    #[serde(default)]
+    pub screen: u64,
 }
 
 /// Why a request failed.
@@ -671,6 +675,7 @@ mod tests {
             full_screen: false,
             nonce: "n".into(),
             meta: "{\"label\":\"zsh\"}".into(),
+            screen: 120,
         };
         for m in [
             Message::Hello(Hello {

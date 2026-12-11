@@ -1085,7 +1085,7 @@ export function mockSessionOpen(
       attached: id,
       transcript: '',
     });
-    channel.onmessage({ type: 'hosted', hostedId, reattached: false });
+    channel.onmessage({ type: 'hosted', hostedId, reattached: false, screen: 0 });
   }
   setTimeout(() => {
     channel.onmessage({ type: 'status', status: 'connected' });
@@ -1576,12 +1576,28 @@ function attachHosted(
   h.session.channel = channel;
   sessions.set(id, h.session);
   channel.onmessage({ type: 'shellNonce', nonce: h.session.nonce });
-  channel.onmessage({ type: 'hosted', hostedId, reattached: true });
+  // Its screen and scrollback again, as the host keeps them (without the shell's marks): the
+  // event says how many bytes of the output draw it.
+  const screen = screenText(h.transcript);
+  channel.onmessage({
+    type: 'hosted',
+    hostedId,
+    reattached: true,
+    screen: enc.encode(screen).length,
+  });
   setTimeout(() => {
     if (sessions.get(id) !== h.session) return;
     channel.onmessage({ type: 'status', status: 'connected' });
-    // Its screen and scrollback again, as the host keeps them (without the shell's marks).
-    channel.onmessage({ type: 'output', data: b64(screenText(h.transcript)) });
+    // In two pieces, as a long screen comes from the host.
+    const half = screen.indexOf('\n', screen.length >> 1) + 1;
+    channel.onmessage({ type: 'output', data: b64(half > 0 ? screen.slice(0, half) : screen) });
+    if (half > 0 && half < screen.length) {
+      setTimeout(() => {
+        if (sessions.get(id) === h.session) {
+          channel.onmessage({ type: 'output', data: b64(screen.slice(half)) });
+        }
+      }, 60);
+    }
   }, 150);
   return id;
 }
