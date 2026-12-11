@@ -392,7 +392,7 @@
     "shellIntegrationOn": "An",
     "shellIntegrationOff": "Aus",
     "resumePrograms": "Programme fortsetzen",
-    "resumeProgramsHint": "Ob die beim Start wieder geöffneten Terminals dieses Hosts das Programm, das in ihnen lief, wieder starten. Braucht die Shell-Integration.",
+    "resumeProgramsHint": "Ob die wieder geöffneten Terminals dieses Hosts (beim Start oder nach dem Schließen) das Programm, das in ihnen lief, wieder starten. Braucht die Shell-Integration.",
     "resumeProgramsDefault": "Standard (aus den Einstellungen)",
     "resumeProgramsOn": "Fortsetzen",
     "resumeProgramsAsk": "Vorher fragen",

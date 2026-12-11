@@ -31,7 +31,7 @@ import {
 } from '@/features/workspaces/paneTree';
 import type { PlacedContainer } from '@/features/containers/model';
 import type { PaneSource } from '@/features/sftp/store';
-import type { ResumeProgram } from '@/features/terminal/resume';
+import { readResumeProgram, type ResumeProgram } from '@/features/terminal/resume';
 import type { ContainerAction, FsSource } from '@/lib/ipc';
 import type { SortBy } from '@/features/logs/filter';
 import { uiStorage } from '@/lib/windowKind';
@@ -341,7 +341,8 @@ export function rememberEditorFiles(id: string, files: FileRef[], active: number
 
 /**
  * A fresh, unconnected copy of a terminal tab (for duplicate, split and reopen): the same
- * session configuration (host, protocol, profile…), none of the live state.
+ * session configuration (host, protocol, profile…), none of the live state, and no program to
+ * resume (only a reopened terminal runs its program again, see `revived`).
  */
 export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): TerminalTab {
   const config: Partial<TerminalTab> = { ...tab };
@@ -351,6 +352,8 @@ export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): Termi
   delete config.workspace;
   delete config.shellTitle;
   delete config.running;
+  delete config.resume;
+  delete config.resumePending;
   return {
     ...(config as TerminalTab),
     id,
@@ -783,7 +786,15 @@ function revived(closed: ClosedPane, id: string, workspace?: string): PaneTab {
     return { ...(editor as EditorTab), id, workspace };
   }
   if (closed.kind === 'explorer') return { ...closed, id, workspace };
-  return { ...cloneTerminal(closed, id), log: closed.id, workspace };
+  // The program that registered how to restore it runs again, as when the tabs are reopened at
+  // start (or the one still waiting, if the terminal closed before it ran).
+  const pending = readResumeProgram(closed.resume ?? closed.resumePending);
+  return {
+    ...cloneTerminal(closed, id),
+    ...(pending ? { resumePending: pending } : {}),
+    log: closed.id,
+    workspace,
+  };
 }
 
 let clearing = false;

@@ -392,7 +392,7 @@
     "shellIntegrationOn": "On",
     "shellIntegrationOff": "Off",
     "resumePrograms": "Resume programs",
-    "resumeProgramsHint": "Whether this host's terminals, reopened on start, run the program that was running in them again. Needs shell integration.",
+    "resumeProgramsHint": "Whether this host's terminals, when reopened (on start or after closing them), run the program that was running in them again. Needs shell integration.",
     "resumeProgramsDefault": "Default (from Settings)",
     "resumeProgramsOn": "Resume",
     "resumeProgramsAsk": "Ask first",

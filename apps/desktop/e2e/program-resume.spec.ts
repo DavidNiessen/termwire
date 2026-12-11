@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Resuming programs in terminals reopened on start (`OSC 7577`, see
+ * Resuming programs in terminals reopened on start or after closing (`OSC 7577`, see
  * `features/terminal/resume.ts`). The mock core plays the part of the program: its `vim`
  * registers itself (as the core reports a checked record) and clears its record on `:q`.
  */
@@ -110,6 +110,30 @@ test('a reopened terminal runs its program again, until the program quits', asyn
   await page.waitForTimeout(800);
   await expect(page.getByTestId('resume-note')).toHaveCount(0);
   expect(await text(page)).not.toContain('[mock vim]');
+});
+
+test('reopening a closed terminal runs its program again', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page, { restoreTabs: true });
+  await page.keyboard.type('vim notes.md\r');
+  await expect.poll(() => text(page)).toContain('"notes.md" [mock vim]');
+  // (The core tells the tab about the program as it registers.)
+  await page.waitForTimeout(500);
+  const strip = page.getByRole('tablist', { name: 'Tabs' });
+  await strip.getByRole('tab', { name: /router/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Close Ctrl+W' }).click();
+  // (The program still runs: closing asks first.)
+  const ask = page.getByRole('dialog', { name: 'Close this tab?' });
+  await ask.getByRole('button', { name: 'Close' }).last().click();
+  await expect(ask).toHaveCount(0);
+  await expect(strip.getByRole('tab', { name: /router/ })).toHaveCount(0);
+
+  await page.keyboard.press('Control+Alt+Shift+t');
+  await expect(strip.getByRole('tab', { name: /router/ })).toHaveCount(1);
+  const note = page.getByTestId('resume-note');
+  await expect(note).toContainText('Resumed:');
+  await expect(note).toContainText('vim notes.md');
+  await expect.poll(() => text(page)).toContain('"notes.md" [mock vim]');
 });
 
 test('asks first when the settings say so, and forgets a declined program', async ({
