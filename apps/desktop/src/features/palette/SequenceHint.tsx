@@ -56,7 +56,7 @@ export function SequenceHint() {
         </p>
         <ul
           aria-label={t('sequence.nextKeys')}
-          className="border-border grid max-h-[min(50dvh,22rem)] grid-cols-1 gap-x-4 gap-y-1 overflow-hidden border-t px-3 py-2 text-[12.5px] sm:grid-cols-2"
+          className="border-border grid max-h-[min(50dvh,22rem)] grid-cols-2 gap-x-4 gap-y-1 overflow-hidden border-t px-3 py-2 text-[12.5px]"
         >
           {shown.map((n) => (
             <li key={n.keys} className="flex min-w-0 items-center gap-2">

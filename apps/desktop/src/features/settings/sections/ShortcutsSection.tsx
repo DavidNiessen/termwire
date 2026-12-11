@@ -47,8 +47,8 @@ const RECORD_PAUSE_MIN = 1000;
 
 /**
  * Records the keys pressed while it has focus: one key combination, or with `sequence` up to
- * `MAX_CHORDS` of them one after the other (it keeps them once no key follows for a moment, or
- * at the last one). The leader key, pressed first, records as `Leader`. With `accept`, keys it
+ * `MAX_CHORDS` of them one after the other (it keeps them once no key follows for a moment, at
+ * the last one, or when the field loses focus; Esc cancels). The leader key, pressed first, records as `Leader`. With `accept`, keys it
  * rejects are not recorded and `rejected` explains why.
  */
 function ShortcutRecorder({
@@ -75,6 +75,8 @@ function ShortcutRecorder({
   const [error, setError] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const done = useRef(false);
+  /** `chords`, for the handlers (set before the state is). */
+  const recorded = useRef<string[]>([]);
   const stop = () => {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
@@ -105,6 +107,12 @@ function ShortcutRecorder({
         value={shown}
         onFocus={() => setRecording(true)}
         onBlur={() => {
+          // Leaving the field keeps the keys pressed so far (a click elsewhere, right after
+          // pressing them), like the pause after the last one.
+          if (recorded.current.length > 0) {
+            finish(recorded.current);
+            return;
+          }
           stop();
           if (done.current) return;
           done.current = true;
@@ -130,14 +138,18 @@ function ShortcutRecorder({
           }
           setError(false);
           const chord =
-            sequence && chords.length === 0 && leader.key && sameBinding(binding, leader.key, apple)
+            sequence &&
+            recorded.current.length === 0 &&
+            leader.key &&
+            sameBinding(binding, leader.key, apple)
               ? LEADER
               : binding;
-          const next = [...chords, chord];
+          const next = [...recorded.current, chord];
           if (!sequence || next.length >= MAX_CHORDS) {
             finish(next);
             return;
           }
+          recorded.current = next;
           setChords(next);
           stop();
           timer.current = setTimeout(
@@ -309,7 +321,6 @@ export function ShortcutsSection() {
                             : '',
                           clash.prefix.length > 0
                             ? t('settings.shortcutPrefixConflict', {
-                                keys: spoken(k),
                                 actions: actionNames(clash.prefix, s.id),
                               })
                             : '',
@@ -347,7 +358,7 @@ export function ShortcutsSection() {
                         <KeyCaps binding={k} />
                         <button
                           type="button"
-                          aria-label={t('settings.shortcutRemove', { keys: spoken(k) })}
+                          aria-label={t('settings.shortcutRemove', { keys: k })}
                           onClick={() =>
                             set(
                               s.id,
