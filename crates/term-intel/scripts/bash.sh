@@ -2,7 +2,9 @@
 # Termwire shell integration for bash >= 4.4 (opt-in).
 # Emits OSC 7 (cwd), OSC 133 A/B/C/D (prompt / command marks) and OSC 633;E (command line,
 # with the nonce from TERMWIRE_SHELL_INTEGRATION so other output cannot forge it).
-# Safe to source twice. With TERMWIRE_EDITOR=1 Termwire edits the command line itself: the
+# Safe to source twice. `tw run|send|key|capture|wait|events|ls|close` ask Termwire to control
+# terminals, with the key from TERMWIRE_CTL_KEY (moved out of the environment, never printed).
+# With TERMWIRE_EDITOR=1 Termwire edits the command line itself: the
 # shell runs what it is sent, and each drawing of the prompt is marked where it starts
 # (OSC 133;P;k=i), so that output of a process in the background is told from it.
 if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; then
@@ -275,10 +277,39 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     [[ -z $m ]] && return 0
     while [[ -e $m ]]; do sleep 0.2 2>/dev/null || sleep 1; done
   }
+  # The key for `tw` control requests: in this shell only, not handed to the programs it runs.
+  __sshc_ck=${TERMWIRE_CTL_KEY-}
+  unset TERMWIRE_CTL_KEY
+  # `tw run|send|key|capture|wait|events|ls|close|help …` (see control.rs in term-intel): the
+  # request goes into a private folder (mktemp -d) with the key, and only the folder is named
+  # to Termwire. Termwire takes the request from there and answers into it: o.1, o.2, … to
+  # print, last x (the exit status, then a message). `tw send` without text sends standard
+  # input. A POSIX sh waits, so that Ctrl+C leaves no folder behind.
+  termwire-ctl() {
+    local d a p= s=1 t=${TMPDIR:-/tmp} REPLY
+    [[ $__sshc_ck ]] || { echo 'tw: this terminal cannot be controlled' >&2; return 2; }
+    d=$(mktemp -d "${t%/}/termwire-ctl-XXXXXXXXXX") || return 2
+    { printf 'tw1\n%s\n' "$__sshc_ck"; for a; do __sshc_cmdesc "$a"; printf '%s\n' "$REPLY"; done; } >"$d/q"
+    if [[ ${1-} == send && ! -t 0 ]]; then
+      for a in "${@:2}"; do
+        if [[ $p ]]; then p=; elif [[ $a == -t || $a == --target ]]; then p=1; elif [[ $a != -* ]]; then s=; fi
+      done
+      [[ $s ]] && head -c 65537 >"$d/i"
+    fi
+    __sshc_esc "$d"
+    printf '\e]633;P;TermwireCtl=%s;%s\a' "$__sshc_n" "$REPLY" 2>/dev/null >/dev/tty ||
+      { rm -rf -- "$d"; echo 'tw: no terminal to reach Termwire through' >&2; return 2; }
+    sh -c 'd=$1 i=1 n=0 w=0; q() { rm -rf -- "$d"; exit "$1"; }; trap "q 130" INT TERM HUP; while :; do if [ -e "$d/o.$i" ]; then cat -- "$d/o.$i"; rm -f -- "$d/o.$i"; i=$((i + 1)) w=0; elif [ -e "$d/x" ]; then [ -e "$d/o.$i" ] && continue; { read -r n; cat >&2; } <"$d/x"; q "${n:-2}"; elif [ -e "$d/q" ] && [ $((n += 1)) -gt 50 ]; then echo "tw: Termwire did not answer" >&2; q 2; elif [ $((w += 1)) -gt 30 ]; then sleep 0.5 2>/dev/null || sleep 1; else sleep 0.1 2>/dev/null || sleep 1; fi; done' sh "$d"
+  }
   # `tw`, unless another command has that name. The Linux packages' /usr/bin/tw is a link to
   # termwire, which knows none of the subcommands: it makes way.
   [[ -z $(type -t tw) || ( $(type -t tw) == file && $(type -P tw) -ef $(type -P termwire) ) ]] &&
-    tw() { termwire-open "$@"; }
+    tw() {
+      case ${1-} in
+        '' | run | send | key | keys | capture | wait | events | ls | list | close | help | --help | -h) termwire-ctl "$@" ;;
+        *) termwire-open "$@" ;;
+      esac
+    }
   PROMPT_COMMAND="__sshc_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND};__sshc_ps1"
   PS0='$(__sshc_preexec)\e]133;C\a'"${PS0-}"
 fi

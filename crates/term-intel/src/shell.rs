@@ -281,7 +281,7 @@ fn parse_semantic(
                 if !trusted(Some(n)) {
                     return None;
                 }
-                return crate::control::parse_dir(&vscode_unescape(dir))
+                return crate::control::parse_dir(&crate::control::unescape_report(dir))
                     .map(|dir| ShellEvent::ControlRequest { dir });
             }
             let v = vscode_unescape(params);

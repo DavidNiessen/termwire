@@ -103,6 +103,67 @@ pub fn parse_dir(raw: &str) -> Option<String> {
         .then(|| trimmed.to_owned())
 }
 
+/// Decodes a folder as the scripts escape it in a [`REPORT`]: `\\`, `\xHH` and (PowerShell,
+/// for characters past ASCII) `\uHHHH`; other text is kept as it is.
+#[must_use]
+pub fn unescape_report(s: &[u8]) -> String {
+    let text = String::from_utf8_lossy(s);
+    let mut out = String::with_capacity(text.len());
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut chars = text.char_indices().peekable();
+    let hex = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_hexdigit())
+            .then(|| u32::from_str_radix(s, 16).ok())
+            .flatten()
+    };
+    let flush = |bytes: &mut Vec<u8>, out: &mut String| {
+        if !bytes.is_empty() {
+            out.push_str(&String::from_utf8_lossy(bytes));
+            bytes.clear();
+        }
+    };
+    while let Some((i, c)) = chars.next() {
+        if c == '\\' {
+            let rest = &text[i + 1..];
+            if rest.starts_with('\\') {
+                flush(&mut bytes, &mut out);
+                out.push('\\');
+                chars.next();
+                continue;
+            }
+            if let Some(h) = rest
+                .strip_prefix('x')
+                .and_then(|r| r.get(..2))
+                .and_then(hex)
+            {
+                bytes.push(u8::try_from(h).unwrap_or(b'?'));
+                for _ in 0..3 {
+                    chars.next();
+                }
+                continue;
+            }
+            if let Some(u) = rest
+                .strip_prefix('u')
+                .and_then(|r| r.get(..4))
+                .and_then(hex)
+                .and_then(char::from_u32)
+            {
+                flush(&mut bytes, &mut out);
+                out.push(u);
+                for _ in 0..5 {
+                    chars.next();
+                }
+                continue;
+            }
+        }
+        flush(&mut bytes, &mut out);
+        out.push(c);
+    }
+    flush(&mut bytes, &mut out);
+    out
+}
+
 /// Why a request file was not taken. The app drops such requests without an answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestError {
@@ -927,6 +988,17 @@ mod tests {
             assert_eq!(parse_dir(bad), None, "{bad:?}");
         }
         assert_eq!(parse_dir(&format!("/{}", "a/".repeat(600))), None);
+    }
+
+    #[test]
+    fn reports_are_unescaped() {
+        assert_eq!(
+            unescape_report(br"C:\\Users\\J\u00f6rg\x3bx"),
+            r"C:\Users\Jörg;x"
+        );
+        assert_eq!(unescape_report(b"/tmp/a\\xZZ\\u12"), r"/tmp/a\xZZ\u12");
+        assert_eq!(unescape_report("/tmp/ä\\xc3\\xa4".as_bytes()), "/tmp/ää");
+        assert_eq!(unescape_report(b"\\"), "\\");
     }
 
     #[test]
