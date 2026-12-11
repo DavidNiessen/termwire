@@ -16,11 +16,14 @@ import {
   moveLeaf,
   neighbour,
   normalize,
+  reinsertLeaf,
   removeLeaf,
+  renameLeaves,
   replaceLeaf,
   resizePane,
   serializeLayout,
   setSizes,
+  spotOf,
   type PaneNode,
 } from './paneTree';
 
@@ -253,5 +256,167 @@ describe('layouts', () => {
     expect(deserializeLayout({ type: 'leaf', pane: 1 }, ['a', 'b', 'c'])).toEqual(
       row(leaf('b'), leaf('a'), leaf('c')),
     );
+  });
+});
+
+/** A split with its own sizes. */
+const sized = (
+  direction: 'row' | 'column',
+  sizes: number[],
+  ...children: PaneNode[]
+): PaneNode => ({
+  type: 'split',
+  direction,
+  children,
+  sizes,
+});
+
+/** `tree` with its sizes rounded, to compare trees computed in different ways. */
+function rounded(tree: PaneNode | null): PaneNode | null {
+  if (!tree || tree.type === 'leaf') return tree;
+  return {
+    ...tree,
+    sizes: tree.sizes.map((x) => Math.round(x * 1e6) / 1e6),
+    children: tree.children.map((c) => rounded(c) ?? c),
+  };
+}
+
+describe('reopening closed panes', () => {
+  // Trees with nested splits of both directions, uneven sizes, and splits that collapse or
+  // merge into their parent when a pane closes.
+  const trees: PaneNode[] = [
+    sized('row', [0.3, 0.7], leaf('a'), leaf('b')),
+    sized('row', [0.2, 0.5, 0.3], leaf('a'), leaf('b'), leaf('c')),
+    sized(
+      'row',
+      [0.25, 0.75],
+      leaf('a'),
+      sized('column', [0.6, 0.4], leaf('b'), sized('row', [0.1, 0.9], leaf('c'), leaf('d'))),
+    ),
+    sized(
+      'column',
+      [0.4, 0.35, 0.25],
+      sized('row', [0.5, 0.5], leaf('a'), leaf('b')),
+      leaf('c'),
+      sized(
+        'row',
+        [0.2, 0.3, 0.5],
+        leaf('d'),
+        sized('column', [0.7, 0.3], leaf('e'), leaf('f')),
+        leaf('g'),
+      ),
+    ),
+  ];
+
+  it('puts every pane back exactly where it was, right after it closed', () => {
+    for (const tree of trees) {
+      for (const id of leaves(tree)) {
+        const spot = spotOf(tree, id);
+        expect(spot, id).not.toBeNull();
+        const without = removeLeaf(tree, id);
+        expect(without).not.toBeNull();
+        if (!spot || !without) continue;
+        expect(
+          rounded(reinsertLeaf(without, id, spot)),
+          `${id} in ${JSON.stringify(tree)}`,
+        ).toEqual(rounded(tree));
+      }
+    }
+  });
+
+  it('remembers the sibling and the share of their room', () => {
+    const tree = sized('row', [0.2, 0.5, 0.3], leaf('a'), leaf('b'), leaf('c'));
+    // The room goes to the pane before it; the first pane's to the one after it.
+    expect(spotOf(tree, 'b')).toEqual({
+      sibling: ['a'],
+      before: false,
+      direction: 'row',
+      share: 0.5 / 0.7,
+    });
+    expect(spotOf(tree, 'a')).toEqual({
+      sibling: ['b'],
+      before: true,
+      direction: 'row',
+      share: 0.2 / 0.7,
+    });
+    expect(spotOf(leaf('a'), 'a')).toBeNull();
+    expect(spotOf(tree, 'x')).toBeNull();
+  });
+
+  it('keeps the share after the split was resized, beside the resized sibling', () => {
+    const tree = sized(
+      'row',
+      [0.5, 0.5],
+      leaf('a'),
+      sized('column', [0.5, 0.5], leaf('b'), leaf('c')),
+    );
+    const spot = spotOf(tree, 'c');
+    if (!spot) throw new Error('no spot');
+    // `b` took the whole column, then the split was resized.
+    const resized = sized('row', [0.7, 0.3], leaf('a'), leaf('b'));
+    expect(rounded(reinsertLeaf(resized, 'c', spot))).toEqual(
+      rounded(
+        sized('row', [0.7, 0.3], leaf('a'), sized('column', [0.5, 0.5], leaf('b'), leaf('c'))),
+      ),
+    );
+  });
+
+  it('goes next to the sibling panes left when they were split up or closed', () => {
+    const tree = sized(
+      'row',
+      [0.5, 0.5],
+      sized('column', [0.5, 0.5], leaf('a'), leaf('b')),
+      leaf('c'),
+    );
+    const spot = spotOf(tree, 'c');
+    if (!spot) throw new Error('no spot');
+    expect(spot.sibling).toEqual(['a', 'b']);
+    // `b` closed too: next to `a`.
+    expect(rounded(reinsertLeaf(leaf('a'), 'c', spot))).toEqual(
+      rounded(sized('row', [0.5, 0.5], leaf('a'), leaf('c'))),
+    );
+    // A pane was put between them since: right of the last one, alone.
+    const mixed = sized('column', [1 / 3, 1 / 3, 1 / 3], leaf('a'), leaf('x'), leaf('b'));
+    expect(rounded(reinsertLeaf(mixed, 'c', spot))).toEqual(
+      rounded(
+        sized(
+          'column',
+          [1 / 3, 1 / 3, 1 / 3],
+          leaf('a'),
+          leaf('x'),
+          sized('row', [0.5, 0.5], leaf('b'), leaf('c')),
+        ),
+      ),
+    );
+    // None of them is left: beside the whole split, on its side.
+    expect(rounded(reinsertLeaf(leaf('z'), 'c', spot))).toEqual(
+      rounded(sized('row', [0.5, 0.5], leaf('z'), leaf('c'))),
+    );
+  });
+
+  it('keeps shares within bounds', () => {
+    const spot = { sibling: ['a'], before: true, direction: 'row' as const, share: Number.NaN };
+    expect(reinsertLeaf(leaf('a'), 'b', spot)).toEqual(
+      sized('row', [0.5, 0.5], leaf('b'), leaf('a')),
+    );
+    const tiny = reinsertLeaf(leaf('a'), 'b', { ...spot, share: 0 });
+    expect(tiny.type === 'split' && tiny.sizes[0]).toBeCloseTo(0.05);
+  });
+
+  it('renames panes and leaves out those it does not name', () => {
+    const tree = sized('row', [0.2, 0.3, 0.5], leaf('a'), leaf('b'), leaf('c'));
+    expect(
+      rounded(
+        renameLeaves(
+          tree,
+          new Map([
+            ['a', 'x'],
+            ['c', 'z'],
+          ]),
+        ),
+      ),
+    ).toEqual(rounded(sized('row', [0.2 / 0.7, 0.5 / 0.7], leaf('x'), leaf('z'))));
+    expect(renameLeaves(tree, new Map([['b', 'y']]))).toEqual(leaf('y'));
+    expect(renameLeaves(tree, new Map())).toBeNull();
   });
 });

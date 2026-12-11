@@ -7,7 +7,13 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
 import { hasNativeDialogs } from '@/lib/ipc';
-import { setEditorReopener, useApp, type FileRef, type Tab } from '@/stores/app';
+import {
+  rememberEditorFiles,
+  setEditorReopener,
+  useApp,
+  type FileRef,
+  type Tab,
+} from '@/stores/app';
 
 import { useExplorer } from '../explorer/store';
 import { resetGit } from './git/status';
@@ -88,7 +94,7 @@ function closeEditorPane(id: string): void {
   else s.closeTab(id);
 }
 
-/** The files a closing editor pane shows, for "Reopen closed tab". */
+/** The files a closing editor pane shows, for "Reopen closed". */
 function filesOf(id: string): { files: FileRef[]; active: number } {
   const { panes, docs } = useEditor.getState();
   const p = panes[id];
@@ -132,17 +138,7 @@ export function watchEditorTabs(): () => void {
       if (open.has(id)) continue;
       // Remember its files with the closed pane, so that it can come back with them.
       const { files, active } = filesOf(id);
-      const closed = useApp.getState().closedTabs;
-      if (closed.some((c) => c.id === id)) {
-        useApp.setState({
-          closedTabs:
-            files.length > 0
-              ? closed.map((c) =>
-                  c.id === id && c.kind === 'editor' ? { ...c, files, active } : c,
-                )
-              : closed.filter((c) => c.id !== id),
-        });
-      }
+      rememberEditorFiles(id, files, active);
       collect(dropPane(id));
     }
   });
