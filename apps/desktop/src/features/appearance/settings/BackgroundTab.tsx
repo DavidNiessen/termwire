@@ -91,12 +91,12 @@ function EffectCard({
       aria-pressed={active}
       onClick={onPick}
       className={cn(
-        'flex flex-col gap-1 rounded-xl p-1.5 text-left ring-2 ring-transparent ring-inset',
+        'flex flex-col gap-1 rounded-[var(--radius-card)] p-1.5 text-left ring-2 ring-transparent ring-inset',
         active ? 'ring-accent' : 'hover:bg-text/[0.04]',
       )}
     >
       <span
-        className="relative block aspect-[16/10] overflow-hidden rounded-lg"
+        className="relative block aspect-[16/10] overflow-hidden rounded-[6px]"
         style={{ background: glowCss(bg.colors, theme.colors.bg, 0.45 * bg.intensity) }}
       >
         {picture ? (
@@ -108,7 +108,7 @@ function EffectCard({
           />
         ) : null}
       </span>
-      <span className="truncate px-0.5 text-[12px] font-bold">
+      <span className="truncate px-0.5 text-[12px] font-medium">
         {t(`appearance.effect.${effect}`)}
       </span>
     </button>
@@ -128,7 +128,7 @@ function GradientEditor({
   return (
     <>
       <div
-        className="border-border h-14 rounded-xl border"
+        className="border-border h-14 rounded-[var(--radius-control)] border"
         style={{ background: gradientCss(background.type, background.angle, stops) }}
       />
       <Row label={t('appearance.gradientType')}>

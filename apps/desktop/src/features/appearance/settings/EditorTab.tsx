@@ -89,7 +89,7 @@ function EditorPreview({
   });
   return (
     <div
-      className="border-border overflow-hidden rounded-xl border"
+      className="border-border overflow-hidden rounded-[var(--radius-control)] border"
       style={{ background: palette.backdrop }}
       aria-hidden
     >
@@ -216,7 +216,7 @@ function StyleToggle({
       aria-pressed={pressed}
       onClick={() => onChange(!pressed)}
       className={cn(
-        'border-border-strong flex size-8 items-center justify-center rounded-lg border font-serif text-[13px]',
+        'border-border-strong flex size-8 items-center justify-center rounded-[var(--radius-control)] border font-serif text-[13px]',
         pressed ? 'bg-accent/20 text-accent-text border-accent/50' : 'text-subtle hover:text-text',
       )}
     >

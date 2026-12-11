@@ -206,15 +206,15 @@ export function SettingsView({
       className={cn(
         'on-backdrop',
         strip
-          ? 'flex shrink-0 [scrollbar-width:none] gap-1 overflow-x-auto px-4 pt-4 sm:px-8'
+          ? 'flex shrink-0 [scrollbar-width:none] gap-1 overflow-x-auto px-4 pt-4 sm:px-6'
           : // A column of its own (as wide as the column around it, which the user can
             // resize) that scrolls when the window is too short for every section, on a
             // panel (as tall as its sections) or not.
             [
               'flex min-h-0 flex-col gap-1 overflow-y-auto',
               busy
-                ? 'bg-surface-2 border-border glass glass-edge mt-6 ml-4 max-h-[calc(100%-3rem)] rounded-[26px] border p-2 sm:ml-6'
-                : 'flex-1 pt-6 pr-2 pb-6 pl-4 sm:pl-6',
+                ? 'bg-surface-2 border-border glass mt-5 ml-4 max-h-[calc(100%-2.5rem)] rounded-[var(--radius-card)] border p-1.5 sm:ml-6'
+                : 'flex-1 pt-5 pr-2 pb-6 pl-4 sm:pl-6',
             ],
       )}
     >
@@ -232,7 +232,7 @@ export function SettingsView({
             <div
               aria-hidden
               className={cn(
-                'text-subtle px-3.5 text-[10.5px] font-extrabold tracking-[0.08em] uppercase',
+                'text-subtle px-2.5 text-[11.5px] font-medium',
                 n === 0 ? 'pt-1 pb-1' : 'pt-3 pb-1',
                 groupLabel[i.group] ? null : 'h-2 p-0',
               )}
@@ -249,7 +249,7 @@ export function SettingsView({
               setSection(i.id);
             }}
             className={cn(
-              'flex h-9 shrink-0 items-center gap-2.5 rounded-full px-3.5 text-[13.5px] font-bold transition-colors duration-150 [&>svg]:size-4',
+              'flex h-8 shrink-0 items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 text-[13px] font-medium transition-colors duration-150 pointer-coarse:h-11 [&>svg]:size-4',
               !q && section === i.id
                 ? 'bg-text/[0.08] text-text [&>svg]:text-accent-text'
                 : 'text-muted hover:bg-text/[0.05] hover:text-text',
@@ -269,7 +269,7 @@ export function SettingsView({
         <PageHeader
           title={t('nav.settings')}
           description={t('settings.intro')}
-          className="px-4 pt-4 sm:px-8 sm:pt-7"
+          className="px-4 pt-4 sm:px-6 sm:pt-5"
         />
       )}
       <div className={cn('flex min-h-0 flex-1', strip ? 'flex-col' : 'flex-row')}>
@@ -291,7 +291,7 @@ export function SettingsView({
         <div
           ref={content}
           data-settings-content
-          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-6 pb-8 sm:px-8"
+          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-5 pb-8 sm:px-6"
         >
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
             {q ? (
@@ -300,7 +300,7 @@ export function SettingsView({
                 <div data-settings-search className="flex flex-col gap-3">
                   {items.map((i) => (
                     <div key={i.id} data-settings-group className="flex flex-col gap-3">
-                      <h2 className="text-muted flex items-center gap-2 pt-2 text-xs font-extrabold tracking-[0.08em] uppercase [&>svg]:size-3.5">
+                      <h2 className="text-subtle flex items-center gap-2 pt-2 text-[12px] font-medium [&>svg]:size-3.5">
                         {i.icon}
                         {i.label}
                       </h2>

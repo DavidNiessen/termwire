@@ -303,7 +303,7 @@ export function ProfilesSettings() {
         </p>
       ) : (
         <ul
-          className="border-border divide-border mt-2 flex flex-col divide-y rounded-xl border"
+          className="border-border divide-border mt-2 flex flex-col divide-y rounded-[var(--radius-control)] border"
           aria-label={t('profiles.title')}
         >
           {doc.profiles.map((p, i) => {
@@ -319,7 +319,7 @@ export function ProfilesSettings() {
               >
                 <ProfileIcon kind={p.kind} className="text-muted" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[13.5px] font-bold">
+                  <div className="flex items-center gap-1.5 text-[13px] font-medium">
                     <span className="truncate">{p.name}</span>
                     {def?.id === p.id ? (
                       <Badge tone="accent">{t('profiles.defaultBadge')}</Badge>

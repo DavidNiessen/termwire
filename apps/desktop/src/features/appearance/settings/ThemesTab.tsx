@@ -72,7 +72,7 @@ function ThemeCard({
     <div
       data-theme-card={theme.id}
       className={cn(
-        'group relative flex flex-col gap-1.5 rounded-xl p-1.5 ring-2 ring-transparent transition-colors ring-inset',
+        'group relative flex flex-col gap-1.5 rounded-[var(--radius-card)] p-1.5 ring-2 ring-transparent transition-colors ring-inset',
         active ? 'ring-accent' : 'hover:bg-text/[0.04]',
       )}
     >
@@ -81,12 +81,12 @@ function ThemeCard({
         aria-pressed={active}
         aria-label={theme.name}
         onClick={() => applyTheme(theme)}
-        className="block overflow-hidden rounded-lg text-left"
+        className="block overflow-hidden rounded-[6px] text-left"
       >
         <MiniWindow theme={theme} className="aspect-[16/10] w-full" />
       </button>
       <div className="flex min-w-0 items-center gap-1 px-0.5">
-        <span className="min-w-0 flex-1 truncate text-[12.5px] font-bold">{theme.name}</span>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium">{theme.name}</span>
         {isBuiltin(theme.id) ? null : <Badge tone="accent">{t('appearance.custom')}</Badge>}
         <DropdownMenu
           items={actions}

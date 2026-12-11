@@ -160,7 +160,7 @@ export function LspInstallDialog({
             <p className="text-muted text-[13px]">
               {t(paneId ? 'lsp.installRun' : 'lsp.installRunCopy')}
             </p>
-            <div className="bg-surface-2 border-border flex items-center gap-2 rounded-xl border py-1.5 pr-1.5 pl-3">
+            <div className="bg-surface-2 border-border flex items-center gap-2 rounded-[var(--radius-control)] border py-1 pr-1 pl-2.5">
               <code
                 data-lsp-install-command
                 className="min-w-0 flex-1 overflow-x-auto font-mono text-[12.5px] whitespace-nowrap select-text"

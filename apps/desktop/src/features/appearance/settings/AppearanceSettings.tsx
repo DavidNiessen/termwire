@@ -41,7 +41,7 @@ function ThemeName() {
   const [draft, setDraft] = useState<string | null>(null);
   if (builtin) {
     return (
-      <Heading className="font-display max-w-full truncate text-[18px] font-extrabold">
+      <Heading className="font-display max-w-full truncate text-[16px] font-semibold">
         {theme.name}
       </Heading>
     );
@@ -54,7 +54,7 @@ function ThemeName() {
   return (
     <Input
       aria-label={t('appearance.themeName')}
-      className="font-display h-9 w-full max-w-72 rounded-lg px-2 text-[16px] font-extrabold"
+      className="font-display h-8 w-full max-w-72 px-2 text-[15px] font-semibold"
       value={draft ?? theme.name}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
@@ -180,13 +180,13 @@ export function AppearanceSettings() {
         className="flex flex-col gap-3"
       >
         <Tabs.List aria-label={t('settings.appearance')} asChild>
-          <ScrollStrip className="bg-text/[0.07] flex max-w-full gap-0.5 self-start rounded-full p-1">
+          <ScrollStrip className="bg-text/[0.06] flex max-w-full gap-0.5 self-start rounded-[var(--radius-control)] p-0.5">
             {TABS.map((id) => (
               <Tabs.Trigger
                 key={id}
                 value={id}
                 className={cn(
-                  'text-muted hover:text-text h-7 shrink-0 rounded-full px-3.5 text-[13px] font-bold whitespace-nowrap transition-colors',
+                  'text-muted hover:text-text h-7 shrink-0 rounded-[6px] px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors',
                   'data-[state=active]:bg-accent data-[state=active]:text-accent-fg pointer-coarse:h-10',
                 )}
               >

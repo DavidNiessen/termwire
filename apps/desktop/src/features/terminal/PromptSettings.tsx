@@ -98,7 +98,7 @@ export function PromptSettings({
           </div>
           {/* The prompt as it looks, in the terminal's theme: its chips are edited in place. */}
           <div
-            className="border-border grid gap-1.5 rounded-[10px] border px-3 py-2.5 text-[12.5px]"
+            className="border-border grid gap-1.5 rounded-[var(--radius-control)] border px-3 py-2.5 text-[12.5px]"
             style={{ background, ...font }}
           >
             <div
@@ -187,7 +187,7 @@ export function PromptSettings({
           </div>
           {available.length > 0 ? (
             <div className="grid gap-1.5">
-              <span className="text-muted text-[12px] font-semibold">
+              <span className="text-muted text-[12px] font-medium">
                 {t('settings.promptAvailable')}
               </span>
               <div className="flex flex-wrap gap-1.5 text-[12.5px]" style={font}>
