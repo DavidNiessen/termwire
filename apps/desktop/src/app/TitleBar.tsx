@@ -257,7 +257,7 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
     },
     { label: t('tabs.closeOthers'), onSelect: () => closeOthers(tab.id) },
     { label: t('tabs.closeRight'), onSelect: () => closeToRight(tab.id) },
-    reopen,
+    ...reopen,
   ];
 }
 

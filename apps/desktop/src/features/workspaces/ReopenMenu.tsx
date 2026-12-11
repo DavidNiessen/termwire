@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
+import { useBreakpoint } from '@/lib/platform';
 import { closedKey, closedTitle, useApp, type ClosedItem } from '@/stores/app';
 
 import { EntryIcon } from '../files/fileIcons';
@@ -54,29 +55,43 @@ export function useClosedItems(): ClosedItem[] {
   return [...closed].reverse();
 }
 
+/** Closed items a phone's tab menu lists itself (the palette lists them all). */
+export const PHONE_ITEMS = 5;
+
 /**
- * The "Reopen closed" entry of a menu: a submenu of the closed items, newest first (the first
- * one shows `shortcut`, which reopens it); disabled while nothing is remembered.
+ * The "Reopen closed" entries of a tab menu: a submenu of the closed items, newest first (the
+ * first one shows `shortcut`, which reopens it), disabled while nothing is remembered. Phones,
+ * which have no room for a submenu beside the menu, list the newest ones in the menu itself.
  */
-export function useReopenMenu(shortcut: string | undefined): MenuItemDef {
+export function useReopenMenu(shortcut: string | undefined): MenuItemDef[] {
   const { t } = useTranslation();
+  const phone = useBreakpoint() === 'phone';
   const items = useClosedItems();
   const detail = useClosedDetail();
-  return {
-    label: t('tabs.reopen'),
-    items: items.map((item, i) => {
-      const extra = detail(item);
-      return {
-        label: (
-          <span className="block max-w-72 truncate" data-closed-item={closedKey(item)}>
-            {closedTitle(item)}
-            {extra ? <span className="text-subtle font-medium"> · {extra}</span> : null}
-          </span>
-        ),
-        icon: <ClosedIcon item={item} />,
-        shortcut: i === 0 ? shortcut : undefined,
-        onSelect: () => void reopenClosed(closedKey(item)),
-      };
-    }),
+  const entry = (item: ClosedItem, label: string, i: number): MenuItemDef => {
+    const extra = detail(item);
+    return {
+      label: (
+        <span className="block max-w-72 truncate" data-closed-item={closedKey(item)}>
+          {label}
+          {extra ? <span className="text-subtle font-medium"> · {extra}</span> : null}
+        </span>
+      ),
+      icon: <ClosedIcon item={item} />,
+      shortcut: i === 0 && !phone ? shortcut : undefined,
+      onSelect: () => void reopenClosed(closedKey(item)),
+    };
   };
+  if (phone) {
+    const shown = items
+      .slice(0, PHONE_ITEMS)
+      .map((item, i) => entry(item, t('tabs.reopenNamed', { title: closedTitle(item) }), i));
+    return shown.length > 0 ? [{ separator: true }, ...shown] : [];
+  }
+  return [
+    {
+      label: t('tabs.reopen'),
+      items: items.map((item, i) => entry(item, closedTitle(item), i)),
+    },
+  ];
 }

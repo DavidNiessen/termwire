@@ -1411,6 +1411,7 @@
     "closeOthers": "Close other tabs",
     "closeRight": "Close tabs to the right",
     "reopen": "Reopen closed",
+    "reopenNamed": "Reopen “{{title}}”",
     "closedTab": "Closed tab “{{title}}”",
     "closedPane": "Closed pane “{{title}}”",
     "closedSplit": "Closed split “{{title}}”",
