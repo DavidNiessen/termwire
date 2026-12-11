@@ -32,6 +32,10 @@ pub enum SessionTarget {
         /// Runs this program instead of the configured shell (`termwire -e …`).
         #[serde(default)]
         command: Option<LocalCommand>,
+        /// Attaches to this terminal of the session host (the id a `hosted` event gave)
+        /// instead of starting one; fails with `notFound` if it has ended.
+        #[serde(default)]
+        attach: Option<String>,
     },
     /// A shell in (or the logs of) a Docker or Podman container or a Kubernetes pod, on this
     /// device (desktop only) or on a saved host over SSH.
@@ -161,6 +165,14 @@ pub enum SessionEvent {
     /// `OSC 7577`, see [`term_intel::resume`]); `None` once there is none. Sent when it changes.
     ProgramResume {
         program: Option<ResumeProgram>,
+    },
+    /// Sent before `status` (local terminals): the terminal runs in the session host, under
+    /// this id, and keeps running there when the app quits or the vault locks; `reattached`
+    /// when the tab attached to it again (its screen follows as output).
+    #[serde(rename_all = "camelCase")]
+    Hosted {
+        hosted_id: String,
+        reattached: bool,
     },
     /// Sent once connected (SSH): the host's "Resume programs" setting, `None` for the app's.
     ResumeMode {

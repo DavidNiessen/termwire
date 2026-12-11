@@ -61,9 +61,25 @@ fn open(
         _ => None,
     };
     let mut info = sessions::SessionInfo::for_target(&request.target, host_label);
+    // A local terminal of the session host to attach to again: found first, as the session
+    // takes over its shell integration nonce.
     #[cfg(desktop)]
-    if let sessions::SessionTarget::Local { profile_id, .. } = &request.target {
-        sessions::local::describe(app, profile_id.as_deref(), &mut info);
+    let found = match &request.target {
+        sessions::SessionTarget::Local {
+            attach: Some(hosted),
+            ..
+        } => Some(sessions::hosted::lookup(app, hosted)?),
+        _ => None,
+    };
+    #[cfg(mobile)]
+    let found: Option<((), ())> = None;
+    #[cfg(desktop)]
+    match (&found, &request.target) {
+        (Some((_, hosted)), _) => sessions::hosted::describe(hosted, &mut info),
+        (None, sessions::SessionTarget::Local { profile_id, .. }) => {
+            sessions::local::describe(app, profile_id.as_deref(), &mut info);
+        }
+        _ => {}
     }
     // A terminal `tw run` or an agent asked for (and is still waiting on) takes its label.
     let agents = app.state::<std::sync::Arc<crate::agent::AgentState>>();
@@ -74,8 +90,25 @@ fn open(
         }
         expected
     });
-    let (id, input, sink) = manager.register(app, events, info, window);
-    if let Err(e) = sessions::spawn(app, id.clone(), request, input, sink) {
+    #[cfg(desktop)]
+    let nonce = found.as_ref().map(|(_, hosted)| hosted.nonce.clone());
+    #[cfg(mobile)]
+    let nonce = None;
+    let (id, input, sink) = match nonce {
+        Some(nonce) => manager.register_with_nonce(app, events, info, window, Some(nonce)),
+        None => manager.register(app, events, info, window),
+    };
+    let started = match found {
+        #[cfg(desktop)]
+        Some((client, hosted)) => {
+            sessions::hosted::attach(client, &hosted, (request.cols, request.rows)).map(|h| {
+                let label = crate::session_host::Meta::read(&hosted).label;
+                sessions::hosted::run(app, id.clone(), h, &label, input, sink);
+            })
+        }
+        _ => sessions::spawn(app, id.clone(), request, input, sink),
+    };
+    if let Err(e) = started {
         manager.remove(&id);
         if let Some(rid) = &control {
             agents.terminal_opened(rid, Err(e.message.clone()));
@@ -288,4 +321,96 @@ pub async fn serial_list_ports(app: AppHandle) -> CmdResult<Vec<SerialPort>> {
             description: p.description,
         })
         .collect())
+}
+
+/// A local terminal that runs in the session host (Settings → General → Background
+/// terminals).
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundTerminal {
+    /// Its id in the host (a tab's `hosted`).
+    pub id: String,
+    /// The tab's default name (the terminal profile's, or the program's).
+    pub label: String,
+    pub profile_id: Option<String>,
+    /// The shell (`zsh`, `powershell`, …).
+    pub shell: Option<String>,
+    /// The title the shell or program set last.
+    pub title: Option<String>,
+    /// The working directory the shell reported last (with shell integration).
+    pub cwd: Option<String>,
+    /// The command running (with shell integration).
+    pub running: Option<String>,
+    /// Unix milliseconds.
+    pub started_at: f64,
+    /// A tab of this app shows it.
+    pub attached: bool,
+    /// It runs in the host of an earlier version of Termwire.
+    pub older: bool,
+}
+
+/// The local terminals of the open vault that run in the session host (none on mobile).
+#[tauri::command]
+#[specta::specta]
+pub async fn session_host_list(app: AppHandle) -> CmdResult<Vec<BackgroundTerminal>> {
+    #[cfg(desktop)]
+    {
+        let Some(owner) = crate::session_host::owner(&app) else {
+            return Err(CmdError::new(ErrorCode::Locked, "the vault is locked"));
+        };
+        let hosts = app.state::<crate::session_host::Hosts>();
+        let own = env!("CARGO_PKG_VERSION");
+        let mut out: Vec<BackgroundTerminal> = hosts
+            .list(&owner)
+            .await
+            .into_iter()
+            .map(|(client, info)| {
+                let meta = crate::session_host::Meta::read(&info);
+                BackgroundTerminal {
+                    id: info.id.to_string(),
+                    label: meta.label,
+                    profile_id: meta.profile_id,
+                    shell: meta.shell,
+                    title: info.title,
+                    cwd: info.cwd,
+                    running: info.running,
+                    started_at: info.started_at as f64,
+                    attached: info.attached,
+                    older: client.welcome().build != own,
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| a.started_at.total_cmp(&b.started_at));
+        Ok(out)
+    }
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Ok(Vec::new())
+    }
+}
+
+/// Ends a local terminal of the open vault that runs in the session host (its tab, if one
+/// shows it, sees it end).
+#[tauri::command]
+#[specta::specta]
+pub async fn session_host_end(app: AppHandle, id: String) -> CmdResult<()> {
+    #[cfg(desktop)]
+    {
+        let owner = crate::session_host::owner(&app)
+            .ok_or_else(|| CmdError::new(ErrorCode::Locked, "the vault is locked"))?;
+        let id = session_host::SessionId::parse(&id)
+            .ok_or_else(|| CmdError::invalid("invalid terminal id"))?;
+        app.state::<crate::session_host::Hosts>()
+            .end(&owner, id)
+            .await
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, id);
+        Err(CmdError::new(
+            ErrorCode::Unsupported,
+            "local terminals are not available on this platform",
+        ))
+    }
 }

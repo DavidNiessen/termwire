@@ -331,6 +331,17 @@ pub fn spawn(
     }
     integration_env.extend(resume_env(&prefs, &sink));
     let label = profile.map_or_else(|| shell.program.clone(), |p| p.name);
+    if prefs.keeps_running() {
+        let cmd = command(&shell, &integration_env);
+        log_start(&cmd);
+        match super::hosted::create(app, &id, &cmd, &label, profile_id, (cols, rows), &sink) {
+            Ok(hosted) => {
+                super::hosted::run(app, id, hosted, &label, input, sink);
+                return Ok(());
+            }
+            Err(e) => log::warn!("the terminal runs without the session host: {e}"),
+        }
+    }
     spawn_pty(
         app,
         id,
@@ -403,6 +414,17 @@ pub fn spawn_command(
     };
     let prefs: TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
     let env: Vec<_> = resume_env(&prefs, &sink).into_iter().collect();
+    if prefs.keeps_running() {
+        let cmd = self::command(&shell, &env);
+        log_start(&cmd);
+        match super::hosted::create(app, &id, &cmd, &label, None, (cols, rows), &sink) {
+            Ok(hosted) => {
+                super::hosted::run(app, id, hosted, &label, input, sink);
+                return Ok(());
+            }
+            Err(e) => log::warn!("the program runs without the session host: {e}"),
+        }
+    }
     spawn_pty(
         app,
         id,

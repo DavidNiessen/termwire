@@ -411,7 +411,7 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(host: Arc<Ho
                 break;
             }
             Err(e) => {
-                log::warn!("dropped a connection: {e}");
+                log::info!("a connection ended: {e}");
                 break;
             }
         }

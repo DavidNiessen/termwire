@@ -44,6 +44,8 @@ pub struct TerminalPrefs {
     pub restore_tabs: bool,
     /// Reopened terminals run the programs that registered how to restore them (`OSC 7577`).
     pub resume_programs: bool,
+    /// Local terminals run in the session host and keep running when the app closes.
+    pub keep_running: bool,
 }
 
 impl TerminalPrefs {
@@ -52,6 +54,14 @@ impl TerminalPrefs {
     /// there would run with every right).
     pub fn offers_resume(&self) -> bool {
         self.restore_tabs && self.resume_programs && !running_as_root()
+    }
+
+    /// Whether new local terminals run in the session host, to keep running when the app
+    /// quits, crashes or updates: tabs are reopened on start (which attaches them again) with
+    /// "Keep local terminals running" (on by default).
+    #[cfg_attr(mobile, allow(dead_code))]
+    pub fn keeps_running(&self) -> bool {
+        self.restore_tabs && self.keep_running
     }
 }
 
@@ -89,6 +99,7 @@ impl Default for TerminalPrefs {
             block_rendering: true,
             restore_tabs: false,
             resume_programs: true,
+            keep_running: true,
         }
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Windows security for the agent pipe: the current user's SID (which names the pipe), a DACL
-//! that admits only that user, and a check of who serves a pipe before the relay sends the
-//! token to it.
+//! Windows security for the agent and session host pipes: the current user's SID (which names
+//! the pipes), a DACL that admits only that user, and checks of who serves a pipe before a
+//! client sends its token to it, and of who connected to one.
 //!
 //! All `unsafe` in this crate is in this file: Win32 calls whose buffers and handles are owned
 //! by the small wrappers below.
@@ -19,7 +19,7 @@ use windows::Win32::Security::{
     EqualSid, GetTokenInformation, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY,
     TOKEN_USER, TokenUser,
 };
-use windows::Win32::System::Pipes::GetNamedPipeServerProcessId;
+use windows::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
 use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -120,7 +120,21 @@ pub fn served_by_current_user(client: RawHandle) -> io::Result<bool> {
     Ok(UserSid::of_process(process.0)?.same_user(&UserSid::current()?))
 }
 
-/// Security attributes for the agent pipe: a protected DACL that gives the current user (and
+/// Whether the process connected to the pipe instance `server` runs as the current user.
+/// Errors count as "no" for the caller.
+pub fn client_is_current_user(server: RawHandle) -> io::Result<bool> {
+    let mut pid = 0u32;
+    // SAFETY: `server` is an open pipe handle owned by the caller; `pid` is an out pointer.
+    unsafe { GetNamedPipeClientProcessId(HANDLE(server), &raw mut pid) }.map_err(|e| win(&e))?;
+    // SAFETY: opens a handle that `Owned` closes.
+    let process = Owned(
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .map_err(|e| win(&e))?,
+    );
+    Ok(UserSid::of_process(process.0)?.same_user(&UserSid::current()?))
+}
+
+/// Security attributes for a pipe: a protected DACL that gives the current user (and
 /// SYSTEM) access and nobody else.
 pub struct PipeSecurity {
     descriptor: PSECURITY_DESCRIPTOR,

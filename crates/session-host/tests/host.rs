@@ -6,7 +6,6 @@
 use session_host::client::{Client, ClientError, HostEvent};
 use session_host::proto::{self, Hello, Message, RefusedReason};
 use session_host::{CreateSpec, HostConfig, Listener, SessionId};
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::net::{UnixListener, UnixStream};
@@ -18,8 +17,8 @@ struct Unix(UnixListener);
 
 impl Listener for Unix {
     type Stream = UnixStream;
-    fn accept(&mut self) -> impl Future<Output = std::io::Result<UnixStream>> + Send {
-        async move { Ok(self.0.accept().await?.0) }
+    async fn accept(&mut self) -> std::io::Result<UnixStream> {
+        Ok(self.0.accept().await?.0)
     }
 }
 
@@ -335,7 +334,7 @@ async fn a_host_in_its_own_process_outlives_its_client() {
     // The client goes away, as the app does when it quits.
     drop(events);
     drop(client);
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(
         child.try_wait().ok().flatten().is_none(),
         "the host stopped"

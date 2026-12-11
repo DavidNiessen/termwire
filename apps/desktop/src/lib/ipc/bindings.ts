@@ -222,6 +222,13 @@ export const commands = {
 	 *  programs reported go. Returns the records left.
 	 */
 	sessionStatusSeen: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProgramStatusSnapshot_Serialize>("session_status_seen", { id }, options),
+	/**  The local terminals of the open vault that run in the session host (none on mobile). */
+	sessionHostList: (options?: InvokeOptions) => __TAURI_INVOKE<BackgroundTerminal_Serialize[]>("session_host_list", undefined, options),
+	/**
+	 *  Ends a local terminal of the open vault that runs in the session host (its tab, if one
+	 *  shows it, sees it end).
+	 */
+	sessionHostEnd: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_host_end", { id }, options),
 	/**  Generates a new key pair in the vault. */
 	keyGenerate: (request: GenerateKeyRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_generate", { request }, options),
 	/**  Imports a private key (OpenSSH, PEM or PuTTY). */
@@ -1358,6 +1365,64 @@ export type Availability = "available" |
 "unreachable" | 
 /**  It failed in another way (see the message). */
 "failed";
+
+/**
+ *  A local terminal that runs in the session host (Settings → General → Background
+ *  terminals).
+ */
+export type BackgroundTerminal = BackgroundTerminal_Serialize | BackgroundTerminal_Deserialize;
+
+/**
+ *  A local terminal that runs in the session host (Settings → General → Background
+ *  terminals).
+ */
+export type BackgroundTerminal_Deserialize = {
+	/**  Its id in the host (a tab's `hosted`). */
+	id: string,
+	/**  The tab's default name (the terminal profile's, or the program's). */
+	label: string,
+	profileId?: string | null,
+	/**  The shell (`zsh`, `powershell`, …). */
+	shell?: string | null,
+	/**  The title the shell or program set last. */
+	title?: string | null,
+	/**  The working directory the shell reported last (with shell integration). */
+	cwd?: string | null,
+	/**  The command running (with shell integration). */
+	running?: string | null,
+	/**  Unix milliseconds. */
+	startedAt: number | null,
+	/**  A tab of this app shows it. */
+	attached: boolean,
+	/**  It runs in the host of an earlier version of Termwire. */
+	older: boolean,
+};
+
+/**
+ *  A local terminal that runs in the session host (Settings → General → Background
+ *  terminals).
+ */
+export type BackgroundTerminal_Serialize = {
+	/**  Its id in the host (a tab's `hosted`). */
+	id: string,
+	/**  The tab's default name (the terminal profile's, or the program's). */
+	label: string,
+	profileId: string | null,
+	/**  The shell (`zsh`, `powershell`, …). */
+	shell: string | null,
+	/**  The title the shell or program set last. */
+	title: string | null,
+	/**  The working directory the shell reported last (with shell integration). */
+	cwd: string | null,
+	/**  The command running (with shell integration). */
+	running: string | null,
+	/**  Unix milliseconds. */
+	startedAt: number | null,
+	/**  A tab of this app shows it. */
+	attached: boolean,
+	/**  It runs in the host of an earlier version of Termwire. */
+	older: boolean,
+};
 
 /**  Terminal backspace behaviour. */
 export type Backspace = 
@@ -5463,6 +5528,12 @@ export type SessionEvent_Deserialize =
  *  `OSC 7577`, see [`term_intel::resume`]); `None` once there is none. Sent when it changes.
  */
 { type: "programResume"; program?: ResumeProgram_Deserialize | null } | 
+/**
+ *  Sent before `status` (local terminals): the terminal runs in the session host, under
+ *  this id, and keeps running there when the app quits or the vault locks; `reattached`
+ *  when the tab attached to it again (its screen follows as output).
+ */
+{ type: "hosted"; hostedId: string; reattached: boolean } | 
 /**  Sent once connected (SSH): the host's "Resume programs" setting, `None` for the app's. */
 { type: "resumeMode"; mode?: ProgramResumeMode | null } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**
@@ -5493,6 +5564,12 @@ export type SessionEvent_Serialize =
  *  `OSC 7577`, see [`term_intel::resume`]); `None` once there is none. Sent when it changes.
  */
 { type: "programResume"; program: ResumeProgram_Serialize | null } | 
+/**
+ *  Sent before `status` (local terminals): the terminal runs in the session host, under
+ *  this id, and keeps running there when the app quits or the vault locks; `reattached`
+ *  when the tab attached to it again (its screen follows as output).
+ */
+{ type: "hosted"; hostedId: string; reattached: boolean } | 
 /**  Sent once connected (SSH): the host's "Resume programs" setting, `None` for the app's. */
 { type: "resumeMode"; mode: ProgramResumeMode | null } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**
@@ -5529,7 +5606,12 @@ cwd?: string | null;
  */
 profileId?: string | null; 
 /**  Runs this program instead of the configured shell (`termwire -e …`). */
-command?: LocalCommand_Deserialize | null } | 
+command?: LocalCommand_Deserialize | null; 
+/**
+ *  Attaches to this terminal of the session host (the id a `hosted` event gave)
+ *  instead of starting one; fails with `notFound` if it has ended.
+ */
+attach?: string | null } | 
 /**
  *  A shell in (or the logs of) a Docker or Podman container or a Kubernetes pod, on this
  *  device (desktop only) or on a saved host over SSH.
@@ -5558,7 +5640,12 @@ cwd: string | null;
  */
 profileId: string | null; 
 /**  Runs this program instead of the configured shell (`termwire -e …`). */
-command: LocalCommand_Serialize | null } | 
+command: LocalCommand_Serialize | null; 
+/**
+ *  Attaches to this terminal of the session host (the id a `hosted` event gave)
+ *  instead of starting one; fails with `notFound` if it has ended.
+ */
+attach: string | null } | 
 /**
  *  A shell in (or the logs of) a Docker or Podman container or a Kubernetes pod, on this
  *  device (desktop only) or on a saved host over SSH.

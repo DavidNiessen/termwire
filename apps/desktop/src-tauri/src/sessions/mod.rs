@@ -10,9 +10,11 @@ pub mod types;
 
 mod container;
 #[cfg(desktop)]
+pub(crate) mod hosted;
+#[cfg(desktop)]
 pub(crate) mod local;
 mod probe;
-mod process_tree;
+pub(crate) mod process_tree;
 // Only detection is used on mobile (it finds nothing there).
 #[cfg_attr(mobile, allow(dead_code))]
 pub mod profiles;
@@ -55,6 +57,7 @@ struct Handle {
     window: String,
     control: Arc<crate::control::SessionControl>,
     resume: ResumeSlot,
+    keep: Arc<AtomicBool>,
 }
 
 /// A random nonce for a new session (32 hex digits). The shell integration scripts append it
@@ -304,9 +307,12 @@ pub struct EventSink {
     status: StatusSignal,
     control: Arc<crate::control::SessionControl>,
     resume: ResumeSlot,
+    /// Set when the session is to be left running where it can be (see [`Self::keeps_running`]).
+    keep: Arc<AtomicBool>,
 }
 
 impl EventSink {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         channel: Channel<SessionEvent>,
         prompts: PromptMap,
@@ -315,6 +321,7 @@ impl EventSink {
         status: StatusSignal,
         control: Arc<crate::control::SessionControl>,
         resume: ResumeSlot,
+        keep: Arc<AtomicBool>,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let out_channel = channel.clone();
@@ -331,7 +338,19 @@ impl EventSink {
             status,
             control,
             resume,
+            keep,
         }
+    }
+
+    /// Whether the session is closed because the vault locks or the app quits rather than
+    /// because its tab closed: a local terminal in the session host then keeps running there.
+    pub fn keeps_running(&self) -> bool {
+        self.keep.load(Ordering::SeqCst)
+    }
+
+    /// Turns program resume off for this session (the session host keeps its records).
+    pub fn disable_resume(&self) {
+        *self.resume.lock() = None;
     }
 
     /// The session's shell integration nonce (empty: no command line is trusted).
@@ -466,10 +485,23 @@ impl SessionManager {
         info: SessionInfo,
         window: &str,
     ) -> (String, mpsc::UnboundedReceiver<Input>, EventSink) {
+        self.register_with_nonce(app, channel, info, window, None)
+    }
+
+    /// Registers a new session like [`Self::register`], with the shell integration nonce of the
+    /// shell it attaches to if it has one (a terminal in the session host).
+    pub fn register_with_nonce(
+        &self,
+        app: &tauri::AppHandle,
+        channel: Channel<SessionEvent>,
+        info: SessionInfo,
+        window: &str,
+        nonce: Option<String>,
+    ) -> (String, mpsc::UnboundedReceiver<Input>, EventSink) {
         let id = uuid::Uuid::now_v7().to_string();
         let (tx, rx) = mpsc::unbounded_channel();
         let prompts: PromptMap = Arc::default();
-        let nonce = new_nonce();
+        let nonce = nonce.unwrap_or_else(new_nonce);
         let control = Arc::new(crate::control::SessionControl::new(
             app.clone(),
             id.clone(),
@@ -478,6 +510,7 @@ impl SessionManager {
         ));
         let blocks: Blocks = Arc::new(Mutex::new(term_intel::BlockRecorder::with_nonce(&nonce)));
         let resume: ResumeSlot = Arc::default();
+        let keep = Arc::new(AtomicBool::new(false));
         // First, so the UI knows it before any output.
         let _ = channel.send(SessionEvent::ShellNonce {
             nonce: nonce.clone(),
@@ -491,6 +524,7 @@ impl SessionManager {
             status.clone(),
             control.clone(),
             resume.clone(),
+            keep.clone(),
         );
         self.sessions.lock().insert(
             id.clone(),
@@ -504,6 +538,7 @@ impl SessionManager {
                 window: window.to_owned(),
                 control,
                 resume,
+                keep,
             },
         );
         (id, rx, sink)
@@ -609,9 +644,11 @@ impl SessionManager {
         }
     }
 
-    /// Closes every session (e.g. when the vault locks).
+    /// Closes every session (when the vault locks or the app quits). Local terminals in the
+    /// session host are only detached: they keep running there, to be attached to again.
     pub fn close_all(&self) {
         for h in self.sessions.lock().values() {
+            h.keep.store(true, Ordering::SeqCst);
             let _ = h.input.send(Input::Close);
         }
     }
@@ -632,6 +669,7 @@ pub fn spawn(
             cwd,
             profile_id,
             command: None,
+            ..
         } => local::spawn(app, id, cwd, profile_id, cols, rows, input, sink),
         #[cfg(desktop)]
         SessionTarget::Local {

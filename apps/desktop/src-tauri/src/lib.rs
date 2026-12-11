@@ -34,6 +34,8 @@ mod prefs;
 mod quick;
 #[cfg(desktop)]
 mod screen_lock;
+#[cfg(desktop)]
+pub mod session_host;
 mod sessions;
 mod shell_env;
 #[cfg(desktop)]
@@ -125,6 +127,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             session_cmd::session_close,
             session_cmd::session_respond,
             session_cmd::session_status_seen,
+            session_cmd::session_host_list,
+            session_cmd::session_host_end,
             keys::key_generate,
             keys::key_import,
             keys::key_pick_file,
@@ -478,6 +482,7 @@ pub fn run() {
         agent::start(app.handle());
         #[cfg(desktop)]
         {
+            app.manage(session_host::Hosts::new(data_dir.clone()));
             app.manage(launch::LaunchQueue::default());
             app.manage(launch::wait::PendingMarkers::default());
             let argv: Vec<String> = std::env::args_os()
@@ -509,6 +514,11 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = &event {
             launch::handle_opened(app, urls);
+        }
+        // Quitting: local terminals in the session host are left running there (and the
+        // vault's other sessions end as they do on exit).
+        if let tauri::RunEvent::ExitRequested { .. } = &event {
+            app.state::<sessions::SessionManager>().close_all();
         }
         if let tauri::RunEvent::Exit = &event {
             app.state::<lsp::LspState>()
