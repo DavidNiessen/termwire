@@ -207,8 +207,15 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     fi
     __sshc_jobs
   }
+  # Where another program paints the screen (TERMWIRE_PAINTS: Windows' ConPTY, for Git Bash and
+  # WSL), the terminal cannot start the prompt on a line of its own after output that did not
+  # end its line (the fresh line of the prompt mark, which it does elsewhere): bash does, as zsh
+  # does with PROMPT_SP. A row of spaces wraps onto the next row only when the cursor is not at
+  # the start of its row; back to its start, they are cleared.
+  [[ ${TERMWIRE_PAINTS-} == 1 ]] && shopt -s checkwinsize
   __sshc_prompt() {
     local ec=$?
+    [[ ${TERMWIRE_PAINTS-} == 1 ]] && printf '%*s\r\e[K' "${COLUMNS:-80}" ''
     [[ -z $__sshc_first ]] && printf '\e]133;D;%s\a' "$ec"
     __sshc_first=
     __sshc_osc7

@@ -36,6 +36,11 @@ pub const PROMPT_VAR: &str = "TERMWIRE_PROMPT";
 /// Enter in the shell's own line reports the line (`OSC 633;P;Line=…;run`) instead of running
 /// it, so the shell runs only what Termwire sends.
 pub const EDITOR_VAR: &str = "TERMWIRE_EDITOR";
+/// Set where another program paints the screen (Windows' ConPTY, for local terminals): the
+/// terminal cannot start a prompt on a line of its own after output that did not end its line
+/// (the "fresh line" of `OSC 133;A`, which it does elsewhere), so the bash script does (zsh and
+/// fish do on their own, PowerShell's script does wherever the console paints the screen).
+pub const PAINTS_VAR: &str = "TERMWIRE_PAINTS";
 
 /// Whether `nonce` can be used as a session nonce: 16 to 64 ASCII letters and digits (the
 /// scripts drop every other character).
@@ -61,6 +66,8 @@ pub struct ScriptOptions {
     pub prompt: bool,
     /// Termwire edits the command line ([`EDITOR_VAR`]).
     pub editor: bool,
+    /// Another program paints the screen ([`PAINTS_VAR`]).
+    pub paints: bool,
 }
 
 /// [`script_with_nonce`], with `options` set as variables before the script.
@@ -79,6 +86,9 @@ pub fn script_for(shell: Shell, nonce: &str, options: ScriptOptions) -> String {
     }
     if options.editor {
         vars.push((EDITOR_VAR, "1"));
+    }
+    if options.paints {
+        vars.push((PAINTS_VAR, "1"));
     }
     let set = match shell {
         Shell::Bash | Shell::Zsh => {
@@ -542,6 +552,7 @@ mod tests {
                     list: true,
                     prompt: true,
                     editor: true,
+                    paints: true,
                 },
             );
             assert!(
@@ -593,20 +604,21 @@ mod tests {
             list: true,
             prompt: true,
             editor: true,
+            paints: true,
         };
         let n = crate::test_nonce();
         assert_eq!(
             script_for(Shell::Bash, n, all),
             format!(
-                "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1 {EDITOR_VAR}=1\n{}",
+                "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1 {EDITOR_VAR}=1 {PAINTS_VAR}=1\n{}",
                 compact(BASH)
             )
         );
         assert!(script_for(Shell::Fish, n, all).starts_with(&format!(
-            "set -gx {ENABLE_VAR} {n}; set -gx {LIST_VAR} 1; set -gx {PROMPT_VAR} 1; set -gx {EDITOR_VAR} 1\n"
+            "set -gx {ENABLE_VAR} {n}; set -gx {LIST_VAR} 1; set -gx {PROMPT_VAR} 1; set -gx {EDITOR_VAR} 1; set -gx {PAINTS_VAR} 1\n"
         )));
         assert!(script_for(Shell::PowerShell, n, all).starts_with(&format!(
-            "$env:{ENABLE_VAR} = '{n}'; $env:{LIST_VAR} = '1'; $env:{PROMPT_VAR} = '1'; $env:{EDITOR_VAR} = '1'\n"
+            "$env:{ENABLE_VAR} = '{n}'; $env:{LIST_VAR} = '1'; $env:{PROMPT_VAR} = '1'; $env:{EDITOR_VAR} = '1'; $env:{PAINTS_VAR} = '1'\n"
         )));
         let l = local_launch(
             Shell::Bash,

@@ -135,6 +135,7 @@ import {
 import { Composer } from './Composer';
 import { outputKeys, stopKeys, type IntegrationKeys } from './integrationKeys';
 import { attachPromptEditor, type PromptEditor } from './promptEditor';
+import { attachFreshLine } from './freshLine';
 import { selectKey } from './lineEditor';
 import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
 import { EditBellFilter } from './bell';
@@ -1806,6 +1807,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.parser.registerOscHandler(633, (data) => {
       if (data.startsWith('P;Cwd=')) scheduleContext();
       return false;
+    });
+    // After every other handler of the prompt marks, so it runs first: they see the prompt on
+    // the line it starts on.
+    attachFreshLine(term, {
+      // Where the PTY (ConPTY) or Mosh paints the screen, the scripts do it.
+      enabled: () => term.options.windowsPty?.backend !== 'conpty' && tab.protocol !== 'mosh',
+      ownPrompt: () => promptReported,
     });
     /** Pixels the sticky command header covers at the top of the terminal (`h-7`). */
     const STICKY_HEIGHT = 28;
