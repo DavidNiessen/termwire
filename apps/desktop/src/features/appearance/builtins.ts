@@ -746,8 +746,9 @@ const FLAT: ThemeDef[] = [
     scheme: 'dark',
     pair: 'high-contrast-light',
     description: 'Black and white with strong borders, for the most legibility.',
+    // Black panes on a dark grey frame: the frame's gaps draw the panes' edges.
     colors: {
-      bg: '#000000',
+      bg: '#1a1a1a',
       panel: '#000000',
       text: '#ffffff',
       textMuted: '#e6e6e6',
@@ -775,8 +776,9 @@ const FLAT: ThemeDef[] = [
     scheme: 'light',
     pair: 'high-contrast',
     description: 'White and black with strong borders, for the most legibility.',
+    // White panes on a light grey frame: the frame's gaps draw the panes' edges.
     colors: {
-      bg: '#ffffff',
+      bg: '#e5e5e5',
       panel: '#ffffff',
       text: '#000000',
       textMuted: '#1f1f1f',

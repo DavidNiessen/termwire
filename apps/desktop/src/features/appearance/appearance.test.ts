@@ -13,7 +13,7 @@ import {
   toHex,
 } from './color';
 import { textBackdrops, themeTokens } from './derive';
-import { THEME_SCHEMA } from './model';
+import { readableTexts, THEME_SCHEMA } from './model';
 import { DEFAULT_PREFS, cleanLibrary, cleanPrefs, legacyPrefs } from './prefs';
 import { ThemeError, normalizeTheme } from './validate';
 
@@ -39,21 +39,22 @@ describe('colour helpers', () => {
     expect(contrast(ensureContrast('#777777', '#000000', 7), '#000000')).toBeGreaterThanOrEqual(7);
   });
   it('limits what lies behind text so it stays readable', () => {
-    // Light text on a dark theme: only a ceiling, and text keeps 4.5:1 and muted text 3:1 at it.
-    const [min, max] = luminanceLimits('#eeeeee', '#999999', '#101014');
+    // Light text on a dark theme: only a ceiling, and each text colour keeps 4.5:1 at it.
+    const [min, max] = luminanceLimits(['#eeeeee', '#999999', '#a594ff'], '#101014');
     expect(min).toBe(0);
     const brightest = limitLuminance('#ffffff', [min, max]);
     expect(luminance(brightest)).toBeCloseTo(max, 2);
-    expect(contrast('#eeeeee', brightest)).toBeGreaterThanOrEqual(4.45);
-    expect(contrast('#999999', brightest)).toBeGreaterThanOrEqual(2.95);
+    for (const text of ['#eeeeee', '#999999', '#a594ff']) {
+      expect(contrast(text, brightest), text).toBeGreaterThanOrEqual(4.45);
+    }
     // Dark text on a light theme: only a floor.
-    const [lo, hi] = luminanceLimits('#1a1a1a', '#555555', '#fafafa');
+    const [lo, hi] = luminanceLimits(['#1a1a1a', '#555555'], '#fafafa');
     expect(hi).toBe(1);
-    expect(contrast('#1a1a1a', limitLuminance('#000000', [lo, hi]))).toBeGreaterThanOrEqual(4.45);
+    expect(contrast('#555555', limitLuminance('#000000', [lo, hi]))).toBeGreaterThanOrEqual(4.45);
     // Colours inside the limits stay as they are.
     expect(limitLuminance('#202020', [min, max])).toBe('#202020');
     // Never stricter than the theme's own background, even when its text is faint on it.
-    const [, faint] = luminanceLimits('#888888', '#777777', '#666666');
+    const [, faint] = luminanceLimits(['#888888', '#777777'], '#666666');
     expect(faint).toBeGreaterThanOrEqual(luminance('#666666'));
   });
   it('keeps the hue when dimming', () => {
@@ -174,6 +175,27 @@ describe('built-in themes', () => {
       }
     },
   );
+  it.each(
+    BUILTIN_THEMES.filter((t) => t.surfaces.style === 'solid').map((t) => [t.id, t] as const),
+  )('%s sets its panes apart from the window frame', (_, t) => {
+    // Panes have no border of their own: a flat theme's panel colour must differ from its
+    // frame (`bg`) for the gaps between the panes to show.
+    expect(contrast(t.colors.panel, t.colors.bg)).toBeGreaterThanOrEqual(1.04);
+  });
+  it.each(
+    BUILTIN_THEMES.filter((t) => t.background.kind !== 'solid').map((t) => [t.id, t] as const),
+  )('%s keeps its text readable straight on its picture', (_, t) => {
+    // The lock screen and the window's frame set body, secondary and accent text right on
+    // the background picture: at its brightest (darkest on light themes) they keep 4.5:1.
+    expect(t.overlay.readable).toBe(true);
+    const limits = luminanceLimits(readableTexts(t), t.colors.bg);
+    const extremes = [limitLuminance('#ffffff', limits), limitLuminance('#000000', limits)];
+    for (const text of readableTexts(t)) {
+      for (const under of extremes) {
+        expect(contrast(text, under), `${text} on ${under}`).toBeGreaterThanOrEqual(4.45);
+      }
+    }
+  });
 });
 
 describe('normalizeTheme', () => {

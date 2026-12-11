@@ -325,3 +325,12 @@ export function isBusy(theme: ThemeDef): boolean {
 export function isFlat(theme: ThemeDef): boolean {
   return theme.surfaces.style === 'solid' && theme.background.kind === 'solid';
 }
+
+/**
+ * The theme's text colours that lie straight on its background picture (the lock screen, the
+ * window's frame): body, secondary and accent text. `overlay.readable` keeps them at 4.5:1.
+ */
+export function readableTexts(theme: ThemeDef): string[] {
+  const c = theme.colors;
+  return [c.text, c.textMuted, c.accentText];
+}
