@@ -602,7 +602,7 @@ mod tests {
             "{d}"
         );
         assert!(
-            d.ends_with("The terminal closes when the command ends."),
+            d.ends_with("The terminal closes when the command succeeds."),
             "{d}"
         );
     }
