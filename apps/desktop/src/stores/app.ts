@@ -23,6 +23,7 @@ import type { PlacedContainer } from '@/features/containers/model';
 import type { PaneSource } from '@/features/sftp/store';
 import type { ContainerAction, FsSource } from '@/lib/ipc';
 import type { SortBy } from '@/features/logs/filter';
+import { uiStorage } from '@/lib/windowKind';
 
 export type VaultSection =
   | 'hosts'
@@ -526,6 +527,7 @@ export const useApp = create<AppState>()(
     }),
     {
       name: 'termwire:ui',
+      storage: uiStorage<Pick<AppState, 'hostView' | 'logsSortBy' | 'section' | 'navCollapsed'>>(),
       version: 3,
       // Version 1 stored a free accent colour, version 2 a colour preset, the app theme, the
       // animated background and pane dimming: themes replaced them (features/appearance), which

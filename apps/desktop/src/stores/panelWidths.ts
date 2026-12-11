@@ -6,6 +6,7 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { uiStorage } from '@/lib/windowKind';
 
 export type PanelId = 'inspector' | 'sidePanel' | 'settingsNav';
 
@@ -43,6 +44,7 @@ export const usePanelWidths = create<PanelWidthsState>()(
     }),
     {
       name: 'termwire-panels',
+      storage: uiStorage<Pick<PanelWidthsState, 'widths'>>(),
       version: 1,
       partialize: (s) => ({ widths: s.widths }),
       // A width from a file edited by hand, or from limits that have changed since, is brought

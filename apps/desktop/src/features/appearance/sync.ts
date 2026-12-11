@@ -45,17 +45,7 @@ export function useAppearanceSync(): void {
     };
   }, [qc]);
 
-  // Vault → store, once loaded (an empty document is one not written yet: keep the store's).
-  const storedPrefs = prefsDoc.loading ? null : prefsDoc.settings;
-  const storedLibrary = libraryDoc.loading ? null : libraryDoc.settings;
-  useEffect(() => {
-    useAppearance
-      .getState()
-      .hydrate(
-        storedPrefs && Object.keys(storedPrefs).length > 0 ? cleanPrefs(storedPrefs) : null,
-        storedLibrary && Object.keys(storedLibrary).length > 0 ? cleanLibrary(storedLibrary) : null,
-      );
-  }, [storedPrefs, storedLibrary]);
+  useVaultToStore(prefsDoc, libraryDoc);
 
   // Store → vault.
   const { replace: replacePrefs } = prefsDoc;
@@ -67,4 +57,31 @@ export function useAppearanceSync(): void {
     });
   });
   useEffect(() => () => setAppearanceWriter(null), []);
+}
+
+/**
+ * Takes the vault's appearance documents into the store and never writes them: for the quick
+ * terminal's window, which shows the theme the main window manages (`useAppearanceSync`).
+ */
+export function useAppearanceFollow(): void {
+  useVaultToStore(
+    useSettings<Record<string, unknown>>(PREFS_DOC, {}),
+    useSettings<Record<string, unknown>>(LIBRARY_DOC, {}),
+  );
+}
+
+type Doc = { settings: Record<string, unknown>; loading: boolean };
+
+/** Vault → store, once loaded (an empty document is one not written yet: keep the store's). */
+function useVaultToStore(prefsDoc: Doc, libraryDoc: Doc): void {
+  const storedPrefs = prefsDoc.loading ? null : prefsDoc.settings;
+  const storedLibrary = libraryDoc.loading ? null : libraryDoc.settings;
+  useEffect(() => {
+    useAppearance
+      .getState()
+      .hydrate(
+        storedPrefs && Object.keys(storedPrefs).length > 0 ? cleanPrefs(storedPrefs) : null,
+        storedLibrary && Object.keys(storedLibrary).length > 0 ? cleanLibrary(storedLibrary) : null,
+      );
+  }, [storedPrefs, storedLibrary]);
 }

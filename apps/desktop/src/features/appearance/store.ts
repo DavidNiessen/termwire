@@ -21,6 +21,7 @@ import {
   type AssetMeta,
   type ThemeLibrary,
 } from './prefs';
+import { uiStorage } from '@/lib/windowKind';
 
 export * from './prefs';
 
@@ -130,6 +131,7 @@ export const useAppearance = create<AppearanceState>()(
     },
     {
       name: 'termwire:appearance',
+      storage: uiStorage<Pick<AppearanceState, 'prefs' | 'library'>>(),
       version: 1,
       partialize: (s) => ({ prefs: s.prefs, library: s.library }),
       // What is stored on the device is checked like what comes from the vault.

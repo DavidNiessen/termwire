@@ -67,6 +67,8 @@ import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
 import { containerHandlers } from './mockContainers';
 import { logHandlers } from './mockLogs';
 import { lspHandlers } from './mockLsp';
+import { mockQuick, quickHandlers } from './mockQuick';
+import { isQuickUrl } from '../windowKind';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -1371,6 +1373,10 @@ const handlers: Record<string, Handler> = {
     return defaultTerminalStatus();
   },
   default_terminal_open_settings: () => null,
+  ...quickHandlers(() => {
+    const p = platform();
+    return { mobile: p.mobile, apple: p.kind === 'macos' || p.kind === 'ios' };
+  }),
   file_associations_status: () => fileAssociationsStatus(),
   file_associations_set: (a) => {
     fileAssociations.set(a.association as FileAssociation, Boolean(a.enabled));
@@ -1525,7 +1531,8 @@ let mockClipboard = '';
 
 export function installMockIpc(): void {
   (window as unknown as { __termwireMockIpc: boolean }).__termwireMockIpc = true;
-  mockWindows('main');
+  // The quick terminal's page (`?window=quick`) is its own window, as in the app.
+  mockWindows(isQuickUrl(window.location.search) ? 'quick' : 'main');
   installMockFs();
   (window as unknown as { __mockAgentRequest: typeof mockAgentRequest }).__mockAgentRequest =
     mockAgentRequest;
@@ -1534,6 +1541,7 @@ export function installMockIpc(): void {
   (window as unknown as { __mockPairingPeer: typeof mockPairingPeer }).__mockPairingPeer =
     mockPairingPeer;
   (window as unknown as { __mockLaunch: typeof mockLaunch }).__mockLaunch = mockLaunch;
+  (window as unknown as { __mockQuick: typeof mockQuick }).__mockQuick = mockQuick;
   (window as unknown as { __mockConptyPaints: typeof mockConptyPaints }).__mockConptyPaints =
     mockConptyPaints;
   (window as unknown as { __mockOnOutput: typeof mockOnOutput }).__mockOnOutput = mockOnOutput;

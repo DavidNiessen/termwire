@@ -40,6 +40,7 @@ import { FileAssociationsCard } from '../editor/FileAssociationsCard';
 import { LspSettingsCard } from '../editor/lsp/LspSettings';
 import { arrowFocus } from '../focus/arrowFocus';
 import { DefaultTerminalCard } from '../launch/DefaultTerminalCard';
+import { QuickTerminalCard } from '../quick/QuickTerminalCard';
 import { GuideSection } from '../guide/GuideSection';
 import { SyncSettings } from '../sync/SyncSettings';
 import type { LockScreenStart } from '../vault-lock/LockScreen';
@@ -161,6 +162,7 @@ export function SettingsView({
         return (
           <>
             <TerminalSection />
+            <QuickTerminalCard />
             <DefaultTerminalCard />
           </>
         );
