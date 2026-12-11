@@ -116,7 +116,12 @@ import {
 import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
 import { searchCards, searchRows, type RowMatch } from './blockView/search';
 import { colourCommand } from './blockView/commandColour';
-import { textPalette, type SnapshotOptions, type StyledLine } from './blockView/snapshot';
+import {
+  cardColourScheme,
+  textPalette,
+  type SnapshotOptions,
+  type StyledLine,
+} from './blockView/snapshot';
 import { blockMarkdown } from './blockTools';
 import { newSnippet, SnippetEditor } from '../snippets/SnippetsView';
 import {
@@ -3429,7 +3434,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     settings.letterSpacing,
   ]);
   /** The theme's colours, which the cards are drawn in (a theme change recolours them). */
-  const cardScheme = useMemo(() => colourScheme(themeId, appTheme), [themeId, appTheme]);
+  const cardScheme = useMemo(
+    () => cardColourScheme(colourScheme(themeId, appTheme)),
+    [themeId, appTheme],
+  );
   /** The palette as the cards draw text in it (chips are text in the palette's colours). */
   const chipPalette = useMemo(() => textPalette(cardScheme), [cardScheme]);
   /**

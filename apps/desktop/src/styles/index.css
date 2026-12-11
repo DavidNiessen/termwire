@@ -573,8 +573,8 @@
   box-shadow: inset 2px 0 0 var(--vp-fail, #e05561);
 }
 /*
- * Washes are light: the text in the cards keeps the terminal's minimum contrast against its
- * background, with little room to spare.
+ * Washes are light, and their strength is `CARD_WASH` (features/terminal/blockView/snapshot.ts):
+ * the cards' text keeps the terminal's minimum contrast against the most washed of them.
  *
  * The selected block (click, or Ctrl/⌘+Shift+↑/↓): a wash of the text colour, as selected rows
  * elsewhere in the app, and a bar in the theme's blue. A failed one keeps its red tint under it.
