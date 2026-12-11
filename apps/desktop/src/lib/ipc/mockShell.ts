@@ -1287,6 +1287,9 @@ export const MOCK_COMMAND_NAMES = [
   'sleep',
   'sudo',
   'tail',
+  // Termwire's own commands, which its shell integration defines (INTEGRATION_COMMANDS).
+  'termwire-open',
+  'tw',
   'whoami',
 ];
 const MOCK_GIT = ['checkout', 'cherry-pick', 'clone', 'commit', 'pull', 'push', 'status'];
