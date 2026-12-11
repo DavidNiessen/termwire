@@ -173,13 +173,9 @@ function PortCard({
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const { target, forward, rule } = row;
-  const run = (fn: () => Promise<void>) => async () => {
+  const run = (fn: () => Promise<void>) => () => {
     setBusy(true);
-    try {
-      await fn();
-    } finally {
-      setBusy(false);
-    }
+    void fn().finally(() => setBusy(false));
   };
   // Where it is reached on this device, if it is.
   const localPort =
@@ -218,7 +214,7 @@ function PortCard({
       <p className="text-muted mt-0.5 truncate text-[12px]" title={status}>
         {status}
       </p>
-      <div className="mt-2.5 flex flex-wrap gap-1.5">
+      <div className="mt-2.5 flex items-center gap-1">
         {localPort === null ? (
           <Button
             size="sm"
@@ -240,45 +236,69 @@ function PortCard({
             {t('ports.open')}
           </Button>
         )}
+        <span className="flex-1" />
         {localPort !== null ? (
-          <Button size="sm" variant="secondary" onClick={run(() => copyPortUrl(target, localPort))}>
-            <Copy className="size-3.5" aria-hidden />
-            {t('ports.copyUrl')}
-          </Button>
+          <IconAction
+            label={t('ports.copyUrl')}
+            onClick={run(() => copyPortUrl(target, localPort))}
+          >
+            <Copy />
+          </IconAction>
         ) : null}
         {forward ? (
-          <Button
-            size="sm"
-            variant="secondary"
+          <IconAction
+            label={t('ports.stop')}
             disabled={busy}
             onClick={run(() => stopForward(forward))}
           >
-            <Square className="size-3" aria-hidden />
-            {t('ports.stop')}
-          </Button>
+            <Square />
+          </IconAction>
         ) : rule?.localPort ? (
-          <Button
-            size="sm"
-            variant="secondary"
+          <IconAction
+            label={t('ports.stop')}
             disabled={busy}
             onClick={run(() => stopRule(rule.rule.id))}
           >
-            <Square className="size-3" aria-hidden />
-            {t('ports.stop')}
-          </Button>
+            <Square />
+          </IconAction>
         ) : null}
         {reach.kind === 'remote' && hostId && !rule ? (
-          <Button
-            size="sm"
-            variant="secondary"
+          <IconAction
+            label={t('ports.saveRule')}
             disabled={busy}
             onClick={run(() => saveAsRule(hostId, hostLabel, target, forward))}
           >
-            <BookmarkPlus className="size-3.5" aria-hidden />
-            {t('ports.saveRule')}
-          </Button>
+            <BookmarkPlus />
+          </IconAction>
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** A secondary action of a port: an icon button named by its tooltip. */
+function IconAction({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="[&_svg]:size-4"
+    >
+      {children}
+    </Button>
   );
 }
