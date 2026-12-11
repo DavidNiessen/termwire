@@ -29,6 +29,30 @@ pub const MAX_TAIL_LINES: usize = 1000;
 const MAX_LINE_BYTES: usize = 1024;
 /// Echoed input kept between the end of the prompt and the start of the command.
 const MAX_INPUT_BYTES: usize = 4096;
+/// Notices kept until they are taken (see [`BlockRecorder::take_notices`]).
+const MAX_NOTICES: usize = 64;
+/// A bell is noticed at most this often (milliseconds).
+const BELL_INTERVAL_MS: i64 = 1000;
+
+/// Something in the output that `tw events` and terminal control want to hear about, in the
+/// order it came (see [`BlockRecorder::take_notices`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Notice {
+    /// A command started (block `id`).
+    CommandStarted { id: u64, command: String },
+    /// Block `id` finished, with the exit status the shell reported.
+    CommandFinished {
+        id: u64,
+        command: String,
+        exit: Option<i32>,
+    },
+    /// The terminal rang its bell (at most once a second).
+    Bell,
+    /// The shell reported a new working directory.
+    Cwd(String),
+    /// `tw` asked to control a terminal (see [`crate::control`]); nonce-checked.
+    Control(String),
+}
 
 /// One command and its output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +139,11 @@ pub struct BlockRecorder {
     integration: bool,
     nonce: Option<String>,
     status: StatusBoard,
+    notices: Vec<Notice>,
+    last_bell: Option<i64>,
+    /// The last block that finished (kept or, without command and output, dropped), with its
+    /// exit status.
+    last_finished: Option<(u64, Option<i32>)>,
 }
 
 impl Default for BlockRecorder {
@@ -140,6 +169,9 @@ impl BlockRecorder {
             integration: false,
             nonce: None,
             status: StatusBoard::new(),
+            notices: Vec::new(),
+            last_bell: None,
+            last_finished: None,
         }
     }
 
@@ -168,6 +200,10 @@ impl BlockRecorder {
                 }
             }
             VtEvent::Control(c) => {
+                if c == 0x07 && self.last_bell.is_none_or(|t| now - t >= BELL_INTERVAL_MS) {
+                    self.last_bell = Some(now);
+                    self.notice(Notice::Bell);
+                }
                 if self.phase == Phase::Input && c != b'\n' && c != b'\r' {
                     self.input.control(c, &mut |_| {});
                 }
@@ -188,6 +224,18 @@ impl BlockRecorder {
         self.scanner = scanner;
     }
 
+    fn notice(&mut self, n: Notice) {
+        if self.notices.len() == MAX_NOTICES {
+            self.notices.remove(0);
+        }
+        self.notices.push(n);
+    }
+
+    /// What happened since the last call, oldest first (at most the last 64 notices are kept).
+    pub fn take_notices(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.notices)
+    }
+
     fn complete_line(&mut self, line: &str) {
         let line = line.trim_end().to_owned();
         if let Some((_, lines)) = &mut self.running {
@@ -201,7 +249,13 @@ impl BlockRecorder {
 
     fn event(&mut self, e: ShellEvent, now: i64) {
         match e {
-            ShellEvent::Cwd(c) => self.cwd = Some(c),
+            ShellEvent::Cwd(c) => {
+                if self.cwd.as_deref() != Some(c.as_str()) {
+                    self.notice(Notice::Cwd(c.clone()));
+                }
+                self.cwd = Some(c);
+            }
+            ShellEvent::ControlRequest { dir } => self.notice(Notice::Control(dir)),
             ShellEvent::PromptStart => {
                 self.integration = true;
                 self.status.prompt_started();
@@ -235,6 +289,10 @@ impl BlockRecorder {
                     finished_at: None,
                 };
                 self.next_id += 1;
+                self.notice(Notice::CommandStarted {
+                    id: block.id,
+                    command: block.command.clone(),
+                });
                 self.running = Some((block, Lines::default()));
                 self.phase = Phase::Running;
             }
@@ -266,6 +324,12 @@ impl BlockRecorder {
         block.omitted_lines = lines.omitted;
         block.exit = exit;
         block.finished_at = Some(now);
+        self.last_finished = Some((block.id, exit));
+        self.notice(Notice::CommandFinished {
+            id: block.id,
+            command: block.command.clone(),
+            exit,
+        });
         if block.command.is_empty() && block.output.is_empty() {
             return;
         }
@@ -352,6 +416,13 @@ impl BlockRecorder {
     #[must_use]
     pub fn next_id(&self) -> u64 {
         self.next_id
+    }
+
+    /// The id and exit status of the last block that finished (also one that was not kept
+    /// because it had neither command nor output).
+    #[must_use]
+    pub fn last_finished(&self) -> Option<(u64, Option<i32>)> {
+        self.last_finished
     }
 
     /// Whether a command is running right now.
@@ -506,6 +577,56 @@ mod tests {
         assert!(!r.has_integration());
         assert!(r.blocks().is_empty());
         assert_eq!(r.tail(10), ["$ uptime", " 10:00 up 3 days", "$"]);
+    }
+
+    #[test]
+    fn notices_follow_the_stream() {
+        let n = crate::test_nonce();
+        let mut r = BlockRecorder::with_nonce(n);
+        r.feed(prompt("/srv").as_bytes(), 0);
+        r.feed(b"make\r\n\x1b]133;C\x07building\x07\x07\r\n", 10);
+        r.feed(b"\x07", 500);
+        r.feed(b"\x07", 1200);
+        let ctl = format!("\x1b]633;P;TermwireCtl={n};/tmp/termwire-ctl-abcdef1234\x07");
+        r.feed(ctl.as_bytes(), 1300);
+        // Without the nonce, a request is not noticed.
+        r.feed(
+            b"\x1b]633;P;TermwireCtl=0;/tmp/termwire-ctl-abcdef1234\x07",
+            1301,
+        );
+        r.feed(b"\x1b]133;D;2\x07", 1400);
+        assert_eq!(
+            r.take_notices(),
+            [
+                Notice::Cwd("/srv".into()),
+                Notice::CommandStarted {
+                    id: 1,
+                    command: "make".into()
+                },
+                Notice::Bell,
+                Notice::Bell,
+                Notice::Control("/tmp/termwire-ctl-abcdef1234".into()),
+                Notice::CommandFinished {
+                    id: 1,
+                    command: "make".into(),
+                    exit: Some(2)
+                },
+            ]
+        );
+        assert!(r.take_notices().is_empty());
+        assert_eq!(r.last_finished(), Some((1, Some(2))));
+        // An empty line run at the prompt finishes too (and is not kept).
+        r.feed(
+            format!("{}\r\n\x1b]133;C\x07\x1b]133;D;0\x07", prompt("/srv")).as_bytes(),
+            1500,
+        );
+        assert_eq!(r.last_finished(), Some((2, Some(0))));
+        assert_eq!(r.blocks().len(), 1);
+        // Bounded while nobody takes them.
+        for _ in 0..200 {
+            r.feed(b"\x1b]7;file://h/a\x07\x1b]7;file://h/b\x07", 0);
+        }
+        assert_eq!(r.take_notices().len(), MAX_NOTICES);
     }
 
     #[test]

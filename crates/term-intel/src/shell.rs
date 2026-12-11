@@ -10,6 +10,7 @@
 //! | `OSC 133 ; A` / `B` / `C` / `D [; exit]` | prompt start, command start, executed, finished |
 //! | `OSC 133 ; C ; cmdline_url=… ; nonce=…` | executed, with percent-encoded command line |
 //! | `OSC 633 ; A`–`D`, `E ; cmdline ; nonce`, `P ; Cwd=…` | VS Code variant |
+//! | `OSC 633 ; P ; TermwireCtl=nonce;dir` | a `tw` control request (see [`crate::control`]) |
 //! | `OSC 1337 ; CurrentDir=…` | iTerm2 working directory |
 //! | `OSC 9 ; 4 ; state ; percent` | ConEmu / Windows Terminal progress |
 //! | `OSC 7501 ; key=value:…` / `OSC 7501 ; ?` | program status (see [`crate::status`]) |
@@ -65,6 +66,9 @@ pub enum ShellEvent {
     PasswordPrompt,
     /// A previously reported password prompt is no longer active.
     PasswordPromptEnded,
+    /// `tw` asked Termwire to control a terminal (`OSC 633 ; P ; TermwireCtl=<nonce>;<dir>`,
+    /// with the session's nonce): the request is in folder `dir` (see [`crate::control`]).
+    ControlRequest { dir: String },
 }
 
 /// State of an `OSC 9;4` progress report.
@@ -269,6 +273,17 @@ fn parse_semantic(
             None
         }
         b"P" if vscode => {
+            if let Some(report) = params
+                .strip_prefix(crate::control::REPORT.as_bytes())
+                .and_then(|r| r.strip_prefix(b"="))
+            {
+                let (n, dir) = split_once(report, b';')?;
+                if !trusted(Some(n)) {
+                    return None;
+                }
+                return crate::control::parse_dir(&vscode_unescape(dir))
+                    .map(|dir| ShellEvent::ControlRequest { dir });
+            }
             let v = vscode_unescape(params);
             v.strip_prefix("Cwd=")
                 .filter(|p| !p.is_empty())

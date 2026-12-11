@@ -9,6 +9,8 @@
 //!   sequences.
 //! * [`history`]: bash / zsh / fish history import and a frecency-ranked [`HistoryIndex`].
 //! * [`blocks`]: the output stream split into commands with their output and exit status.
+//! * [`control`]: `tw` requests to control terminals (`tw run`, `send`, `capture`, …), checked
+//!   against the session's key.
 //! * [`complete`]: the [`Completer`] (history, snippets, command specs, commands found on
 //!   the machine, environment variables and paths).
 //! * [`generators`]: argument values (git branches, npm scripts, make targets, users, SSH
@@ -39,6 +41,7 @@ pub(crate) fn test_nonce() -> &'static str {
     &NONCE
 }
 pub mod complete;
+pub mod control;
 pub mod generators;
 pub mod history;
 pub mod listing;
@@ -54,7 +57,7 @@ pub mod tokenize;
 pub mod vitals;
 pub mod vt;
 
-pub use blocks::{Block, BlockRecorder};
+pub use blocks::{Block, BlockRecorder, Notice};
 pub use complete::{
     Completer, Completion, KnownCommand, NeedsPaths, PathEntry, PathProvider, Suggestion,
     SuggestionKind,
