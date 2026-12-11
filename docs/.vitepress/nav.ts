@@ -49,6 +49,7 @@ export const sections: DocSection[] = [
     text: 'Files & editor',
     items: [
       { text: 'Opening files & tw', link: '/guide/opening-files' },
+      { text: 'Scripting terminals with tw', link: '/guide/scripting-terminals' },
       { text: 'The editor', link: '/guide/editor' },
       { text: 'Viewers', link: '/guide/viewers' },
       { text: 'Project explorer', link: '/guide/files' },
