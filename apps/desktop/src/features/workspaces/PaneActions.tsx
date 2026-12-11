@@ -137,8 +137,9 @@ export function PaneActions({
   return (
     <div className="flex shrink-0 items-center gap-0.5">
       {!phone ? (
-        // Shown on hover (and to the keyboard): they would crowd narrow panes otherwise.
-        <div className="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/header:pointer-events-auto group-focus-within/header:opacity-100 group-hover/header:pointer-events-auto group-hover/header:opacity-100">
+        // Shown on hover (and to the keyboard): they would crowd narrow panes otherwise, and
+        // left out of a narrow pane's header (an `@container`), whose menu has them too.
+        <div className="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/header:pointer-events-auto group-focus-within/header:opacity-100 group-hover/header:pointer-events-auto group-hover/header:opacity-100 @max-[16rem]:hidden">
           <IconButton
             label={hint(t('shortcuts.splitRight'), 'splitRight')}
             onClick={then(() => splitPane(pane.id, 'right'))}

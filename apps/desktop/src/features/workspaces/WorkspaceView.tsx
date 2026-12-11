@@ -166,11 +166,14 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <Icon className="size-3.5 shrink-0" />
-          <span className="text-text shrink-0 truncate font-medium" title={tooltip}>
+          <span className="text-text min-w-0 truncate font-medium" title={tooltip}>
             {pane.title}
           </span>
           {where && where !== pane.title ? (
-            <span className="text-subtle min-w-0 truncate @max-[16rem]:hidden" title={cwd ?? ''}>
+            <span
+              className="text-subtle min-w-0 shrink-[4] truncate @max-[16rem]:hidden"
+              title={cwd ?? ''}
+            >
               {where}
             </span>
           ) : null}
