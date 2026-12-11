@@ -51,7 +51,7 @@ export function BackgroundTerminals() {
         </p>
       ) : (
         <ul
-          className="border-border divide-border mt-3 flex flex-col divide-y rounded-[var(--radius-control)] border"
+          className="border-border mt-3 grid gap-0.5 rounded-[var(--radius-control)] border p-1"
           aria-label={t('settings.backgroundTerminals')}
         >
           {terminals.map((b) => (
@@ -105,7 +105,7 @@ function BackgroundRow({ terminal: b }: { terminal: BackgroundTerminal }) {
   };
 
   return (
-    <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+    <li className="hover:bg-text/[0.05] flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-tab)] px-2.5 py-1.5">
       <SquareTerminal className="text-muted size-4 shrink-0" aria-hidden />
       <div className="min-w-0 flex-[1_1_12rem]">
         <div className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium">
