@@ -347,8 +347,9 @@ export function rememberEditorFiles(id: string, files: FileRef[], active: number
 
 /**
  * A fresh, unconnected copy of a terminal tab (for duplicate, split and reopen): the same
- * session configuration (host, protocol, profile…), none of the live state, and no program to
- * resume (only a reopened terminal runs its program again, see `revived`).
+ * session configuration (host, protocol, profile…), none of the live state (nor the background
+ * terminal it shows), and no program to resume (only a reopened terminal runs its program
+ * again, see `revived`).
  */
 export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): TerminalTab {
   const config: Partial<TerminalTab> = { ...tab };
@@ -360,6 +361,9 @@ export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): Termi
   delete config.running;
   delete config.resume;
   delete config.resumePending;
+  // The copy starts a shell of its own: attaching to the background terminal would take it
+  // away from its tab (and a closed tab's terminal ended with it).
+  delete config.hosted;
   return {
     ...(config as TerminalTab),
     id,

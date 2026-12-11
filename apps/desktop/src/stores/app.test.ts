@@ -655,6 +655,18 @@ describe('reopening closed tabs, panes and splits', () => {
     expect(byTitle('q')).not.toHaveProperty('resumePending');
   });
 
+  it('starts new shells for copies of a background terminal and for closed ones', () => {
+    const hosted = '0123456789abcdef0123456789abcdef';
+    const s = useApp.getState();
+    s.openTab(term('h', { hosted }));
+    // A duplicate or a split would take the terminal away from its tab.
+    expect(clone('h', 'h2')).not.toHaveProperty('hosted');
+    // Closing the tab ended it: reopened, the tab starts a shell of its own.
+    s.closeTab('h');
+    expect(s.reopenClosed()).toBe(true);
+    expect(byTitle('h')).not.toHaveProperty('hosted');
+  });
+
   it('forgets everything when the tabs are cleared', () => {
     threePanes();
     useApp.getState().closePane('w', 'b');
