@@ -85,7 +85,7 @@ impl RunPlan {
         d.push_str(if self.keep_open {
             "\n\nThe terminal stays open afterwards."
         } else {
-            "\n\nThe terminal closes when the command ends."
+            "\n\nThe terminal closes when the command succeeds."
         });
         d
     }
@@ -499,7 +499,7 @@ impl AgentHandler {
     }
 }
 
-/// Closes terminal `session` once block `first` (the command it was opened for) finished.
+/// Closes terminal `session` once block `first` (the command it was opened for) succeeded.
 fn close_when_done(
     app: tauri::AppHandle,
     session: String,
@@ -509,12 +509,12 @@ fn close_when_done(
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_millis(250)).await;
-            let done = blocks
-                .lock()
-                .last_finished()
-                .is_some_and(|(id, _)| id >= first);
-            if done {
-                let _ = app.emit(CLOSE_TERMINAL_EVENT, session);
+            let done = blocks.lock().last_finished().filter(|(id, _)| *id >= first);
+            if let Some((_, exit)) = done {
+                // A failed command stays on screen, for the user to see why.
+                if exit == Some(0) {
+                    let _ = app.emit(CLOSE_TERMINAL_EVENT, session);
+                }
                 break;
             }
             if app.state::<SessionManager>().get(&session).is_none() {

@@ -552,7 +552,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
           $global:LASTEXITCODE = [int]$x[0]
           return
         } elseif ((Test-Path -LiteralPath (Join-Path $d 'q')) -and ++$tries -gt 50) {
-          [Console]::Error.WriteLine('tw: Termwire did not answer'); return
+          [Console]::Error.WriteLine('tw: Termwire did not answer'); $global:LASTEXITCODE = 1; return
         } else { Start-Sleep -Milliseconds $(if (++$idle -gt 30) { 500 } else { 100 }) }
       }
     } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction Ignore }

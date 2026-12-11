@@ -322,8 +322,9 @@ const DEFS: &[Def] = &[
                       an open terminal, and runs a command line in its shell, where the user \
                       sees it. With terminal, the new one is like it (the same host, or a local \
                       shell); else give host (or 'local'). Without keep_open the terminal \
-                      closes when the command ends, so use wait_seconds to get its exit status \
-                      and output, or keep_open to read it later with read_terminal. Needs \
+                      closes when the command succeeds (a failed one stays open), so use \
+                      wait_seconds to get its exit status and output, or keep_open to read it \
+                      later with read_terminal. Needs \
                       shell integration in the new terminal. Returns the new terminal's id.",
         changes: true,
         destructive: true,
