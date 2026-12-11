@@ -1560,7 +1560,7 @@ function attachHosted(
   hosting: MockHosting | null,
 ): string {
   const h = hosted.get(hostedId);
-  if (!h || !hosting || h.owner !== hosting.owner()) {
+  if (!hosting || h?.owner !== hosting.owner()) {
     throw { code: 'notFound', message: 'the terminal has ended' };
   }
   // Taken from a tab that shows it: that one is told.
@@ -1622,7 +1622,7 @@ export function mockHostedEndAll(): void {
 /** `session_host_end`: ends a hosted terminal of the open vault (its tab sees it end). */
 export function mockHostedEnd(owner: string, id: string): null {
   const h = hosted.get(id);
-  if (!h || h.owner !== owner) throw { code: 'notFound', message: 'the terminal has ended' };
+  if (h?.owner !== owner) throw { code: 'notFound', message: 'the terminal has ended' };
   hosted.delete(id);
   if (h.attached && sessions.get(h.attached) === h.session) {
     sessions.delete(h.attached);

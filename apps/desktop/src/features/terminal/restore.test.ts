@@ -285,9 +285,9 @@ describe('terminals in the session host', () => {
     const local = { ...term('a'), protocol: 'local' as const, hostId: null };
     const saved: SavedTabs = {
       tabs: [
-        { kind: 'terminal', tab: { ...local, hosted: id } },
-        { kind: 'terminal', tab: { ...local, hosted: '../../etc' } },
-        { kind: 'terminal', tab: { ...term('c'), hosted: id } },
+        { kind: 'terminal', tab: { ...local, resume: undefined, hosted: id } },
+        { kind: 'terminal', tab: { ...local, resume: undefined, hosted: '../../etc' } },
+        { kind: 'terminal', tab: { ...term('c'), resume: undefined, hosted: id } },
       ],
       active: 0,
     };

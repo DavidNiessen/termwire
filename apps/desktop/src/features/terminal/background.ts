@@ -13,7 +13,8 @@ export type { BackgroundTerminal };
 
 /** What a background terminal is called: what runs in it, its title, or its profile's name. */
 export function backgroundName(b: BackgroundTerminal): string {
-  return b.running?.trim() || b.title?.trim() || b.label.trim() || b.shell?.trim() || '';
+  const names = [b.running, b.title, b.label, b.shell];
+  return names.map((n) => n?.trim() ?? '').find((n) => n !== '') ?? '';
 }
 
 /** The newest first; those of an earlier version's host after this version's. */
