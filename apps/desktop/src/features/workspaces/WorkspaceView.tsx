@@ -155,7 +155,7 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
     <ContextMenu items={items}>
       <div
         data-pane-header={pane.id}
-        className="group/header text-muted @container flex h-8 shrink-0 cursor-grab items-center gap-2 pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing"
+        className="group/header text-muted @container flex h-8 shrink-0 cursor-grab items-center gap-2 pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing pointer-coarse:h-11"
         onPointerDown={(e) =>
           startDrag(e, { kind: 'pane', id: pane.id, wsId: ws.id, title: pane.title })
         }

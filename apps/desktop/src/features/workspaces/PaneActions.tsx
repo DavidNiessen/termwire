@@ -87,7 +87,7 @@ export function splitItems(
 }
 
 const button =
-  'text-subtle hover:text-text hover:bg-text/[0.08] flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-tab)] transition-colors [&>svg]:size-3.5';
+  'text-subtle hover:text-text hover:bg-text/[0.08] flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-10 [&>svg]:size-3.5';
 
 function IconButton({
   label,

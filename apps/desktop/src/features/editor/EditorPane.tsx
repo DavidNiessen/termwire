@@ -604,7 +604,7 @@ function EditorHeader({
         data-pane-header={tab.id}
         data-doc-strip={tab.id}
         className={cn(
-          'group/header text-muted h-8 shrink-0 cursor-grab items-center border-b border-[var(--border)] pr-1 text-[12px] select-none active:cursor-grabbing',
+          'group/header text-muted h-8 shrink-0 cursor-grab items-center border-b border-[var(--border)] pr-1 text-[12px] select-none active:cursor-grabbing pointer-coarse:h-11',
           many
             ? 'flex gap-1'
             : 'grid grid-cols-[minmax(0,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] gap-2 pl-2.5',
