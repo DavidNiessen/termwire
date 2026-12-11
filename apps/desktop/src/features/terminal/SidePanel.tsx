@@ -65,7 +65,7 @@ export function TerminalSidePanel({
       className={cn(
         'flex flex-col',
         variant === 'column'
-          ? 'border-border bg-surface-1 glass animate-slide-in-right min-w-0 flex-1 border-l'
+          ? 'animate-slide-in-right min-w-0 flex-1'
           : 'h-[min(70dvh,640px)] w-full',
       )}
     >

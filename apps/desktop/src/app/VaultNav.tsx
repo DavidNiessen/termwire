@@ -111,8 +111,8 @@ export function VaultBadge({
   // Starts with what it shows (the vault and that it is unlocked), as a voice command names it.
   const switcher = t('vaults.switcher', { name, status: t('nav.unlocked') });
   const trigger = compact ? (
-    <button type="button" aria-label={switcher} className="relative mb-3 rounded-full">
-      <Logo title={name} className="size-8" />
+    <button type="button" aria-label={switcher} className="relative mb-3 rounded-[8px]">
+      <Logo title={name} className="size-7" />
       <span
         className="bg-success ring-sidebar absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2"
         aria-hidden
@@ -123,16 +123,16 @@ export function VaultBadge({
       type="button"
       aria-label={switcher}
       className={cn(
-        'bg-text/[0.06] hover:bg-text/[0.09] glass-edge border-border mb-5 flex w-full items-center gap-2.5 rounded-[16px] border p-2.5 text-left transition-colors',
+        'hover:bg-text/[0.05] mb-3 flex w-full items-center gap-2.5 rounded-[var(--radius-control)] p-1.5 text-left transition-colors',
         className,
       )}
     >
-      <Logo className="size-8" />
+      <Logo className="size-7" />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[14px] leading-tight font-extrabold">{name}</div>
+        <div className="truncate text-[13px] leading-tight font-semibold">{name}</div>
         {/* The space before "Unlocked" (which a flex box does not draw) makes the badge's text
             read "personal Unlocked", as its name starts, and not "personalUnlocked". */}
-        <div className="text-muted mt-0.5 flex items-center gap-1.5 text-[11.5px] leading-tight font-semibold">
+        <div className="text-muted mt-0.5 flex items-center gap-1.5 text-[11.5px] leading-tight">
           <span className="bg-success size-1.5 rounded-full" aria-hidden /> {t('nav.unlocked')}
         </div>
       </div>
@@ -178,11 +178,11 @@ export function VaultNav({
   const counts = useSectionCounts();
   const itemClass = (active: boolean) =>
     cn(
-      'group relative flex h-9 items-center gap-3 rounded-[10px] text-[14px] font-bold transition-colors duration-150 pointer-coarse:h-11 [&>svg]:size-[18px] [&>svg]:shrink-0',
-      compact ? 'w-10 justify-center pointer-coarse:w-11' : 'px-3',
+      'group relative flex h-8 items-center gap-2.5 rounded-[var(--radius-tab)] text-[13px] font-medium transition-colors duration-150 pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:shrink-0',
+      compact ? 'w-9 justify-center pointer-coarse:w-11' : 'px-2.5',
       active
-        ? 'bg-text/[0.09] text-text glass-edge [&>svg]:text-accent-text'
-        : 'text-text/80 hover:bg-text/[0.05] hover:text-text',
+        ? 'bg-text/[0.08] text-text [&>svg]:text-accent-text'
+        : 'text-muted hover:bg-text/[0.05] hover:text-text',
     );
   const item = (id: VaultSection, icon: ReactNode, label: string) => {
     const active = section === id;
@@ -201,7 +201,7 @@ export function VaultNav({
           <>
             <span className="min-w-0 flex-1 truncate text-left">{label}</span>
             {count ? (
-              <span className="text-subtle text-[12px] font-bold tabular-nums" aria-hidden>
+              <span className="text-subtle text-[11.5px] font-medium tabular-nums" aria-hidden>
                 {count}
               </span>
             ) : null}
@@ -257,8 +257,9 @@ export function VaultNav({
       data-region-target='[aria-current="page"]'
       onKeyDown={(e) => arrowFocus(e, e.currentTarget, 'button', 'vertical')}
       className={cn(
-        'border-border bg-sidebar glass flex shrink-0 flex-col gap-1 border-r pt-3 pb-3',
-        compact ? 'w-[64px] items-center' : 'w-60 px-3',
+        // A pane of the window's frame (see DesktopShell).
+        'bg-sidebar glass rounded-pane flex shrink-0 flex-col gap-0.5 pt-2 pb-2',
+        compact ? 'w-[56px] items-center' : 'w-56 px-2',
       )}
     >
       <VaultBadge
@@ -270,7 +271,7 @@ export function VaultNav({
         onStatus={onStatus}
       />
       {!compact ? (
-        <div className="text-subtle mb-1 px-3 text-[11px] font-extrabold tracking-[0.1em] uppercase">
+        <div className="text-subtle mt-1 mb-1 px-2.5 text-[11.5px] font-medium">
           {t('nav.vault')}
         </div>
       ) : null}

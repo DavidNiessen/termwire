@@ -34,6 +34,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
+import { FRAME_GAP, PANE } from '@/components/ui/frame';
 import { EmptyState } from '@/components/ui/misc';
 import { DropdownMenu, Sheet, type MenuItemDef } from '@/components/ui/overlay';
 import { ResizablePanel } from '@/components/ui/ResizablePanel';
@@ -509,7 +510,7 @@ const SessionTabView = memo(function SessionTabView({
 }) {
   return (
     <div
-      className={cn('absolute inset-0 flex min-h-0', !active && 'invisible')}
+      className={cn('absolute inset-0 flex min-h-0', FRAME_GAP, !active && 'invisible')}
       aria-hidden={!active}
     >
       {explorer &&
@@ -518,7 +519,16 @@ const SessionTabView = memo(function SessionTabView({
       ) : null}
       {/* The tab's panes: F6 gives the keyboard to the focused one (features/focus). The
           columns beside them give way before they get narrower than this. */}
-      <div className="min-w-[min(20rem,50%)] flex-1" data-region="main" data-region-tab={tab.id}>
+      <div
+        // A split's panes are panes of the frame themselves; anything else is drawn in one.
+        className={cn(
+          'min-w-[min(20rem,50%)] flex-1',
+          tab.kind !== 'workspace' && PANE,
+          bp === 'phone' && 'rounded-none',
+        )}
+        data-region="main"
+        data-region-tab={tab.id}
+      >
         {tab.kind === 'terminal' ? (
           // A tab or pane dragged onto a plain terminal tab splits it.
           <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="h-full">
@@ -582,7 +592,7 @@ function SidePanelColumn({
       onWidth={(w) => setWidth('sidePanel', w)}
       label={t('panels.sidePanel')}
       data-region="sidePanel"
-      className={cn('flex', over && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl')}
+      className={cn('flex', PANE, over && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl')}
     >
       <TerminalSidePanel tabId={tabId} hostId={hostId} />
     </ResizablePanel>
@@ -603,7 +613,7 @@ function InspectorColumn() {
       onWidth={(w) => setWidth('inspector', w)}
       label={t('panels.inspector')}
       data-region="inspector"
-      className="border-border bg-surface-1 glass animate-slide-in-right border-l"
+      className={cn(PANE, 'animate-slide-in-right')}
     >
       <Inspector />
     </ResizablePanel>
@@ -627,9 +637,10 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
   return (
     <div className="flex h-full flex-col">
       <TitleBar />
-      <main className="relative min-h-0 flex-1">
+      {/* The window's frame: its panes are cards, apart by a gap of the window's colour. */}
+      <main className="relative mx-[var(--frame-gap)] mb-[var(--frame-gap)] min-h-0 flex-1">
         <div
-          className={cn('absolute inset-0 flex', !inVault && 'invisible')}
+          className={cn('absolute inset-0 flex', FRAME_GAP, !inVault && 'invisible')}
           aria-hidden={!inVault}
         >
           <VaultNav
@@ -643,7 +654,7 @@ function DesktopShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: 
           {/* The section (F6 and the Home tab give it the keyboard; Tab moves on into it). The
               details beside it give way before it gets narrower than this. */}
           <div
-            className="min-w-[min(20rem,50%)] flex-1 outline-none"
+            className={cn('min-w-[min(20rem,50%)] flex-1 outline-none', PANE)}
             data-region="main"
             tabIndex={-1}
           >
@@ -760,7 +771,7 @@ function BarButton({
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        'flex size-11 shrink-0 items-center justify-center rounded-full transition-colors duration-150 [&>svg]:size-[18px]',
+        'flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] transition-colors duration-150 [&>svg]:size-[18px]',
         pressed ? 'bg-accent-soft text-accent-text' : 'text-muted active:bg-text/[0.1]',
       )}
     >
@@ -799,7 +810,7 @@ function PhoneSessionBar({ onBack }: { onBack: () => void }) {
   const terminalLike = active?.kind === 'terminal' || active?.kind === 'workspace';
   const explorerHere = terminalLike || active?.kind === 'editor';
   return (
-    <div className="safe-top border-border bg-surface-1 glass relative z-10 flex shrink-0 items-center gap-1 border-b px-1.5 py-1">
+    <div className="safe-top relative z-10 flex shrink-0 items-center gap-1 px-1.5 py-1">
       <BarButton label={t('common.back')} onClick={onBack}>
         <ArrowLeft />
       </BarButton>
@@ -814,10 +825,8 @@ function PhoneSessionBar({ onBack }: { onBack: () => void }) {
             <div
               key={tab.id}
               className={cn(
-                'flex h-10 shrink-0 items-center rounded-full border text-[13px] font-bold transition-colors',
-                selected
-                  ? 'bg-accent text-accent-fg border-transparent'
-                  : 'bg-surface-2 text-muted border-border',
+                'flex h-9 shrink-0 items-center rounded-[var(--radius-control)] text-[13px] font-medium transition-colors',
+                selected ? 'bg-text/[0.09] text-text' : 'text-muted',
               )}
             >
               <button
@@ -825,7 +834,7 @@ function PhoneSessionBar({ onBack }: { onBack: () => void }) {
                 role="tab"
                 aria-selected={selected}
                 onClick={() => activate(tab.id)}
-                className="h-full max-w-40 truncate pl-3.5"
+                className="h-full max-w-40 truncate pl-3"
               >
                 {tab.title}
               </button>
@@ -833,7 +842,7 @@ function PhoneSessionBar({ onBack }: { onBack: () => void }) {
                 type="button"
                 aria-label={t('tabs.close', { title: tab.title })}
                 onClick={() => requestClose(tab.id)}
-                className="flex h-full w-10 items-center justify-center rounded-full"
+                className="flex h-full w-9 items-center justify-center"
               >
                 <X className="size-3.5" />
               </button>
@@ -865,7 +874,7 @@ function PhoneSessionBar({ onBack }: { onBack: () => void }) {
           <button
             type="button"
             aria-label={t('tabs.actions')}
-            className="text-muted active:bg-text/[0.1] flex size-11 shrink-0 items-center justify-center rounded-full"
+            className="text-muted active:bg-text/[0.1] flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control)]"
           >
             <MoreVertical className="size-[18px]" />
           </button>
@@ -993,7 +1002,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
        * the app (decorations are off), so it keeps a bar to move, resize and close the window
        * by, which also keeps the vault switcher clear of the macOS traffic lights.
        */}
-      <WindowBar className="bg-surface-1 glass relative z-10" />
+      <WindowBar className="relative z-10" />
       {inSession ? (
         <PhoneSessionBar
           onBack={() => {
@@ -1002,7 +1011,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
           }}
         />
       ) : (
-        <header className="safe-top border-border bg-surface-1 glass relative z-10 flex shrink-0 items-center gap-1 border-b px-3 py-2">
+        <header className="safe-top relative z-10 flex shrink-0 items-center gap-1 px-2 py-1.5">
           <div className="min-w-0 flex-1">
             <VaultBadge
               status={status}
@@ -1022,7 +1031,14 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
           </BarButton>
         </header>
       )}
-      <main className="relative min-h-0 flex-1">
+      {/* As on wider screens, the content is a pane on the window's frame. */}
+      <main
+        className={cn(
+          'relative mx-[var(--frame-gap)] min-h-0 flex-1',
+          PANE,
+          inSession && 'mb-[max(env(safe-area-inset-bottom),var(--frame-gap))]',
+        )}
+      >
         {!inSession ? (
           <div className="absolute inset-0 flex flex-col">
             {phoneTab === 'vault' ? (
@@ -1040,10 +1056,10 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                       aria-selected={section === s.id}
                       onClick={() => setSection(s.id)}
                       className={cn(
-                        'flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-[13px] font-bold transition-colors [&>svg]:size-4',
+                        'flex h-9 shrink-0 items-center gap-2 rounded-[var(--radius-control)] px-3 text-[13px] font-medium transition-colors [&>svg]:size-4',
                         section === s.id
-                          ? 'bg-accent-soft text-accent-text border-accent/30 glass-edge'
-                          : 'bg-surface-2 text-muted border-border',
+                          ? 'bg-text/[0.09] text-text [&>svg]:text-accent-text'
+                          : 'text-muted',
                       )}
                     >
                       {s.icon}
@@ -1079,9 +1095,9 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
       {!inSession ? (
         <nav
           aria-label={t('nav.main')}
-          className="relative z-10 shrink-0 px-3 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.625rem)]"
+          className="relative z-10 shrink-0 px-1.5 pt-1 pb-[max(env(safe-area-inset-bottom),0.375rem)]"
         >
-          <div className="bg-surface-1 glass border-border grid grid-cols-3 gap-1 rounded-[26px] border p-1.5 shadow-[var(--shadow)]">
+          <div className="grid grid-cols-3 gap-1">
             {(
               [
                 ['vault', <House key="v" />, t('tabs.vault')],
@@ -1095,9 +1111,9 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                 aria-current={phoneTab === id ? 'page' : undefined}
                 onClick={() => go(id)}
                 className={cn(
-                  'relative flex h-14 flex-col items-center justify-center gap-1 rounded-[20px] text-[11px] font-bold transition-colors duration-150 [&>svg]:size-5',
+                  'relative flex h-13 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-pane)] text-[11px] font-medium transition-colors duration-150 [&>svg]:size-5',
                   phoneTab === id
-                    ? 'bg-accent-soft text-accent-text glass-edge'
+                    ? 'text-text [&>svg]:text-accent-text'
                     : 'text-muted active:bg-text/[0.08]',
                 )}
               >

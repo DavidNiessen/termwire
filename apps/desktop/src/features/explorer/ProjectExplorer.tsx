@@ -45,6 +45,7 @@ import { cn } from '@/lib/cn';
 import i18n from '@/lib/i18n';
 import { commands, type FileEntry, type FsSource } from '@/lib/ipc';
 import { formatShortcut, usePlatform } from '@/lib/platform';
+import { PANE } from '@/components/ui/frame';
 import { useApp, type EditorTab, type FileRef, type TerminalTab } from '@/stores/app';
 
 import { GitPanel } from '../editor/git/GitPanel';
@@ -695,7 +696,7 @@ export function ExplorerSidebar() {
       // F6 comes here (features/focus): back to where the keyboard was in it, else the tree.
       data-region="explorer"
       data-region-target='[role="tree"] [role="treeitem"][tabindex="0"], [role="tree"], [role="tab"][aria-selected="true"]'
-      className="flex border-r border-[var(--border)]"
+      className={cn('flex', PANE)}
     >
       <ProjectExplorer className="min-w-0 flex-1" />
     </ResizablePanel>

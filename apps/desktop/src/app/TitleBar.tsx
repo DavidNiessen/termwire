@@ -83,6 +83,15 @@ function statusColor(tab: Tab): string | null {
 
 type Activity = NonNullable<TerminalTab['activity']>;
 
+/** The buttons of the title bar: compact squares with rounded corners. */
+const BAR_BUTTON =
+  'flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors [&>svg]:size-4';
+const BAR_IDLE = 'text-muted hover:bg-text/[0.08] hover:text-text';
+const BAR_ON = 'bg-accent-soft text-accent-text';
+/** Tabs: the shown one raised out of the frame. */
+const TAB_ACTIVE = 'bg-text/[0.09] text-text';
+const TAB_IDLE = 'text-muted hover:bg-text/[0.05] hover:text-text';
+
 /** A tab's activity; a workspace shows the most important one of its panes. */
 export function activityOf(tab: Tab, tabs: Tab[]): Activity | null {
   if (tab.kind === 'terminal') return tab.activity ?? null;
@@ -165,10 +174,8 @@ function PinnedTab({
       data-tab-id={id}
       onClick={() => activate(id)}
       className={cn(
-        'no-drag flex h-8 shrink-0 items-center gap-2 rounded-full px-3 text-[13px] font-bold transition-colors duration-150',
-        active
-          ? 'bg-text/[0.1] text-text glass-edge'
-          : 'text-muted hover:bg-text/[0.06] hover:text-text',
+        'no-drag flex h-7 shrink-0 items-center gap-2 rounded-[var(--radius-tab)] px-2.5 text-[12.5px] font-medium transition-colors duration-150',
+        active ? TAB_ACTIVE : TAB_IDLE,
       )}
     >
       {icon}
@@ -327,14 +334,12 @@ const SessionTab = memo(function SessionTab({
         className={cn(
           // As browser tabs: they share the bar (up to 14rem each) and shrink to their icon
           // before it scrolls.
-          'no-drag group @container relative flex h-8 w-56 min-w-10 shrink rounded-full text-[13px] font-bold transition-colors duration-150',
-          active
-            ? 'bg-text/[0.1] text-text glass-edge'
-            : 'text-muted hover:bg-text/[0.06] hover:text-text',
+          'no-drag group @container relative flex h-7 w-52 min-w-10 shrink rounded-[var(--radius-tab)] text-[12.5px] font-medium transition-colors duration-150',
+          active ? TAB_ACTIVE : TAB_IDLE,
           dragging && 'opacity-50',
         )}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2 pr-1.5 pl-3 @max-[5.5rem]:justify-center @max-[5.5rem]:px-0">
+        <div className="flex min-w-0 flex-1 items-center gap-2 pr-1 pl-2.5 @max-[5.5rem]:justify-center @max-[5.5rem]:px-0">
           <TabIcon tab={tab} />
           {editing ? (
             <input
@@ -378,7 +383,7 @@ const SessionTab = memo(function SessionTab({
             }}
             className={cn(
               // (A tab shrunk to its icon closes from its menu or with a middle click.)
-              'text-subtle hover:bg-text/[0.12] hover:text-text flex size-6 shrink-0 items-center justify-center rounded-full transition-opacity focus:opacity-100 @max-[5.5rem]:hidden',
+              'text-subtle hover:bg-text/[0.12] hover:text-text flex size-5 shrink-0 items-center justify-center rounded-[5px] transition-opacity focus:opacity-100 @max-[5.5rem]:hidden',
               active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
             )}
           >
@@ -414,10 +419,9 @@ function ExplorerToggle() {
         onMouseDown={keepFocus}
         onClick={() => useExplorer.getState().toggle()}
         className={cn(
-          'no-drag mr-1 flex size-8 shrink-0 items-center justify-center rounded-[9px] transition-colors disabled:opacity-40 [&>svg]:size-4',
-          open && terminalLike
-            ? 'bg-accent-soft text-accent-text'
-            : 'text-muted hover:bg-text/[0.08] hover:text-text',
+          'no-drag mr-1 shrink-0 disabled:opacity-40',
+          BAR_BUTTON,
+          open && terminalLike ? BAR_ON : BAR_IDLE,
         )}
       >
         <PanelLeft />
@@ -450,13 +454,11 @@ function BroadcastButton() {
         onMouseDown={keepFocus}
         onClick={() => setBroadcast(split.id)}
         className={cn(
-          'flex size-8 items-center justify-center rounded-full transition-colors',
-          split.broadcast
-            ? 'bg-danger/15 text-danger hover:bg-danger/25'
-            : 'text-muted hover:bg-text/[0.08] hover:text-text',
+          BAR_BUTTON,
+          split.broadcast ? 'bg-danger/15 text-danger hover:bg-danger/25' : BAR_IDLE,
         )}
       >
-        <Radio className="size-4" />
+        <Radio />
       </button>
     </Tooltip>
   );
@@ -508,7 +510,8 @@ export function TitleBar() {
       data-region="tabs"
       data-region-target='[role="tablist"] [role="tab"][aria-selected="true"]'
       className={cn(
-        'drag-region border-border glass relative z-10 flex h-12 shrink-0 items-center gap-1 border-b bg-[var(--titlebar-bg)] select-none',
+        // The title bar is part of the window's frame: no surface of its own.
+        'drag-region relative z-10 flex h-11 shrink-0 items-center gap-1 select-none',
         mac ? 'pl-[84px]' : controls.start.length ? 'pl-0' : 'pl-2',
       )}
     >
@@ -536,7 +539,7 @@ export function TitleBar() {
             active={activeTab === VAULT_TAB}
           />
           {tabs.length > 0 && (
-            <div className="bg-border-strong mx-1.5 h-4 w-px shrink-0" aria-hidden />
+            <div className="bg-border-strong mx-1 h-3.5 w-px shrink-0" aria-hidden />
           )}
           <div
             data-tauri-drag-region
@@ -568,9 +571,9 @@ export function TitleBar() {
             aria-label={t('tabs.new')}
             onMouseDown={keepFocus}
             onClick={() => setNewTabOpen(true)}
-            className="no-drag text-muted hover:bg-text/[0.08] hover:text-text flex size-8 shrink-0 items-center justify-center rounded-full transition-colors"
+            className={cn('no-drag shrink-0', BAR_BUTTON, BAR_IDLE)}
           >
-            <Plus className="size-4" />
+            <Plus />
           </button>
         </Tooltip>
         {platform.localTerminal ? <NewTabMenu /> : null}
@@ -588,9 +591,9 @@ export function TitleBar() {
             aria-label={t('palette.open')}
             onMouseDown={keepFocus}
             onClick={() => setPaletteOpen(true)}
-            className="text-muted hover:bg-text/[0.08] hover:text-text flex size-8 items-center justify-center rounded-full transition-colors"
+            className={cn(BAR_BUTTON, BAR_IDLE)}
           >
-            <Command className="size-4" />
+            <Command />
           </button>
         </Tooltip>
         {splittable ? (
@@ -629,9 +632,9 @@ export function TitleBar() {
                 type="button"
                 aria-label={t('panes.split')}
                 title={t('panes.split')}
-                className="text-muted hover:bg-text/[0.08] hover:text-text flex size-8 items-center justify-center rounded-full transition-colors"
+                className={cn(BAR_BUTTON, BAR_IDLE)}
               >
-                <Columns2 className="size-4" />
+                <Columns2 />
               </button>
             }
           />
@@ -652,12 +655,9 @@ export function TitleBar() {
               aria-pressed={sidePanelOpen}
               onMouseDown={keepFocus}
               onClick={() => setSidePanelOpen(!sidePanelOpen)}
-              className={cn(
-                'hover:bg-text/[0.08] hover:text-text flex size-8 items-center justify-center rounded-full transition-colors',
-                sidePanelOpen ? 'text-accent-text bg-accent-soft' : 'text-muted',
-              )}
+              className={cn(BAR_BUTTON, sidePanelOpen ? BAR_ON : BAR_IDLE)}
             >
-              <PanelRight className="size-4" />
+              <PanelRight />
             </button>
           </Tooltip>
         ) : null}
@@ -672,12 +672,9 @@ export function TitleBar() {
             aria-pressed={settingsOpen}
             onMouseDown={keepFocus}
             onClick={toggleSettings}
-            className={cn(
-              'hover:bg-text/[0.08] hover:text-text flex size-8 items-center justify-center rounded-full transition-colors',
-              settingsOpen ? 'text-accent-text bg-accent-soft' : 'text-muted',
-            )}
+            className={cn(BAR_BUTTON, settingsOpen ? BAR_ON : BAR_IDLE)}
           >
-            <Settings className="size-4" />
+            <Settings />
           </button>
         </Tooltip>
       </div>
