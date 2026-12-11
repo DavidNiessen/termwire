@@ -81,6 +81,15 @@ export interface TerminalSettings {
   pasteGuard: boolean;
   /** Show the notifications programs send with OSC 9 / OSC 777. */
   programNotifications: boolean;
+  /**
+   * Show what programs report they are doing (OSC 7501, OSC 9;4) on tabs and pane headers, and
+   * the terminals that need you (see `programStatus.ts`).
+   */
+  programStatus: boolean;
+  /** Notify when a program in a terminal you are not looking at needs you (it is blocked). */
+  notifyWhenBlocked: boolean;
+  /** Notify when a program in a terminal you are not looking at is done or failed. */
+  notifyWhenDone: boolean;
   /** Load, CPU, memory, disk and uptime of Linux hosts in the context bar (read from /proc). */
   hostVitals: boolean;
   /** Keep an accessible copy of the output for screen readers (xterm's screen reader mode). */
@@ -172,6 +181,9 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   highlightRules: [],
   pasteGuard: true,
   programNotifications: true,
+  programStatus: true,
+  notifyWhenBlocked: true,
+  notifyWhenDone: true,
   hostVitals: true,
   screenReader: false,
   inlineImages: true,

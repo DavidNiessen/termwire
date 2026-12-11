@@ -16,6 +16,7 @@ import {
   mockRemoveTree,
   type MockFsSource,
 } from './mockFs';
+import { mockStatusOutput, mockStatusSeen } from './mockStatus';
 import { MockTmux } from './mockTmux';
 
 interface MockChannel {
@@ -148,6 +149,8 @@ function framed(s: FakeSession, f: () => void) {
 
 function send(s: FakeSession, text: string) {
   s.channel.onmessage({ type: 'output', data: b64(text) });
+  // The core reads the output for program status (after it passes it on).
+  mockStatusOutput(s.channel, text);
   outputHook?.(text);
 }
 
@@ -663,6 +666,28 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       out(s, `[sudo] password for ${s.user}: `);
       s.sudo = args.join(' ');
       break;
+    case 'agent': {
+      // A coding agent that reports what it does (`OSC 7501`): it works, then asks for
+      // permission and waits until Ctrl+C; `agent --done` finishes instead.
+      const report = (body: string) =>
+        out(s, OSC(`7501;app=mock-agent:title=${b64('Agent')}:${body}`));
+      out(s, 'agent: reading the project…\r\n');
+      report(`state=working:progress=30:msg=${b64('Reading the project')}`);
+      if (args.includes('--done')) {
+        // Done a moment later (time to look at another tab), then back at the prompt.
+        s.follow = setTimeout(() => {
+          s.follow = null;
+          report(`state=done:msg=${b64('Refactored 3 files')}`);
+          out(s, `agent: done\r\n${mark(s, 'D;0')}`);
+          prompt(s);
+        }, 1500);
+        break;
+      }
+      out(s, 'agent: allow edits to src/main.rs? [y/N] ');
+      report(`state=blocked:kind=permission:msg=${b64('Allow edits to src/main.rs?')}`);
+      s.follow = setInterval(() => undefined, 60_000);
+      break;
+    }
     case 'dev-server':
       // As a dev server in a terminal (vite): it clears the screen (what was there goes into the
       // scrollback, the command's prompt with it), writes where it serves and runs until Ctrl+C.
@@ -1251,6 +1276,13 @@ export function mockFillPassword(args: Record<string, unknown>): null {
   if (s?.sudo === null || s?.sudo === undefined)
     throw { code: 'invalid', message: 'the terminal is not asking for a password' };
   return mockSessionWrite({ id: args.id, data: `${MOCK_SUDO_PASSWORD}\r` });
+}
+
+/** `session_status_seen`: the session's `done` and `error` status records go. */
+export function mockSessionStatusSeen(args: Record<string, unknown>) {
+  const s = sessions.get(args.id as string);
+  if (!s) throw new Error('session not found');
+  return mockStatusSeen(s.channel);
 }
 
 export function mockSessionClose(args: Record<string, unknown>): null {
