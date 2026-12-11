@@ -330,9 +330,13 @@ figure {
   transform: none;
 }
 
-/* Page enter animation on client-side navigation. */
+/*
+ * Page enter animation on client-side navigation. `backwards`, not `both`: a finished animation
+ * that keeps filling stays active, and would keep the whole page in a compositing layer of its
+ * own (and a containing block for everything fixed inside it) for as long as the page is open.
+ */
 .page-enter {
-  animation: page-in 0.6s var(--ease-out) both;
+  animation: page-in 0.6s var(--ease-out) backwards;
 }
 @keyframes page-in {
   from {

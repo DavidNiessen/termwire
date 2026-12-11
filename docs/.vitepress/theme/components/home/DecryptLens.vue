@@ -6,7 +6,7 @@
  * when nobody is pointing). Touching or clicking unlocks the whole vault for a moment.
  */
 import { KeyRound, Lock, LockOpen } from '@lucide/vue';
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
 
 import { prefersReducedMotion, useInView } from '../../composables/motion';
 
@@ -94,15 +94,16 @@ function unlock() {
   unlockTimer = window.setTimeout(() => (unlocked.value = false), 2600);
 }
 
+/** The lens drifts on its own while nobody points at it: a frame loop that runs only on screen. */
 function drift(now: number) {
-  if (!pointing.value && inView.value) {
-    const t = now / 1000;
-    lens.value = { x: 50 + Math.sin(t * 0.55) * 34, y: 50 + Math.sin(t * 0.9 + 1) * 28 };
-  }
   raf = requestAnimationFrame(drift);
+  if (pointing.value) return;
+  const t = now / 1000;
+  lens.value = { x: 50 + Math.sin(t * 0.55) * 34, y: 50 + Math.sin(t * 0.9 + 1) * 28 };
 }
-onMounted(() => {
-  if (!prefersReducedMotion()) raf = requestAnimationFrame(drift);
+watch(inView, (on) => {
+  cancelAnimationFrame(raf);
+  raf = on && !prefersReducedMotion() ? requestAnimationFrame(drift) : 0;
 });
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf);
@@ -151,7 +152,7 @@ onBeforeUnmount(() => {
         ref="box"
         v-reveal="120"
         class="vault"
-        :class="{ unlocked, pointing }"
+        :class="{ unlocked, pointing, live: inView }"
         :style="{ '--lx': `${lens.x}%`, '--ly': `${lens.y}%` }"
         role="button"
         tabindex="0"
@@ -349,6 +350,11 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   border: 1px dashed color-mix(in oklab, var(--accent) 35%, transparent);
   animation: spin 18s linear infinite;
+  /* Turns only on screen (see `live`). */
+  animation-play-state: paused;
+}
+.live .lens-ring::before {
+  animation-play-state: running;
 }
 @keyframes spin {
   to {
