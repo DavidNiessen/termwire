@@ -193,7 +193,11 @@ impl ShellIntegrationParser {
     }
 }
 
-pub(crate) fn parse_osc(
+/// The shell integration event in the payload of one OSC sequence (after `ESC ]`, without
+/// its terminator), for a reader that scans the output itself. `pending_command` carries a
+/// command line reported (`633 ; E`) before its `C` mark; `nonce` is as in
+/// [`ShellIntegrationParser::with_nonce`].
+pub fn parse_osc(
     payload: &[u8],
     pending_command: &mut Option<String>,
     nonce: Option<&str>,
