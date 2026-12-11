@@ -122,6 +122,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             session_cmd::session_resize,
             session_cmd::session_close,
             session_cmd::session_respond,
+            session_cmd::session_status_seen,
             keys::key_generate,
             keys::key_import,
             keys::key_pick_file,

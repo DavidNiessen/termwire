@@ -27,6 +27,7 @@ use base64::engine::general_purpose::STANDARD;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::ipc::Channel;
 use tokio::sync::{mpsc, oneshot};
@@ -48,6 +49,7 @@ struct Handle {
     info: SessionInfo,
     blocks: Blocks,
     nonce: String,
+    status: StatusSignal,
 }
 
 /// A random nonce for a new session (32 hex digits). The shell integration scripts append it
@@ -176,6 +178,58 @@ async fn forward_output(
     }
 }
 
+/// Least time between two status updates of one session sent to the UI: a program reporting
+/// in a loop does not turn into an IPC message per report.
+const STATUS_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Tells a session's status forwarder (see [`forward_status`]) that its records changed.
+#[derive(Clone)]
+struct StatusSignal {
+    /// A change waits to be sent: further ones join it.
+    pending: Arc<AtomicBool>,
+    tx: mpsc::UnboundedSender<()>,
+}
+
+impl StatusSignal {
+    /// Starts forwarding the status records of `blocks` to `channel`; it ends once every
+    /// signal is gone (the session ended) or the UI is.
+    fn spawn(channel: Channel<SessionEvent>, blocks: Blocks) -> Self {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let pending = Arc::new(AtomicBool::new(false));
+        tauri::async_runtime::spawn(forward_status(rx, pending.clone(), move || {
+            let ProgramStatusSnapshot { version, records } =
+                ProgramStatusSnapshot::of(blocks.lock().status());
+            channel
+                .send(SessionEvent::ProgramStatus { version, records })
+                .is_ok()
+        }));
+        Self { pending, tx }
+    }
+
+    fn changed(&self) {
+        if !self.pending.swap(true, Ordering::AcqRel) {
+            let _ = self.tx.send(());
+        }
+    }
+}
+
+/// Sends the status records (`send`, which returns `false` once the UI is gone) after each
+/// change signalled on `rx`: at once after a quiet spell, then at most once per
+/// [`STATUS_INTERVAL`], always with the records as they are when it is sent.
+async fn forward_status(
+    mut rx: mpsc::UnboundedReceiver<()>,
+    pending: Arc<AtomicBool>,
+    mut send: impl FnMut() -> bool,
+) {
+    while rx.recv().await.is_some() {
+        pending.store(false, Ordering::Release);
+        if !send() {
+            break;
+        }
+        tokio::time::sleep(STATUS_INTERVAL).await;
+    }
+}
+
 /// What a protocol backend uses to talk back to the UI.
 #[derive(Clone)]
 pub struct EventSink {
@@ -184,6 +238,7 @@ pub struct EventSink {
     prompts: PromptMap,
     blocks: Blocks,
     nonce: Arc<str>,
+    status: StatusSignal,
 }
 
 impl EventSink {
@@ -192,6 +247,7 @@ impl EventSink {
         prompts: PromptMap,
         blocks: Blocks,
         nonce: Arc<str>,
+        status: StatusSignal,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let out_channel = channel.clone();
@@ -205,6 +261,7 @@ impl EventSink {
             prompts,
             blocks,
             nonce,
+            status,
         }
     }
 
@@ -216,8 +273,16 @@ impl EventSink {
     /// Queues terminal output.
     pub fn output(&self, data: &[u8]) {
         if !data.is_empty() {
-            self.blocks.lock().feed(data, now_ms());
+            let status_changed = {
+                let mut blocks = self.blocks.lock();
+                let before = blocks.status().version();
+                blocks.feed(data, now_ms());
+                blocks.status().version() != before
+            };
             let _ = self.output.send(data.to_vec());
+            if status_changed {
+                self.status.changed();
+            }
         }
     }
 
@@ -231,6 +296,8 @@ impl EventSink {
     }
 
     pub fn closed(&self, reason: Option<String>, error: bool) {
+        // Its programs ended with it (the UI drops their live records itself).
+        self.blocks.lock().status_mut().process_exited();
         self.event(SessionEvent::Closed { reason, error });
     }
 
@@ -262,11 +329,13 @@ impl SessionManager {
         let _ = channel.send(SessionEvent::ShellNonce {
             nonce: nonce.clone(),
         });
+        let status = StatusSignal::spawn(channel.clone(), blocks.clone());
         let sink = EventSink::new(
             channel,
             prompts.clone(),
             blocks.clone(),
             Arc::from(nonce.as_str()),
+            status.clone(),
         );
         self.sessions.lock().insert(
             id.clone(),
@@ -276,6 +345,7 @@ impl SessionManager {
                 info,
                 blocks,
                 nonce,
+                status,
             },
         );
         (id, rx, sink)
@@ -304,6 +374,26 @@ impl SessionManager {
     /// The shell integration nonce of session `id`.
     pub fn nonce(&self, id: &str) -> Option<String> {
         self.sessions.lock().get(id).map(|h| h.nonce.clone())
+    }
+
+    /// The user has seen session `id`: its `done` and `error` status records go. Returns the
+    /// records left.
+    pub fn status_seen(&self, id: &str) -> CmdResult<ProgramStatusSnapshot> {
+        let (blocks, signal) = self
+            .sessions
+            .lock()
+            .get(id)
+            .map(|h| (h.blocks.clone(), h.status.clone()))
+            .ok_or_else(|| CmdError::new(ErrorCode::NotFound, "session not found"))?;
+        let mut b = blocks.lock();
+        let changed = b.status_mut().mark_seen();
+        let snapshot = ProgramStatusSnapshot::of(b.status());
+        drop(b);
+        if changed {
+            // Its terminal has them from here; others listening learn it the usual way.
+            signal.changed();
+        }
+        Ok(snapshot)
     }
 
     pub fn remove(&self, id: &str) {
@@ -432,7 +522,9 @@ pub fn finish(app: &tauri::AppHandle, id: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{FLUSH_INTERVAL, forward_output};
+    use super::{FLUSH_INTERVAL, STATUS_INTERVAL, forward_output, forward_status};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
     use tokio::sync::mpsc;
     use tokio::time::Instant;
@@ -485,5 +577,36 @@ mod tests {
         drop(tx);
         assert_eq!(out.recv().await, Some(b"bye".to_vec()));
         assert_eq!(out.recv().await, None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn status_changes_are_coalesced() {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let pending = Arc::new(AtomicBool::new(false));
+        let sent = Arc::new(AtomicUsize::new(0));
+        let counter = sent.clone();
+        let task = tokio::spawn(forward_status(rx, pending.clone(), move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            true
+        }));
+        let signal = |tx: &mpsc::UnboundedSender<()>| {
+            if !pending.swap(true, Ordering::AcqRel) {
+                tx.send(()).expect("send");
+            }
+        };
+        // The first change goes out at once.
+        signal(&tx);
+        tokio::task::yield_now().await;
+        assert_eq!(sent.load(Ordering::SeqCst), 1);
+        // A burst within the interval becomes one update, sent once the interval is over.
+        for _ in 0..50 {
+            signal(&tx);
+        }
+        tokio::time::sleep(STATUS_INTERVAL / 2).await;
+        assert_eq!(sent.load(Ordering::SeqCst), 1);
+        tokio::time::sleep(STATUS_INTERVAL).await;
+        assert_eq!(sent.load(Ordering::SeqCst), 2);
+        drop(tx);
+        task.await.expect("ends with its senders");
     }
 }

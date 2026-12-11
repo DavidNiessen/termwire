@@ -3,7 +3,8 @@
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::sessions::{
-    self, Input, OpenSessionRequest, PromptResponse, SessionEvent, SessionManager,
+    self, Input, OpenSessionRequest, ProgramStatusSnapshot, PromptResponse, SessionEvent,
+    SessionManager,
 };
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
@@ -83,6 +84,17 @@ pub fn session_write(
         return Err(CmdError::invalid("input too large"));
     }
     manager.send(&id, Input::Data(data.into_bytes()))
+}
+
+/// The user has seen the terminal of a session: the `done` and `error` status records its
+/// programs reported go. Returns the records left.
+#[tauri::command]
+#[specta::specta]
+pub fn session_status_seen(
+    manager: State<'_, SessionManager>,
+    id: String,
+) -> CmdResult<ProgramStatusSnapshot> {
+    manager.status_seen(&id)
 }
 
 /// The password saved for the host of a session (its own or its identity's, after group

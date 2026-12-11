@@ -217,6 +217,11 @@ export const commands = {
 	sessionClose: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_close", { id }, options),
 	/**  Answers a prompt (host key decision, keyboard-interactive answers). */
 	sessionRespond: (id: string, promptId: string, response: PromptResponse_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_respond", { id, promptId, response }, options),
+	/**
+	 *  The user has seen the terminal of a session: the `done` and `error` status records its
+	 *  programs reported go. Returns the records left.
+	 */
+	sessionStatusSeen: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProgramStatusSnapshot_Serialize>("session_status_seen", { id }, options),
 	/**  Generates a new key pair in the vault. */
 	keyGenerate: (request: GenerateKeyRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("key_generate", { request }, options),
 	/**  Imports a private key (OpenSSH, PEM or PuTTY). */
@@ -1258,6 +1263,9 @@ export type Backspace =
 "del" | 
 /**  Send BS (Ctrl+H, 0x08). */
 "ctrlH";
+
+/**  What a blocked program waits for. */
+export type BlockedKind = "permission" | "question" | "auth";
 
 /**  How a check (or all of a commit's checks together) went. */
 export type CheckState = "success" | "failure" | "pending" | "neutral" | "skipped" | "cancelled";
@@ -4221,6 +4229,74 @@ export type ProfileKind_Serialize =
 /**  Another POSIX shell (sh, dash, ksh, …). */
 "sh" | "custom";
 
+/**  What a program reports it is doing (see `term_intel::status`). */
+export type ProgramState = "idle" | "working" | 
+/**  Waiting for the user. */
+"blocked" | 
+/**  Finished, not seen yet. */
+"done" | 
+/**  Failed, not seen yet. */
+"error";
+
+/**
+ *  One program's status in a terminal. Every text comes from the program: it holds no control
+ *  characters and no invisible format characters, and is shown as plain text only.
+ */
+export type ProgramStatusRecord = ProgramStatusRecord_Serialize | ProgramStatusRecord_Deserialize;
+
+/**
+ *  One program's status in a terminal. Every text comes from the program: it holds no control
+ *  characters and no invisible format characters, and is shown as plain text only.
+ */
+export type ProgramStatusRecord_Deserialize = {
+	/**  Slash-separated path (`build/test`); empty for the root record. */
+	id: string,
+	state: ProgramState,
+	kind?: BlockedKind | null,
+	/**  0–100. */
+	progress?: number | null,
+	/**  Stable program id (`claude-code`), inherited from the closest ancestor. */
+	app?: string | null,
+	title?: string | null,
+	msg?: string | null,
+	/**  Unix milliseconds. */
+	updatedAt: number | null,
+};
+
+/**
+ *  One program's status in a terminal. Every text comes from the program: it holds no control
+ *  characters and no invisible format characters, and is shown as plain text only.
+ */
+export type ProgramStatusRecord_Serialize = {
+	/**  Slash-separated path (`build/test`); empty for the root record. */
+	id: string,
+	state: ProgramState,
+	kind: BlockedKind | null,
+	/**  0–100. */
+	progress: number | null,
+	/**  Stable program id (`claude-code`), inherited from the closest ancestor. */
+	app: string | null,
+	title: string | null,
+	msg: string | null,
+	/**  Unix milliseconds. */
+	updatedAt: number | null,
+};
+
+/**  The status records of a session at one version (see [`SessionEvent::ProgramStatus`]). */
+export type ProgramStatusSnapshot = ProgramStatusSnapshot_Serialize | ProgramStatusSnapshot_Deserialize;
+
+/**  The status records of a session at one version (see [`SessionEvent::ProgramStatus`]). */
+export type ProgramStatusSnapshot_Deserialize = {
+	version: number,
+	records: ProgramStatusRecord_Deserialize[],
+};
+
+/**  The status records of a session at one version (see [`SessionEvent::ProgramStatus`]). */
+export type ProgramStatusSnapshot_Serialize = {
+	version: number,
+	records: ProgramStatusRecord_Serialize[],
+};
+
 /**  A keyboard-interactive / password prompt line. */
 export type PromptLine = {
 	text: string,
@@ -4992,6 +5068,12 @@ export type SessionEvent_Deserialize =
  *  integration in this session's shell (the host's setting).
  */
 { type: "shellIntegration"; mode: ShellIntegrationMode } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
+/**
+ *  The status records programs in the session reported (`OSC 7501`, `OSC 9;4`), all of
+ *  them, each time they change (at most every 100 ms). `version` grows with each change
+ *  (wrapping): a snapshot older than one already shown is stale.
+ */
+{ type: "programStatus"; version: number; records: ProgramStatusRecord_Deserialize[] } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason?: string | null; error: boolean };
 
@@ -5009,6 +5091,12 @@ export type SessionEvent_Serialize =
  *  integration in this session's shell (the host's setting).
  */
 { type: "shellIntegration"; mode: ShellIntegrationMode } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
+/**
+ *  The status records programs in the session reported (`OSC 7501`, `OSC 9;4`), all of
+ *  them, each time they change (at most every 100 ms). `version` grows with each change
+ *  (wrapping): a snapshot older than one already shown is stale.
+ */
+{ type: "programStatus"; version: number; records: ProgramStatusRecord_Serialize[] } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason: string | null; error: boolean };
 

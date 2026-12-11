@@ -257,8 +257,10 @@ const DEFS: &[Def] = &[
         name: "list_terminals",
         title: "List open terminals",
         description: "Lists the terminal tabs the user has open in Termwire (SSH, local shell, \
-                      serial) with their working directory and the last command and its exit \
-                      status. Use read_terminal to see their output.",
+                      serial) with their working directory, the last command and its exit \
+                      status, and the status programs in them report (an agent or build that is \
+                      working, blocked waiting for the user, done or failed). Use read_terminal \
+                      to see their output.",
         changes: false,
         destructive: false,
         schema: || obj(json!({}), &[]),
@@ -605,6 +607,38 @@ fn screen(text: &str, max: usize, redact: bool) -> (String, bool) {
 }
 
 /// A command line for an agent, secrets masked with `redact`.
+/// The status records programs in a terminal reported (`OSC 7501`), most urgent first. The
+/// texts are the programs' own (control and invisible format characters already refused or
+/// removed); secrets in them are redacted like command lines.
+fn status_json(board: &term_intel::StatusBoard, redact: bool) -> Vec<Value> {
+    let mut records = board.records();
+    records.sort_by(|a, b| {
+        b.state
+            .urgency()
+            .cmp(&a.state.urgency())
+            .then(b.updated_at.cmp(&a.updated_at))
+    });
+    records
+        .into_iter()
+        .map(|r| {
+            let state = serde_json::to_value(r.state).unwrap_or(Value::Null);
+            let kind = r.kind.map_or(Value::Null, |k| {
+                serde_json::to_value(k).unwrap_or(Value::Null)
+            });
+            json!({
+                "id": r.id,
+                "state": state,
+                "kind": kind,
+                "progress": r.progress,
+                "app": r.app,
+                "title": r.title.map(|t| command_text(&t, redact)),
+                "message": r.msg.map(|m| command_text(&m, redact)),
+                "updated_at": r.updated_at,
+            })
+        })
+        .collect()
+}
+
 fn command_text(command: &str, redact: bool) -> String {
     if redact {
         term_intel::redact::redact(command)
@@ -1421,6 +1455,7 @@ impl AgentHandler {
                             "commands_tracked": b.has_integration(),
                             "running": b.running().map(|r| command_text(&r.command, redact)),
                             "last_command": last,
+                            "program_status": status_json(b.status(), redact),
                         })
                     })
                     .collect();
