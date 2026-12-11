@@ -42,6 +42,10 @@ async function openHostDetails(page: Page) {
     .click();
   const edge = page.getByRole('separator', { name: 'Resize the details' });
   await expect(edge).toBeVisible();
+  // They slide in: a drag that starts before they stand still misses their edge.
+  await page
+    .locator('aside[data-region="inspector"]')
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   return edge;
 }
 
