@@ -1310,6 +1310,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setLiveChips(b.id);
         drawChips(b, b.prompt);
       },
+      // Drawn again after the screen was erased under it (Ctrl+L, Clear-Host).
+      onPromptMoved: (b, input) => moveChips(b, input),
       onStarted: (b) => {
         updateTab(tab.id, { activity: 'running', running: b.command || undefined });
         if (blockViewRef.current?.starting() === b) heldChips = b;
