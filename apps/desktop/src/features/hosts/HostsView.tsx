@@ -257,7 +257,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
             size={tagFilter.length ? 'md' : 'icon'}
             variant={tagFilter.length ? 'accent' : 'secondary'}
             aria-label={t('hosts.filterTags')}
-            className="h-11 min-w-11"
+            className="h-8 min-w-8"
           >
             <Tag className="size-4" />
             {tagFilter.length ? tagFilter.length : null}
@@ -297,7 +297,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
             icon: <List />,
           },
         ]}
-        className="h-11 [&_button]:h-9 [&_button]:px-3"
+        className="h-8 [&_button]:h-6 [&_button]:px-2"
       />
     </div>
   );
@@ -336,19 +336,18 @@ export function HostsView({ onImport }: { onImport: () => void }) {
             }}
             className={cn(
               'bg-surface-2 border-border flex w-full items-center gap-3 border text-left transition-[background-color,border-color,box-shadow] duration-150',
-              // Hover: a soft wash of the accent colour with an accent edge.
-              'hover:border-border-strong hover:bg-[linear-gradient(90deg,var(--accent-soft),transparent_85%)] hover:shadow-[inset_3px_0_0_var(--accent)]',
+              'hover:border-border-strong hover:bg-text/[0.06]',
               grid
-                ? 'rounded-[var(--radius-card)] p-3.5 pr-12'
-                : 'h-14 rounded-[14px] px-3.5 pr-12',
-              isSelected && 'border-accent! ring-accent-soft ring-3',
+                ? 'rounded-[var(--radius-card)] p-3 pr-11'
+                : 'h-11 rounded-[var(--radius-control)] px-3 pr-11',
+              isSelected && 'border-accent! ring-accent-soft ring-2',
               isDragged(h.id) && 'opacity-50',
             )}
           >
             <OsIcon os={h.os} size={grid ? 'md' : 'sm'} />
             <span className={cn('min-w-0 flex-1', !grid && 'flex items-center gap-4')}>
               <span className={cn('flex items-center gap-1.5', !grid && 'w-56 shrink-0')}>
-                <span className="truncate text-[14px] font-extrabold">{h.label}</span>
+                <span className="truncate text-[13px] font-semibold">{h.label}</span>
                 {h.favorite ? (
                   <Star
                     className="text-warning size-3 shrink-0 fill-current"
@@ -358,7 +357,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
               </span>
               <span
                 className={cn(
-                  'text-muted block truncate font-mono text-[11.5px]',
+                  'text-muted block truncate font-mono text-[11px]',
                   grid ? 'mt-0.5' : 'min-w-0 flex-1',
                 )}
               >
@@ -366,7 +365,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
               </span>
               {grid ? (
                 <BadgeStrip
-                  className="mt-2"
+                  className="mt-1.5"
                   lead={<ProtocolBadge protocol={protocol} />}
                   items={h.tags}
                 />
@@ -394,11 +393,11 @@ export function HostsView({ onImport }: { onImport: () => void }) {
               aria-label={`${t('hosts.connect')} ${h.label}`}
               onClick={() => sessions.connectHost(h)}
               className={cn(
-                'bg-accent text-accent-fg hover:bg-accent-hover absolute right-3.5 flex size-8 items-center justify-center rounded-full opacity-0 shadow-[0_4px_14px_-4px_var(--accent)] transition-[opacity,transform] duration-150 group-focus-within/card:opacity-100 group-hover/card:opacity-100',
-                grid ? 'top-3.5' : 'top-1/2 -translate-y-1/2',
+                'bg-accent text-accent-fg hover:bg-accent-hover absolute right-3 flex size-7 items-center justify-center rounded-[var(--radius-tab)] opacity-0 transition-[opacity,transform] duration-150 group-focus-within/card:opacity-100 group-hover/card:opacity-100',
+                grid ? 'top-3' : 'top-1/2 -translate-y-1/2',
               )}
             >
-              <Play className="size-3.5 fill-current" />
+              <Play className="size-3 fill-current" />
             </button>
           )}
         </div>
@@ -408,7 +407,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="px-4 pt-4 sm:px-8 sm:pt-7">
+      <div className="px-4 pt-4 sm:px-6 sm:pt-5">
         {!phone ? (
           <PageHeader
             title={t('hosts.hosts')}
@@ -442,16 +441,16 @@ export function HostsView({ onImport }: { onImport: () => void }) {
           />
         ) : null}
 
-        <div className={cn('flex items-center gap-2', !phone && 'mt-6')}>
+        <div className={cn('flex items-center gap-2', !phone && 'mt-4')}>
           <form onSubmit={onSubmit} className="relative min-w-0 flex-1">
-            <Search className="text-subtle pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2" />
+            <Search className="text-subtle pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
             <input
               ref={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('hosts.omnibox')}
               aria-label={t('hosts.omnibox')}
-              className="bg-surface-3 border-border-input text-text placeholder:text-subtle hover:border-border-strong focus:border-accent focus:ring-accent-soft h-11 w-full rounded-full border pr-32 pl-11 text-[14px] font-semibold transition-[border-color,box-shadow] duration-150 focus:ring-3 focus:outline-none"
+              className="bg-surface-2 border-border-input text-text placeholder:text-subtle hover:border-border-strong focus:border-accent focus:ring-accent-soft h-8 w-full rounded-[var(--radius-control)] border pr-28 pl-9 text-[13px] transition-[border-color,box-shadow] duration-150 focus:ring-2 focus:outline-none pointer-coarse:h-11"
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
@@ -461,7 +460,7 @@ export function HostsView({ onImport }: { onImport: () => void }) {
               variant={quick ? 'accent' : 'ghost'}
               size="sm"
               disabled={!quick && visibleHosts.length === 0}
-              className="absolute top-1/2 right-1.5 h-9 -translate-y-1/2"
+              className="absolute top-1/2 right-1 h-6 -translate-y-1/2 pointer-coarse:h-9"
             >
               {t('hosts.connect')}
               <ArrowRight className="size-3.5" />
@@ -537,13 +536,13 @@ export function HostsView({ onImport }: { onImport: () => void }) {
       {/* The arrow keys move between the group and host cards (↑/↓ to the card above or below). */}
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div
-        className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8"
+        className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-8 sm:px-6"
         onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[data-nav-card]', 'grid')}
       >
         {subgroups.length > 0 && (
           <>
             <SectionHeader>{t('hosts.groups')}</SectionHeader>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {subgroups.map((g) => (
                 <ContextMenu key={g.id} items={groupMenu(g)}>
                   <button
@@ -563,14 +562,14 @@ export function HostsView({ onImport }: { onImport: () => void }) {
                     data-host-drop={dropAttr(g.id)}
                     data-nav-card
                     className={cn(
-                      'bg-surface-2 border-border glass-edge hover:border-border-strong hover:bg-text/[0.04] group flex h-16 items-center gap-3 rounded-[var(--radius-card)] border px-3.5 text-left transition-[background-color,border-color,box-shadow] duration-150',
-                      selected?.id === g.id && 'border-accent! ring-accent-soft ring-3',
+                      'bg-surface-2 border-border hover:border-border-strong hover:bg-text/[0.06] group flex h-13 items-center gap-3 rounded-[var(--radius-card)] border px-3 text-left transition-[background-color,border-color,box-shadow] duration-150',
+                      selected?.id === g.id && 'border-accent! ring-accent-soft ring-2',
                       dropOver === g.id && 'border-accent! bg-accent-soft ring-accent ring-2',
                     )}
                   >
                     <GroupIcon />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px] font-extrabold">{g.label}</span>
+                      <span className="block truncate text-[13px] font-semibold">{g.label}</span>
                       <span className="text-muted block text-xs">
                         {t('hosts.hostCount', { count: counts.get(g.id) ?? 0 })}
                       </span>
@@ -634,8 +633,8 @@ export function HostsView({ onImport }: { onImport: () => void }) {
           <div
             className={cn(
               hostView === 'grid'
-                ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
-                : 'flex flex-col gap-1.5',
+                ? 'grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
+                : 'flex flex-col gap-1',
             )}
           >
             {visibleHosts.map(hostCard)}
