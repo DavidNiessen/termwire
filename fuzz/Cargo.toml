@@ -116,6 +116,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "proc_net_tcp"
+path = "fuzz_targets/proc_net_tcp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "command_blocks"
 path = "fuzz_targets/command_blocks.rs"
 test = false
