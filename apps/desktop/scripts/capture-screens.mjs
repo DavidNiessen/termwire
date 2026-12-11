@@ -22,8 +22,8 @@ import { chromium } from '@playwright/test';
 const BASE = (process.env.TERMWIRE_URL ?? 'http://localhost:1420').replace(/\/$/, '');
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DOCS = join(ROOT, 'docs/public/screens');
-/** Where the hero's floating interface parts are described (see `heroScene`). */
-const HERO_LIFTS = join(ROOT, 'docs/.vitepress/theme/components/home/heroLifts.json');
+/** Where the hero's floating interface parts and its chips' anchors are (see `heroScene`). */
+const HERO_SCENE = join(ROOT, 'docs/.vitepress/theme/components/home/heroScene.json');
 /** Where the parts the website's app tour frames are in its screenshots (see `hotspot`). */
 const TOUR_HOTSPOTS = join(ROOT, 'docs/.vitepress/theme/components/home/tourHotspots.json');
 const README = join(ROOT, '.github/screenshots');
@@ -88,6 +88,29 @@ const HOSTS_LIFTS = [
   { sel: 'form:has(> input[aria-label^="Find a host"])', z: 48, radiusOf: 'input' },
   { sel: 'main button[class*="rounded-[var(--radius-card)]"]', z: 26, step: 9 },
 ];
+/*
+ * The parts of each hero screen its chips point at: a CSS selector and which of its matches on
+ * screen (`nth`, from the end when negative). The website places each chip by its part's box.
+ */
+const TERMINAL_ANCHORS = {
+  failed: { sel: '[data-testid="block-card"][data-failed]' },
+  context: { sel: '[data-testid="block-card"]:not([data-failed]) .vp-card-head' },
+  autocomplete: { sel: '[data-testid="autocomplete"]' },
+  ghost: { sel: '[data-testid="ghost-text"]' },
+};
+const EDITOR_ANCHORS = {
+  opened: { sel: '[data-testid="block-card"]', nth: -1 },
+  editor: { sel: '[data-editor-pane]' },
+  explorer: { sel: '[data-region="explorer"]' },
+  blame: { sel: '[data-editor-pane] .tw-git-blame' },
+  status: { sel: '[data-editor-pane] footer[aria-label="Status bar"]' },
+};
+const HOSTS_ANCHORS = {
+  vault: { sel: 'nav.bg-sidebar' },
+  omnibox: { sel: 'form:has(> input[aria-label^="Find a host"])' },
+  groups: { sel: 'main button[class*="rounded-[var(--radius-card)]"]', nth: 2 },
+  hosts: { sel: 'main button[class*="rounded-[var(--radius-card)]"]', nth: -1 },
+};
 
 const written = [];
 /** The app tour's parts, by screenshot, as the scenes note them (`hotspot`). */
@@ -111,20 +134,23 @@ await withScale(DESKTOP_DOCS.deviceScaleFactor, async () => {
   noteHotspots = false;
   await writeFile(TOUR_HOTSPOTS, `${JSON.stringify(hotspots, null, 2)}\n`);
   written.push(relative(ROOT, TOUR_HOTSPOTS));
-  // Website only: the hero's three screens, each with a clean plate and its floating parts.
-  const lifts = {};
-  for (const [name, scene, specs] of [
-    ['terminal-pro', terminalProScene, TERMINAL_LIFTS],
-    ['editor-pro', editorSplitScene, EDITOR_LIFTS],
-    ['hosts', async (page) => page, HOSTS_LIFTS],
+  // Website only: the hero's three screens, each with a clean plate, its floating parts and
+  // where its chips point.
+  const heroScenes = {};
+  for (const [name, scene, specs, anchors] of [
+    ['terminal-pro', terminalProScene, TERMINAL_LIFTS, TERMINAL_ANCHORS],
+    ['editor-pro', editorSplitScene, EDITOR_LIFTS, EDITOR_ANCHORS],
+    ['hosts', async (page) => page, HOSTS_LIFTS, HOSTS_ANCHORS],
   ]) {
-    const hero = await capture(DESKTOP_DOCS, async (page) => heroScene(await scene(page), specs));
+    const hero = await capture(DESKTOP_DOCS, async (page) =>
+      heroScene(await scene(page), specs, anchors),
+    );
     await saveWebp(name, hero.full);
     await saveWebp(`${name}-base`, hero.base);
-    lifts[name] = hero.lifts;
+    heroScenes[name] = { lifts: hero.lifts, anchors: hero.anchors };
   }
-  await writeFile(HERO_LIFTS, `${JSON.stringify(lifts, null, 2)}\n`);
-  written.push(relative(ROOT, HERO_LIFTS));
+  await writeFile(HERO_SCENE, `${JSON.stringify(heroScenes, null, 2)}\n`);
+  written.push(relative(ROOT, HERO_SCENE));
 });
 
 await withScale(2, async () => {
@@ -234,7 +260,15 @@ async function workspaceScene(page) {
  */
 async function terminalProScene(page) {
   await openHost(page, 'router');
-  await run(page, ['uname -a', 'systemctl status nginx', 'false', 'df -h', 'ls']);
+  // Enough commands to fill the screen; a mistyped one fails, as the hero's chip says.
+  await run(page, [
+    'uptime',
+    'uname -a',
+    'systemctl status nginx',
+    'sytemctl restart nginx',
+    'df -h',
+    'ls',
+  ]);
   await page.keyboard.type('git ch');
   await page
     .getByTestId('autocomplete')
@@ -256,7 +290,7 @@ async function editorSplitScene(page) {
   await page.keyboard.press('Meta+t');
   await waitForPrompt(page);
   await page.waitForTimeout(SHELL_READY_MS);
-  await run(page, [`cd ${PROJECT}`, 'ls']);
+  await run(page, ['uptime', 'df -h', `cd ${PROJECT}`, 'ls']);
   for (const file of ['style.css', 'app.ts']) await twOpen(page, file);
   await page.getByRole('button', { name: 'Project explorer', exact: true }).click();
   const explorer = page.getByRole('complementary', { name: 'Project explorer' });
@@ -269,6 +303,8 @@ async function editorSplitScene(page) {
   await page.mouse.down();
   await page.mouse.move(divider.x - width * 0.08, y, { steps: 8 });
   await page.mouse.up();
+  // The line's blame note, which one of the hero's chips points at.
+  await page.locator('[data-editor-pane] .tw-git-blame').first().waitFor();
   return page;
 }
 
@@ -327,11 +363,41 @@ async function hotspot(page, name, sel, radiusOf) {
 }
 
 /**
- * The scene as it is (`full`), the same scene with the parts in `specs` hidden so the window's
- * own background shows where they were (`base`), and where each part is, in image pixels.
+ * The boxes of the parts in `anchors` (see TERMINAL_ANCHORS), in image pixels, by name.
  */
-async function heroScene(page, specs) {
+async function anchorBoxes(page, anchors) {
+  const boxes = await page.evaluate(
+    ([list, k]) =>
+      Object.fromEntries(
+        Object.entries(list).map(([name, { sel, nth = 0 }]) => {
+          const shown = [...document.querySelectorAll(sel)]
+            .map((el) => el.getBoundingClientRect())
+            .filter((r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight);
+          const r = shown.at(nth);
+          if (!r) return [name, null];
+          const box = { x: r.x, y: r.y, w: r.width, h: r.height };
+          return [
+            name,
+            Object.fromEntries(Object.entries(box).map(([a, v]) => [a, Math.round(v * k)])),
+          ];
+        }),
+      ),
+    [anchors, DESKTOP_DOCS.deviceScaleFactor],
+  );
+  for (const [name, box] of Object.entries(boxes)) {
+    if (!box) throw new Error(`no ${anchors[name].sel} on screen for the hero's ${name} chip`);
+  }
+  return boxes;
+}
+
+/**
+ * The scene as it is (`full`), the same scene with the parts in `specs` hidden so the window's
+ * own background shows where they were (`base`), where each part is, in image pixels, and the
+ * boxes of the parts the chips point at (`anchors`).
+ */
+async function heroScene(page, specs, anchors) {
   const lifts = await measure(page, specs);
+  const anchorsAt = await anchorBoxes(page, anchors);
   const full = await shot(page);
   await page.evaluate(
     (sels) =>
@@ -341,7 +407,7 @@ async function heroScene(page, specs) {
     specs.map((s) => s.sel),
   );
   const base = await shot(page);
-  return { full, base, lifts };
+  return { full, base, lifts, anchors: anchorsAt };
 }
 
 async function phoneTerminalScene(page) {
