@@ -85,6 +85,7 @@ The pinned Home tab counts as tab 1. **New terminal tab** opens a local shell (i
 | Command palette                           | <kbd>Mod</kbd>+<kbd>K</kbd>, <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>                                                |
 | Jump to tab or host                       | <kbd>Mod</kbd>+<kbd>J</kbd> (also <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> outside macOS)                           |
 | Toggle side panel                         | <kbd>Mod</kbd>+<kbd>.</kbd>                                                                                              |
+| Show ports (the side panel's Ports view)  | none by default; set one under **Settings → Shortcuts**                                                                  |
 | Settings (again: back to where you were)  | <kbd>Mod</kbd>+<kbd>,</kbd>                                                                                              |
 | Lock vault                                | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>                                                                             |
 | Show or hide the quick terminal (desktop) | The shortcut you record in [Settings → Terminal → Quick terminal](/guide/terminal#quick-terminal); it works in every app |

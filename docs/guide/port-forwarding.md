@@ -1,6 +1,6 @@
 ---
 title: Port forwarding
-description: Saved local, remote and dynamic (SOCKS5) SSH tunnels that start on demand or automatically when the vault unlocks.
+description: Saved local, remote and dynamic (SOCKS5) SSH tunnels that start on demand or when the vault unlocks, and ports detected in a terminal forwarded in one click.
 ---
 
 # Port forwarding
@@ -44,6 +44,38 @@ Tunnels and file explorer panes share a pool of SSH connections, so several tunn
 ## Binding to other interfaces
 
 By default local and dynamic forwards listen on `127.0.0.1`. You can bind to another address such as `0.0.0.0`, and Termwire will warn you: **the tunnel is then reachable from other machines on your network**; for a dynamic forward, that is an open proxy into the remote network. For remote forwards, binding to non-loopback addresses on the server also requires `GatewayPorts` in the server's `sshd_config`.
+
+## Ports detected in a terminal
+
+When a program in a terminal starts listening on a port, for example a dev server on a remote host, Termwire notices and offers to forward it to your device and open it in one click.
+
+- **In the output.** Addresses on the machine itself (`http://localhost:5173/`, `127.0.0.1:8080`, `0.0.0.0:3000`, `[::1]:4000`) and phrases such as `listening on port 3000` are recognised in what programs print. Addresses of other machines, connection strings (`postgres://…@localhost:5432`) and lines that report a failure (`address already in use`) are left out.
+- **On the host.** On a Linux SSH host, Termwire also lists the ports the host listens on (on its loopback interface or on every interface). They are read from `/proc/net/tcp` and `/proc/net/tcp6` over the session's own SFTP channel while the **Ports** panel is open: nothing is run on the server. Hosts without SFTP or `/proc` simply list none.
+
+A new port shows a small notice in the corner of the terminal: **Port 5173 is listening · Forward & open**. It does not take the keyboard from the terminal; **×** dismisses it, and a dismissed port is not offered again in that session. Click the text of the notice to see every port.
+
+### The Ports panel
+
+Open it from the **Ports** view of the side panel (<kbd>Mod</kbd>+<kbd>.</kbd>), with **Show ports** in the command palette (a key for it can be set under **Settings → Shortcuts**), or from the notice. It lists the ports found in the terminal's output, newest first, then the other ports the host listens on, and for each one:
+
+- **Forward & open** forwards the port and opens it in your browser; once forwarded, **Open** opens it again;
+- **Copy URL** copies the address it is reached at on your device;
+- **Stop** stops the forward;
+- **Save as rule** saves it as a local forwarding rule of the host, so it outlives the session (a running forward is handed over to the rule on the same local port).
+
+A port the host does not list as listening is marked **Not listening**.
+
+### How a detected port is forwarded
+
+- The forward goes through the terminal's own SSH connection (no second login) and reaches only the host itself (`localhost` or the loopback address the program listens on). A Mosh session, whose SSH connection ends once Mosh runs, uses its saved host's pooled connection.
+- It listens on `127.0.0.1` on the **same port** when that port is free on your device, else on a free port the system picks; a short message says so, and the panel shows the mapping (**Forwarded to localhost:5174**).
+- It is **ad hoc**: it stops when the session ends or the vault locks, unless you saved it as a rule.
+- In a **local terminal** the port is already on your device: there is only **Open** and **Copy URL**.
+- In a **container** terminal on a host, the port is forwarded from the host, so it is reachable when the container publishes it on the same port (or uses the host's network); the host's listening ports are not read, as they are not the container's. Telnet and serial terminals have no ports to offer.
+
+Only the path of an address is kept when it is opened (`/app`, not `?token=…`), and only `http` and `https` addresses are opened.
+
+The three switches under **Settings → Terminal → Detected ports**: **Detect ports**, **Notify on new ports** and **Read listening ports from the host**, all on by default.
 
 ## Importing forwards
 
