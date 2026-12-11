@@ -32,19 +32,3 @@ export function loaderLine(b: IntegrationBootstrap, kind: LoaderKind): string {
       return b.start;
   }
 }
-
-/** The script lines for the shell the loader reported (empty: not supported). */
-export function scriptLines(b: IntegrationBootstrap, shell: string): string[] {
-  switch (shell) {
-    case 'bash':
-      return b.bash;
-    case 'zsh':
-      return b.zsh;
-    case 'fish':
-      return b.fish;
-    case 'powershell':
-      return b.powershell;
-    default:
-      return [];
-  }
-}

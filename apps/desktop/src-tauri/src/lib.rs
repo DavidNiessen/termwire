@@ -321,6 +321,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()
         .typ::<agent::RunTerminalRequest>()
+        .typ::<agent::TypeAtPrompt>()
         .typ::<agent::tools::editor::AgentEditorRequest>()
         .typ::<runbooks::RunbookRunEvent>()
         .typ::<lsp::LspPrefs>()

@@ -179,7 +179,7 @@ import {
   type CopyState,
 } from './copyMode';
 import { CopyModeOverlay } from './CopyModeOverlay';
-import { loaderFor, loaderLine, scriptLines } from './integrationBootstrap';
+import { loaderFor, loaderLine } from './integrationBootstrap';
 import { needsIntegrationLoader } from './profiles';
 import { useTerminalThemeId } from './terminalTheme';
 import { commandShapes } from './commandShapes';
@@ -2826,9 +2826,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (!quiet) toast.error(t('terminal.integration.noAnswer'));
           return;
         }
-        const lines = scriptLines(b, shell);
-        writeSession(`${lines.map((l) => `${l}\n`).join('')}.\n`);
-        if (lines.length === 0) {
+        // The core sends the script: it carries the session's key for `tw`, which never
+        // passes through here.
+        const sent = await commands.termIntegrationSend(sid, shell).catch(() => {
+          writeSession('.\n');
+          return false;
+        });
+        if (!sent) {
           release();
           if (!quiet) toast.error(t('terminal.integration.unsupported'));
           return;
@@ -4131,9 +4135,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // leaving an empty session log behind.
     const opening = setTimeout(() => {
       const { cols, rows } = term;
+      // A terminal `tw run` or an agent asked for: the core matches it to the request (once).
+      const control = tab.control ?? null;
+      if (control) updateTab(tab.id, { control: undefined });
       commands
         .sessionOpen(
-          { target, cols, rows },
+          { target, cols, rows, control },
           events as unknown as Parameters<typeof commands.sessionOpen>[1],
         )
         .then((id) => {
@@ -4157,6 +4164,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           }
         })
         .catch((e: unknown) => {
+          if (control) void commands.agentRunTerminalFailed(control, errorMessage(e));
           if (disposed) return;
           pendingInputRef.current = null;
           updateTab(tab.id, { status: 'error' });

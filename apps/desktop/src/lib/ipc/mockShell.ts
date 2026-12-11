@@ -101,6 +101,10 @@ interface FakeSession {
    * its first prompt: what came so far (`null`: not asking).
    */
   query: string | null;
+  /** What the shell wrote, without escape sequences (the last lines): for `tw capture`. */
+  transcript: string;
+  /** A `tw` control command the app answers: its exit status, once it has (see `setMockControl`). */
+  waiting: Promise<number> | null;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -148,10 +152,56 @@ function framed(s: FakeSession, f: () => void) {
 }
 
 function send(s: FakeSession, text: string) {
+  s.transcript = (s.transcript + plain(text)).slice(-16_000);
   s.channel.onmessage({ type: 'output', data: b64(text) });
   // The core reads the output for program status (after it passes it on).
   mockStatusOutput(s.channel, text);
   outputHook?.(text);
+}
+
+/** `text` without escape sequences and carriage returns. */
+function plain(text: string): string {
+  return (
+    text
+      // eslint-disable-next-line no-control-regex -- escape sequences are what goes
+      .replace(/\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z~]|\x1b./g, '')
+      .replace(/\r/g, '')
+  );
+}
+
+/** A `tw` control command (`tw run`, `tw capture`, …) typed in a mock shell. */
+export interface MockControlCall {
+  /** The session it was typed in. */
+  session: string;
+  /** The shell's host (`localhost` for a local one). */
+  host: string;
+  /** The arguments after `tw`. */
+  argv: string[];
+  /** Prints to the terminal (`\n` becomes CR LF). */
+  write: (text: string) => void;
+}
+
+/** Answers `tw` control commands in the mock (the app's side, see `mockControl.ts`). */
+let controlHook: ((call: MockControlCall) => Promise<number>) | null = null;
+
+/** The commands of `tw` the app answers (the rest open files). */
+const CONTROL_COMMANDS = ['run', 'send', 'key', 'keys', 'capture', 'wait', 'events', 'ls'];
+
+export function setMockControl(f: ((call: MockControlCall) => Promise<number>) | null): void {
+  controlHook = f;
+}
+
+/** The last `lines` lines mock session `id` showed, `null` if it is not open. */
+export function mockTranscript(id: string, lines: number): string | null {
+  const s = sessions.get(id);
+  if (!s) return null;
+  const all = s.transcript.replace(/\n+$/, '').split('\n');
+  return all.slice(-lines).join('\n');
+}
+
+/** Whether mock session `id` waits at its prompt. */
+export function mockAtPrompt(id: string): boolean {
+  return sessions.get(id)?.prompted ?? false;
 }
 
 /** Called as each piece of output reaches the app (see `mockOnOutput`). */
@@ -593,6 +643,16 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
   }
   const c = cmd.trim();
   const [name, ...args] = c.split(/\s+/);
+  if (name === 'tw' && controlHook && CONTROL_COMMANDS.includes(args[0] ?? '')) {
+    const session = [...sessions].find(([, v]) => v === s)?.[0] ?? '';
+    // The real `tw` takes the line as words: quotes are enough for the mock.
+    const argv = (c.slice(2).match(/'[^']*'|"[^"]*"|\S+/g) ?? []).map((a) =>
+      a.replace(/^(['"])(.*)\1$/, '$2'),
+    );
+    const write = (text: string) => out(s, text.replace(/\n/g, '\r\n'));
+    s.waiting = controlHook({ session, host: s.host, argv, write });
+    return { alive: true, exit: 0 };
+  }
   let exit = 0;
   switch (name) {
     case '':
@@ -901,6 +961,8 @@ export function mockSessionOpen(
     cursor: 0,
     row: 0,
     cols: req.cols ?? 80,
+    transcript: '',
+    waiting: null,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
@@ -1115,6 +1177,19 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       });
       const { alive, exit } = result;
       s.line = '';
+      if (s.waiting) {
+        // A `tw` command: the prompt comes back once the app answered.
+        const waiting = s.waiting;
+        s.waiting = null;
+        void waiting.then((status) => {
+          if (![...sessions.values()].includes(s)) return;
+          framed(s, () => {
+            if (marked) out(s, mark(s, `D;${String(status)}`));
+            prompt(s);
+          });
+        });
+        continue;
+      }
       // `sudo` waits for its password, `tail -f` runs: the command is still running.
       if (s.sudo !== null || s.follow) continue;
       if (s.late) {

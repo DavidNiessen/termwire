@@ -5984,6 +5984,17 @@ export type Transfer_Serialize = {
 	error: string | null,
 };
 
+/**
+ *  Text for the UI to type at a terminal's prompt, as if typed there (see
+ *  [`TYPE_AT_PROMPT_EVENT`]).
+ */
+export type TypeAtPrompt = {
+	sessionId: string,
+	text: string,
+	/**  Run it (Enter). */
+	run: boolean,
+};
+
 /**  What this device offers for unlocking. */
 export type UnlockCapabilities = UnlockCapabilities_Serialize | UnlockCapabilities_Deserialize;
 

@@ -19,7 +19,10 @@ use super::{
     AgentHandler, Caller, MAX_TERMINAL_OUTPUT, Terminal, args, command_text, label, reviewable,
     screen,
 };
-use crate::agent::{CLOSE_TERMINAL_EVENT, RUN_TERMINAL_EVENT, RunState, RunTerminalRequest};
+use crate::agent::{
+    CLOSE_TERMINAL_EVENT, RUN_TERMINAL_EVENT, RunState, RunTerminalRequest, TYPE_AT_PROMPT_EVENT,
+    TypeAtPrompt,
+};
 use crate::sessions::{Input, SessionManager};
 
 /// How long the UI may take to open a terminal (an SSH login may ask for a password or a host
@@ -301,11 +304,7 @@ impl AgentHandler {
             tokio::time::sleep(POLL).await;
         }
         let first = blocks.lock().next_id();
-        let mut data = line.into_bytes();
-        data.push(b'\r');
-        manager
-            .send(&session, Input::Data(data))
-            .map_err(|e| super::cmd_err(&e))?;
+        type_at_prompt(&self.app, &session, &line, true)?;
         self.state.run_started(
             &session,
             RunState {
@@ -389,6 +388,17 @@ impl AgentHandler {
             .is_some_and(|l| term_intel::is_password_prompt(l));
         if asking {
             return Err("The terminal asks for a password: nothing was typed.".into());
+        }
+        // Text run at a prompt Termwire edits (block rendering) goes through its editor.
+        let at_prompt = {
+            let b = terminal.blocks.lock();
+            b.has_integration() && !b.is_running()
+        };
+        if let Some(t) = text.filter(|_| at_prompt && editor_mode(&self.app))
+            && (keys.is_empty() || keys == ["enter"])
+        {
+            type_at_prompt(&self.app, &terminal.id, t, !keys.is_empty())?;
+            return Ok(json!({ "sent": true, "bytes": t.len() + keys.len() }));
         }
         let mut data = text.map(control::typed).unwrap_or_default();
         for k in keys {
@@ -512,6 +522,42 @@ fn close_when_done(
             }
         }
     });
+}
+
+/// Whether Termwire edits the command line at prompts itself (commands show as blocks): the
+/// shell integration then reports Enter to the app instead of running the line.
+fn editor_mode(app: &tauri::AppHandle) -> bool {
+    let prefs: crate::prefs::TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
+    prefs.shell_integration && prefs.block_rendering
+}
+
+/// Types `text` at the prompt of terminal `session`, and runs it with `run`: through the UI as
+/// if typed there where Termwire edits the command line, else straight to the shell.
+fn type_at_prompt(
+    app: &tauri::AppHandle,
+    session: &str,
+    text: &str,
+    run: bool,
+) -> Result<(), String> {
+    if editor_mode(app) {
+        return app
+            .emit(
+                TYPE_AT_PROMPT_EVENT,
+                TypeAtPrompt {
+                    session_id: session.to_owned(),
+                    text: text.to_owned(),
+                    run,
+                },
+            )
+            .map_err(|e| e.to_string());
+    }
+    let mut data = control::typed(text);
+    if run {
+        data.push(b'\r');
+    }
+    app.state::<SessionManager>()
+        .send(session, Input::Data(data))
+        .map_err(|e| super::cmd_err(&e))
 }
 
 #[cfg(test)]

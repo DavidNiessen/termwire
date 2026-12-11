@@ -64,6 +64,11 @@ export interface TerminalTab {
   quick?: { host: string; port: number | null; username: string | null } | undefined;
   /** Text sent once after the session connects (e.g. a snippet). */
   initialInput?: string | undefined;
+  /**
+   * The id of the `tw run` or agent request this terminal was opened for (see
+   * `agent://run-terminal`): sent with the session's request once, then cleared.
+   */
+  control?: string | undefined;
   serial?:
     | {
         path: string;
@@ -330,6 +335,7 @@ export function rememberEditorFiles(id: string, files: FileRef[], active: number
 export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): TerminalTab {
   const config: Partial<TerminalTab> = { ...tab };
   delete config.initialInput;
+  delete config.control;
   delete config.activity;
   delete config.workspace;
   delete config.shellTitle;

@@ -50,6 +50,9 @@ pub const OPEN_TERMINAL_EVENT: &str = "agent://open-terminal";
 pub const RUN_TERMINAL_EVENT: &str = "agent://run-terminal";
 /// Event asking the UI to close the tab or pane of a terminal (payload: its session id).
 pub const CLOSE_TERMINAL_EVENT: &str = "agent://close-terminal";
+/// Type a command at a terminal's prompt through the UI, which edits the command line itself
+/// when commands show as blocks (payload: [`TypeAtPrompt`]).
+pub const TYPE_AT_PROMPT_EVENT: &str = "agent://type-at-prompt";
 
 const APPROVAL_TIMEOUT: Duration = Duration::from_mins(5);
 const AUDIT_CAPACITY: usize = 500;
@@ -183,6 +186,17 @@ pub struct RunTerminalRequest {
     pub cwd: Option<String>,
     /// Show the new terminal (and give it the keyboard).
     pub focus: bool,
+}
+
+/// Text for the UI to type at a terminal's prompt, as if typed there (see
+/// [`TYPE_AT_PROMPT_EVENT`]).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TypeAtPrompt {
+    pub session_id: String,
+    pub text: String,
+    /// Run it (Enter).
+    pub run: bool,
 }
 
 /// The user's answer.
