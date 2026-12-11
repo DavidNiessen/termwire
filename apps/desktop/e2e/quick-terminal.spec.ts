@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * The quick terminal: Settings → Terminal → Quick terminal, and its own window
+ * (`?window=quick`), against the mock core (`src/lib/ipc/mockQuick.ts`: `?wayland=1` has no
+ * global hotkeys, and another app "has" Ctrl+Alt+T).
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+// The packaged app freezes Object.prototype (tauri.conf.json).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.freeze(Object.prototype);
+  });
+});
+
+type Win = Window & {
+  __terminalText: () => string;
+  __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
+  __mockQuick: {
+    shown: (edge?: string) => Promise<void>;
+    hidden: () => Promise<void>;
+    vaultLocked: () => Promise<void>;
+    calls: () => string[];
+    configure: (patch: Record<string, unknown>) => void;
+  };
+};
+
+const terminalText = (page: Page) =>
+  page.evaluate(() => (window as unknown as Win).__terminalText());
+
+function invoke(page: Page, cmd: string, args?: unknown): Promise<unknown> {
+  return page.evaluate(
+    ([c, a]) => (window as unknown as Win).__TAURI_INTERNALS__.invoke(c as string, a),
+    [cmd, args] as const,
+  );
+}
+
+interface Status {
+  registered: boolean;
+  problem: string | null;
+  settings: {
+    enabled: boolean;
+    hotkey: string | null;
+    edge: string;
+    size: number;
+    screen: string;
+    hideOnBlur: boolean;
+    profileId: string | null;
+  };
+}
+
+async function unlock(page: Page, query: string) {
+  await page.goto(`/?${query}`);
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('button', { name: /api-prod-eu-1/ }).first()).toBeVisible();
+}
+
+async function openCard(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  const card = page.locator('section[data-settings-card]', {
+    has: page.getByRole('heading', { name: 'Quick terminal' }),
+  });
+  await expect(card).toBeVisible();
+  return card;
+}
+
+async function record(page: Page, card: Locator, keys: string) {
+  await card.getByRole('button', { name: /^(Record shortcut|Change)$/ }).click();
+  const field = card.getByRole('textbox', { name: 'Press the shortcut, or Escape to cancel' });
+  await expect(field).toBeFocused();
+  await page.keyboard.press(keys);
+}
+
+test('sets up the quick terminal and its hotkey', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones have no quick terminal (see below)');
+  await unlock(page, 'platform=linux');
+  const card = await openCard(page);
+
+  const enable = card.getByRole('switch', { name: 'Quick terminal', exact: true });
+  await expect(enable).not.toBeChecked();
+  await expect(card.getByText('Shortcut', { exact: true })).toHaveCount(0);
+  await enable.click();
+  await expect(enable).toBeChecked();
+  await expect(card.getByText('Not set')).toBeVisible();
+
+  // A letter with Shift alone would be taken from typing: refused before saving.
+  await record(page, card, 'Shift+KeyQ');
+  await expect(card.getByRole('alert')).toContainText('would take the key away from typing');
+  await expect(card.getByText('Not set')).toBeVisible();
+
+  // Copy is everyone's.
+  await record(page, card, 'Control+KeyC');
+  await expect(card.getByRole('alert')).toContainText('needed by every app');
+
+  // Another app has Ctrl+Alt+T: saved, but the OS refused it.
+  await record(page, card, 'Control+Alt+KeyT');
+  await expect(card.getByRole('alert')).toContainText('could not be registered');
+  await expect(card.getByRole('alert')).toContainText('Ctrl+Alt+T');
+
+  await record(page, card, 'Control+Alt+Backquote');
+  await expect(card.getByRole('alert')).toHaveCount(0);
+  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
+  // The focus is back on the button the recording started from.
+  await expect(card.getByRole('button', { name: 'Change', exact: true })).toBeFocused();
+
+  // Escape cancels a recording and keeps the shortcut.
+  await record(page, card, 'Escape');
+  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
+
+  await card.getByRole('radio', { name: 'Bottom' }).click();
+  await expect(card.getByRole('radio', { name: 'Bottom' })).toBeChecked();
+  await card.getByRole('combobox', { name: 'Screen' }).selectOption('primary');
+  await card.getByRole('switch', { name: 'Hide when it loses focus' }).click();
+  const size = card.getByRole('slider', { name: 'Size' });
+  await size.fill('60');
+  await expect(card.getByText('60%')).toBeVisible();
+  const profile = card.getByRole('combobox', { name: 'Profile' });
+  const second = await profile.locator('option').nth(1).getAttribute('value');
+  expect(second).toBeTruthy();
+  await profile.selectOption(second ?? '');
+
+  await expect
+    .poll(async () => ((await invoke(page, 'quick_terminal_status')) as Status).settings)
+    .toEqual({
+      enabled: true,
+      hotkey: 'Ctrl+Alt+Backquote',
+      edge: 'bottom',
+      size: 60,
+      screen: 'primary',
+      hideOnBlur: false,
+      profileId: second,
+    });
+  const status = (await invoke(page, 'quick_terminal_status')) as Status;
+  expect(status.registered).toBe(true);
+
+  const a11y = await new AxeBuilder({ page })
+    .include('section[data-settings-card]')
+    // Every settings card is an h3 under the page's h1 (checked by the app-wide scan).
+    .disableRules(['heading-order'])
+    .analyze();
+  expect(a11y.violations).toEqual([]);
+
+  // Removing the shortcut keeps the other settings.
+  await card.getByRole('button', { name: 'Remove shortcut' }).click();
+  await expect(card.getByText('Not set')).toBeVisible();
+  await expect
+    .poll(async () => ((await invoke(page, 'quick_terminal_status')) as Status).settings.hotkey)
+    .toBeNull();
+
+  // The command palette can show it.
+  await page.keyboard.press('Control+Shift+P');
+  await page.getByRole('option', { name: 'Show quick terminal' }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as Win).__mockQuick.calls()))
+    .toContain('toggle');
+});
+
+test('names the keys as macOS does', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones have no quick terminal');
+  await unlock(page, 'platform=macos');
+  const card = await openCard(page);
+  await card.getByRole('switch', { name: 'Quick terminal', exact: true }).click();
+  await expect(card.getByText(/Use Ctrl, Alt or ⌘ with a key/)).toBeVisible();
+  await record(page, card, 'Meta+KeyQ');
+  await expect(card.getByRole('alert')).toContainText('⌘Q is needed by every app');
+  await record(page, card, 'Meta+Shift+KeyT');
+  await expect(card.getByLabel('Shortcut: ⇧ ⌘ T')).toBeVisible();
+});
+
+test('explains the fallback on Wayland', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones have no quick terminal');
+  await unlock(page, 'platform=linux&wayland=1');
+  const card = await openCard(page);
+  await card.getByRole('switch', { name: 'Quick terminal', exact: true }).click();
+  await expect(card.getByText('Set the shortcut in your desktop’s settings')).toBeVisible();
+  await expect(card.getByText('/usr/bin/termwire --toggle-quick')).toBeVisible();
+  await expect(card.getByRole('button', { name: /^(Record shortcut|Change)$/ })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Copy command' }).click();
+  await expect(page.getByText('Command copied')).toBeVisible();
+  // The other settings still apply to the window the command shows.
+  await expect(card.getByRole('radio', { name: 'Top' })).toBeChecked();
+});
+
+test('phones have no quick terminal', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the phone layout');
+  await unlock(page, '');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Behaviour' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Quick terminal' })).toHaveCount(0);
+});
+
+test('the quick terminal’s window: locked, a shell, and a new one after exit', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'a desktop window');
+  await page.goto('/?window=quick&platform=linux');
+  const calls = () => page.evaluate(() => (window as unknown as Win).__mockQuick.calls());
+
+  // Locked: unlocking happens in the main window.
+  await expect(page.getByText('Termwire is locked')).toBeVisible();
+  const unlockButton = page.getByRole('button', { name: 'Unlock', exact: true });
+  await expect(unlockButton).toBeFocused();
+  await unlockButton.click();
+  await expect.poll(calls).toContain('openMain');
+  await page.keyboard.press('Escape');
+  await expect.poll(calls).toContain('hide');
+
+  // Unlocked in the main window; the next show starts a shell with the focus in it.
+  await invoke(page, 'vault_unlock', {
+    name: 'personal',
+    request: { method: 'password', password: 'password' },
+  });
+  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown('top'));
+  const terminal = page.locator('[data-quick-terminal] .xterm');
+  await expect(terminal).toBeVisible();
+  await expect(page.locator('[data-quick-terminal] .xterm-helper-textarea')).toBeFocused();
+  const a11y = await new AxeBuilder({ page }).exclude('.xterm').analyze();
+  expect(a11y.violations).toEqual([]);
+
+  // Hidden and shown again: the same shell.
+  await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+  await page.keyboard.type('echo kept-marker');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => terminalText(page)).toContain('kept-marker');
+  await page.evaluate(() => (window as unknown as Win).__mockQuick.hidden());
+  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown('top'));
+  await expect(terminal).toBeVisible();
+  await expect.poll(() => terminalText(page)).toContain('kept-marker');
+
+  // The shell exits: the window hides, and the next show starts a new shell.
+  const hides = (await calls()).filter((c) => c === 'hide').length;
+  await page.keyboard.type('exit');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await calls()).filter((c) => c === 'hide').length).toBe(hides + 1);
+  await expect(page.locator('[data-quick-terminal] .xterm')).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown('bottom'));
+  await expect(page.locator('[data-quick-terminal] .xterm')).toBeVisible();
+  await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+  expect(await terminalText(page)).not.toContain('kept-marker');
+
+  // Locking closes the shell and shows the lock again.
+  await invoke(page, 'vault_lock', { reason: 'auto' });
+  await page.evaluate(() => (window as unknown as Win).__mockQuick.vaultLocked());
+  await expect(page.getByText('Termwire is locked')).toBeVisible();
+  await expect(page.locator('.xterm')).toHaveCount(0);
+});
