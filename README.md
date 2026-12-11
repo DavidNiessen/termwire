@@ -22,16 +22,16 @@
 [Website & docs](https://termwire.niessen.dev/) · [Download](https://termwire.niessen.dev/download) · [llms.txt](https://termwire.niessen.dev/llms.txt) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 <p align="center">
-  <img src=".github/screenshots/terminal.png" alt="A terminal session in the Basalt theme, with command blocks and the snippets side panel open" width="100%" />
+  <img src=".github/screenshots/editor.png" alt="A terminal with a file open in an editor pane beside it, and the project explorer showing the git changes" width="100%" />
   <br />
-  <sub><b>Basalt</b>, the default theme: flat charcoal panes with a violet accent, command blocks and the side panel included.</sub>
+  <sub><b>Editor</b> · files open beside the terminal, with git and language servers</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/screenshots/editor.png" alt="A terminal with a file open in an editor pane beside it, and the project explorer showing the git changes" />
-      <p align="center"><sub><b>Editor</b> · files open beside the terminal, with git and language servers</sub></p>
+      <img src=".github/screenshots/terminal.png" alt="A terminal session with command blocks, a git-aware prompt and the snippets side panel open" />
+      <p align="center"><sub><b>Terminal</b> · command blocks, a git-aware prompt and snippets one click away</sub></p>
     </td>
     <td width="50%" valign="top">
       <img src=".github/screenshots/hosts.png" alt="The hosts view with groups, tags and the omnibox" />
