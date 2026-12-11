@@ -73,7 +73,7 @@ export function PortNotice({ tab, port }: { tab: TerminalTab; port: number }) {
           title={t('terminal.dismiss')}
           aria-label={t('ports.dismiss', { port })}
           onClick={answer}
-          className="text-muted hover:bg-text/[0.07] hover:text-text flex size-6 flex-none items-center justify-center rounded-md pointer-coarse:size-9"
+          className="text-muted hover:bg-text/[0.05] hover:text-text flex size-6 flex-none items-center justify-center rounded-[6px] pointer-coarse:size-9"
         >
           <X className="size-3.5" />
         </button>

@@ -86,7 +86,7 @@ export function PortsPanel({
   });
   const empty = terminal.length === 0 && machine.length === 0;
   return (
-    <div className="grid gap-3" data-testid="ports-panel">
+    <div className="grid gap-2" data-testid="ports-panel">
       <div className="flex items-start gap-2">
         <p className="text-muted min-w-0 flex-1 text-[12.5px] text-pretty">
           {remote ? t('ports.hintRemote', { host: hostLabel }) : t('ports.hintLocal')}
@@ -105,7 +105,7 @@ export function PortsPanel({
       </div>
       {empty ? (
         <div className="flex flex-col items-center gap-3 px-2 py-10 text-center">
-          <div className="bg-accent-soft text-accent-text flex size-11 items-center justify-center rounded-full [&>svg]:size-5">
+          <div className="bg-accent-soft text-accent-text flex size-11 items-center justify-center rounded-[12px] [&>svg]:size-5">
             <EthernetPort />
           </div>
           <p className="text-[13.5px] font-semibold">{t('ports.empty')}</p>
@@ -149,9 +149,7 @@ export function PortsPanel({
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
     <section aria-label={label} className="grid gap-2">
-      <h3 className="text-subtle px-1 text-[11px] font-semibold tracking-[0.04em] uppercase">
-        {label}
-      </h3>
+      <h3 className="text-subtle px-1 text-[12px] font-medium">{label}</h3>
       {children}
     </section>
   );
