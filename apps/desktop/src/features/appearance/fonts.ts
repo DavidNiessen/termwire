@@ -29,8 +29,9 @@ export interface FontOption {
 }
 
 const BUNDLED: FontOption[] = [
-  { ref: BUNDLED_FONTS.ui, label: 'Manrope', source: 'bundled', monospace: false },
-  { ref: BUNDLED_FONTS.display, label: 'Archivo', source: 'bundled', monospace: false },
+  { ref: BUNDLED_FONTS.ui, label: 'Inter', source: 'bundled', monospace: false },
+  { ref: BUNDLED_FONTS.manrope, label: 'Manrope', source: 'bundled', monospace: false },
+  { ref: BUNDLED_FONTS.archivo, label: 'Archivo', source: 'bundled', monospace: false },
   { ref: BUNDLED_FONTS.mono, label: 'JetBrains Mono', source: 'bundled', monospace: true },
 ];
 

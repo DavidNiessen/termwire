@@ -8,7 +8,14 @@
  * token comes out as the stylesheet's own values.
  */
 import { contrast, ensureContrast, mix, rgbTriplet, withAlpha } from './color';
-import { assetId, isBusy, type FontRef, type ThemeDef } from './model';
+import {
+  assetId,
+  BUNDLED_FONTS,
+  isBusy,
+  WIDE_DISPLAY_FONTS,
+  type FontRef,
+  type ThemeDef,
+} from './model';
 
 export type Tokens = Record<`--${string}`, string>;
 
@@ -34,7 +41,7 @@ export function fontFamily(ref: FontRef, kind: 'ui' | 'display' | 'mono'): strin
   const fallback =
     kind === 'mono'
       ? "'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace"
-      : "'Manrope Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif";
+      : "'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif";
   return `"${name}", ${fallback}`;
 }
 
@@ -78,6 +85,20 @@ function onFill(fill: string, theme: ThemeDef): string {
   const c = theme.colors;
   const darkest = theme.scheme === 'dark' ? c.bg : c.text;
   return contrast('#ffffff', fill) >= contrast(darkest, fill) ? '#ffffff' : darkest;
+}
+
+/**
+ * How the theme's faces are set: titles wide and heavy in the bundled Archivo, otherwise at
+ * their normal width in a semibold; body text a touch heavier in Manrope, which runs light.
+ */
+function typeTokens(theme: ThemeDef): Tokens {
+  const wide = WIDE_DISPLAY_FONTS.has(theme.fonts.display);
+  return {
+    '--display-weight': wide ? '800' : '640',
+    '--display-stretch': wide ? '125%' : '100%',
+    '--display-tracking': wide ? '-0.01em' : '-0.022em',
+    '--ui-weight': theme.fonts.ui === BUNDLED_FONTS.manrope ? '500' : '450',
+  };
 }
 
 /** The design tokens of `theme`. */
@@ -149,6 +170,7 @@ export function themeTokens(theme: ThemeDef): Tokens {
     '--app-font-sans': fontFamily(theme.fonts.ui, 'ui'),
     '--app-font-display': fontFamily(theme.fonts.display, 'display'),
     '--app-font-mono': fontFamily(theme.fonts.mono, 'mono'),
+    ...typeTokens(theme),
   };
 
   if (dark) {
@@ -168,7 +190,6 @@ export function themeTokens(theme: ThemeDef): Tokens {
       '--shadow': s.shadows
         ? '0 24px 60px -16px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.09), inset 0 1px 0 0 var(--glass-highlight)'
         : '0 0 0 1px var(--border-strong)',
-      '--titlebar-bg': seeThrough(c.panel, glass(35, t)),
     } satisfies Tokens);
   } else {
     Object.assign(tokens, {
@@ -185,7 +206,6 @@ export function themeTokens(theme: ThemeDef): Tokens {
       '--shadow': s.shadows
         ? `0 20px 50px -20px ${withAlpha(c.text, 0.3)}, 0 0 0 1px var(--border-strong), inset 0 1px 0 0 var(--glass-highlight)`
         : '0 0 0 1px var(--border-strong)',
-      '--titlebar-bg': seeThrough(c.panel, glass(35, t)),
     } satisfies Tokens);
   }
   return tokens;

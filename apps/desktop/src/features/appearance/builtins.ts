@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The themes that come with Termwire. "Pulse" (with its colour variants Iris, Glacier, Ember,
- * Rose, Moss and Mono) is the app's own design: glass panels over a slowly moving glow, Iris the
- * default. The flat themes take their colours from the terminal colour schemes of the same name
- * (features/terminal/themes.ts); the others are originals of this project.
+ * The themes that come with Termwire. "Basalt" (dark, with Basalt Light) is the app's own design
+ * and the default: flat, dense panes on a darker window frame. "Pulse" (with its colour variants
+ * Iris, Glacier, Ember, Rose, Moss and Mono) is the glass design: glass panels over a slowly
+ * moving glow. The flat themes take their colours from the terminal colour schemes of the same
+ * name (features/terminal/themes.ts); the others are originals of this project.
  */
 import { DEFAULT_MINIMUM_CONTRAST } from '@/features/terminal/contrast';
 
@@ -20,8 +21,86 @@ import {
   defaultEditor,
 } from './model';
 
-export const DEFAULT_DARK = 'pulse-iris';
-export const DEFAULT_LIGHT = 'pulse-iris-light';
+export const DEFAULT_DARK = 'basalt';
+export const DEFAULT_LIGHT = 'basalt-light';
+
+/**
+ * Basalt: cool charcoal panes (`panel`) on a near-black window frame (`bg`), a soft violet
+ * accent, and the terminal drawn in the panes' own colour so a pane reads as one surface.
+ */
+const BASALT_DARK: ThemeColors = {
+  bg: '#0c0e12',
+  panel: '#15171c',
+  text: '#e6e8eb',
+  textMuted: '#a3a8b1',
+  textSubtle: '#858a94',
+  primary: '#f2f3f5',
+  primaryHover: '#dadde1',
+  primaryFg: '#0c0e12',
+  accent: '#a594ff',
+  accentHover: '#b8aaff',
+  accentFg: '#0e0b1e',
+  accentText: '#b3a5ff',
+  success: '#6fd08c',
+  warning: '#f0c35e',
+  danger: '#f2777a',
+  info: '#7cb3ff',
+  glow: ['#2a2f3a', '#1b1e25'],
+};
+
+const BASALT_LIGHT: ThemeColors = {
+  bg: '#e6e7eb',
+  panel: '#fbfbfc',
+  text: '#16181d',
+  textMuted: '#4d525c',
+  textSubtle: '#636873',
+  primary: '#16181d',
+  primaryHover: '#2b2e35',
+  primaryFg: '#ffffff',
+  accent: '#5b47e0',
+  accentHover: '#4b37cf',
+  accentFg: '#ffffff',
+  accentText: '#4a37c9',
+  success: '#15803d',
+  warning: '#b45309',
+  danger: '#dc2626',
+  info: '#1d4ed8',
+  glow: ['#c9ccd4', '#dcdee3'],
+};
+
+/** Basalt (or Basalt Light): the default theme, and what other themes' missing values come from. */
+function basalt(scheme: Scheme): ThemeDef {
+  const dark = scheme === 'dark';
+  return {
+    schema: THEME_SCHEMA,
+    id: dark ? 'basalt' : 'basalt-light',
+    name: dark ? 'Basalt' : 'Basalt Light',
+    description: dark
+      ? 'Charcoal panes on a near-black frame, with a soft violet accent.'
+      : 'White panes on a cool grey frame, with a violet accent.',
+    author: 'Termwire',
+    scheme,
+    pair: dark ? 'basalt-light' : 'basalt',
+    colors: { ...(dark ? BASALT_DARK : BASALT_LIGHT) },
+    surfaces: { style: 'solid', translucency: 1, blur: 22, borders: 1, shadows: true },
+    background: { kind: 'solid' },
+    overlay: { vignette: 0, grain: 0, readable: true },
+    fonts: { ui: BUNDLED_FONTS.ui, display: BUNDLED_FONTS.display, mono: BUNDLED_FONTS.mono },
+    terminal: {
+      palette: dark ? 'basalt' : 'basalt-light',
+      backdrop: 'solid',
+      opacity: 0.5,
+      cursor: null,
+      minimumContrast: DEFAULT_MINIMUM_CONTRAST,
+    },
+    editor: defaultEditor(),
+  };
+}
+
+/** The default theme of a scheme (what missing values of other themes are taken from). */
+export function defaultTheme(scheme: Scheme): ThemeDef {
+  return basalt(scheme);
+}
 
 const DARK_COLORS: ThemeColors = {
   bg: '#0d0c12',
@@ -73,6 +152,13 @@ const GLOW: AnimatedBackground = {
   density: 0.5,
 };
 
+/** Pulse's own type: Manrope, with the wide Archivo for titles. */
+const PULSE_FONTS: ThemeDef['fonts'] = {
+  ui: BUNDLED_FONTS.manrope,
+  display: BUNDLED_FONTS.archivo,
+  mono: BUNDLED_FONTS.mono,
+};
+
 const PULSE_TERMINAL: ThemeTerminal = {
   palette: 'pulse',
   backdrop: 'tinted',
@@ -81,29 +167,27 @@ const PULSE_TERMINAL: ThemeTerminal = {
   minimumContrast: DEFAULT_MINIMUM_CONTRAST,
 };
 
-/** Pulse · Iris: the default dark theme, and the base of every other one. */
+/**
+ * Pulse · Iris: the glass design, and the base of the Pulse variants and of the themes with a
+ * picture behind the window (an effect or a gradient).
+ */
 function base(scheme: Scheme): ThemeDef {
   const dark = scheme === 'dark';
   return {
     schema: THEME_SCHEMA,
-    id: dark ? DEFAULT_DARK : DEFAULT_LIGHT,
+    id: dark ? 'pulse-iris' : 'pulse-iris-light',
     name: dark ? 'Pulse · Iris' : 'Pulse · Iris Light',
     author: 'Termwire',
     scheme,
-    pair: dark ? DEFAULT_LIGHT : DEFAULT_DARK,
+    pair: dark ? 'pulse-iris-light' : 'pulse-iris',
     colors: { ...(dark ? DARK_COLORS : LIGHT_COLORS), glow: ['#826eff', '#5a8ce6'] },
     surfaces: { style: 'glass', translucency: 1, blur: 22, borders: 1, shadows: true },
     background: { ...GLOW, colors: ['#826eff', '#5a8ce6'] },
     overlay: { vignette: 0, grain: 0, readable: true },
-    fonts: { ...BUNDLED_FONTS },
+    fonts: { ...PULSE_FONTS },
     terminal: dark ? { ...PULSE_TERMINAL } : { ...PULSE_TERMINAL, backdrop: 'solid' },
     editor: defaultEditor(),
   };
-}
-
-/** The default theme of a scheme (what missing values of other themes are taken from). */
-export function defaultTheme(scheme: Scheme): ThemeDef {
-  return base(scheme);
 }
 
 interface Spec {
@@ -941,8 +1025,10 @@ const GRADIENTS: ThemeDef[] = [
   }),
 ];
 
-/** Every built-in theme, Pulse first. */
+/** Every built-in theme, the default (Basalt) first. */
 export const BUILTIN_THEMES: readonly ThemeDef[] = [
+  basalt('dark'),
+  basalt('light'),
   ...pulseThemes(),
   ...FLAT,
   ...ANIMATED,

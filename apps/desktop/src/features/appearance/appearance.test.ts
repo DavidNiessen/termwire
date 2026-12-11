@@ -66,23 +66,43 @@ describe('colour helpers', () => {
 describe('theme tokens', () => {
   it('reproduces the stylesheet values for the default dark theme', () => {
     const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === DEFAULT_DARK)!);
-    expect(t['--bg']).toBe('#0d0c12');
-    expect(t['--accent']).toBe('#b3a6ff');
-    expect(t['--glow-1']).toBe('130 110 255');
-    expect(t['--glow-2']).toBe('90 140 230');
-    expect(t['--glow-strength']).toBe('0.32');
-    expect(t['--sidebar']).toBe('color-mix(in oklab, #0d0c12 45%, transparent)');
-    expect(t['--surface-1']).toBe('color-mix(in oklab, #0d0c12 72%, transparent)');
+    expect(t['--bg']).toBe('#0c0e12');
+    expect(t['--accent']).toBe('#a594ff');
+    expect(t['--accent-text']).toBe('#b3a5ff');
+    expect(t['--text-muted']).toBe('#acb1b9');
+    expect(t['--glow-1']).toBe('42 47 58');
+    expect(t['--glow-2']).toBe('27 30 37');
+    expect(t['--sidebar']).toBe('#15171c');
+    expect(t['--surface-1']).toBe('#15171c');
     expect(t['--surface-2']).toBe('rgb(255 255 255 / 0.045)');
-    expect(t['--glass-blur']).toBe('22px');
-    expect(t['--titlebar-bg']).toBe('color-mix(in oklab, #0d0c12 35%, transparent)');
+    expect(t['--glass-pop']).toBe('color-mix(in oklab, #15171c 93%, #ffffff)');
+    expect(t['--glass-blur']).toBe('0px');
+    expect(t['--danger']).toBe('#f59698');
+    expect(t['--display-weight']).toBe('640');
+    expect(t['--ui-weight']).toBe('450');
   });
   it('reproduces the stylesheet values for the default light theme', () => {
     const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === DEFAULT_LIGHT)!);
-    expect(t['--bg']).toBe('#eef0f5');
+    expect(t['--bg']).toBe('#e6e7eb');
     expect(t['--accent']).toBe('#5b47e0');
-    expect(t['--sidebar']).toBe('color-mix(in oklab, #ffffff 42%, transparent)');
+    expect(t['--sidebar']).toBe('#fbfbfc');
+    expect(t['--surface-1']).toBe('#fbfbfc');
+    expect(t['--text-subtle']).toBe('#545862');
+    expect(t['--success']).toBe('#116631');
     expect(t['--glow-strength']).toBe('0.3');
+  });
+  it('keeps Pulse glass over the glow, in its own wide titles', () => {
+    const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === 'pulse-iris')!);
+    expect(t['--bg']).toBe('#0d0c12');
+    expect(t['--sidebar']).toBe('color-mix(in oklab, #0d0c12 45%, transparent)');
+    expect(t['--surface-1']).toBe('color-mix(in oklab, #0d0c12 72%, transparent)');
+    expect(t['--glass-blur']).toBe('22px');
+    expect(t['--glow-1']).toBe('130 110 255');
+    expect(t['--display-stretch']).toBe('125%');
+    expect(t['--display-weight']).toBe('800');
+    expect(t['--ui-weight']).toBe('500');
+    const light = themeTokens(BUILTIN_THEMES.find((x) => x.id === 'pulse-iris-light')!);
+    expect(light['--sidebar']).toBe('color-mix(in oklab, #ffffff 42%, transparent)');
   });
   it('makes solid surfaces opaque and unblurred', () => {
     const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === 'graphite')!);
@@ -193,10 +213,10 @@ describe('normalizeTheme', () => {
     expect(
       normalize({ name: 'I', background: { ...image, asset: 'asset:abc-1' } }).background,
     ).toMatchObject({ kind: 'image', asset: 'asset:abc-1' });
-    // Anything else is not an image of the vault.
+    // Anything else is not an image of the vault: the default background instead.
     for (const asset of ['https://example.com/x.png', 'asset:../x', 'abc']) {
-      expect(normalize({ name: 'I', background: { ...image, asset } }).background.kind).toBe(
-        'animated',
+      expect(normalize({ name: 'I', background: { ...image, asset } }).background).toEqual(
+        defaultTheme('dark').background,
       );
     }
   });

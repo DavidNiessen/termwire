@@ -281,12 +281,23 @@ export interface ThemeDef {
   editor: ThemeEditor;
 }
 
-/** Fonts bundled with the app (always available, before unlock too). */
+/**
+ * Fonts bundled with the app (always available, before unlock too): `ui`, `display` and `mono`
+ * are the default theme's; Manrope and Archivo are Pulse's.
+ */
 export const BUNDLED_FONTS = {
-  ui: 'Manrope Variable',
-  display: 'Archivo Variable',
+  ui: 'Inter Variable',
+  display: 'Inter Variable',
   mono: 'JetBrains Mono',
+  manrope: 'Manrope Variable',
+  archivo: 'Archivo Variable',
 } as const;
+
+/**
+ * Display faces drawn wide and heavy (`font-display`): the bundled Archivo, whose width axis
+ * the titles use. Every other face is set at its normal width, in a lighter weight.
+ */
+export const WIDE_DISPLAY_FONTS: ReadonlySet<string> = new Set([BUNDLED_FONTS.archivo]);
 
 /** Prefix of a reference to an imported asset (font or image). */
 export const ASSET_PREFIX = 'asset:';

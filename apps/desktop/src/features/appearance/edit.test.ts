@@ -11,16 +11,17 @@ describe('editing themes', () => {
     const base = defaultTheme('dark');
     const copy = copyTheme(base, `${base.name} (custom)`, EMPTY_LIBRARY);
     expect(copy.id).not.toBe(base.id);
-    expect(copy.name).toBe('Pulse · Iris (custom)');
+    expect(copy.name).toBe('Basalt (custom)');
     expect(copy.basedOn).toBe(DEFAULT_DARK);
     expect(copy.pair).toBeUndefined();
     const again = copyTheme(base, copy.name, { ...EMPTY_LIBRARY, themes: [copy] });
     expect(again.id).not.toBe(copy.id);
-    expect(again.name).toBe('Pulse · Iris (custom) 2');
+    expect(again.name).toBe('Basalt (custom) 2');
   });
 
   it('finds free ids and names', () => {
-    expect(uniqueId('Pulse Iris', EMPTY_LIBRARY)).toBe(DEFAULT_DARK + '-2');
+    expect(uniqueId('Basalt', EMPTY_LIBRARY)).toBe(DEFAULT_DARK + '-2');
+    expect(uniqueId('Pulse Iris', EMPTY_LIBRARY)).toBe('pulse-iris-2');
     expect(uniqueName('Graphite', EMPTY_LIBRARY)).toBe('Graphite 2');
     expect(uniqueName('Brand new', EMPTY_LIBRARY)).toBe('Brand new');
   });
