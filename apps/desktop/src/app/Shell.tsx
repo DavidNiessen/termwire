@@ -592,7 +592,8 @@ function SidePanelColumn({
       onWidth={(w) => setWidth('sidePanel', w)}
       label={t('panels.sidePanel')}
       data-region="sidePanel"
-      className={cn('flex', PANE, over && 'absolute inset-y-0 right-0 z-20 max-w-full shadow-2xl')}
+      className={cn(over && 'absolute inset-y-0 right-0 z-20 max-w-full')}
+      pane={cn('flex', PANE, over && 'shadow-2xl')}
     >
       <TerminalSidePanel tabId={tabId} hostId={hostId} />
     </ResizablePanel>
@@ -613,7 +614,8 @@ function InspectorColumn() {
       onWidth={(w) => setWidth('inspector', w)}
       label={t('panels.inspector')}
       data-region="inspector"
-      className={cn(PANE, 'animate-slide-in-right')}
+      className="animate-slide-in-right"
+      pane={PANE}
     >
       <Inspector />
     </ResizablePanel>

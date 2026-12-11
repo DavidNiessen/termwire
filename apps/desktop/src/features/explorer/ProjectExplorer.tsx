@@ -696,7 +696,7 @@ export function ExplorerSidebar() {
       // F6 comes here (features/focus): back to where the keyboard was in it, else the tree.
       data-region="explorer"
       data-region-target='[role="tree"] [role="treeitem"][tabindex="0"], [role="tree"], [role="tab"][aria-selected="true"]'
-      className={cn('flex', PANE)}
+      pane={cn('flex', PANE)}
     >
       <ProjectExplorer className="min-w-0 flex-1" />
     </ResizablePanel>
