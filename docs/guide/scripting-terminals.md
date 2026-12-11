@@ -1,6 +1,6 @@
 ---
 title: Scripting terminals with tw
-description: Run a command in a new tab or split, type into a terminal, read its output, wait for a command and follow what happens, from the command line with tw, locally and over SSH, with the same approvals as AI agents.
+description: Run a command in a new tab or split, type into a terminal, read its output, wait for a command and follow what happens, and open links in your browser, from the command line with tw, locally and over SSH, with the same approvals as AI agents.
 ---
 
 # Scripting terminals with tw
@@ -26,6 +26,7 @@ Termwire asks you before `tw` does anything, exactly as it asks [AI agents](/gui
 | `tw events [-t TARGET]`                  | Prints what happens in a terminal as it happens, until it closes or you press <kbd>Ctrl</kbd>+<kbd>C</kbd>                     |
 | `tw ls`                                  | Lists the terminals `tw` can reach                                                                                             |
 | `tw close -t TARGET`                     | Closes a terminal                                                                                                              |
+| `tw open URL…`                           | Opens links in the browser of the device Termwire runs on (see [below](#open-links-in-your-browser))                           |
 | `tw help`                                | Shows a summary of the commands                                                                                                |
 
 `TARGET` is a terminal's id (or its first characters, at least four), or its label: the name you gave it with `--label`, or its tab's name. Without `-t`, a command acts on the terminal you typed it in. Each terminal's id is in the environment variable `TERMWIRE_TERMINAL`, so a script can hand it on. `T` is a duration such as `90` (seconds), `30s`, `10m` or `1h`.
@@ -84,6 +85,40 @@ tw wait -t build --timeout 10m && notify-send 'Build done'
 tw events -t build --json | jq -r 'select(.type == "command_finished") | .exit_status'
 ```
 
+## Open links in your browser
+
+`tw open URL` opens a link in the browser of the device Termwire runs on, also from a server you are connected to: a sign-in page of `gh auth login`, an OAuth device code, a dashboard a tool printed. `tw URL` does the same.
+
+```bash
+tw open https://github.com/login/device
+tw https://grafana.example.com/d/abc mailto:ops@example.com
+```
+
+- Only `http`, `https` and `mailto` links open, up to 8 at a time and 8 KiB each. Other schemes (`file:`, `javascript:`, `ssh:`, an app's own scheme) are refused with a message, and so are links with spaces, control or invisible characters (write them as `%20` and the like) and links with a user name or password in them.
+- The link is shown as the browser gets it: an international host name in punycode (`xn--…`), other characters percent-encoded, so letters that look alike and invisible characters cannot hide where it goes.
+- Files among the links still open in the editor (see [Opening files](/guide/opening-files)).
+
+### Who is asked
+
+A program on a server chooses the link, so the first link from a host asks: **_host_ wants to open a link**, with the site and the whole link. Choose:
+
+- **Cancel**: nothing opens; `tw` says so and exits with 1.
+- **Open**: this link only.
+- **Open and allow for this host**: further links from that host, in any of its terminals, open without asking until Termwire locks (for a connection that is not a saved host: links from that terminal, until it closes).
+- **Always allow links from _host_ on this device**, then **Open and always allow**: links from that saved host never ask on this device. The hosts you chose are listed in **Settings → AI agents → Links from terminals**; remove one there to be asked again.
+
+The dialog also notes when a link is not encrypted (`http`), when its host name has international letters, and when it goes to `localhost`, which on your device is not the server (forward the port first, see [Port forwarding](/guide/port-forwarding)).
+
+Links from a local shell open without asking: programs on this device can open your browser themselves. Even where a host may open links without asking, it asks again when it opens more than a few in a short time (about one every 5 seconds after the first 4). Every link is listed in the activity list in **Settings → AI agents**.
+
+### Programs that open a browser (`$BROWSER`)
+
+Many programs open a browser through the `BROWSER` environment variable: `gh`, `git web--browse`, Python's `webbrowser`, and `xdg-open` on a server without a desktop. In an SSH session with shell integration, bash, zsh and fish set `$BROWSER` to `termwire-browser`, unless it is set already, so these programs open links on your device the same way, with the same questions. PowerShell does not get `$BROWSER`; `tw open` works there.
+
+`termwire-browser` is a small script that shell integration writes into a folder only you can read, `termwire-browser-UID` in `$XDG_RUNTIME_DIR` (or `$TMPDIR`, or `/tmp`), once for all your shells on that server. It needs the terminal it was started from: in a program started elsewhere (cron, or a `tmux` session attached from another terminal) it says _Termwire did not answer_.
+
+To keep your own browser, set `BROWSER` in your shell's startup file; Termwire leaves it alone. **Settings → AI agents → Set $BROWSER on servers** turns it off for terminals opened from then on, and **Open links from terminals** turns opening links off altogether.
+
 ## Exit status
 
 | Status | Meaning                                                                                                 |
@@ -118,6 +153,7 @@ With **Hosts → Selected** in Settings → AI agents, `tw` reaches only termina
 
 - **A key per terminal.** Each terminal gets a random key when it starts. The shell integration keeps it in a shell variable and takes it out of the environment, so programs you start do not inherit it. It is never shown, typed into the terminal or passed to the app's interface; over SSH, Termwire sends it to the shell together with the integration script, with echo off.
 - **Requests stay out of the output.** `tw` writes its request (with the key) into a new private folder in the machine's temp folder (only you can read it) and names only that folder in an `OSC 633` sequence. Termwire reads the request over the terminal's own file channel, checks the key, and deletes the request at once, so it can be used once. A request with a wrong key, or a folder that does not hold one, is ignored without a word.
+- **A key for links.** `termwire-browser` runs as an ordinary program, so it cannot have the terminal's key. Over SSH, the shell gets a second key for it, kept in the environment variable `TERMWIRE_LINK_KEY`: a request with that key can only open links (with the questions above), nothing else.
 - **Limits.** A terminal can have at most 8 requests at a time and about 5 a second (in bursts of up to 20); requests, text and labels have size limits. Termwire answers into the same folder, which `tw` removes when it is done, also after <kbd>Ctrl</kbd>+<kbd>C</kbd>.
 
 Anything that runs as your user on that machine and can read the shell's memory or its private folder could also make requests, as it could type into your terminal. Your approval is the control: read the dialog before you allow something.
