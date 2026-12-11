@@ -81,6 +81,12 @@ export interface TerminalSettings {
   resumePrograms: boolean;
   /** Ask in the terminal before running a program again (hosts can say otherwise). */
   resumeAsk: boolean;
+  /**
+   * Desktop: local terminals run in the session host and keep running when Termwire closes or
+   * the vault locks; reopened tabs attach to them again. Read by the core when a local terminal
+   * starts, and only while `restoreTabs` is on too.
+   */
+  keepRunning: boolean;
   /** Working directory, git branch and last exit status under the terminal. */
   contextBar: boolean;
   /** Extra output highlighting rules. */
@@ -200,6 +206,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   restoreOutput: true,
   resumePrograms: true,
   resumeAsk: false,
+  keepRunning: true,
   highlightRules: [],
   pasteGuard: true,
   programNotifications: true,

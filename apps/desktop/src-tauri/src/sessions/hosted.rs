@@ -272,8 +272,10 @@ mod tests {
             Some("abcdefghijklmnopqrstuvwxyz012345")
         );
         // This process's environment comes along: the host's own is not passed on.
-        let path = std::env::var("PATH").unwrap_or_default();
-        assert!(spec.env.iter().any(|(k, v)| k == "PATH" && *v == path));
+        let home = std::env::var("HOME").ok();
+        if let Some(home) = home {
+            assert!(spec.env.iter().any(|(k, v)| k == "HOME" && *v == home));
+        }
         assert_eq!(spec.check(), Ok(()));
         let back: Meta = serde_json::from_str(&spec.meta).unwrap_or_default();
         assert_eq!(back, meta);

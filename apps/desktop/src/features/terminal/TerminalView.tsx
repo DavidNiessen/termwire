@@ -458,6 +458,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   });
   const [searchResults, setSearchResults] = useState<{ index: number; count: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /**
+   * A tab that attaches to a terminal in the session host: `pending` until it knows whether it
+   * did (`attached`: the host shows its screen again) or the terminal is gone (`none`).
+   */
+  const [hostedAttach, setHostedAttach] = useState<'pending' | 'attached' | 'none'>(() =>
+    tab.hosted ? 'pending' : 'none',
+  );
   const [closedReason, setClosedReason] = useState<string | null>(null);
   const [ghost, setGhost] = useState<GhostView | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
@@ -3096,7 +3103,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const from = tab.log;
     if (!from || loadingSettings || !settings.restoreOutput || restoredLogRef.current !== null)
       return;
+    if (hostedAttach === 'pending') return;
     restoredLogRef.current = from;
+    // The terminal kept running in the session host, which shows its screen and scrollback
+    // again: the saved blocks would repeat them (they go once this tab's own are saved).
+    if (hostedAttach === 'attached') return;
     const closed = takeClosedOutput(from);
     void (closed ? Promise.resolve(closed) : commands.getSettings(logDoc(from)))
       .then((v) => {
@@ -3132,7 +3143,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setCards(next);
       })
       .catch(() => undefined);
-  }, [tab.log, loadingSettings, settings.restoreOutput, t]);
+  }, [tab.log, loadingSettings, settings.restoreOutput, hostedAttach, t]);
 
   // The blocks are kept for the next start (see `savedLog.ts`), shortly after they change; a
   // closed tab's go with it.
@@ -4069,11 +4080,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       };
       setResumeNote({ kind: 'ask', program });
     };
+    // A terminal that kept running in the session host: attached to again, if it still runs.
+    const current = useApp.getState().tabs.find((x) => x.id === tab.id);
+    const attachTo =
+      tab.protocol === 'local' && current?.kind === 'terminal' ? (current.hosted ?? null) : null;
+    /** Attached to a terminal that was running already: its shell needs nothing typed in. */
+    let reattached = false;
     // A program that was the local terminal's first process starts in place of its shell. Asked
     // first (where the settings say so), the session opens once answered.
     let firstResume: ResumeProgram | null = null;
     const waiting = pendingResume();
-    if (firstResumeRef.current) {
+    if (attachTo) {
+      // Tried once the attaching is known to have failed (the effect runs again then).
+    } else if (firstResumeRef.current) {
       firstResume = firstResumeRef.current;
       firstResumeRef.current = null;
     } else if (waiting?.first && tab.protocol === 'local') {
@@ -4122,6 +4141,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (ev.status === 'connected') {
             updateTab(tab.id, { status: 'connected' });
             void loadKnownCommands();
+            if (reattached) break;
             // Local shells that cannot be started with it (WSL) get it typed in; SSH sessions
             // follow their host's setting (the `shellIntegration` event).
             if (settingsRef.current.shellIntegration && needsIntegrationLoader(tab)) {
@@ -4143,6 +4163,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           break;
         case 'shellNonce':
           nonceRef.current = ev.nonce || null;
+          break;
+        case 'hosted':
+          // Kept with the open tabs, to attach to it again after a restart or unlock.
+          updateTab(tab.id, { hosted: ev.hostedId });
+          if (ev.reattached) {
+            reattached = true;
+            // Still running there: nothing to run again.
+            takeResume();
+            setResumeNote(null);
+            setHostedAttach('attached');
+          }
           break;
         case 'programResume':
           updateTab(tab.id, { resume: ev.program ? readResumeProgram(ev.program) : null });
@@ -4182,7 +4213,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           setIntegrationAsk(false);
           if (splitterRef.current.active) endTmux();
           sessionRef.current = null;
-          updateTab(tab.id, { status: ev.error ? 'error' : 'disconnected', sessionId: null });
+          updateTab(tab.id, {
+            status: ev.error ? 'error' : 'disconnected',
+            sessionId: null,
+            // Ended, or taken over by another tab: reconnecting starts a new shell.
+            hosted: undefined,
+          });
           // Its jobs ended with it: what they wrote to the terminal is a block above the prompt,
           // if the setting says so (what PowerShell kept of theirs went with the session).
           {
@@ -4233,6 +4269,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           : tab.protocol === 'local'
             ? ({
                 type: 'local',
+                attach: attachTo,
                 cwd: firstResume?.cwd ?? tab.cwd ?? null,
                 profileId: tab.profileId ?? null,
                 command: firstResume
@@ -4272,8 +4309,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             return;
           }
           sessionRef.current = id;
-          // The programs of an earlier session (before a reconnect) are not this one's.
-          updateTab(tab.id, { sessionId: id, resume: null });
+          // The programs of an earlier session (before a reconnect) are not this one's; one
+          // attached to again tells its own.
+          updateTab(tab.id, attachTo ? { sessionId: id } : { sessionId: id, resume: null });
           // What was typed or answered meanwhile, in order (a shell may be waiting for it).
           const pending = forProgram(
             pendingInputRef.current?.join('') ?? '',
@@ -4290,6 +4328,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         .catch((e: unknown) => {
           if (control) void commands.agentRunTerminalFailed(control, errorMessage(e));
           if (disposed) return;
+          if (attachTo) {
+            // It ended meanwhile (or the computer restarted): a new shell, as a reopened tab.
+            updateTab(tab.id, { hosted: undefined });
+            setHostedAttach('none');
+            term.write(`\x1b[2m${t('terminal.hostedGone')}\x1b[0m\r\n`);
+            setAttempt((a) => a + 1);
+            return;
+          }
           pendingInputRef.current = null;
           if (firstResume) setResumeNote({ kind: 'failed', program: firstResume });
           updateTab(tab.id, { status: 'error' });

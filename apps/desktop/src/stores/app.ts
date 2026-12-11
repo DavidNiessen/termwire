@@ -96,6 +96,12 @@ export interface TerminalTab {
    * saved host) and what it shows, a shell or its logs.
    */
   container?: (PlacedContainer & { action: ContainerAction }) | undefined;
+  /**
+   * A local terminal that runs in the session host (desktop): the host's id for it. A tab
+   * opened with it attaches to that terminal instead of starting a shell; saved with the open
+   * tabs so reopening attaches again (see `docs/guide/terminal.md`).
+   */
+  hosted?: string | undefined;
   /** Program a local terminal runs instead of the shell (`termwire -e …`). */
   command?: { program: string; args: string[] } | undefined;
   /**

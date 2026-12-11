@@ -114,6 +114,33 @@ interface FakeSession {
   transcript: string;
   /** A `tw` control command the app answers: its exit status, once it has (see `setMockControl`). */
   waiting: Promise<number> | null;
+  /** A local terminal in the (mock) session host: its id there (see `mockHostedList`). */
+  hostedId: string | null;
+}
+
+/** A local terminal in the mock session host: it keeps running with no tab attached. */
+interface HostedTerminal {
+  session: FakeSession;
+  /** The vault it belongs to. */
+  owner: string;
+  label: string;
+  startedAt: number;
+  /** The app session attached to it, if one is. */
+  attached: string | null;
+  /** What it wrote (the newest part), shown again on attaching, as the host keeps its screen. */
+  transcript: string;
+}
+
+/** How much of a hosted terminal's output the mock keeps to show again. */
+const TRANSCRIPT_MAX = 64 * 1024;
+const hosted = new Map<string, HostedTerminal>();
+
+/** The vault and settings the mock session host follows (see `mockSessionOpen`). */
+export interface MockHosting {
+  /** The open vault. */
+  owner: () => string;
+  /** New local terminals run in the host ("Keep local terminals running"). */
+  keep: () => boolean;
 }
 
 /** The password `sudo` accepts in the mock (the one saved for every mock host). */
@@ -162,6 +189,10 @@ function framed(s: FakeSession, f: () => void) {
 
 function send(s: FakeSession, text: string) {
   s.transcript = (s.transcript + plain(text)).slice(-16_000);
+  if (s.hostedId) {
+    const h = hosted.get(s.hostedId);
+    if (h) h.transcript = (h.transcript + text).slice(-TRANSCRIPT_MAX);
+  }
   s.channel.onmessage({ type: 'output', data: b64(text) });
   // The core reads the output for program status (after it passes it on).
   mockStatusOutput(s.channel, text);
@@ -962,6 +993,7 @@ export function mockSessionOpen(
   resumes: (hostId: string | null) => boolean = () => false,
   /** The saved host's "Resume programs" setting (unset: the app's). */
   resumeMode: (hostId: string) => 'on' | 'ask' | 'off' | null | undefined = () => undefined,
+  hosting: MockHosting | null = null,
 ): string {
   const id = crypto.randomUUID();
   const channel = args.events as MockChannel;
@@ -970,6 +1002,7 @@ export function mockSessionOpen(
     rows?: number;
     target: {
       type: string;
+      attach?: string | null;
       hostId?: string;
       host?: string;
       username?: string | null;
@@ -987,6 +1020,7 @@ export function mockSessionOpen(
         ? (box.container?.label ?? 'container')
         : (req.target.host ?? hostLabel(req.target.hostId ?? '') ?? 'server');
   const local = req.target.type === 'local';
+  if (local && req.target.attach) return attachHosted(id, req.target.attach, channel, hosting);
   const s: FakeSession = {
     channel,
     line: '',
@@ -1036,9 +1070,23 @@ export function mockSessionOpen(
     cols: req.cols ?? 80,
     transcript: '',
     waiting: null,
+    hostedId: null,
   };
   sessions.set(id, s);
   channel.onmessage({ type: 'shellNonce', nonce: s.nonce });
+  if (local && hosting?.keep() && !s.screen) {
+    const hostedId = crypto.randomUUID().replace(/-/g, '');
+    s.hostedId = hostedId;
+    hosted.set(hostedId, {
+      session: s,
+      owner: hosting.owner(),
+      label: 'bash',
+      startedAt: Date.now(),
+      attached: id,
+      transcript: '',
+    });
+    channel.onmessage({ type: 'hosted', hostedId, reattached: false });
+  }
   setTimeout(() => {
     channel.onmessage({ type: 'status', status: 'connected' });
     // SSH sessions follow the host's setting (Ask by default): the mock shells have integration
@@ -1293,6 +1341,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (!alive) {
         if (marked) out(s, mark(s, `D;${String(exit)}`));
         sessions.delete(args.id as string);
+        if (s.hostedId) hosted.delete(s.hostedId);
         s.channel.onmessage({ type: 'closed', reason: null, error: false });
         return null;
       }
@@ -1452,6 +1501,133 @@ export function mockSessionClose(args: Record<string, unknown>): null {
   const s = sessions.get(args.id as string);
   if (s?.follow) clearInterval(s.follow);
   sessions.delete(args.id as string);
+  // Its tab closed: a terminal in the session host ends.
+  if (s?.hostedId) hosted.delete(s.hostedId);
+  return null;
+}
+
+/** Prompt properties the host draws again with the prompt (see `session-host`'s screen). */
+const PROMPT_PROPERTIES = [
+  'Keys',
+  'Editor',
+  'Newline',
+  'Continuation',
+  'Jobs',
+  'Shell',
+  'Cwd',
+  'User',
+  'Host',
+  'Venv',
+  'Conda',
+  'Kube',
+  'Git',
+  'GitChanges',
+];
+
+/**
+ * What the host's screen shows again of `text`, as its snapshot does: OSC sequences go
+ * (titles, reports, marks), except the last working directory report and, while the shell
+ * waits at its prompt, the marks and properties of that prompt.
+ */
+function screenText(text: string): string {
+  // eslint-disable-next-line no-control-regex -- terminal escape sequences
+  const re = /\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+  let prompt = -1;
+  let cwd = -1;
+  for (const m of text.matchAll(re)) {
+    const body = m[1] ?? '';
+    if (/^(133|633);A/.test(body)) prompt = m.index;
+    else if (/^(133|633);[CD]/.test(body)) prompt = -1;
+    else if (body.startsWith('7;')) cwd = m.index;
+  }
+  return text.replace(re, (whole, body: string, at: number) => {
+    if (at === cwd) return whole;
+    if (prompt < 0 || at < prompt) return '';
+    const property = /^633;P;([A-Za-z]+)=/.exec(body)?.[1];
+    const kept =
+      /^(133|633);[AB]/.test(body) ||
+      body.startsWith('133;P') ||
+      (property !== undefined && PROMPT_PROPERTIES.includes(property));
+    return kept ? whole : '';
+  });
+}
+
+/** Attaches app session `id` to hosted terminal `hostedId`, as `session_open` with `attach`. */
+function attachHosted(
+  id: string,
+  hostedId: string,
+  channel: MockChannel,
+  hosting: MockHosting | null,
+): string {
+  const h = hosted.get(hostedId);
+  if (!h || !hosting || h.owner !== hosting.owner()) {
+    throw { code: 'notFound', message: 'the terminal has ended' };
+  }
+  // Taken from a tab that shows it: that one is told.
+  if (h.attached && sessions.get(h.attached) === h.session) {
+    sessions.delete(h.attached);
+    h.session.channel.onmessage({
+      type: 'closed',
+      reason: 'the terminal was opened elsewhere',
+      error: false,
+    });
+  }
+  h.attached = id;
+  h.session.channel = channel;
+  sessions.set(id, h.session);
+  channel.onmessage({ type: 'shellNonce', nonce: h.session.nonce });
+  channel.onmessage({ type: 'hosted', hostedId, reattached: true });
+  setTimeout(() => {
+    if (sessions.get(id) !== h.session) return;
+    channel.onmessage({ type: 'status', status: 'connected' });
+    // Its screen and scrollback again, as the host keeps them (without the shell's marks).
+    channel.onmessage({ type: 'output', data: b64(screenText(h.transcript)) });
+  }, 150);
+  return id;
+}
+
+/** Locking or quitting: the app's sessions of hosted terminals detach, which keep running. */
+export function mockHostedDetachAll(): void {
+  for (const h of hosted.values()) {
+    if (!h.attached) continue;
+    if (sessions.get(h.attached) === h.session) sessions.delete(h.attached);
+    h.attached = null;
+    h.session.channel = { onmessage: () => undefined };
+  }
+}
+
+/** `session_host_list`: the open vault's hosted terminals. */
+export function mockHostedList(owner: string) {
+  return [...hosted.entries()]
+    .filter(([, h]) => h.owner === owner)
+    .map(([id, h]) => ({
+      id,
+      label: h.label,
+      profileId: null,
+      shell: 'bash',
+      title: null,
+      cwd: h.session.cwd.replace(/^~(?=\/|$)/, '/home/you'),
+      running: null,
+      startedAt: h.startedAt,
+      attached: h.attached !== null,
+      older: false,
+    }));
+}
+
+/** Every hosted terminal ends, as when the computer restarts (`window.__mockHostedEndAll()`). */
+export function mockHostedEndAll(): void {
+  for (const [id, h] of [...hosted.entries()]) mockHostedEnd(h.owner, id);
+}
+
+/** `session_host_end`: ends a hosted terminal of the open vault (its tab sees it end). */
+export function mockHostedEnd(owner: string, id: string): null {
+  const h = hosted.get(id);
+  if (!h || h.owner !== owner) throw { code: 'notFound', message: 'the terminal has ended' };
+  hosted.delete(id);
+  if (h.attached && sessions.get(h.attached) === h.session) {
+    sessions.delete(h.attached);
+    h.session.channel.onmessage({ type: 'closed', reason: null, error: false });
+  }
   return null;
 }
 
