@@ -963,7 +963,7 @@ function PhoneConnections() {
                   )}
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate font-bold">{tab.title}</span>
+                      <span className="truncate font-semibold">{tab.title}</span>
                       <TabStatus tab={tab} />
                     </span>
                     <span className="text-subtle block text-xs">
@@ -1157,7 +1157,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                   // A terminal needs you: a dot by the count (the list is on that page).
                   <span
                     data-needs-you-dot
-                    className="bg-warning ring-surface-1 absolute top-1.5 right-[calc(50%+8px)] size-2.5 rounded-full ring-2"
+                    className="bg-warning ring-bg absolute top-1.5 right-[calc(50%+8px)] size-2.5 rounded-full ring-2"
                   >
                     <span className="sr-only">
                       {t('programStatus.needsYou.open', { count: waiting })}

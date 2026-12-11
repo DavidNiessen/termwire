@@ -89,10 +89,12 @@ export function NeedsYouButton() {
   const label = t('programStatus.needsYou.open', { count: items.length });
   const entries: MenuItemDef[] = items.map((item) => ({
     label: (
-      <span className="flex h-full max-w-[min(24rem,80vw)] min-w-0 items-center py-1">
+      <span className="flex max-w-[min(24rem,80vw)] min-w-0 items-center">
         <ItemLine item={item} title={terminalTitle(tabs, item.tabId)} />
       </span>
     ),
+    // Two lines: the terminal, then the program and what it says.
+    className: 'h-auto min-h-11 py-1.5',
     onSelect: () => showTerminal(item.tabId),
   }));
   return (
@@ -106,16 +108,17 @@ export function NeedsYouButton() {
           data-needs-you
           onMouseDown={keepFocus}
           className={cn(
-            'relative flex size-8 items-center justify-center rounded-full transition-colors',
+            // As the title bar's other buttons.
+            'relative flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors [&>svg]:size-4',
             blocked
               ? 'bg-accent-soft text-accent-text hover:bg-accent/25'
               : 'text-muted hover:bg-text/[0.08] hover:text-text',
           )}
         >
-          <Hand className="size-4" />
+          <Hand />
           <span
             aria-hidden
-            className="bg-accent text-accent-fg absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none font-bold tabular-nums"
+            className="bg-accent text-accent-fg absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none font-semibold tabular-nums"
           >
             {items.length}
           </span>
@@ -134,10 +137,7 @@ export function NeedsYouSection() {
   if (!shown || items.length === 0) return null;
   return (
     <section aria-labelledby="needs-you-heading" className="mb-5">
-      <h2
-        id="needs-you-heading"
-        className="text-subtle mb-2 px-1 text-[11px] font-semibold tracking-[0.04em] uppercase"
-      >
+      <h2 id="needs-you-heading" className="text-subtle mb-2 px-1 text-[12px] font-medium">
         {t('programStatus.needsYou.title')}
       </h2>
       <div className="grid gap-2">
@@ -148,7 +148,7 @@ export function NeedsYouSection() {
             data-needs-you-item
             onClick={() => showTerminal(item.tabId)}
             className={cn(
-              'bg-surface-2 border-border glass-edge flex min-h-14 items-center rounded-[var(--radius-card)] border px-3.5 py-2.5 text-left text-[14px] font-bold',
+              'bg-surface-2 border-border active:bg-text/[0.05] flex min-h-14 items-center rounded-[var(--radius-card)] border px-3 py-2.5 text-left text-[13.5px] font-medium',
               item.record.state === 'blocked' && 'border-accent/40',
             )}
           >

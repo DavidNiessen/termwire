@@ -104,6 +104,8 @@ export interface MenuEntry {
   separator?: false;
   /** Opens a submenu with these entries instead of running an action. */
   items?: MenuItemDef[];
+  /** Extra classes for the row (an entry of two lines: `h-auto` with some padding). */
+  className?: string;
 }
 
 export type MenuItemDef = MenuEntry | { separator: true };
@@ -287,7 +289,7 @@ function renderEntries(
     return (
       <Item
         key={`item-${String(i)}`}
-        className={cls}
+        className={cn(cls, item.className)}
         disabled={item.disabled}
         onSelect={item.onSelect ? later.bind(null, item.onSelect) : undefined}
       >

@@ -356,10 +356,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
             {t('palette.empty')}
           </Command.Empty>
           {statusShown && needsYou.length > 0 ? (
-            <Command.Group
-              heading={t('programStatus.needsYou.title')}
-              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-            >
+            <Command.Group heading={t('programStatus.needsYou.title')} className={groupCls}>
               {needsYou.map(({ tabId, record }) => {
                 const title = tabs.find((x) => x.id === tabId)?.title ?? '';
                 const detail = [
