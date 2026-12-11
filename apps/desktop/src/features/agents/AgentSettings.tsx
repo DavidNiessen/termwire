@@ -286,13 +286,13 @@ function LinkSettings({
       </Row>
       {s.linkHosts.length > 0 ? (
         <div className="py-1.5" data-setting hidden={!listMatch}>
-          <div className="text-[13.5px] font-bold">{t('agents.links.alwaysHosts')}</div>
+          <div className="text-[13px] font-medium">{t('agents.links.alwaysHosts')}</div>
           <div className="text-muted mt-0.5 text-xs">{t('agents.links.alwaysHostsHint')}</div>
-          <ul className="border-border mt-2 grid gap-0.5 rounded-[var(--radius-control)] border p-1.5">
+          <ul className="border-border mt-2 grid gap-0.5 rounded-[var(--radius-control)] border p-1">
             {s.linkHosts.map((id) => (
               <li
                 key={id}
-                className="flex min-h-9 items-center gap-2 rounded-md py-0.5 pl-2 text-[13px]"
+                className="hover:bg-text/[0.05] flex min-h-9 items-center gap-2 rounded-[var(--radius-tab)] py-0.5 pl-2 text-[13px]"
               >
                 <span className="min-w-0 truncate">{name(id)}</span>
                 <Button
