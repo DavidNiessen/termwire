@@ -358,8 +358,8 @@ async function hotspot(page, name, sel, radiusOf) {
   if (!noteHotspots) return;
   const [box] = await measure(page, [{ sel, radiusOf }]);
   if (!box) throw new Error(`no ${sel} on the ${name} screen`);
-  const { z: _z, ...rest } = box;
-  hotspots[name] = rest;
+  const { x, y, w, h, r } = box;
+  hotspots[name] = { x, y, w, h, r };
 }
 
 /**
