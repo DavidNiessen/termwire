@@ -20,6 +20,7 @@ import {
   Fragment,
   useEffect,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
@@ -50,7 +51,7 @@ import { shortenHome } from '../terminal/ContextBar';
 import { terminalCwd, useTerminalCwd } from '../terminal/cwdStore';
 import { useTabTooltip } from '../terminal/tabTitle';
 import { MIN_PANE, requestClose, splitPane } from '../terminal/tabActions';
-import { TerminalSlot } from '../terminal/TerminalLayer';
+import { OverTerminals, TerminalSlot } from '../terminal/TerminalLayer';
 import { usePaneLook, type PaneLook } from '../terminal/terminalTheme';
 import { canBroadcast, setBroadcast, terminalPanes } from './broadcast';
 import { PaneActions, refocus, splitItems, useHint, useShortcutLabel } from './PaneActions';
@@ -262,8 +263,14 @@ function Pane({
   const many = ws.panes.length > 1 && !ws.zoomed;
   // A terminal in a colour scheme of its own (a host's or its group's) paints the whole pane.
   const look = usePaneLook(pane.kind === 'terminal' ? pane : null);
+  // The pane's element, which its marks are drawn over (see OverTerminals).
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const dimmed = dim && many && !focused;
+  const broadcasting = ws.broadcast && pane.kind === 'terminal';
+  const marked = focused && many;
   return (
     <div
+      ref={setEl}
       data-drop-tab={ws.id}
       style={look ? { background: look.background } : undefined}
       data-drop-pane={pane.id}
@@ -303,33 +310,36 @@ function Pane({
           )}
         </>
       )}
-      {/* Drawn above the terminal layer: unfocused panes dimmed (a setting), broadcast. */}
-      {dim && many && !focused ? (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 z-[2] bg-[var(--bg)] opacity-40"
-        />
-      ) : null}
-      {ws.broadcast && pane.kind === 'terminal' ? (
-        <div
-          aria-hidden
-          className={cn(
-            'ring-danger pointer-events-none absolute inset-0 z-[2] ring-inset',
-            !phone && 'rounded-pane',
-            focused ? 'ring-2' : 'ring-1',
-          )}
-        />
-      ) : null}
-      {/* Which pane has the keyboard: an accent edge around it. */}
-      {focused && many ? (
-        <div
-          aria-hidden
-          data-focus-mark
-          className={cn(
-            'ring-accent/45 pointer-events-none absolute inset-0 z-[3] ring-1 ring-inset',
-            !phone && 'rounded-pane',
-          )}
-        />
+      {/*
+       * Drawn over the pane's terminal too: unfocused panes dimmed (a setting), the broadcast
+       * ring, and an accent edge around the pane that has the keyboard.
+       */}
+      {dimmed || broadcasting || marked ? (
+        <OverTerminals target={el} visible={active && shown}>
+          {dimmed ? (
+            <div
+              aria-hidden
+              className="absolute inset-0 rounded-[inherit] bg-[var(--bg)] opacity-40"
+            />
+          ) : null}
+          {broadcasting ? (
+            <div
+              aria-hidden
+              data-broadcast-ring
+              className={cn(
+                'ring-danger absolute inset-0 rounded-[inherit] ring-inset',
+                focused ? 'ring-2' : 'ring-1',
+              )}
+            />
+          ) : null}
+          {marked ? (
+            <div
+              aria-hidden
+              data-focus-mark
+              className="ring-accent/45 absolute inset-0 rounded-[inherit] ring-1 ring-inset"
+            />
+          ) : null}
+        </OverTerminals>
       ) : null}
     </div>
   );

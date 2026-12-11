@@ -365,6 +365,26 @@ test('broadcasts typing to the terminals of a split, not to its other panes', as
   await page.getByRole('menuitem', { name: 'Split right with file explorer' }).click();
   await expect(page.getByRole('button', { name: /Close pane/ })).toHaveCount(3);
   await expect(badges).toHaveCount(2);
+  const rings = page.locator('[data-broadcast-ring]');
+  await expect(rings).toHaveCount(2);
+  // The outline goes all around each terminal pane: over the terminal too (its bottom edge), not
+  // only its header.
+  // (Hit testing skips what takes no pointer events, so the marks take them for the test.)
+  const ringOnTop = await page.evaluate(() => {
+    const marks = [...document.querySelectorAll<HTMLElement>('[data-cover] > *')];
+    for (const el of marks) el.style.pointerEvents = 'auto';
+    const hits = [...document.querySelectorAll<HTMLElement>('[data-terminal-slot]')]
+      .filter((slot) => slot.getBoundingClientRect().width > 0)
+      .map((slot) => {
+        const r = slot.getBoundingClientRect();
+        const top = document.elementsFromPoint(r.left + r.width / 2, r.bottom - 0.5)[0];
+        // The ring, or the focused pane's edge drawn with it.
+        return !!top.closest('[data-cover]')?.querySelector('[data-broadcast-ring]');
+      });
+    for (const el of marks) el.style.pointerEvents = '';
+    return hits;
+  });
+  expect(ringOnTop).toEqual([true, true]);
 
   // Typed into one terminal, the text shows in both.
   await page.locator('.xterm-helper-textarea').first().focus();
