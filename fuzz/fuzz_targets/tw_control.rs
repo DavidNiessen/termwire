@@ -20,7 +20,10 @@ fuzz_target!(|data: &[u8]| {
     } else {
         data.to_vec()
     };
-    if let Ok(argv) = control::parse_request(&request, key) {
+    // A link-only key: the same, with its first digit replaced by `L`.
+    let link_key = format!("L{}", &key[1..]);
+    let link_key = link_key.as_str();
+    if let Ok((argv, _)) = control::parse_request_scoped(&request, key, link_key) {
         if let Ok(cmd) = control::parse_command(&argv) {
             let _ = (cmd.json(), cmd.waits());
         }

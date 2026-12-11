@@ -76,21 +76,37 @@ pub struct ScriptOptions {
 pub struct Control<'a> {
     pub key: &'a str,
     pub terminal: &'a str,
+    /// The key that only opens links: given, the bash, zsh and fish scripts set `$BROWSER` to
+    /// `termwire-browser` (unless it is set), which opens links with it (see
+    /// [`crate::control::LINK_KEY_VAR`]). Only for SSH sessions: on this device, programs
+    /// open the browser themselves.
+    pub link_key: Option<&'a str>,
 }
 
 impl Control<'_> {
     /// The variables to set, if the key and the terminal id can be used (see
     /// [`crate::control::valid_key`]; an id is 1 to 64 letters, digits and `-`).
-    fn vars(&self) -> Option<[(&'static str, &str); 2]> {
+    fn vars(&self) -> Option<Vec<(&'static str, &str)>> {
         let id_ok = (1..=64).contains(&self.terminal.len())
             && self
                 .terminal
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-');
-        (crate::control::valid_key(self.key) && id_ok).then_some([
+        if !(crate::control::valid_key(self.key) && id_ok) {
+            return None;
+        }
+        let mut vars = vec![
             (crate::control::KEY_VAR, self.key),
             (crate::control::TERMINAL_VAR, self.terminal),
-        ])
+        ];
+        if let Some(k) = self
+            .link_key
+            .filter(|k| crate::control::valid_key(k) && *k != self.key)
+        {
+            vars.push((crate::control::LINK_KEY_VAR, k));
+            vars.push((crate::control::BROWSER_VAR, "1"));
+        }
+        Some(vars)
     }
 }
 
@@ -118,6 +134,13 @@ pub fn script_with_control(
     if let Some(c) = control.as_ref().and_then(Control::vars) {
         vars.extend(c);
     }
+    // Without $BROWSER, the part that writes termwire-browser is not typed.
+    let browser = vars.iter().any(|(k, _)| *k == crate::control::BROWSER_VAR);
+    let script = if browser {
+        std::borrow::Cow::Borrowed(script)
+    } else {
+        std::borrow::Cow::Owned(without_browser(script))
+    };
     if options.list {
         vars.push((LIST_VAR, "1"));
     }
@@ -151,7 +174,25 @@ pub fn script_with_control(
         }
         Shell::Cmd => return String::new(),
     };
-    format!("{set}\n{}", compact(script))
+    format!("{set}\n{}", compact(&script))
+}
+
+/// `script` without its lines from `# termwire-browser {` to `# termwire-browser }`.
+fn without_browser(script: &str) -> String {
+    let mut out = String::with_capacity(script.len());
+    let mut skip = false;
+    for line in script.lines() {
+        let t = line.trim_start();
+        if t.starts_with("# termwire-browser {") {
+            skip = true;
+        } else if t.starts_with("# termwire-browser }") {
+            skip = false;
+        } else if !skip {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 /// `script` as it is typed into a running shell: without comment lines, blank lines and
@@ -606,7 +647,8 @@ mod tests {
             assert!(s.contains("]7;file://"));
             assert!(s.contains("]133;A"));
             // Typed into the shell (base64) when loaded over SSH: kept small (each byte is about
-            // 1.3 keys typed before the prompt shows).
+            // 1.3 keys typed before the prompt shows). This is the most there is: with
+            // termwire-browser for $BROWSER, which only SSH sessions get.
             let typed = script_with_control(
                 sh,
                 crate::test_nonce(),
@@ -619,14 +661,40 @@ mod tests {
                 Some(Control {
                     key: &test_key(),
                     terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
+                    link_key: Some(&format!("L{}", &test_key()[1..])),
                 }),
             );
             assert!(typed.contains(crate::control::KEY_VAR));
+            assert!(typed.contains("__sshc_browser"));
             assert!(
-                typed.len() < 9000,
+                typed.len() < 11_200,
                 "keep scripts small: {sh:?} is {}",
                 typed.len()
             );
+            // Without $BROWSER (local shells, or turned off), termwire-browser is left out.
+            let without = script_with_control(
+                sh,
+                crate::test_nonce(),
+                ScriptOptions {
+                    list: true,
+                    prompt: true,
+                    editor: true,
+                    paints: true,
+                },
+                Some(Control {
+                    key: &test_key(),
+                    terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
+                    link_key: None,
+                }),
+            );
+            assert!(!without.contains("__sshc_browser") && !without.contains("#!/bin/sh"));
+            assert!(
+                without.len() < 9500,
+                "keep scripts small: {sh:?} is {}",
+                without.len()
+            );
+            assert_eq!(s.matches("# termwire-browser {").count(), 1);
+            assert_eq!(s.matches("# termwire-browser }").count(), 1);
         }
     }
 
@@ -649,7 +717,7 @@ mod tests {
             format!(
                 "export {ENABLE_VAR}={}\n{}",
                 crate::test_nonce(),
-                compact(BASH)
+                compact(&without_browser(BASH))
             )
         );
         assert!(script_with_nonce(Shell::Fish, crate::test_nonce()).starts_with("set -gx "));
@@ -677,8 +745,9 @@ mod tests {
         assert_eq!(
             script_for(Shell::Bash, n, all),
             format!(
-                "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1 {EDITOR_VAR}=1 {PAINTS_VAR}=1\n{}",
-                compact(BASH)
+                "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1 {EDITOR_VAR}=1 {PAINTS_VAR}=1
+{}",
+                compact(&without_browser(BASH))
             )
         );
         assert!(script_for(Shell::Fish, n, all).starts_with(&format!(
@@ -1245,11 +1314,13 @@ mod tests {
     /// `tw` control requests from each installed shell, in a real terminal (`script`): the
     /// request carries the key, which never shows in the output; the answer is printed in order,
     /// its message goes to standard error and `tw` exits with its status; text piped to
-    /// `tw send` comes along; the folder is gone afterwards.
+    /// `tw send` comes along; the folder is gone afterwards. `tw open` sends links to Termwire
+    /// and files to the editor; `$BROWSER`, run by a program, asks with the key for links, and
+    /// is the same script from every shell.
     #[cfg(target_os = "linux")]
     #[test]
     fn tw_control_requests_round_trip() {
-        use crate::control::{self, parse_request};
+        use crate::control::{self, KeyScope, parse_request_scoped};
         use std::io::{Read, Write};
         use std::process::{Command, Stdio};
         let has_script = Command::new("script")
@@ -1262,9 +1333,11 @@ mod tests {
             return;
         }
         let key = test_key();
+        let link_key = format!("L{}", &key[1..]);
         let nonce = crate::test_nonce();
         let tmp = std::env::temp_dir().join(format!("sshc-twctl-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
+        let mut helper: Option<String> = None;
         for (bin, sh) in [
             ("bash", Shell::Bash),
             ("zsh", Shell::Zsh),
@@ -1277,6 +1350,7 @@ mod tests {
             let control = Control {
                 key: &key,
                 terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
+                link_key: Some(&link_key),
             };
             let text = script_with_control(sh, nonce, ScriptOptions::default(), Some(control));
             std::fs::write(&path, text).unwrap();
@@ -1303,6 +1377,8 @@ mod tests {
                 .env("HOME", &tmp)
                 .env("XDG_CONFIG_HOME", tmp.join(".config"))
                 .env("TMPDIR", &tmp)
+                .env("XDG_RUNTIME_DIR", &tmp)
+                .env_remove("BROWSER")
                 .env("HISTFILE", tmp.join("history"))
                 .env("TERM", "xterm")
                 .stdin(Stdio::piped())
@@ -1314,6 +1390,7 @@ mod tests {
             let mut stdout = child.stdout.take().unwrap();
             // Plays the app: answers each request it sees in the output.
             let app_key = key.clone();
+            let app_link_key = link_key.clone();
             let app = std::thread::spawn(move || {
                 let mut rec = crate::BlockRecorder::with_nonce(nonce);
                 let mut all = Vec::new();
@@ -1333,7 +1410,8 @@ mod tests {
                         let dir = std::path::PathBuf::from(dir);
                         let q = std::fs::read(dir.join(control::REQUEST_FILE)).unwrap();
                         std::fs::remove_file(dir.join(control::REQUEST_FILE)).unwrap();
-                        let args = parse_request(&q, &app_key).unwrap();
+                        let (args, scope) =
+                            parse_request_scoped(&q, &app_key, &app_link_key).unwrap();
                         let stdin = std::fs::read_to_string(dir.join(control::STDIN_FILE)).ok();
                         let put = |name: &str, text: &str| {
                             let tmp = dir.join(format!(".{name}"));
@@ -1347,32 +1425,65 @@ mod tests {
                         } else {
                             put(control::EXIT_FILE, "0\n");
                         }
-                        requests.push((args, stdin, dir));
+                        requests.push((args, stdin, dir, scope));
                     }
                 }
                 (String::from_utf8_lossy(&all).into_owned(), requests)
             });
             let status = if sh == Shell::Fish { "$status" } else { "$?" };
             let lines = format!(
-                "tw ls --json 'a;b'; echo rc={status}\nprintf 'piped text' | tw send -t web\nexit\n"
+                "tw ls --json 'a;b'; echo rc={status}\nprintf 'piped text' | tw send -t web\n\
+                 tw open 'https://a.example/x;y' notes.txt\n\
+                 sh -c '\"$BROWSER\" \"$1\"' sh 'https://b.example/\\z'; echo rc={status}\nexit\n"
             );
             stdin.write_all(lines.as_bytes()).unwrap();
             drop(stdin);
             let _ = child.wait();
             let (out, requests) = app.join().unwrap();
             assert!(!out.contains(&key), "{bin}: the key showed: {out:?}");
+            assert!(!out.contains(&link_key), "{bin}: the key showed: {out:?}");
             assert!(
                 out.contains("first chunk\r\nsecond chunk\r\nsomething went wrong"),
                 "{bin}: {out:?}"
             );
             assert!(out.contains("rc=3"), "{bin}: {out:?}");
-            assert_eq!(requests.len(), 2, "{bin}: {out:?}");
+            assert_eq!(requests.len(), 4, "{bin}: {out:?}");
             assert_eq!(requests[0].0, ["ls", "--json", "a;b"], "{bin}");
             assert_eq!(requests[0].1, None, "{bin}");
             assert_eq!(requests[1].0, ["send", "-t", "web"], "{bin}");
             assert_eq!(requests[1].1.as_deref(), Some("piped text"), "{bin}");
-            for (_, _, dir) in &requests {
+            // The file still goes to the editor, the link to Termwire.
+            assert!(
+                out.contains(&format!("\x1b]633;P;TermwireOpen={nonce};open;")),
+                "{bin}: {out:?}"
+            );
+            assert!(out.contains(";notes.txt\x07"), "{bin}: {out:?}");
+            assert_eq!(requests[2].0, ["open", "https://a.example/x;y"], "{bin}");
+            assert_eq!(requests[2].3, KeyScope::Full, "{bin}");
+            assert_eq!(requests[3].0, ["open", "https://b.example/\\z"], "{bin}");
+            assert_eq!(requests[3].3, KeyScope::Links, "{bin}");
+            assert!(out.matches("rc=0").count() == 1, "{bin}: {out:?}");
+            for (_, _, dir, _) in &requests {
                 assert!(!dir.exists(), "{bin}: {} is left", dir.display());
+            }
+            // One termwire-browser, the same from each shell, only for this user.
+            let uid =
+                String::from_utf8(Command::new("id").arg("-u").output().unwrap().stdout).unwrap();
+            let file = tmp
+                .join(format!("termwire-browser-{}", uid.trim()))
+                .join("termwire-browser");
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.starts_with("#!/bin/sh\n"), "{bin}");
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o700, "{bin}");
+                let dir = std::fs::metadata(file.parent().unwrap()).unwrap();
+                assert_eq!(dir.permissions().mode() & 0o777, 0o700, "{bin}");
+            }
+            match &helper {
+                Some(h) => assert_eq!(h, &text, "{bin}: another termwire-browser"),
+                None => helper = Some(text),
             }
         }
         let _ = std::fs::remove_dir_all(&tmp);

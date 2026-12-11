@@ -509,6 +509,13 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   function Global:termwire-open {
     $c = 'open'; $a = @($args); $m = $null
     if ($a.Count -and @('open', 'files', 'folder', 'diff', 'log') -contains $a[0]) { $c = $a[0]; $a = @($a | Select-Object -Skip 1) }
+    # Links (scheme://…, mailto:…) among the files go to `tw open` for the browser.
+    $u = @()
+    if ($c -eq 'open') {
+      $f = @(); foreach ($x in $a) { if ([string]$x -match '^[A-Za-z][-A-Za-z0-9+.]*://|^mailto:') { $u += [string]$x } else { $f += $x } }
+      $a = $f
+      if ($u.Count -and (-not $a.Count -or ($a.Count -eq 1 -and @('--wait', '-w') -contains $a[0]))) { termwire-ctl open @u; return }
+    }
     if ($c -eq 'open' -and $a.Count -and @('--wait', '-w') -contains $a[0]) {
       $a = @($a | Select-Object -Skip 1); $c = 'wait'
       $m = Join-Path ([IO.Path]::GetTempPath()) ('termwire-wait-' + [guid]::NewGuid().ToString('N'))
@@ -517,12 +524,15 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
     $p = @($c, (__VpEsc (Get-Location).ProviderPath)) + @(@($m) + $a | Where-Object { $null -ne $_ } | ForEach-Object { __VpEsc ([string]$_) })
     [Console]::Write("$([char]27)]633;P;TermwireOpen=$n;$($p -join ';')$([char]7)")
+    if ($u.Count) { termwire-ctl open @u }
     if ($m) { while (Test-Path -LiteralPath $m) { Start-Sleep -Milliseconds 200 } }
   }
   # The key for `tw` control requests: in this session only, not handed to the programs it runs.
   $Global:__VpCk = $env:TERMWIRE_CTL_KEY
   $env:TERMWIRE_CTL_KEY = $null
-  # `tw run|send|key|capture|wait|events|ls|close|help …` (see the bash script): the request in a
+  # No $BROWSER here (bash, zsh and fish only): `tw open URL` opens links.
+  $env:TERMWIRE_LINK_KEY = $null; $env:TERMWIRE_BROWSER = $null
+  # `tw run|send|key|capture|wait|events|ls|close|help|open …` (see the bash script): the request in a
   # private folder with the key, only the folder named to Termwire, which answers into it
   # (o.1, o.2, … to print, last x: the exit status, then a message). Text piped to `tw send`
   # is sent. The exit status is in $LASTEXITCODE.
