@@ -43,7 +43,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
         <select
           ref={ref}
           className={cn(
-            'bg-surface-3 text-text border-border-input hover:border-border-strong focus:border-accent focus:ring-accent-soft h-10 w-full cursor-pointer appearance-none rounded-[12px] border pr-9 pl-3.5 text-[13.5px] font-medium transition-[border-color,box-shadow] duration-150 focus:ring-3 focus:outline-none pointer-coarse:h-11',
+            'bg-surface-2 text-text border-border-input hover:border-border-strong focus:border-accent focus:ring-accent-soft h-8 w-full cursor-pointer appearance-none rounded-[var(--radius-control)] border pr-8 pl-2.5 text-[13px] transition-[border-color,box-shadow] duration-150 focus:ring-2 focus:outline-none pointer-coarse:h-11',
             className,
           )}
           {...props}
@@ -116,7 +116,7 @@ export function Segmented<T extends string>({
       aria-label={ariaLabel}
       // Where it does not fit, it scrolls (see `ScrollStrip`) rather than wrap or squeeze.
       className={cn(
-        'bg-text/[0.07] inline-flex max-w-full items-center rounded-full p-1',
+        'bg-text/[0.06] inline-flex max-w-full items-center rounded-[var(--radius-control)] p-0.5',
         className,
       )}
     >
@@ -130,7 +130,7 @@ export function Segmented<T extends string>({
           onKeyDown={keys.onKeyDown}
           onClick={() => onChange(o.value)}
           className={cn(
-            'flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold whitespace-nowrap transition-colors duration-150 pointer-coarse:h-10 [&>svg]:size-3.5',
+            'flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors duration-150 pointer-coarse:h-10 [&>svg]:size-3.5',
             value === o.value ? 'bg-accent text-accent-fg' : 'text-muted hover:text-text',
           )}
         >
@@ -164,7 +164,10 @@ export function IconSegmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={cn('bg-text/[0.07] inline-flex items-center rounded-full p-0.5', className)}
+      className={cn(
+        'bg-text/[0.06] inline-flex items-center rounded-[var(--radius-control)] p-0.5',
+        className,
+      )}
     >
       {options.map((o) => (
         <Tooltip key={o.value} content={o.label}>
@@ -177,7 +180,7 @@ export function IconSegmented<T extends string>({
             onKeyDown={keys.onKeyDown}
             onClick={() => onChange(o.value)}
             className={cn(
-              'flex h-6 w-7 items-center justify-center rounded-full transition-colors duration-150 pointer-coarse:h-10 pointer-coarse:w-11 [&>svg]:size-3.5',
+              'flex h-6 w-7 items-center justify-center rounded-[6px] transition-colors duration-150 pointer-coarse:h-10 pointer-coarse:w-11 [&>svg]:size-3.5',
               value === o.value ? 'bg-accent text-accent-fg' : 'text-muted hover:text-text',
             )}
           >
@@ -209,7 +212,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex h-5 items-center gap-1 rounded-[5px] border px-1.5 text-[10px] font-extrabold tracking-[0.04em] whitespace-nowrap uppercase',
+        'inline-flex h-[18px] items-center gap-1 rounded-[5px] border px-1.5 text-[10.5px] font-medium whitespace-nowrap',
         tones[tone],
         className,
       )}
@@ -243,7 +246,7 @@ export function Tooltip({
         <TooltipPrimitive.Content
           side={side}
           sideOffset={6}
-          className="glass-pop text-text animate-fade-in z-50 rounded-lg border px-2.5 py-1 text-xs font-bold"
+          className="glass-pop text-text animate-fade-in z-50 rounded-[6px] border px-2 py-1 text-xs font-medium"
         >
           {content}
         </TooltipPrimitive.Content>
@@ -285,11 +288,11 @@ export function TagInput({
   };
   const listId = `tags-${ariaLabel.replace(/\s/g, '-')}`;
   return (
-    <div className="bg-surface-3 border-border-input focus-within:border-accent focus-within:ring-accent-soft flex min-h-10 flex-wrap items-center gap-1.5 rounded-[12px] border px-2 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:ring-3">
+    <div className="bg-surface-2 border-border-input focus-within:border-accent focus-within:ring-accent-soft flex min-h-8 flex-wrap items-center gap-1.5 rounded-[var(--radius-control)] border px-1.5 py-1 transition-[border-color,box-shadow] duration-150 focus-within:ring-2">
       {value.map((t) => (
         <span
           key={t}
-          className="bg-text/[0.08] text-text inline-flex h-6 items-center gap-1 rounded-full pr-1 pl-2.5 text-xs font-bold"
+          className="bg-text/[0.08] text-text inline-flex h-6 items-center gap-1 rounded-[5px] pr-1 pl-2 text-xs font-medium"
         >
           {t}
           <button
