@@ -31,9 +31,25 @@ async function unlock(page: Page) {
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 }
 
-/** Locks the vault and unlocks it again: the tabs reopen as they would on the next start. */
-async function restart(page: Page) {
+/** Locks the vault (from the vault menu on phones, the sidebar elsewhere). */
+async function lock(page: Page, isMobile: boolean) {
+  if (isMobile) {
+    const back = page.getByRole('button', { name: 'Back' }).first();
+    if (await back.isVisible()) await back.click();
+    await page
+      .getByRole('button', { name: /personal/ })
+      .first()
+      .click();
+    await page.getByRole('menuitem', { name: 'Lock vault' }).click();
+    return;
+  }
+  await page.getByRole('tab', { name: 'Home' }).click();
   await page.getByRole('button', { name: 'Lock vault' }).first().click();
+}
+
+/** Locks the vault and unlocks it again: the tabs reopen as they would on the next start. */
+async function restart(page: Page, isMobile = false) {
+  await lock(page, isMobile);
   await unlock(page);
 }
 
@@ -162,7 +178,7 @@ test('resumes over SSH on every layout, and the host can turn it off', async ({
     value: saved(['vim', 'a file with a very long name that does not fit on a phone.md']),
     sync: true,
   });
-  await restart(page);
+  await restart(page, isMobile);
   await showRouter(page, isMobile);
   const note = page.getByRole('alertdialog', { name: /Resume program\?/ });
   await expect(note).toBeVisible();
@@ -171,6 +187,12 @@ test('resumes over SSH on every layout, and the host can turn it off', async ({
   const viewport = page.viewportSize();
   expect(box && viewport && box.x >= 0 && box.x + box.width <= viewport.width).toBe(true);
   await page.screenshot({ path: `test-results/program-resume-ask-${String(isMobile)}.png` });
+  // And in the dark.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(note).toBeVisible();
+  // The colours change with a short transition.
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `test-results/program-resume-ask-dark-${String(isMobile)}.png` });
   await note.getByRole('button', { name: 'Resume', exact: true }).click();
   await expect(page.getByTestId('resume-note')).toContainText('Resumed:');
   await expect.poll(() => text(page)).toContain('[mock vim]');
@@ -196,8 +218,7 @@ test('resumes over SSH on every layout, and the host can turn it off', async ({
     },
   });
   // Locked right away: the open tab (with its running program) is not saved over the document.
-  await page.getByRole('button', { name: 'Lock vault' }).first().click();
-  await unlock(page);
+  await restart(page, isMobile);
   await showRouter(page, isMobile);
   await expect.poll(() => text(page)).toMatch(/deploy@router:~\$\s*$/);
   await page.waitForTimeout(800);
@@ -209,11 +230,13 @@ test('the settings show the resume options with reopening tabs', async ({ page, 
   await page.goto('/?platform=linux');
   await unlock(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('searchbox', { name: 'Search settings' }).fill('reopen');
+  await page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('button', { name: 'General' })
+    .click();
   await expect(page.getByRole('switch', { name: 'Resume programs' })).toHaveCount(0);
   await page.getByRole('switch', { name: 'Reopen tabs on start' }).click();
   const resume = page.getByRole('switch', { name: 'Resume programs' });
-  await page.getByRole('searchbox', { name: 'Search settings' }).fill('');
   await expect(resume).toBeChecked();
   await expect(page.getByRole('switch', { name: 'Ask before resuming' })).not.toBeChecked();
   await resume.click();

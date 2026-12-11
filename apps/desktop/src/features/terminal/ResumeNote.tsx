@@ -58,7 +58,7 @@ export function ResumeNote({
           aria-hidden
           className={note.kind === 'failed' ? 'text-danger size-4' : 'text-muted size-4'}
         />
-        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <span className="flex min-w-0 grow basis-56 items-baseline gap-1.5">
           <span className="text-muted shrink-0">{text}</span>
           <code
             className="text-text min-w-0 truncate font-mono text-[12.5px]"
