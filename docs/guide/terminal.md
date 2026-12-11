@@ -59,10 +59,29 @@ Each falls back to the host or profile name when there is nothing to show. Point
 - The list holds references to hosts, folders and files, never passwords or file contents. It is kept in memory only: it is cleared when the vault locks and when you quit.
 - **Reopen tabs on start** (**Settings → General**) reopens your terminal tabs and splits after you unlock. Host references and directories are saved, encrypted in this device's vault, and never synced. With **Keep their output** (on by default) a reopened terminal also shows the blocks of its last session above the new one, under a line that says when that session was; the newest 5,000 lines are kept, in the same vault. Only [block rendering](/guide/command-blocks#block-rendering) keeps output: in classic rendering, and for a command still running when you quit, nothing is saved.
 - With **Resume programs** (on by default), a reopened terminal also starts the program that was running in it again (an editor, a REPL, a coding agent), if the program supports it, whether it was reopened on start or with **Reopen closed**. A duplicated or split terminal does not. See [Resume programs](#resume-programs).
+- With **Keep local terminals running when Termwire closes** (desktop, on by default), local terminals keep running while Termwire is closed or the vault is locked, and a reopened tab shows the same shell again. See [Background terminals](#background-terminals).
 
 ::: tip Ctrl+W and Ctrl+T in the shell
 On Windows and Linux, <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the tab in every terminal, also at a bash, zsh or fish prompt (over SSH too); <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> deletes the word before the cursor there. Full-screen programs (vim, nano, tmux…) still get <kbd>Ctrl</kbd>+<kbd>W</kbd>. bash, zsh and fish keep <kbd>Ctrl</kbd>+<kbd>T</kbd> (swap characters) while their terminal has the focus; there <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> opens a tab. See [Keys that stay with the shell](/guide/keyboard-shortcuts#keys-that-stay-with-the-shell). Every shortcut can be changed in **Settings → Shortcuts**.
 :::
+
+## Background terminals
+
+On Windows, macOS and Linux, local terminals can keep running when you quit Termwire, lock the vault or install an update: a build, a server or a coding agent goes on, and the reopened tab shows the terminal as it is now, with its screen and scrollback, instead of a new shell.
+
+- It is on when both **Reopen tabs on start** and **Keep local terminals running when Termwire closes** (**Settings → General**, on by default) are on. It applies to local terminals opened after turning it on; SSH, Mosh, Telnet, serial and container sessions always end with the app.
+- Closing a tab ends its terminal, as before. Quitting, locking and updates only let go of it.
+- **Settings → General → Background terminals** lists the local terminals of the open vault that run in the background: what runs in them (with [shell integration](/guide/shell-integration)) or their title, their directory, shell and when they started. **Show** goes to the tab that shows one, **Open** attaches a new tab to it, and **End** stops it and everything running in it (after asking).
+- A terminal belongs to the vault it was opened in: other vaults neither list nor attach to it. While the vault is locked, nothing is shown, and its terminals keep running.
+- Background terminals end when you sign out or restart the computer. A reopened tab whose terminal has ended says so and starts a new shell, which then [resumes the program](#resume-programs) that ran in it, if the program supports it.
+
+How it works: the first local terminal starts a small background process, `termwire session-host` (the same program, started on demand, never at login). It runs the shells and keeps each terminal's screen and its newest 1,000 lines of scrollback, and the app connects to it over a private local connection that only your user account can use (see [Session host](/security/#session-host)). It exits by itself a few seconds after its last terminal ends and the app has gone. After an update, terminals that were started by the previous version keep running in its host until they end, marked **Earlier version** in the list, and new terminals start in the new version's host.
+
+Some things are kept only while a tab is attached:
+
+- What the terminal printed while no tab showed it is part of its scrollback, but [session logs](/guide/session-logs) and the saved output of **Keep their output** have a gap for that time.
+- The [command blocks](/guide/command-blocks) of earlier commands come back as the terminal's scrollback, without their separators, exit status and duration (in block rendering, as one block); the prompt the shell waits at and the commands after it are blocks as usual.
+- Questions programs ask the terminal (such as where the cursor is) are answered by the host while no tab is attached; images and other things the host does not keep come back only when the program draws them again.
 
 ## Resume programs
 
