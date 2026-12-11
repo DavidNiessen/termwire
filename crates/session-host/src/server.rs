@@ -406,8 +406,9 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(host: Arc<Ho
             Ok(Some(Message::Request(req))) => request(&host, conn, &tx, req).await,
             Ok(Some(Message::Input { id, data })) => input(&host, conn, id, data),
             Ok(None) => break,
-            Ok(Some(other)) => {
-                log::warn!("unexpected message from a client: {other:?}");
+            Ok(Some(_)) => {
+                // Not its content: it may carry terminal data.
+                log::warn!("unexpected message from a client");
                 break;
             }
             Err(e) => {

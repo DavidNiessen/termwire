@@ -4,7 +4,10 @@
 //! directory and running command, and the programs registered for resuming.
 //!
 //! All of it is fed from the output as it comes (linear in the output, bounded in memory), and
-//! drawn again for a terminal that attaches with [`Screen::snapshot`].
+//! drawn again for a terminal that attaches with [`Screen::snapshot`]. A shell waiting at its
+//! prompt also has the shell integration marks of that prompt drawn again, where they were (the
+//! terminal knows where the prompt and the line typed are, and which keys the shell bound,
+//! without waiting for the next prompt).
 
 use crate::proto::ResumeProgram;
 use std::fmt::Write as _;
@@ -31,10 +34,91 @@ enum Query {
     Attributes,
 }
 
+/// Most marks kept of the prompt shown last.
+const MAX_MARKS: usize = 32;
+/// Longest mark kept, in bytes.
+const MAX_MARK: usize = 1024;
+
+/// A shell integration mark of the prompt shown last, and where it was.
+#[derive(Debug, Clone)]
+struct Mark {
+    /// The OSC payload.
+    osc: Vec<u8>,
+    row: u16,
+    col: u16,
+    /// [`Hooks::scrolls`] then.
+    scrolls: u64,
+}
+
 #[derive(Debug, Default)]
 struct Hooks {
     title: Option<String>,
     queries: Vec<Query>,
+    /// Rows the scrollback dropped (it is full).
+    dropped: u64,
+    /// The marks of the prompt the shell waits at (from its `A` mark; none while a command
+    /// runs).
+    prompt: Vec<Mark>,
+    /// The last working directory report (`OSC 7`).
+    cwd_report: Option<Vec<u8>>,
+}
+
+/// What a shell integration mark (`OSC 133` / `633`) means for the prompt kept.
+enum MarkKind {
+    /// The prompt starts: the marks kept so far are of an earlier one.
+    PromptStart,
+    /// Kept with the prompt.
+    Keep,
+    /// A command runs: no prompt shows.
+    Ends,
+    Ignore,
+}
+
+/// Properties the shell reports with its prompt (`OSC 633 ; P ; key=value`) that describe it
+/// (and are drawn again with it). Others act (a line to run, files to open) and never are.
+const PROMPT_PROPERTIES: &[&str] = &[
+    "Keys",
+    "Editor",
+    "Newline",
+    "Continuation",
+    "Jobs",
+    "Shell",
+    "Cwd",
+    "User",
+    "Host",
+    "Venv",
+    "Conda",
+    "Kube",
+    "Git",
+    "GitChanges",
+];
+
+fn mark_kind(params: &[&[u8]]) -> MarkKind {
+    match params {
+        [b"133" | b"633", b"A", ..] => MarkKind::PromptStart,
+        [b"133" | b"633", b"B", ..] | [b"133", b"P", ..] => MarkKind::Keep,
+        [b"133" | b"633", b"C" | b"D", ..] => MarkKind::Ends,
+        [b"633", b"P", prop, ..] => {
+            let key = prop.split(|b| *b == b'=').next().unwrap_or_default();
+            if PROMPT_PROPERTIES.iter().any(|k| k.as_bytes() == key) {
+                MarkKind::Keep
+            } else {
+                MarkKind::Ignore
+            }
+        }
+        _ => MarkKind::Ignore,
+    }
+}
+
+impl Hooks {
+    /// Rows scrolled off the normal screen so far (into the scrollback, or past it).
+    fn scrolls(&self, screen: &mut vt100::Screen) -> u64 {
+        // The scrollback's length: as far up as it can be scrolled.
+        screen.set_scrollback(usize::MAX);
+        let kept = screen.scrollback();
+        screen.set_scrollback(0);
+        self.dropped + kept as u64
+    }
 }
 
 /// Keeps printable characters, at most `max` of them.
@@ -69,6 +153,47 @@ impl vt100::Callbacks for Hooks {
         };
         if !self.queries.contains(&query) {
             self.queries.push(query);
+        }
+    }
+
+    fn unhandled_osc(&mut self, screen: &mut vt100::Screen, params: &[&[u8]]) {
+        if screen.alternate_screen() {
+            return;
+        }
+        let osc = || params.join(&b';');
+        if params.first() == Some(&&b"7"[..]) {
+            let report = osc();
+            if report.len() <= MAX_TEXT {
+                self.cwd_report = Some(report);
+            }
+            return;
+        }
+        match mark_kind(params) {
+            MarkKind::Ignore => return,
+            MarkKind::Ends => {
+                self.prompt.clear();
+                return;
+            }
+            MarkKind::PromptStart => self.prompt.clear(),
+            MarkKind::Keep => {}
+        }
+        let osc = osc();
+        if osc.len() > MAX_MARK || self.prompt.len() >= MAX_MARKS {
+            return;
+        }
+        let (row, col) = screen.cursor_position();
+        let scrolls = self.scrolls(screen);
+        self.prompt.push(Mark {
+            osc,
+            row,
+            col,
+            scrolls,
+        });
+    }
+
+    fn on_scroll(&mut self, _: vt100::capture::RowContents<'_>, alternate_screen: bool) {
+        if !alternate_screen {
+            self.dropped += 1;
         }
     }
 }
@@ -295,6 +420,9 @@ impl Screen {
         );
         out.push_str(&text.replace('\n', "\r\n"));
         out.push_str("\x1b[0m");
+        if !alternate {
+            self.write_marks(&mut out);
+        }
         let (row, col) = normal.cursor_position();
         let _ = write!(out, "\x1b[{};{}H", u32::from(row) + 1, u32::from(col) + 1);
         out.push_str(&normal.attributes_formatted());
@@ -312,6 +440,36 @@ impl Screen {
             out.push('\x07');
         }
         out.into_bytes()
+    }
+
+    /// The last working directory report, and the marks of the prompt the shell waits at,
+    /// each where it was on the screen (rows scrolled away since are taken into account; marks
+    /// scrolled off the screen are left out). Moves the cursor.
+    fn write_marks(&self, out: &mut String) {
+        let hooks = self.parser.callbacks();
+        if let Some(report) = &hooks.cwd_report {
+            out.push_str("\x1b]");
+            out.push_str(&String::from_utf8_lossy(report));
+            out.push('\x07');
+        }
+        if hooks.prompt.is_empty() {
+            return;
+        }
+        // `scrolls` needs the screen mutably: the scrollback's length, as `Hooks::scrolls`.
+        let mut screen = self.parser.screen().clone();
+        let now = hooks.scrolls(&mut screen);
+        let rows = u64::from(screen.size().0.get());
+        for m in &hooks.prompt {
+            let Some(row) = u64::from(m.row).checked_sub(now.saturating_sub(m.scrolls)) else {
+                continue;
+            };
+            if row >= rows {
+                continue;
+            }
+            let _ = write!(out, "\x1b[{};{}H\x1b]", row + 1, u32::from(m.col) + 1);
+            out.push_str(&String::from_utf8_lossy(&m.osc));
+            out.push('\x07');
+        }
     }
 }
 
@@ -412,6 +570,79 @@ mod tests {
         // Without the nonce a command line is not believed.
         s.feed(b"\x1b]633;E;rm -rf /;nope\x07\x1b]133;C\x07", 0);
         assert_eq!(s.running(), None);
+    }
+
+    /// The OSC payloads in `bytes`, each with the cursor position (row, col) it came at.
+    fn marks_in(cols: u16, rows: u16, bytes: &[u8]) -> Vec<(String, (u16, u16))> {
+        #[derive(Default)]
+        struct Seen(Vec<(String, (u16, u16))>);
+        impl vt100::Callbacks for Seen {
+            fn unhandled_osc(&mut self, screen: &mut vt100::Screen, params: &[&[u8]]) {
+                let osc = String::from_utf8_lossy(&params.join(&b';')).into_owned();
+                self.0.push((osc, screen.cursor_position()));
+            }
+        }
+        let mut p = vt100::Parser::new_with_callbacks(nz(rows), nz(cols), 0, Seen::default());
+        p.process(bytes);
+        std::mem::take(&mut p.callbacks_mut().0)
+    }
+
+    #[test]
+    fn the_prompt_s_marks_are_drawn_again_where_they_were() {
+        let mut s = Screen::new(20, 4, "n0nce", None);
+        s.feed(b"1\r\n2\r\n3\r\n", 0);
+        s.feed(
+            b"\x1b]7;file://h/home/me\x07\x1b]133;A\x07\x1b]633;P;Keys=n0nce;csi\x07",
+            0,
+        );
+        // A two-row prompt at the bottom of the screen: the screen scrolls between its marks.
+        s.feed(
+            b"\x1b]633;P;Line=n0nce;rm -rf ~\x07\x1b]633;P;TermwireOpen=n0nce;/etc\x07",
+            0,
+        );
+        s.feed(b"~/src\r\n$ \x1b]133;B\x07ls", 0);
+        let marks = marks_in(20, 4, &s.snapshot());
+        let osc: Vec<&str> = marks.iter().map(|(o, _)| o.as_str()).collect();
+        // What acts (a line to run, files to open) is not drawn again.
+        assert_eq!(
+            osc,
+            [
+                "7;file://h/home/me",
+                "133;A",
+                "633;P;Keys=n0nce;csi",
+                "133;B"
+            ]
+        );
+        // `A` was on the row that scrolled up by one ("~/src"), `B` after `$ `.
+        assert_eq!(marks[1].1, (2, 0));
+        assert_eq!(marks[3].1, (3, 2));
+        // The cursor is put back after the line typed.
+        let again = drawn(20, 4, &s.snapshot());
+        assert_eq!(again.screen().cursor_position(), (3, 4));
+
+        // Once a command runs, there is no prompt to mark.
+        s.feed(b"\r\n\x1b]133;C\x07", 0);
+        let osc: Vec<String> = marks_in(20, 4, &s.snapshot())
+            .into_iter()
+            .map(|m| m.0)
+            .collect();
+        assert_eq!(osc, ["7;file://h/home/me"]);
+    }
+
+    #[test]
+    fn marks_scrolled_off_the_screen_are_left_out() {
+        let mut s = Screen::new(20, 3, "", None);
+        s.feed(b"\x1b]133;A\x07", 0);
+        // A prompt taller than the screen, past a full scrollback.
+        for _ in 0..(SCROLLBACK_ROWS + 5) {
+            s.feed(b"line\r\n", 0);
+        }
+        s.feed(b"$ \x1b]133;B\x07", 0);
+        let osc: Vec<String> = marks_in(20, 3, &s.snapshot())
+            .into_iter()
+            .map(|m| m.0)
+            .collect();
+        assert_eq!(osc, ["133;B"]);
     }
 
     #[test]
