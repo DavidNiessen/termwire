@@ -44,10 +44,10 @@ export function OsIcon({ os, size = 'md' }: { os: OsKind | undefined; size?: 'sm
   const meta = os ? OS[os] : undefined;
   const dims =
     size === 'sm'
-      ? 'size-7 text-[10px] rounded-[7px]'
+      ? 'size-7 text-[10px] rounded-[var(--radius-tab)]'
       : size === 'lg'
-        ? 'size-12 text-[15px] rounded-[14px]'
-        : 'size-9 text-[12px] rounded-[9px]';
+        ? 'size-12 text-[15px] rounded-[var(--radius-card)]'
+        : 'size-9 text-[12px] rounded-[var(--radius-control)]';
   if (!meta) {
     return (
       <div
@@ -85,7 +85,9 @@ export function GroupIcon({ size = 'md' }: { size?: 'sm' | 'md' }) {
     <div
       className={cn(
         'bg-accent-soft text-accent-text border-accent/25 flex shrink-0 items-center justify-center border',
-        size === 'sm' ? 'size-7 rounded-[7px]' : 'size-9 rounded-[9px]',
+        size === 'sm'
+          ? 'size-7 rounded-[var(--radius-tab)]'
+          : 'size-9 rounded-[var(--radius-control)]',
       )}
       aria-hidden
     >

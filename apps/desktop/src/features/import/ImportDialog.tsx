@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/controls';
+import { Segmented, Select } from '@/components/ui/controls';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
 import { Dialog } from '@/components/ui/overlay';
 import { commands, errorMessage, type ImportFormat, type ImportSummary } from '@/lib/ipc';
@@ -110,19 +110,16 @@ export function ImportDialog({
       description={t('import.description')}
       className="sm:w-[min(92vw,600px)]"
     >
-      <div className="bg-surface-3 mb-4 inline-flex rounded-[var(--radius-control)] p-0.5">
-        {(['file', 'cloud'] as const).map((x) => (
-          <button
-            key={x}
-            type="button"
-            onClick={() => setTab(x)}
-            className={`flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-medium ${tab === x ? 'bg-surface-1 shadow-sm' : 'text-muted'}`}
-          >
-            {x === 'file' ? <FileText className="size-4" /> : <Cloud className="size-4" />}
-            {x === 'file' ? t('import.fromFile') : t('import.fromCloud')}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        className="mb-3"
+        ariaLabel={t('import.title')}
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'file', label: t('import.fromFile'), icon: <FileText /> },
+          { value: 'cloud', label: t('import.fromCloud'), icon: <Cloud /> },
+        ]}
+      />
       {tab === 'file' ? (
         result ? (
           <div className="grid gap-3">
@@ -135,7 +132,7 @@ export function ImportDialog({
               })}
             </p>
             {result.warnings.length > 0 ? (
-              <ul className="bg-warning-soft text-warning max-h-48 overflow-y-auto rounded-xl p-3 text-xs">
+              <ul className="bg-warning-soft text-warning max-h-48 overflow-y-auto rounded-[var(--radius-control)] p-3 text-xs">
                 {result.warnings.map((w, i) => (
                   <li key={String(i)}>{w}</li>
                 ))}
@@ -158,7 +155,7 @@ export function ImportDialog({
                 type="button"
                 disabled={busy}
                 onClick={() => void fromFile(s.id)}
-                className="bg-surface-2 hover:bg-surface-3 flex flex-col items-start rounded-xl px-4 py-3 text-left"
+                className="border-border hover:bg-text/[0.05] flex flex-col items-start rounded-[var(--radius-card)] border px-3 py-2.5 text-left transition-colors"
               >
                 <span className="text-[13px] font-medium">{s.label}</span>
                 <span className="text-subtle text-xs">{t(s.hint)}</span>

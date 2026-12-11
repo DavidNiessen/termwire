@@ -105,7 +105,7 @@ export function ContainersDialog() {
         <div className="grid gap-3">
           <div className="flex flex-wrap items-end gap-2">
             <div className="flex min-w-[12rem] flex-[2_1_14rem] flex-col gap-1.5">
-              <label htmlFor={placeId} className="text-text text-[12.5px] font-bold">
+              <label htmlFor={placeId} className="text-text text-[12.5px] font-medium">
                 {t('containers.place')}
               </label>
               <Select id={placeId} value={placeKey} onChange={(e) => setChosen(e.target.value)}>
@@ -118,7 +118,7 @@ export function ContainersDialog() {
               </Select>
             </div>
             <div className="flex min-w-[8rem] flex-[1_1_8rem] flex-col gap-1.5">
-              <label htmlFor={shellId} className="text-text text-[12.5px] font-bold">
+              <label htmlFor={shellId} className="text-text text-[12.5px] font-medium">
                 {t('containers.shell')}
               </label>
               <Select id={shellId} value={shell} onChange={(e) => setShell(e.target.value)}>
@@ -199,7 +199,10 @@ function PlaceView({ placeKey, query, shell, onDone }: PlaceViewProps) {
         </Button>
       </div>
       {discovery.isError ? (
-        <p className="text-danger bg-danger-soft rounded-xl px-3 py-2 text-[13px]" role="alert">
+        <p
+          className="text-danger bg-danger-soft rounded-[var(--radius-control)] px-3 py-2 text-[13px]"
+          role="alert"
+        >
           {t('containers.failed', { error: errorMessage(discovery.error) })}
         </p>
       ) : null}
@@ -233,12 +236,12 @@ function RuntimeNotes({ runtimes }: { runtimes: RuntimeStatus[] }) {
   const { shown, noneAvailable } = runtimeNotes(runtimes);
   if (shown.length === 0) return null;
   return (
-    <div className="bg-text/[0.04] grid gap-1.5 rounded-xl px-3 py-2.5 text-[12.5px]">
-      {noneAvailable ? <p className="font-bold">{t('containers.noRuntime')}</p> : null}
+    <div className="bg-text/[0.04] grid gap-1.5 rounded-[var(--radius-card)] px-3 py-2.5 text-[12.5px]">
+      {noneAvailable ? <p className="font-medium">{t('containers.noRuntime')}</p> : null}
       <ul className="grid gap-1">
         {shown.map((r) => (
           <li key={r.runtime} className="text-muted">
-            <span className="text-text font-bold">{RUNTIME_NAMES[r.runtime]}</span>
+            <span className="text-text font-medium">{RUNTIME_NAMES[r.runtime]}</span>
             {': '}
             {t(`containers.availability.${r.availability}`)}
             {r.message ? (
@@ -279,10 +282,7 @@ function ContainerList({
   if (!usable && containers.length === 0) return null;
   return (
     <section aria-labelledby={headingId} className="grid gap-1.5">
-      <h3
-        id={headingId}
-        className="text-subtle text-[11px] font-extrabold tracking-[0.1em] uppercase"
-      >
+      <h3 id={headingId} className="text-subtle text-[12px] font-medium">
         {t('containers.containers')}
       </h3>
       {containers.length === 0 ? (
@@ -293,7 +293,7 @@ function ContainerList({
         groups.map((g) => (
           <div key={g.key} className="grid gap-0.5">
             {g.project !== null ? (
-              <h4 className="text-muted mt-1 flex items-center gap-1.5 px-1 text-[12px] font-bold">
+              <h4 className="text-muted mt-1 flex items-center gap-1.5 px-2.5 text-[12px] font-semibold">
                 {g.project}
                 <span className="text-subtle font-medium">{t('containers.compose')}</span>
               </h4>
@@ -337,13 +337,13 @@ function ContainerRow({
     .join(' · ');
   return (
     <li
-      className="hover:bg-text/[0.04] flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl px-2 py-1.5"
+      className="hover:bg-text/[0.05] flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[var(--radius-tab)] px-2.5 py-1.5"
       data-container={name}
     >
       <StateDot on={running} />
       <div className="min-w-0 flex-[1_1_14rem]">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[13.5px] font-bold">{name}</span>
+          <span className="truncate text-[13px] font-semibold">{name}</span>
           {showRuntime ? <Badge>{RUNTIME_NAMES[c.runtime]}</Badge> : null}
           {c.sudo ? (
             <span title={t('containers.sudoHint')}>
@@ -461,10 +461,7 @@ function KubeSection({
 
   return (
     <section aria-labelledby={headingId} className="grid gap-2">
-      <h3
-        id={headingId}
-        className="text-subtle mt-2 text-[11px] font-extrabold tracking-[0.1em] uppercase"
-      >
+      <h3 id={headingId} className="text-subtle mt-2 text-[12px] font-medium">
         {RUNTIME_NAMES.kubernetes}
       </h3>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -531,7 +528,10 @@ function KubeSection({
         </Field>
       </div>
       {pods.isError ? (
-        <p className="text-danger bg-danger-soft rounded-xl px-3 py-2 text-[13px]" role="alert">
+        <p
+          className="text-danger bg-danger-soft rounded-[var(--radius-control)] px-3 py-2 text-[13px]"
+          role="alert"
+        >
           {t('containers.podsFailed', { error: errorMessage(pods.error) })}
         </p>
       ) : pods.isPending ? (
@@ -592,13 +592,13 @@ function PodRow({
     .join(' · ');
   return (
     <li
-      className="hover:bg-text/[0.04] flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl px-2 py-1.5"
+      className="hover:bg-text/[0.05] flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[var(--radius-tab)] px-2.5 py-1.5"
       data-pod={pod.name}
     >
       <StateDot on={pod.phase === 'Running'} />
       <div className="min-w-0 flex-[1_1_14rem]">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[13.5px] font-bold">{pod.name}</span>
+          <span className="truncate text-[13px] font-semibold">{pod.name}</span>
           <Badge tone={PHASE_TONE[pod.phase] ?? 'neutral'}>{pod.phase}</Badge>
           {pod.terminating ? <Badge tone="warning">{t('containers.terminating')}</Badge> : null}
         </div>
@@ -609,7 +609,7 @@ function PodRow({
       {pod.containers.length > 1 ? (
         <Select
           aria-label={t('containers.podContainer', { pod: pod.name })}
-          className="h-8 w-auto min-w-[8rem] rounded-full text-[12.5px] pointer-coarse:h-10"
+          className="h-7 w-auto min-w-[8rem] text-[12.5px] pointer-coarse:h-10"
           value={container?.name ?? ''}
           onChange={(e) => setChosen(e.target.value)}
         >

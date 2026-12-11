@@ -27,7 +27,11 @@ import { docKey, sameSource, sourceKey, updateDoc, useEditor } from './store';
 import { detectTasks, lastTask, runTask, type Task } from './tasks';
 
 const itemCls =
-  'flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] data-[selected=true]:bg-surface-3';
+  'flex h-8 items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 text-[13px] data-[selected=true]:bg-text/[0.08] pointer-coarse:h-10';
+
+/** The search field of these pickers (as the shared field, a little taller). */
+const inputCls =
+  'border-border-input bg-surface-2 text-text placeholder:text-subtle focus:border-accent focus:ring-accent-soft mx-2 mb-2 h-9 w-[calc(100%-1rem)] rounded-[var(--radius-control)] border px-2.5 text-[13px] outline-none focus:ring-2 pointer-coarse:h-11 pointer-coarse:text-[15px]';
 
 /** `text` with the characters at `positions` (less `offset`) marked, as fuzzy matches show. */
 export function Highlight({
@@ -117,7 +121,7 @@ function FilesMode({ tabId, close }: { tabId: string; close: () => void }) {
         value={query}
         onValueChange={setQuery}
         placeholder={t('editor.quickOpenPlaceholder')}
-        className="bg-surface-3 text-text placeholder:text-subtle mx-2 mb-2 h-10 w-[calc(100%-1rem)] rounded-xl px-3 text-sm outline-none"
+        className={inputCls}
       />
       <Command.List className="max-h-[50vh] overflow-y-auto px-2">
         <Command.Empty className="text-subtle py-6 text-center text-[13px]">
@@ -179,11 +183,7 @@ function LanguagesMode({ tabId, close }: { tabId: string; close: () => void }) {
   );
   return (
     <Command label={t('editor.changeLanguage')} className="-mx-2" loop>
-      <Command.Input
-        autoFocus
-        placeholder={t('editor.languagePlaceholder')}
-        className="bg-surface-3 text-text placeholder:text-subtle mx-2 mb-2 h-10 w-[calc(100%-1rem)] rounded-xl px-3 text-sm outline-none"
-      />
+      <Command.Input autoFocus placeholder={t('editor.languagePlaceholder')} className={inputCls} />
       <Command.List className="max-h-[50vh] overflow-y-auto px-2">
         <Command.Empty className="text-subtle py-6 text-center text-[13px]">
           {t('palette.empty')}
@@ -205,7 +205,9 @@ function LanguagesMode({ tabId, close }: { tabId: string; close: () => void }) {
           >
             <span className="text-text flex-1">{l.name}</span>
             {l.id === current ? (
-              <span className="text-accent-text text-[11px] font-bold">{t('editor.current')}</span>
+              <span className="text-accent-text text-[11px] font-medium">
+                {t('editor.current')}
+              </span>
             ) : null}
             <span className="text-subtle text-xs">{l.ext}</span>
           </Command.Item>
@@ -250,11 +252,7 @@ function TasksMode({ tabId, close }: { tabId: string; close: () => void }) {
   else if (found.isError) empty = t('editor.tasksFailed');
   return (
     <Command label={t('editor.runTask')} className="-mx-2" loop>
-      <Command.Input
-        autoFocus
-        placeholder={t('editor.taskPlaceholder')}
-        className="bg-surface-3 text-text placeholder:text-subtle mx-2 mb-2 h-10 w-[calc(100%-1rem)] rounded-xl px-3 text-sm outline-none"
-      />
+      <Command.Input autoFocus placeholder={t('editor.taskPlaceholder')} className={inputCls} />
       <Command.List className="max-h-[50vh] overflow-y-auto px-2">
         <Command.Empty className="text-subtle py-6 text-center text-[13px]">{empty}</Command.Empty>
         {listed.map((task, i) => (
@@ -269,7 +267,7 @@ function TasksMode({ tabId, close }: { tabId: string; close: () => void }) {
               {task.detail ?? task.command}
             </span>
             {task === last ? (
-              <span className="text-accent-text shrink-0 text-[11px] font-bold">
+              <span className="text-accent-text shrink-0 text-[11px] font-medium">
                 {t('editor.lastTask')}
               </span>
             ) : null}

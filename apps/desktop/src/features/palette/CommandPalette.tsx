@@ -147,7 +147,13 @@ import { primaryBinding, useKeymap, type ShortcutId } from './shortcuts';
  * only sure to read on the plain background, not on the highlight.
  */
 const itemCls =
-  'group text-text flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] data-[selected=true]:bg-surface-3 [&>svg]:size-4 [&>svg]:text-muted';
+  'group text-text flex h-8 items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 text-[13px] data-[selected=true]:bg-text/[0.08] pointer-coarse:h-10 [&>svg]:size-4 [&>svg]:text-muted';
+/** A group's heading: a quiet label in sentence case. */
+const groupCls =
+  'text-subtle [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:font-medium';
+/** The palette's search field (as the shared field, a little taller). */
+const paletteInputCls =
+  'border-border-input bg-surface-2 text-text placeholder:text-subtle focus:border-accent focus:ring-accent-soft mx-2 mb-2 h-9 w-[calc(100%-1rem)] rounded-[var(--radius-control)] border px-2.5 text-[13px] outline-none focus:ring-2 pointer-coarse:h-11 pointer-coarse:text-[15px]';
 const secondaryCls = 'text-subtle group-data-[selected=true]:text-muted';
 
 interface PaletteProps {
@@ -332,17 +338,14 @@ function Palette({ onLock, onImport }: PaletteProps) {
         <Command.Input
           autoFocus
           placeholder={t('palette.placeholder')}
-          className="bg-surface-3 text-text placeholder:text-subtle mx-2 mb-2 h-10 w-[calc(100%-1rem)] rounded-xl px-3 text-sm outline-none"
+          className={paletteInputCls}
         />
         <Command.List className="max-h-[50vh] overflow-y-auto px-2">
           <Command.Empty className="text-subtle py-6 text-center text-[13px]">
             {t('palette.empty')}
           </Command.Empty>
           {recent.length > 0 ? (
-            <Command.Group
-              heading={t('editor.recent')}
-              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-            >
+            <Command.Group heading={t('editor.recent')} className={groupCls}>
               {recent.slice(0, 8).map((r) => (
                 <Command.Item
                   key={docKey(r)}
@@ -361,10 +364,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
             </Command.Group>
           ) : null}
           {listed.length > 0 ? (
-            <Command.Group
-              heading={t('palette.tabs')}
-              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-            >
+            <Command.Group heading={t('palette.tabs')} className={groupCls}>
               {listed.map((tab) => (
                 <Command.Item
                   key={tab.id}
@@ -384,10 +384,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
               ))}
             </Command.Group>
           ) : null}
-          <Command.Group
-            heading={t('palette.hosts')}
-            className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-          >
+          <Command.Group heading={t('palette.hosts')} className={groupCls}>
             {hosts.map((h) => (
               <Command.Item
                 key={h.id}
@@ -402,10 +399,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
             ))}
           </Command.Group>
           {editorTab && textEditor && snippets.length > 0 ? (
-            <Command.Group
-              heading={t('palette.insertSnippet')}
-              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-            >
+            <Command.Group heading={t('palette.insertSnippet')} className={groupCls}>
               {snippets.map((s) => (
                 <Command.Item
                   key={s.id}
@@ -421,10 +415,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
             </Command.Group>
           ) : null}
           {activeTerminal && snippets.length > 0 ? (
-            <Command.Group
-              heading={t('palette.snippets')}
-              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-            >
+            <Command.Group heading={t('palette.snippets')} className={groupCls}>
               {snippets.map((s) => (
                 <Command.Item
                   key={s.id}
@@ -439,10 +430,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
             </Command.Group>
           ) : null}
           {term ? (
-            <Command.Group
-              heading={t('palette.terminal')}
-              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-            >
+            <Command.Group heading={t('palette.terminal')} className={groupCls}>
               {termAction('historySearch', <History />, ['history', 'reverse'])}
               {termAction('aiCommand', <Sparkles />, ['ai', 'llm', 'natural language'])}
               {termAction('composer', <SquarePen />, ['multi-line', 'editor'])}
@@ -471,10 +459,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
             </Command.Group>
           ) : null}
           {editorTab && group ? (
-            <Command.Group
-              heading={t('palette.editor')}
-              className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-            >
+            <Command.Group heading={t('palette.editor')} className={groupCls}>
               {action(
                 t('shortcuts.quickOpen'),
                 <FileSearch />,
@@ -863,10 +848,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
                 : null}
             </Command.Group>
           ) : null}
-          <Command.Group
-            heading={t('palette.actions')}
-            className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-          >
+          <Command.Group heading={t('palette.actions')} className={groupCls}>
             {action(t('hosts.newHost'), <Plus />, () => {
               activate(VAULT_TAB);
               setSection('hosts');
@@ -1094,10 +1076,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
             {action(t('lock.lockNow'), <Lock />, onLock)}
           </Command.Group>
           {/* After the actions: equal matches go to "Open file", "Open folder"… first. */}
-          <Command.Group
-            heading={t('explorerTab.label')}
-            className="text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase"
-          >
+          <Command.Group heading={t('explorerTab.label')} className={groupCls}>
             {hosts.map((h) => (
               <Command.Item
                 key={`files ${h.id}`}

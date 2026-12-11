@@ -216,7 +216,7 @@ export function WindowBar({ className }: { className?: string }) {
     <header
       data-tauri-drag-region
       className={cn(
-        'drag-region flex h-12 shrink-0 items-center gap-1 select-none',
+        'drag-region flex h-11 shrink-0 items-center gap-1 select-none',
         mac ? 'pl-[84px]' : controls.start.length ? 'pl-0' : 'pl-2',
         className,
       )}

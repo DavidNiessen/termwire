@@ -293,7 +293,7 @@ function Root() {
         closeButton
         style={TOAST_GLASS}
         // Room at the end for the close button.
-        toastOptions={{ className: 'font-sans glass rounded-[16px]! pr-10!' }}
+        toastOptions={{ className: 'font-sans glass rounded-[10px]! pr-10!' }}
       />
     </>
   );
