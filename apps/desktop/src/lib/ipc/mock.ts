@@ -16,6 +16,7 @@ import type {
   Identity,
   KeyMeta,
   KnownHost,
+  LinkView,
   PairingEvent,
   PairingInfo,
   PlatformInfo,
@@ -65,7 +66,7 @@ import {
   mockRepoCode,
 } from './mockFs';
 import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
-import { installMockControl, mockControlOpened } from './mockControl';
+import { installMockControl, mockControlOpened, mockLink } from './mockControl';
 import { containerHandlers } from './mockContainers';
 import { mockPortsHandlers } from './mockPorts';
 import { logHandlers } from './mockLogs';
@@ -1427,6 +1428,9 @@ const agent = {
     readOnly: false,
     redactSecrets: true,
     terminalControl: true,
+    openLinks: true,
+    setBrowser: true,
+    linkHosts: [] as string[],
     allHosts: true,
     hosts: [] as string[],
   },
@@ -1532,6 +1536,29 @@ function mockAgentRequest(details = 'systemctl restart nginx'): string {
     details,
     destructive: true,
     origin: null,
+    link: null,
+  };
+  agent.pending.set(req.id, req);
+  void tauriEmit('agent://approval', req);
+  return req.id;
+}
+
+/**
+ * Simulates links a server asks to open (`tw open URL` or `$BROWSER` there), without a shell:
+ * for the dialog on phones (dev and end-to-end tests). `host: null`: an ad-hoc connection.
+ */
+function mockLinkRequest(urls: string[], host: string | null = 'web-01'): string {
+  const links = urls.map(mockLink).filter((l): l is LinkView => typeof l !== 'string');
+  const req: AgentApprovalRequest = {
+    id: crypto.randomUUID(),
+    client: 'tw',
+    tool: 'open_link',
+    title: 'Open link',
+    host,
+    details: links.map((l) => l.url).join('\n'),
+    destructive: false,
+    origin: { sessionId: 'mock-session', terminal: host ?? 'deploy@203.0.113.7', host },
+    link: { links, remote: true, canAlways: host !== null },
   };
   agent.pending.set(req.id, req);
   void tauriEmit('agent://approval', req);
@@ -1561,9 +1588,16 @@ export function installMockIpc(): void {
         void tauriEmit('agent://approval', req);
       }),
     settings: () => agent.settings,
+    allowLinksAlways: (id) => {
+      if (!agent.settings.linkHosts.includes(id)) {
+        agent.settings = { ...agent.settings, linkHosts: [...agent.settings.linkHosts, id] };
+      }
+    },
   });
   (window as unknown as { __mockAgentRequest: typeof mockAgentRequest }).__mockAgentRequest =
     mockAgentRequest;
+  (window as unknown as { __mockLinkRequest: typeof mockLinkRequest }).__mockLinkRequest =
+    mockLinkRequest;
   (window as unknown as { __mockEditorTool: typeof mockEditorTool }).__mockEditorTool =
     mockEditorTool;
   (window as unknown as { __mockPairingPeer: typeof mockPairingPeer }).__mockPairingPeer =

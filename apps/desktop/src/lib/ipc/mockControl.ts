@@ -2,19 +2,66 @@
 /**
  * The app's side of `tw` in the browser mock: `tw run`, `tw capture` and `tw ls` typed in a
  * mock shell ask for approval like the core does (the dialog names the terminal), open the new
- * terminal through `agent://run-terminal` and type the command once its prompt shows. Enough
- * for developing the UI and for end-to-end tests; never part of the Tauri runtime path.
+ * terminal through `agent://run-terminal` and type the command once its prompt shows. `tw open
+ * URL` asks as the core does for a server's links (a local shell does not ask) and records the
+ * links it would open in `window.__mockOpenedLinks`. Enough for developing the UI and for
+ * end-to-end tests; never part of the Tauri runtime path.
  */
 import { emit as tauriEmit } from '@tauri-apps/api/event';
 
-import type { AgentApprovalRequest, AgentDecision, RunTerminalRequest } from './index';
+import type { AgentApprovalRequest, AgentDecision, LinkView, RunTerminalRequest } from './index';
 import { mockAtPrompt, mockTranscript, setMockControl, type MockControlCall } from './mockShell';
 
 interface Deps {
   /** Shows the approval dialog; resolves with the user's answer. */
   ask: (req: AgentApprovalRequest) => Promise<AgentDecision>;
-  /** Terminal control is on, and read-only mode. */
-  settings: () => { terminalControl: boolean; readOnly: boolean };
+  /** Terminal control is on, and read-only mode; links. */
+  settings: () => {
+    terminalControl: boolean;
+    readOnly: boolean;
+    openLinks: boolean;
+    linkHosts: string[];
+  };
+  /** Keeps links of saved host `id` allowed ("Always"). */
+  allowLinksAlways: (id: string) => void;
+}
+
+/** The links the mock "opened" in the browser, oldest first (`window.__mockOpenedLinks`). */
+const openedLinks: string[] = [];
+(globalThis as unknown as { __mockOpenedLinks: string[] }).__mockOpenedLinks = openedLinks;
+
+/**
+ * A link as the core checks it (`term_intel::link`), close enough for the mock: http, https
+ * and mailto only, no spaces, controls or credentials; the browser's URL parser gives the
+ * ASCII form (punycode hosts).
+ */
+export function mockLink(raw: string): LinkView | string {
+  // eslint-disable-next-line no-control-regex -- control characters are what is refused
+  if (/[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(raw)) {
+    return 'the link has spaces, control or invisible characters (encode them as %XX)';
+  }
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return `'${raw.slice(0, 80)}' is not a link`;
+  }
+  const scheme = u.protocol.slice(0, -1);
+  if (!['http', 'https', 'mailto'].includes(scheme)) {
+    return `only http, https and mailto links open in the browser, not ${scheme}: links`;
+  }
+  if (u.username || u.password) return 'links with a user name or password in them are not opened';
+  if (scheme !== 'mailto' && !u.hostname) return 'the link names no site';
+  const host = u.hostname;
+  return {
+    url: u.href,
+    site: scheme === 'mailto' ? u.pathname : u.host,
+    scheme,
+    idn: host.split('.').some((l) => l.startsWith('xn--')),
+    loopback:
+      /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/.test(host) ||
+      host.endsWith('.localhost'),
+  };
 }
 
 /** Terminals `tw run` opened, by session id: their label. */
@@ -72,6 +119,7 @@ export function installMockControl(deps: Deps): void {
         terminal: labels.get(call.session) ?? (local ? 'Local' : call.host),
         host: local ? null : call.host,
       },
+      link: null,
     });
     if (decision === 'allowSession') grants.add(key);
     return decision !== 'deny';
@@ -79,11 +127,65 @@ export function installMockControl(deps: Deps): void {
 
   setMockControl(async (call) => {
     const [sub, ...rest] = call.argv;
-    const { terminalControl, readOnly } = deps.settings();
+    const { terminalControl, readOnly, openLinks, linkHosts } = deps.settings();
     const fail = (message: string) => {
       call.write(`tw: ${message}\n`);
       return 1;
     };
+    if (sub === 'open') {
+      if (!openLinks) {
+        return fail(
+          'opening links from terminals was turned off by the user (Settings → AI agents)',
+        );
+      }
+      const links: LinkView[] = [];
+      for (const raw of rest.filter((a) => a !== '--json')) {
+        const l = mockLink(raw);
+        if (typeof l === 'string') {
+          call.write(`tw: tw open: ${l}\n`);
+          return 2;
+        }
+        links.push(l);
+      }
+      const local = call.host === 'localhost';
+      const grant = `${call.hostId ?? call.session}\nopen_link`;
+      const always = call.hostId !== null && linkHosts.includes(call.hostId);
+      if (!(local || always || grants.has(grant))) {
+        const decision = await deps.ask({
+          id: crypto.randomUUID(),
+          client: 'tw',
+          tool: 'open_link',
+          title: links.length === 1 ? 'Open link' : `Open ${String(links.length)} links`,
+          host: call.hostId ? call.host : null,
+          details: links.map((l) => l.url).join('\n'),
+          destructive: false,
+          origin: {
+            sessionId: call.session,
+            terminal: labels.get(call.session) ?? call.host,
+            host: call.hostId ? call.host : null,
+          },
+          link: { links, remote: true, canAlways: call.hostId !== null },
+        });
+        if (decision === 'deny') {
+          return fail('The link was not opened: the user cancelled it in Termwire.');
+        }
+        if (decision === 'allowSession' || decision === 'allowAlways') grants.add(grant);
+        if (decision === 'allowAlways' && call.hostId) deps.allowLinksAlways(call.hostId);
+      }
+      openedLinks.push(...links.map((l) => l.url));
+      // As the core records it: the settings and the activity list read again.
+      await tauriEmit('agent://audit', {
+        id: crypto.randomUUID(),
+        at: Date.now(),
+        client: 'tw',
+        tool: 'open_link',
+        host: call.host,
+        summary: links.map((l) => l.url).join(' '),
+        outcome: 'ok',
+        message: null,
+      });
+      return 0;
+    }
     if (!terminalControl) {
       return fail('terminal control with tw was turned off by the user (Settings → AI agents)');
     }

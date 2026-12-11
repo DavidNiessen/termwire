@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Approval dialog for actions requested by AI agents over MCP, and the "open a terminal for
- * this host" hand-over. Requests queue up; closing the dialog denies the current one. Requests
+ * Approval dialog for actions requested by AI agents over MCP and by `tw` in terminals (links
+ * to open have their own look, see `LinkApproval.tsx`), and the "open a terminal for this
+ * host" hand-over. Requests queue up; closing the dialog denies the current one. Requests
  * to the editor (`features/editor/agentBridge.ts`) are answered while this is mounted.
  *
  * The dialog opens while the user may be typing in a terminal, so a keystroke meant for the
  * terminal must never approve: focus starts on Deny, and the Allow buttons only work after
  * the request has been on screen for a moment (again for each queued request).
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { listen } from '@tauri-apps/api/event';
 import { Bot, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -24,6 +26,7 @@ import {
   newId,
   type AgentApprovalRequest,
   type AgentDecision,
+  type AuditEntry,
   type RunTerminalRequest,
   type TypeAtPrompt,
 } from '@/lib/ipc';
@@ -34,12 +37,14 @@ import { protocolFor, useSessions } from '../terminal/sessions';
 import {
   APPROVAL_DONE_EVENT,
   APPROVAL_EVENT,
+  AUDIT_EVENT,
   CLOSE_TERMINAL_EVENT,
   OPEN_TERMINAL_EVENT,
   RUN_TERMINAL_EVENT,
   SHOW_SESSION_EVENT,
   TYPE_AT_PROMPT_EVENT,
 } from './events';
+import { LinkDialog } from './LinkApproval';
 import { closeRunTerminal, openRunTerminal, runTerminalTab, terminalOf } from './runTerminal';
 
 /** How long a request is on screen before it can be allowed. */
@@ -48,6 +53,7 @@ const ARM_DELAY_MS = 1000;
 export function AgentApprovals() {
   const { t } = useTranslation();
   const sessions = useSessions();
+  const qc = useQueryClient();
   const [queue, setQueue] = useState<AgentApprovalRequest[]>([]);
 
   // The editor tools (list, read, open, propose, problems) are answered by the editor.
@@ -62,6 +68,10 @@ export function AgentApprovals() {
     }).then(keep);
     void listen<string>(APPROVAL_DONE_EVENT, (e) => {
       setQueue((q) => q.filter((r) => r.id !== e.payload));
+    }).then(keep);
+    // A link opened: maybe its host was allowed for good (the settings list it).
+    void listen<AuditEntry>(AUDIT_EVENT, (e) => {
+      if (e.payload.tool === 'open_link') void qc.invalidateQueries({ queryKey: ['agentStatus'] });
     }).then(keep);
     void listen<string>(OPEN_TERMINAL_EVENT, (e) => {
       commands
@@ -120,7 +130,7 @@ export function AgentApprovals() {
         u();
       });
     };
-  }, [sessions]);
+  }, [sessions, qc]);
 
   const current = queue[0];
   const currentId = current?.id;
@@ -146,6 +156,20 @@ export function AgentApprovals() {
       // Already answered or timed out; nothing to do.
     });
   };
+
+  if (current.link) {
+    return (
+      <LinkDialog
+        key={current.id}
+        request={{ ...current, link: current.link }}
+        terminal={originName}
+        armed={armed}
+        cancelRef={denyRef}
+        answer={answer}
+        more={queue.length - 1}
+      />
+    );
+  }
 
   return (
     <Dialog

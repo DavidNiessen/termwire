@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Settings → AI agents: MCP access for external AI tools, client setup and activity log. */
+/**
+ * Settings → AI agents: MCP access for external AI tools, client setup and activity log, and
+ * links that terminals open (`tw open URL`, `$BROWSER` on servers).
+ */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { listen } from '@tauri-apps/api/event';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
-import { Bot, Copy, KeyRound, Unplug } from 'lucide-react';
+import { Bot, Copy, KeyRound, Link2, Unplug, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Badge, Segmented, Switch } from '@/components/ui/controls';
-import { Card, CardIntro, Row } from '@/components/ui/misc';
+import { Card, CardIntro, Row, useSettingsMatch } from '@/components/ui/misc';
 import {
   commands,
   errorMessage,
@@ -58,14 +61,6 @@ export function AgentSettingsCard() {
 
   const s = status.data;
   if (!s) return null;
-  if (!s.supported) {
-    return (
-      <Card title={t('agents.title')}>
-        <p className="text-muted text-[13px]">{t('agents.desktopOnly')}</p>
-      </Card>
-    );
-  }
-
   const save = async (patch: Partial<Settings>) => {
     try {
       const next = await commands.agentSaveSettings({ ...s.settings, ...patch });
@@ -74,6 +69,17 @@ export function AgentSettingsCard() {
       toast.error(errorMessage(e));
     }
   };
+  // Links open on phones and tablets too (from SSH sessions).
+  if (!s.supported) {
+    return (
+      <>
+        <Card title={t('agents.title')}>
+          <p className="text-muted text-[13px]">{t('agents.desktopOnly')}</p>
+        </Card>
+        <LinkSettings status={s} onSave={save} />
+      </>
+    );
+  }
 
   return (
     <>
@@ -129,6 +135,7 @@ export function AgentSettingsCard() {
         </Row>
         <HostScope status={s} onSave={save} />
       </Card>
+      <LinkSettings status={s} onSave={save} />
       <ClientSetup status={s} />
       <Card
         title={t('agents.connected')}
@@ -237,6 +244,72 @@ function HostScope({
         </ul>
       ) : null}
     </>
+  );
+}
+
+/** Links from terminals: on or off, `$BROWSER` on servers, hosts that never ask. */
+function LinkSettings({
+  status,
+  onSave,
+}: {
+  status: AgentStatus;
+  onSave: (p: Partial<Settings>) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const hosts = useHosts().data ?? [];
+  const s = status.settings;
+  const listMatch = useSettingsMatch(
+    t('agents.links.alwaysHosts'),
+    t('agents.links.alwaysHostsHint'),
+  );
+  const name = (id: string) => {
+    const h = hosts.find((x) => x.id === id);
+    return h ? h.label || h.address : t('agents.links.unknownHost');
+  };
+  return (
+    <Card title={t('agents.links.settingsTitle')}>
+      <CardIntro icon={<Link2 />}>{t('agents.links.settingsIntro')}</CardIntro>
+      <Row label={t('agents.links.openLinks')} description={t('agents.links.openLinksHint')}>
+        <Switch
+          label={t('agents.links.openLinks')}
+          checked={s.openLinks}
+          onCheckedChange={(v) => void onSave({ openLinks: v })}
+        />
+      </Row>
+      <Row label={t('agents.links.setBrowser')} description={t('agents.links.setBrowserHint')}>
+        <Switch
+          label={t('agents.links.setBrowser')}
+          checked={s.openLinks && s.setBrowser}
+          disabled={!s.openLinks}
+          onCheckedChange={(v) => void onSave({ setBrowser: v })}
+        />
+      </Row>
+      {s.linkHosts.length > 0 ? (
+        <div className="py-1.5" data-setting hidden={!listMatch}>
+          <div className="text-[13.5px] font-bold">{t('agents.links.alwaysHosts')}</div>
+          <div className="text-muted mt-0.5 text-xs">{t('agents.links.alwaysHostsHint')}</div>
+          <ul className="border-border mt-2 grid gap-0.5 rounded-[var(--radius-control)] border p-1.5">
+            {s.linkHosts.map((id) => (
+              <li
+                key={id}
+                className="flex min-h-9 items-center gap-2 rounded-md py-0.5 pl-2 text-[13px]"
+              >
+                <span className="min-w-0 truncate">{name(id)}</span>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="ml-auto shrink-0"
+                  aria-label={t('agents.links.remove', { host: name(id) })}
+                  onClick={() => void onSave({ linkHosts: s.linkHosts.filter((h) => h !== id) })}
+                >
+                  <X className="size-4" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </Card>
   );
 }
 
