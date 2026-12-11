@@ -15,12 +15,16 @@ import PhoneMockup from '../PhoneMockup.vue';
 const root = ref<HTMLElement | null>(null);
 useScene(root, { mode: 'through', rest: 0.5 });
 
+/*
+ * Each tag sits on the screens it names: the desktop systems on the empty lower half of the
+ * desktop window (clear of the phones), the phone systems on the phones.
+ */
 const tags = [
-  { name: 'Windows', x: 4, y: 18, depth: 1.4 },
-  { name: 'macOS', x: 88, y: 10, depth: 0.9 },
-  { name: 'Linux', x: 94, y: 62, depth: 1.8 },
+  { name: 'Windows', x: 36, y: 76, depth: 1.4 },
+  { name: 'macOS', x: 50, y: 66, depth: 0.9 },
+  { name: 'Linux', x: 64, y: 76, depth: 1.8 },
   { name: 'iOS & iPadOS', x: 2, y: 74, depth: 1.1 },
-  { name: 'Android', x: 50, y: 98, depth: 1.6 },
+  { name: 'Android', x: 98, y: 74, depth: 1.6 },
 ];
 </script>
 
@@ -67,6 +71,10 @@ const tags = [
         >{{ t.name }}</span
       >
     </div>
+    <!-- On a phone the stage is too small to float the tags over: they line up under it. -->
+    <ul class="platforms container" aria-hidden="true">
+      <li v-for="t in tags" :key="t.name">{{ t.name }}</li>
+    </ul>
   </section>
 </template>
 
@@ -144,8 +152,8 @@ const tags = [
   bottom: -20%;
   transform: translate3d(0, calc(var(--c) * -300px), 0) rotate(calc(8deg + var(--c) * 7deg));
 }
-.tag {
-  position: absolute;
+.tag,
+.platforms li {
   padding: 6px 12px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-strong);
@@ -156,9 +164,21 @@ const tags = [
   color: var(--text-2);
   white-space: nowrap;
   box-shadow: var(--shadow-md);
-  /* Centred on its spot; on small screens the tags at the sides keep inside the stage. */
+}
+.tag {
+  position: absolute;
+  /* Centred on its spot, except the tags at the sides, which grow inwards from it. */
   --ax: -50%;
   transform: translate(var(--ax), -50%) translate3d(0, calc(var(--c) * var(--depth) * -120px), 0);
+}
+.tag.edge-l {
+  --ax: 0%;
+}
+.platforms {
+  display: none;
+}
+.tag.edge-r {
+  --ax: -100%;
 }
 @media (max-width: 760px) {
   .stage {
@@ -177,13 +197,26 @@ const tags = [
     font-size: 12px;
     padding: 5px 10px;
   }
-  .tag.edge-l {
-    --ax: 0%;
-    left: 0 !important;
+}
+@media (max-width: 560px) {
+  .tag {
+    display: none;
   }
-  .tag.edge-r {
-    --ax: -100%;
-    left: 100% !important;
+  .platforms {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    /* Clear of the phones, which hang below the stage. */
+    margin-top: 96px;
+    padding: 0;
+    list-style: none;
+  }
+  .platforms li {
+    margin: 0;
+    font-size: 12.5px;
+    padding: 5px 10px;
+    box-shadow: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
