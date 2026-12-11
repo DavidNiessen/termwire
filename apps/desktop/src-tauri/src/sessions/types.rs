@@ -287,7 +287,7 @@ impl ProgramStatusSnapshot {
 }
 
 /// A program to run again in a reopened terminal: the command it registered (`OSC 7577`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ResumeProgram {
     /// A bare program name or an absolute path, then its arguments (one literal each).

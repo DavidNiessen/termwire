@@ -57,6 +57,7 @@ import {
   isTauri,
   onCommandsChanged,
   type PathSource,
+  type ProgramResumeMode,
   type SessionEvent,
 } from '@/lib/ipc';
 import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
@@ -94,6 +95,8 @@ import { PortNotice } from '../ports/PortNotice';
 import { portsReach } from '../ports/actions';
 import { findPorts } from '../ports/detect';
 import { terminalPorts, usePorts } from '../ports/store';
+import { ResumeNote, type ResumeNoteState } from './ResumeNote';
+import { readResumeProgram, resumeDecision, resumeLine, type ResumeProgram } from './resume';
 import { logDoc, logOf, restoredCards, savedAt } from './savedLog';
 import {
   createJobTracker,
@@ -747,6 +750,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [integrationAsk, setIntegrationAsk] = useState<ScriptShell | false>(false);
   /** Loads shell integration at the session's next idle prompt (set by the session effect). */
   const integrateRef = useRef<() => void>(() => undefined);
+  /** The note about the program a reopened terminal runs again (see `resume.ts`). */
+  const [resumeNote, setResumeNote] = useState<ResumeNoteState | null>(null);
+  /** Answers the question whether to run it again (set by the session effect). */
+  const resumeAnswerRef = useRef<(yes: boolean) => void>(() => undefined);
+  /**
+   * A program the user agreed to run in place of a local terminal's shell (it was its first
+   * process): the session opened next starts it, once.
+   */
+  const firstResumeRef = useRef<ResumeProgram | null>(null);
+  const closeResumeNote = useCallback(() => setResumeNote(null), []);
   /**
    * While a loader is typed into a running shell: its output is held back (see
    * `BootstrapMute`) and what the user types waits until the integration's prompt shows.
@@ -2826,8 +2839,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (!quiet) toast.error(t('terminal.integration.noAnswer'));
           return;
         }
-        // The core sends the script: it carries the session's key for `tw`, which never
-        // passes through here.
+        // The core sends the script: it carries the session's key for `tw` and may start with
+        // its program resume token, neither of which passes through here.
         const sent = await commands.termIntegrationSend(sid, shell).catch(() => {
           writeSession('.\n');
           return false;
@@ -3989,6 +4002,97 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       toast(t('terminal.tmux.ended'));
       requestAnimationFrame(() => term.focus());
     };
+    /** The program this reopened tab is to run again, if it has one (see `resume.ts`). */
+    const pendingResume = (): ResumeProgram | null => {
+      const t = useApp.getState().tabs.find((x) => x.id === tab.id);
+      return t?.kind === 'terminal' ? (t.resumePending ?? null) : null;
+    };
+    /** Takes it: whatever happens next, it is not tried again. */
+    const takeResume = (): ResumeProgram | null => {
+      const p = pendingResume();
+      if (p) updateTab(tab.id, { resumePending: undefined });
+      return p;
+    };
+    /**
+     * Waits for the shell's first prompt with shell integration loaded (and done loading): the
+     * program is typed there, as a job of the user's shell. `false` if it never gets there.
+     */
+    const waitForShell = async (): Promise<boolean> => {
+      const until = Date.now() + AUTO_INTEGRATION_MS;
+      while (Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 150));
+        if (disposed) return false;
+        if (!blocksRef.current?.active() || bootRef.current) continue;
+        if (term.buffer.active.type !== 'normal') continue;
+        if (Date.now() - lastOutputRef.current < 300) continue;
+        const line = acRef.current?.input()?.line ?? null;
+        if (idleAtPrompt(line, lastTypedRef.current, Date.now(), 300)) return true;
+      }
+      return false;
+    };
+    /** Runs the pending program at the shell's first prompt. */
+    const runResume = async () => {
+      const program = takeResume();
+      setResumeNote(null);
+      if (!program) return;
+      if (!(await waitForShell())) {
+        if (!disposed) setResumeNote({ kind: 'failed', program });
+        return;
+      }
+      const line = resumeLine(program, dialectRef.current());
+      if (!line) {
+        setResumeNote({ kind: 'failed', program });
+        return;
+      }
+      replaceLine(line, true);
+      setResumeNote({ kind: 'resumed', program });
+    };
+    /** Runs the pending program again, asks first or drops it, as the settings say. */
+    const startResume = (host: ProgramResumeMode | null) => {
+      const program = pendingResume();
+      if (!program) return;
+      const decision = resumeDecision(settingsRef.current, host);
+      if (decision === 'off') {
+        takeResume();
+        return;
+      }
+      if (decision === 'on') {
+        void runResume();
+        return;
+      }
+      resumeAnswerRef.current = (yes) => {
+        if (yes) void runResume();
+        else {
+          takeResume();
+          setResumeNote(null);
+        }
+      };
+      setResumeNote({ kind: 'ask', program });
+    };
+    // A program that was the local terminal's first process starts in place of its shell. Asked
+    // first (where the settings say so), the session opens once answered.
+    let firstResume: ResumeProgram | null = null;
+    const waiting = pendingResume();
+    if (firstResumeRef.current) {
+      firstResume = firstResumeRef.current;
+      firstResumeRef.current = null;
+    } else if (waiting?.first && tab.protocol === 'local') {
+      const decision = resumeDecision(settingsRef.current, null);
+      if (decision === 'ask') {
+        resumeAnswerRef.current = (yes) => {
+          const program = takeResume();
+          setResumeNote(null);
+          firstResumeRef.current = yes ? program : null;
+          setAttempt((a) => a + 1);
+        };
+        setResumeNote({ kind: 'ask', program: waiting });
+        return () => {
+          disposed = true;
+        };
+      }
+      firstResume = takeResume();
+      if (decision === 'off') firstResume = null;
+    }
     const events = new Channel<SessionEvent>();
     /** Names this session's status records (see `programStatus.ts`). */
     const statusSession = crypto.randomUUID();
@@ -4023,6 +4127,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             if (settingsRef.current.shellIntegration && needsIntegrationLoader(tab)) {
               void integrate(() => disposed);
             }
+            // A reopened terminal runs its program again: locally now, over SSH once the
+            // host's setting is known (the `resumeMode` event); elsewhere it cannot.
+            if (tab.protocol === 'local') startResume(null);
+            else if (tab.protocol !== 'ssh') takeResume();
+            if (firstResume) setResumeNote({ kind: 'resumed', program: firstResume });
             const initial = useApp.getState().tabs.find((x) => x.id === tab.id);
             if (initial?.kind === 'terminal' && initial.initialInput) {
               const text = initial.initialInput;
@@ -4034,6 +4143,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           break;
         case 'shellNonce':
           nonceRef.current = ev.nonce || null;
+          break;
+        case 'programResume':
+          updateTab(tab.id, { resume: ev.program ? readResumeProgram(ev.program) : null });
+          break;
+        case 'resumeMode':
+          startResume(ev.mode ?? null);
           break;
         case 'shellIntegration':
           if (!settingsRef.current.shellIntegration || ev.mode === 'off') break;
@@ -4118,9 +4233,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           : tab.protocol === 'local'
             ? ({
                 type: 'local',
-                cwd: tab.cwd ?? null,
+                cwd: firstResume?.cwd ?? tab.cwd ?? null,
                 profileId: tab.profileId ?? null,
-                command: tab.command ? { ...tab.command, env: [] } : null,
+                command: firstResume
+                  ? {
+                      program: firstResume.argv[0] ?? '',
+                      args: firstResume.argv.slice(1),
+                      env: [],
+                    }
+                  : tab.command
+                    ? { ...tab.command, env: [] }
+                    : null,
               } as const)
             : tab.hostId
               ? ({ type: 'host', hostId: tab.hostId } as const)
@@ -4149,7 +4272,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             return;
           }
           sessionRef.current = id;
-          updateTab(tab.id, { sessionId: id });
+          // The programs of an earlier session (before a reconnect) are not this one's.
+          updateTab(tab.id, { sessionId: id, resume: null });
           // What was typed or answered meanwhile, in order (a shell may be waiting for it).
           const pending = forProgram(
             pendingInputRef.current?.join('') ?? '',
@@ -4167,6 +4291,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (control) void commands.agentRunTerminalFailed(control, errorMessage(e));
           if (disposed) return;
           pendingInputRef.current = null;
+          if (firstResume) setResumeNote({ kind: 'failed', program: firstResume });
           updateTab(tab.id, { status: 'error' });
           setClosedReason(errorMessage(e));
           term.write(`\r\n\x1b[31m${errorMessage(e)}\x1b[0m\r\n`);
@@ -5729,7 +5854,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           />
         ) : null}
 
-        {tab.status === 'connecting' && !prompt ? (
+        {resumeNote ? (
+          <ResumeNote
+            note={resumeNote}
+            onAnswer={(yes) => {
+              resumeAnswerRef.current(yes);
+              refocusTerminal();
+            }}
+            onClose={closeResumeNote}
+          />
+        ) : null}
+
+        {tab.status === 'connecting' && !prompt && resumeNote?.kind !== 'ask' ? (
           <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
             <div className="glass-pop text-muted flex items-center gap-2 rounded-[10px] border px-3 py-1.5 text-[13px]">
               <Loader2 className="size-4 animate-spin" />

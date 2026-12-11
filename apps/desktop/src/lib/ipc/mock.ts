@@ -88,6 +88,9 @@ const MOCK_QR =
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The (stand-in) integration script for `shell`, as the loader reads it: base64 lines. */
+const mockScript = (shell: string) => [btoa(`# Termwire shell integration for ${shell} (mock)\n`)];
+
 /** Running mock AI generations, by request id: calling one cancels it. */
 const aiRequests = new Map<string, () => void>();
 
@@ -1148,6 +1151,21 @@ const handlers: Record<string, Handler> = {
         new URLSearchParams(window.location.search).get('prompt') === 'termwire' &&
         (db.settings.get('terminal') as { prompt?: string } | undefined)?.prompt !== 'shell',
       () => platform().kind === 'windows',
+      // As the core: with "Reopen tabs on start" and "Resume programs" on, unless the host
+      // (or its group) says no.
+      (hostId) => {
+        const t = db.settings.get('terminal') as
+          { restoreTabs?: boolean; resumePrograms?: boolean } | undefined;
+        const host = hostId === null ? null : db.hosts.get(hostId);
+        const groupMode = host?.group ? db.groups.get(host.group)?.config.ssh.resumePrograms : null;
+        const mode = host?.config.ssh.resumePrograms ?? groupMode;
+        return t?.restoreTabs === true && t.resumePrograms !== false && mode !== 'off';
+      },
+      (hostId) => {
+        const host = db.hosts.get(hostId);
+        const groupMode = host?.group ? db.groups.get(host.group)?.config.ssh.resumePrograms : null;
+        return host?.config.ssh.resumePrograms ?? groupMode;
+      },
     );
     mockControlOpened((a.request as { control?: string | null }).control, id);
     // `?slowOpen=1`: the id comes only after the shell started (see `slowOpen`).
@@ -1290,11 +1308,17 @@ const handlers: Record<string, Handler> = {
     powershellStart: ' $null\r',
     cmd: ' rem\r',
     ready: 'TermwireReady',
-    bash: [btoa('# Termwire shell integration for bash (mock)\n')],
-    zsh: [btoa('# Termwire shell integration for zsh (mock)\n')],
-    fish: [btoa('# Termwire shell integration for fish (mock)\n')],
-    powershell: [btoa('# Termwire shell integration for PowerShell (mock)\n')],
+    bash: mockScript('bash'),
+    zsh: mockScript('zsh'),
+    fish: mockScript('fish'),
+    powershell: mockScript('PowerShell'),
   }),
+  // The core sends the script lines itself (they may carry the resume token), then a lone `.`.
+  term_integration_load: (a) => {
+    const lines = mockScript(String(a.shell));
+    mockSessionWrite({ id: a.sessionId, data: `${lines.join('\n')}\n.\n` });
+    return null;
+  },
   // Generation takes a moment, like the real model, and can be cancelled by its request id.
   ai_generate_command: (a) =>
     mockGeneration(a.requestId, {

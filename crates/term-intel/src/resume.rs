@@ -804,6 +804,47 @@ mod tests {
         assert!(!t.feed_osc(b"7577", NOW));
     }
 
+    /// The example for program authors in `docs/guide/terminal.md`, run by `sh`.
+    #[test]
+    fn the_documented_shell_example_registers() {
+        let script = r#"
+if [ -n "$OSC7577_TOKEN" ]; then
+  b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+  body="pid=$$:time=$(date +%s):argv=$(b64 notes),$(b64 --resume):cwd=$(b64 "$PWD")"
+  mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" |
+    { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
+  printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
+fi
+"#;
+        let Ok(out) = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(script)
+            .env(TOKEN_ENV, TOKEN)
+            .current_dir("/")
+            .output()
+        else {
+            // No POSIX shell here (Windows).
+            return;
+        };
+        if !out.status.success() || out.stdout.is_empty() {
+            // No sha256sum, shasum or base64.
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut t = tracker();
+        let mut scanner = crate::vt::VtScanner::new();
+        scanner.feed(&out.stdout, |ev| {
+            if let crate::vt::VtEvent::Osc(p) = ev {
+                let _ = t.feed_osc(p, now);
+            }
+        });
+        let r = t.records().first().expect("registered");
+        assert_eq!(r.argv, ["notes", "--resume"]);
+        assert_eq!(r.cwd.as_deref(), Some("/"));
+    }
+
     #[test]
     fn ancestors_are_chosen_over_their_children() {
         let mut t = tracker();

@@ -228,6 +228,45 @@ describe('restoring tabs', () => {
   });
 });
 
+describe('resuming programs', () => {
+  const vim = { argv: ['vim', 'notes.md'], cwd: '/home/me', first: false };
+
+  it('saves the program a terminal is to run again, only with "Resume programs"', () => {
+    const tabs: Tab[] = [
+      term('a', { resume: vim }),
+      // Reopened and not run yet (asking): kept for the next start.
+      term('b', { resume: null, resumePending: { ...vim, argv: ['htop'] } }),
+      term('c', { resume: null }),
+    ];
+    const on = snapshot(tabs, 'a', undefined, { resume: true });
+    const saved = on.tabs.map((t) => (t.kind === 'terminal' ? t.tab.resume : 'other'));
+    expect(saved).toEqual([vim, { ...vim, argv: ['htop'] }, undefined]);
+    const off = snapshot(tabs, 'a');
+    expect(off.tabs.every((t) => t.kind === 'terminal' && !('resume' in t.tab))).toBe(true);
+  });
+
+  it('reopens terminals with their program pending, and drops what it does not trust', () => {
+    const saved: SavedTabs = {
+      tabs: [
+        { kind: 'terminal', tab: { ...term('a'), resume: vim } },
+        {
+          kind: 'terminal',
+          tab: {
+            ...term('b'),
+            resume: { argv: ['./evil', 'x'], first: false },
+          },
+        },
+      ],
+      active: 0,
+    };
+    const { tabs } = restoreTabs(saved);
+    const [a, b] = tabs as TerminalTab[];
+    expect(a?.resumePending).toEqual(vim);
+    expect(a && 'resume' in a).toBe(false);
+    expect(b?.resumePending).toBeUndefined();
+  });
+});
+
 describe('restoring containers', () => {
   const web = {
     runtime: 'kubernetes' as const,

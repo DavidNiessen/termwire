@@ -25,6 +25,7 @@ import {
   type Group,
   type Host,
   type HostConfig,
+  type ProgramResumeMode,
   type ProxyConfig,
   type ShellIntegrationMode,
 } from '@/lib/ipc';
@@ -551,6 +552,26 @@ export function ConfigEditor({
               <option value="ask">{t('hosts.shellIntegrationAsk')}</option>
               <option value="on">{t('hosts.shellIntegrationOn')}</option>
               <option value="off">{t('hosts.shellIntegrationOff')}</option>
+            </Select>
+          )}
+        </Field>
+        <Field label={t('hosts.resumePrograms')} hint={t('hosts.resumeProgramsHint')}>
+          {(id) => (
+            <Select
+              id={id}
+              value={ssh.resumePrograms ?? ''}
+              onChange={(e) =>
+                setSsh({
+                  resumePrograms: (e.target.value || null) as ProgramResumeMode | null,
+                })
+              }
+            >
+              <option value="">
+                {inheritedHint ? t('hosts.inherited') : t('hosts.resumeProgramsDefault')}
+              </option>
+              <option value="on">{t('hosts.resumeProgramsOn')}</option>
+              <option value="ask">{t('hosts.resumeProgramsAsk')}</option>
+              <option value="off">{t('hosts.resumeProgramsOff')}</option>
             </Select>
           )}
         </Field>

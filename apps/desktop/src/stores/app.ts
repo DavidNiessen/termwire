@@ -31,6 +31,7 @@ import {
 } from '@/features/workspaces/paneTree';
 import type { PlacedContainer } from '@/features/containers/model';
 import type { PaneSource } from '@/features/sftp/store';
+import type { ResumeProgram } from '@/features/terminal/resume';
 import type { ContainerAction, FsSource } from '@/lib/ipc';
 import type { SortBy } from '@/features/logs/filter';
 import { uiStorage } from '@/lib/windowKind';
@@ -97,6 +98,16 @@ export interface TerminalTab {
   container?: (PlacedContainer & { action: ContainerAction }) | undefined;
   /** Program a local terminal runs instead of the shell (`termwire -e …`). */
   command?: { program: string; args: string[] } | undefined;
+  /**
+   * The program running in the terminal that registered how to restore it (`OSC 7577`, told
+   * by the core): saved with the open tabs, to run again when the tab is reopened.
+   */
+  resume?: ResumeProgram | null | undefined;
+  /**
+   * A reopened terminal: the program to run again once its shell is ready (see
+   * `features/terminal/resume.ts`). Taken (and never tried again) when it is run or declined.
+   */
+  resumePending?: ResumeProgram | undefined;
   /** The user renamed the tab: it keeps its name whatever the "Tab title" setting says. */
   customTitle?: boolean | undefined;
   /** The title the shell or program set last (OSC 0/2), shown with the "Shell title" setting. */

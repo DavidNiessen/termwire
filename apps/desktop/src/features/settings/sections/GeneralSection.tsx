@@ -37,13 +37,34 @@ export function GeneralSection() {
           />
         </Row>
         {settings.restoreTabs ? (
-          <Row label={t('settings.restoreOutput')} description={t('settings.restoreOutputHint')}>
-            <Switch
-              label={t('settings.restoreOutput')}
-              checked={settings.restoreOutput}
-              onCheckedChange={(restoreOutput) => update({ restoreOutput })}
-            />
-          </Row>
+          <>
+            <Row label={t('settings.restoreOutput')} description={t('settings.restoreOutputHint')}>
+              <Switch
+                label={t('settings.restoreOutput')}
+                checked={settings.restoreOutput}
+                onCheckedChange={(restoreOutput) => update({ restoreOutput })}
+              />
+            </Row>
+            <Row
+              label={t('settings.resumePrograms')}
+              description={t('settings.resumeProgramsHint')}
+            >
+              <Switch
+                label={t('settings.resumePrograms')}
+                checked={settings.resumePrograms}
+                onCheckedChange={(resumePrograms) => update({ resumePrograms })}
+              />
+            </Row>
+            {settings.resumePrograms ? (
+              <Row label={t('settings.resumeAsk')} description={t('settings.resumeAskHint')}>
+                <Switch
+                  label={t('settings.resumeAsk')}
+                  checked={settings.resumeAsk}
+                  onCheckedChange={(resumeAsk) => update({ resumeAsk })}
+                />
+              </Row>
+            ) : null}
+          </>
         ) : null}
         <Row label={t('settings.tabTitle')} description={t('settings.tabTitleHint')}>
           <Select

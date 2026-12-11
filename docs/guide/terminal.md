@@ -58,10 +58,74 @@ Each falls back to the host or profile name when there is nothing to show. Point
 - A terminal reopens as a new connection to the same host, or a local shell with the same profile in the folder it was in (a shell on a host starts in the host's home folder, as with **Reopen tabs on start**). A file explorer opens at the folder it showed, an editor with the files it had open, read again from disk: unsaved changes you chose to discard when closing it stay discarded. With **Keep their output** on (it is by default), a reopened terminal shows the blocks it had above its new session, as below; that output is only kept in memory.
 - The list holds references to hosts, folders and files, never passwords or file contents. It is kept in memory only: it is cleared when the vault locks and when you quit.
 - **Reopen tabs on start** (**Settings → General**) reopens your terminal tabs and splits after you unlock. Host references and directories are saved, encrypted in this device's vault, and never synced. With **Keep their output** (on by default) a reopened terminal also shows the blocks of its last session above the new one, under a line that says when that session was; the newest 5,000 lines are kept, in the same vault. Only [block rendering](/guide/command-blocks#block-rendering) keeps output: in classic rendering, and for a command still running when you quit, nothing is saved.
+- With **Resume programs** (on by default), a reopened terminal also starts the program that was running in it again (an editor, a REPL, a coding agent), if the program supports it. See [Resume programs](#resume-programs).
 
 ::: tip Ctrl+W and Ctrl+T in the shell
 On Windows and Linux, <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the tab in every terminal, also at a bash, zsh or fish prompt (over SSH too); <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> deletes the word before the cursor there. Full-screen programs (vim, nano, tmux…) still get <kbd>Ctrl</kbd>+<kbd>W</kbd>. bash, zsh and fish keep <kbd>Ctrl</kbd>+<kbd>T</kbd> (swap characters) while their terminal has the focus; there <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> opens a tab. See [Keys that stay with the shell](/guide/keyboard-shortcuts#keys-that-stay-with-the-shell). Every shortcut can be changed in **Settings → Shortcuts**.
 :::
+
+## Resume programs
+
+Programs that support it tell Termwire the command that brings them back, such as `vim notes.md` or `my-agent --resume 4f2c`. When a terminal is [reopened on start](#close-and-reopen-tabs), Termwire runs that command again, so you are back in your editor, REPL or agent session instead of at a bare prompt.
+
+- The program is started in the directory it named, as the program itself: a shell function or alias with the same name is not used. If it was the terminal's first process (a [terminal profile](#terminal-profiles) that runs it instead of a shell), it starts in place of the shell again; otherwise Termwire types the command at the shell's first prompt, where it runs as a job of your shell, after your startup files.
+- A note at the top of the terminal says what was resumed (**Resumed: vim notes.md**), with a link to the settings. Close it with **×**; it also goes away by itself.
+- If a program cannot be resumed (the shell's prompt never comes, or it is cmd), the note says so. A program that fails to start is not tried again.
+- Only one program is resumed per terminal: the one that started the others (an agent rather than the editor it opened), else the first one that registered.
+- Programs that end on purpose (`:q`) say so, and are not resumed. One that was stopped (killed, crashed) is forgotten when the shell reports that its command ended or, in local terminals, when its process is gone.
+
+### Settings
+
+- **Resume programs** (**Settings → General**, under **Reopen tabs on start**; on by default) turns it on or off. It applies to terminals opened after turning it on: only those offer their programs to register.
+- **Ask before resuming** (off by default) shows the command in the terminal with **Resume** and **Don't resume** first. A program you don't resume is forgotten.
+- Each host and group has its own **Resume programs** in its **Integration** settings (inherited like the other host settings): **Default (from Settings)**, **Resume**, **Ask first** or **Don't resume**. With **Don't resume**, its shells are not offered to register at all.
+- Commands are saved with the open tabs, encrypted in this device's vault, and never synced.
+
+### Where it works
+
+| Terminal                                            | Resume programs                                                                                                   |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Local shells (bash, zsh, fish, PowerShell, WSL)     | Yes, with [shell integration](/guide/shell-integration) for programs typed at the prompt                         |
+| SSH sessions, on desktop, tablets and phones        | Yes, with shell integration loaded (it carries the token to the shell)                                            |
+| cmd                                                 | No: programs that were its first process only                                                                     |
+| Mosh, Telnet, serial, containers                    | No: these sessions have no shell integration to carry the token, or no shell of yours                             |
+
+When Termwire itself runs as root, its terminals do not offer programs to register.
+
+### For program authors
+
+Programs register with the open **program resume** protocol, `OSC 7577`. A terminal that supports it puts a random token, different for each terminal, in the environment variable `OSC7577_TOKEN` of the shell it starts (over SSH, Termwire's shell integration sets it in the remote shell). Its presence is how a program knows it can register; there is no query and no reply.
+
+A report is `ESC ] 7577 ; <body> ST` (`ST` is `ESC \` or `BEL`), written to the terminal. The body is `key=value` pairs separated by `:`:
+
+| Key     | Value                                                                                                                       |
+| ------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `pid`   | the process the command restores (usually your own)                                                                         |
+| `time`  | the current Unix time in seconds                                                                                            |
+| `argv`  | the command, as comma-separated base64 elements, one literal argument each; the first is a command name or an absolute path |
+| `cwd`   | optional: the base64 absolute directory to run it in                                                                        |
+| `clear` | `1` forgets your record: send it when you exit on purpose (not on `SIGHUP` or `SIGTERM`)                                    |
+| `need`  | optional: comma-separated keys the terminal must understand, else it ignores the report                                    |
+| `mac`   | always last: the lowercase hex SHA-256 of the body before `:mac=`, a `:`, and the token                                    |
+
+The token is only used to compute `mac`; never print it. Because of it, text that merely passes through the terminal (a file shown with `cat`, a server's output) cannot register anything. Termwire ignores a report with a wrong `mac`, a `time` more than five minutes from its clock, or one older than the last report of that `pid`. A report that passes those checks but is otherwise invalid (a relative program path, a control character in an argument) is rejected and removes that process's record. Reports of up to 8 KiB, up to 64 arguments of up to 4 KiB each, and 8 programs per terminal are kept.
+
+A program in a shell script, with `sha256sum` (or `shasum` on macOS):
+
+```sh
+# Run me again as `notes --resume` in this directory.
+if [ -n "$OSC7577_TOKEN" ]; then
+  b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+  body="pid=$$:time=$(date +%s):argv=$(b64 notes),$(b64 --resume):cwd=$(b64 "$PWD")"
+  mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" |
+    { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
+  printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
+fi
+```
+
+To forget the record on exit, send the same with `body="pid=$$:time=$(date +%s):clear=1"`.
+
+A program that runs other programs with fewer rights (a sandbox, another user) removes `OSC7577_TOKEN` from their environment, so they cannot register commands that would run with yours.
 
 ## Terminal profiles
 
