@@ -72,7 +72,7 @@ export function HostKeyDialog({
         )
       }
     >
-      <dl className="bg-surface-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-xl p-4 text-[13px]">
+      <dl className="bg-surface-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-[var(--radius-card)] p-4 text-[13px]">
         <dt className="text-muted">{t('hostKey.host')}</dt>
         <dd className="selectable font-mono">
           {event.host}:{event.port}
@@ -91,7 +91,7 @@ export function HostKeyDialog({
         ) : null}
       </dl>
       {event.randomart ? (
-        <pre className="bg-surface-2 text-muted mt-3 overflow-x-auto rounded-xl p-3 font-mono text-[11px] leading-tight">
+        <pre className="bg-surface-2 text-muted mt-3 overflow-x-auto rounded-[var(--radius-card)] p-3 font-mono text-[11px] leading-tight">
           {event.randomart}
         </pre>
       ) : null}
@@ -157,7 +157,7 @@ export function AuthPromptDialog({
         }}
       >
         {fromProgram && event.instructions ? (
-          <div className="bg-surface-2 rounded-xl p-3 text-[13px]">
+          <div className="bg-surface-2 rounded-[var(--radius-card)] p-3 text-[13px]">
             <p className="text-muted mb-1 text-[11px]">{t('auth.programText')}</p>
             <p className="selectable font-mono text-[12px] break-words whitespace-pre-wrap">
               {event.instructions}
@@ -165,7 +165,7 @@ export function AuthPromptDialog({
           </div>
         ) : null}
         {fromServer && (event.name || event.instructions) ? (
-          <div className="bg-surface-2 rounded-xl p-3 text-[13px]">
+          <div className="bg-surface-2 rounded-[var(--radius-card)] p-3 text-[13px]">
             <p className="text-muted mb-1 text-[11px]">{t('auth.serverText')}</p>
             {event.name ? <p className="selectable font-medium break-words">{event.name}</p> : null}
             {event.instructions ? (

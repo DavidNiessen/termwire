@@ -86,7 +86,7 @@ export function AutocompletePopup({
       data-testid="autocomplete"
       data-placement={view.above ? 'above' : 'below'}
       className={cn(
-        'glass-pop animate-fade-in absolute z-20 flex w-[min(28rem,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border py-1',
+        'glass-pop animate-fade-in absolute z-20 flex w-[min(28rem,calc(100%-1rem))] flex-col overflow-hidden rounded-[10px] border py-1',
         view.above && '-translate-y-full',
       )}
       style={{ left: view.left, top: view.top, maxHeight: view.maxHeight }}
@@ -107,8 +107,8 @@ export function AutocompletePopup({
               aria-selected={i === view.selected}
               tabIndex={-1}
               className={cn(
-                'flex h-[30px] items-center gap-2 px-2.5 text-[13px]',
-                i === view.selected ? 'bg-accent-soft text-text' : 'text-muted',
+                'mx-1 flex h-[30px] items-center gap-2 rounded-[6px] px-2 text-[13px]',
+                i === view.selected ? 'bg-text/[0.08] text-text' : 'text-muted',
               )}
               onMouseMove={() => onHover(i)}
               onClick={() => onPick(i)}

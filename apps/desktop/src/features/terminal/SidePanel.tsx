@@ -84,7 +84,7 @@ export function TerminalSidePanel({
         {/* ←/→ move between the panel's views (Enter or Space shows one). */}
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
         <div
-          className="bg-surface-2 border-border flex gap-1 rounded-xl border p-1"
+          className="border-border flex gap-0.5 rounded-[var(--radius-control)] border p-0.5"
           role="group"
           aria-label={t('terminal.sidePanel')}
           onKeyDown={(e) => arrowFocus(e, e.currentTarget, 'button', 'horizontal')}
@@ -98,10 +98,10 @@ export function TerminalSidePanel({
               title={x.label}
               onClick={() => setPanel(x.id)}
               className={cn(
-                'flex h-8 min-w-0 flex-1 items-center justify-center rounded-lg transition-colors [&>svg]:size-4',
+                'flex h-7 min-w-0 flex-1 items-center justify-center rounded-[6px] transition-colors pointer-coarse:h-10 [&>svg]:size-4',
                 panel === x.id
-                  ? 'bg-accent-soft text-accent-text'
-                  : 'text-muted hover:bg-surface-3 hover:text-text',
+                  ? 'bg-text/[0.08] text-accent-text'
+                  : 'text-muted hover:bg-text/[0.05] hover:text-text',
               )}
             >
               {x.icon}
@@ -109,7 +109,7 @@ export function TerminalSidePanel({
           ))}
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4">
         {panel === 'snippets' && <SnippetList tabId={tabId} />}
         {panel === 'history' && <HistoryList tabId={tabId} hostId={hostId} />}
         {panel === 'themes' && <ThemeList tab={tab} hostId={hostId} />}
@@ -136,7 +136,7 @@ function SnippetList({ tabId }: { tabId: string }) {
     terminalRegistry.get(tabId)?.focus();
   };
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-2">
       <SearchInput
         aria-label={t('common.search')}
         placeholder={t('snippets.search')}
@@ -151,8 +151,8 @@ function SnippetList({ tabId }: { tabId: string }) {
             className="bg-surface-2 border-border rounded-[var(--radius-card)] border p-4"
             onDoubleClick={() => run(s.script, true, false)}
           >
-            <h3 className="truncate text-[13px] font-extrabold">{s.label}</h3>
-            <pre className="bg-surface-3 text-muted mt-2 line-clamp-3 rounded-lg px-2.5 py-1.5 font-mono text-[11px] whitespace-pre-wrap">
+            <h3 className="truncate text-[13.5px] font-semibold">{s.label}</h3>
+            <pre className="bg-text/[0.05] text-muted mt-2 line-clamp-3 rounded-[6px] px-2.5 py-1.5 font-mono text-[11px] whitespace-pre-wrap">
               {s.script}
             </pre>
             <div className="mt-3 flex flex-wrap gap-1">
@@ -191,7 +191,7 @@ function HistoryList({ tabId, hostId }: { tabId: string; hostId: string | null }
         <button
           key={`${h.command}-${String(i)}`}
           type="button"
-          className="hover:bg-surface-3 flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-left font-mono text-[12px]"
+          className="hover:bg-text/[0.05] flex items-start gap-2 rounded-[var(--radius-tab)] px-2.5 py-1.5 text-left font-mono text-[12px]"
           onClick={() => typeText([tabId], h.command)}
           onDoubleClick={() => typeText([tabId], h.command, true)}
         >
@@ -235,7 +235,7 @@ function ThemeList({ tab, hostId }: { tab: TerminalTab | undefined; hostId: stri
   };
   const canPick = Boolean(host) || local;
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-2">
       {!canPick ? (
         <Card className="p-4">
           <p className="text-muted text-[13px]">{t('terminal.themeQuickOnly')}</p>
@@ -303,7 +303,7 @@ function ThemeList({ tab, hostId }: { tab: TerminalTab | undefined; hostId: stri
               aria-pressed={current === th.id}
               onClick={() => pick(th.id)}
               className={cn(
-                'hover:bg-surface-3 rounded-xl p-1.5 text-left ring-2 ring-transparent ring-inset disabled:opacity-50',
+                'hover:bg-text/[0.05] rounded-[var(--radius-control)] p-1.5 text-left ring-2 ring-transparent ring-inset disabled:opacity-50',
                 current === th.id && 'ring-accent',
               )}
             >
@@ -361,7 +361,7 @@ function AiPrompt({ tabId }: { tabId: string }) {
     }
   };
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-2">
       <Card className="grid gap-3 p-4">
         <Textarea
           aria-label={t('ai.prompt')}
@@ -393,7 +393,7 @@ function AiPrompt({ tabId }: { tabId: string }) {
       </Card>
       {result ? (
         <Card className="grid gap-2 p-4">
-          <code className="selectable bg-surface-3 rounded-lg px-2.5 py-1.5 font-mono text-[12px] break-all">
+          <code className="selectable bg-text/[0.05] rounded-[6px] px-2.5 py-1.5 font-mono text-[12px] break-all">
             {result.command}
           </code>
           <p className="text-muted text-xs">{result.explanation}</p>

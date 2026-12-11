@@ -34,9 +34,9 @@ export function Composer({
       role="dialog"
       aria-label={t('terminal.composer.title')}
       data-testid="composer"
-      className="glass-pop animate-fade-in absolute inset-x-3 bottom-3 z-30 overflow-hidden rounded-xl border"
+      className="glass-pop animate-fade-in absolute inset-x-3 bottom-3 z-30 overflow-hidden rounded-[10px] border"
     >
-      <div className="text-muted flex items-center gap-2 px-3 pt-2 text-[12px] font-semibold">
+      <div className="text-muted flex items-center gap-2 px-3 pt-2 text-[12px] font-medium">
         <SquarePen className="size-3.5" aria-hidden />
         {t('terminal.composer.title')}
       </div>

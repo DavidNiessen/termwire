@@ -4868,7 +4868,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     <InlineRoom.Provider value={makeRoom}>
       <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" style={{ background }}>
         {searchOpen ? (
-          <div className="glass-pop absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-xl border p-1">
+          <div className="glass-pop absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-[10px] border p-1">
             {searchScope !== null ? (
               <button
                 type="button"
@@ -4879,7 +4879,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   setSearchScope(null);
                   runSearch('live');
                 }}
-                className="bg-surface-3 text-muted hover:text-text flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium whitespace-nowrap"
+                className="bg-text/[0.08] text-muted hover:text-text flex h-7 items-center gap-1 rounded-[var(--radius-tab)] px-2 text-[11px] font-medium whitespace-nowrap"
               >
                 {t('terminal.blockMenu.inBlock')}
                 <X className="size-3" />
@@ -4889,7 +4889,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               autoFocus
               aria-label={t('terminal.search')}
               placeholder={t('terminal.search')}
-              className="h-8 w-48 font-mono"
+              className="h-7 w-48 min-w-0 font-mono"
               spellCheck={false}
               value={searchTerm}
               onChange={(e) => {
@@ -4935,10 +4935,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   runSearch('live', searchTerm, next);
                 }}
                 className={cn(
-                  'flex h-7 min-w-7 items-center justify-center rounded-md px-1 font-mono text-[12px]',
+                  'flex h-7 min-w-7 items-center justify-center rounded-[var(--radius-tab)] px-1 font-mono text-[12px]',
                   searchOpts[key]
-                    ? 'bg-accent-soft text-accent-text'
-                    : 'text-muted hover:bg-surface-3',
+                    ? 'bg-text/[0.08] text-accent-text'
+                    : 'text-muted hover:bg-text/[0.05] hover:text-text',
                   key === 'wholeWord' && 'underline decoration-dotted underline-offset-2',
                 )}
               >
@@ -5323,9 +5323,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         {dropDir ? (
           <div
             data-testid="upload-drop"
-            className="border-accent bg-accent/10 pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed"
+            className="border-accent bg-accent/10 pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-[var(--radius-card)] border-2 border-dashed"
           >
-            <span className="glass-pop text-text flex items-center gap-2 rounded-lg border px-3 py-2 text-[13px]">
+            <span className="glass-pop text-text flex items-center gap-2 rounded-[10px] border px-3 py-2 text-[13px] font-medium">
               <Upload className="size-4" aria-hidden />
               {t('terminal.upload.drop', { dir: dropDir === '~' ? '~' : shortenHome(dropDir) })}
             </span>
@@ -5612,7 +5612,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
         {tab.status === 'connecting' && !prompt ? (
           <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
-            <div className="glass-pop text-muted flex items-center gap-2 rounded-full border px-4 py-2 text-[13px]">
+            <div className="glass-pop text-muted flex items-center gap-2 rounded-[10px] border px-3 py-1.5 text-[13px]">
               <Loader2 className="size-4 animate-spin" />
               {t('terminal.connecting', { target: tab.title })}
             </div>
@@ -5697,7 +5697,7 @@ async function safePaste(
   const review = reviewPaste(text, whole, risk);
   if (review) {
     const preview = (
-      <span className="bg-text/[0.06] text-text mt-2 block max-h-48 overflow-auto rounded-lg p-2 font-mono text-[12px] whitespace-pre">
+      <span className="bg-text/[0.06] text-text mt-2 block max-h-48 overflow-auto rounded-[6px] p-2 font-mono text-[12px] whitespace-pre">
         {visibleControls(text)}
       </span>
     );

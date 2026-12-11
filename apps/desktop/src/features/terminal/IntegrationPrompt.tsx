@@ -169,7 +169,7 @@ export function IntegrationPrompt({
           type="button"
           aria-expanded={details}
           onClick={() => setDetails((d) => !d)}
-          className="text-accent hover:text-accent-hover flex items-center gap-1.5 self-start text-[12.5px] font-semibold"
+          className="text-accent hover:text-accent-hover flex items-center gap-1.5 self-start text-[12.5px] font-medium"
         >
           <Code2 className="size-4" aria-hidden />
           {t('terminal.integrationPrompt.show')}
