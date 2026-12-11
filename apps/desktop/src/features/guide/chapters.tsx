@@ -73,7 +73,7 @@ export function rich(text: string): ReactNode {
       );
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4)
       return (
-        <strong key={key} className="text-text font-bold">
+        <strong key={key} className="text-text font-semibold">
           {part.slice(2, -2)}
         </strong>
       );
