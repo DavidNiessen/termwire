@@ -753,7 +753,8 @@ export function LockScreen({
   return (
     <div className="safe-top safe-bottom relative flex min-h-full items-center justify-center overflow-y-auto px-4 py-10">
       <div className="relative grid w-full max-w-sm items-center gap-14 lg:max-w-[920px] lg:grid-cols-[1fr_400px]">
-        <div>
+        {/* What lies straight on the background (not on the form's panel) gets its halo. */}
+        <div className="on-backdrop">
           <Brand />
           <Promises />
         </div>
@@ -765,7 +766,7 @@ export function LockScreen({
               <CreateForm status={status} onChange={onChange} />
               {creating ? (
                 // A second device needs the same vault, not a new one: two vaults never merge.
-                <p className="text-muted mt-4 text-center text-[13px] text-pretty">
+                <p className="text-muted on-backdrop mt-4 text-center text-[13px] text-pretty">
                   {t('lock.otherDeviceHint')}{' '}
                   <button
                     type="button"
@@ -780,7 +781,7 @@ export function LockScreen({
           ) : (
             <UnlockForm status={status} onChange={onChange} />
           )}
-          <div className="mt-5 text-center">
+          <div className="on-backdrop mt-5 text-center">
             <button
               type="button"
               className="text-accent-text text-[13px] font-medium hover:underline"
@@ -812,7 +813,9 @@ export function LockScreen({
               </button>
             </div>
           </div>
-          <p className="text-subtle mt-6 text-center text-xs text-pretty lg:hidden">
+          {/* Muted, not faint: on a background picture only body, muted and accent text are
+              kept readable (appearance/model.ts, readableTexts). */}
+          <p className="text-muted on-backdrop mt-6 text-center text-xs text-pretty lg:hidden">
             {t('lock.serverless')}
           </p>
         </div>

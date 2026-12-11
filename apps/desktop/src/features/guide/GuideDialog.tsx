@@ -42,7 +42,7 @@ function useKeys(): Record<string, string> {
 function ChapterNav({ chapter }: { chapter: GuideChapter }) {
   const { t } = useTranslation();
   return (
-    <nav aria-label={t('guide.chapters')} className="hidden flex-col gap-0.5 md:flex">
+    <nav aria-label={t('guide.chapters')} className="hidden max-w-[224px] flex-col gap-0.5 md:flex">
       {GUIDE_CHAPTERS.map((c, i) => (
         <button
           key={c}
@@ -151,7 +151,7 @@ export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => v
         </>
       }
     >
-      <div className="grid gap-4 md:grid-cols-[168px_1fr]">
+      <div className="grid gap-4 md:grid-cols-[minmax(168px,max-content)_1fr]">
         <ChapterNav chapter={chapter} />
         <div className="flex min-w-0 flex-col gap-4" data-guide-chapter={chapter}>
           <div ref={top}>
