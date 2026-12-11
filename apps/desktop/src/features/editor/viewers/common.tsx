@@ -47,7 +47,7 @@ export function ToolButton({
         className={cn(
           'flex size-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:opacity-40 [&>svg]:size-4',
           pressed
-            ? 'bg-accent-soft text-accent-text'
+            ? 'bg-text/[0.08] text-accent-text'
             : 'text-muted hover:bg-text/[0.08] hover:text-text',
         )}
       >
@@ -59,7 +59,7 @@ export function ToolButton({
 
 export function BarText({ children }: { children: ReactNode }) {
   return (
-    <span className="text-subtle shrink-0 px-1.5 text-[12px] font-semibold tabular-nums">
+    <span className="text-subtle shrink-0 px-1.5 text-[12px] font-medium tabular-nums">
       {children}
     </span>
   );

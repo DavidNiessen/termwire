@@ -181,7 +181,7 @@ function PullGroupOn({
                 aria-label={t('github.pulls.filterLabel', {
                   filter: t(`github.pulls.filter.${filter}`),
                 })}
-                className="text-muted hover:text-text hover:bg-text/[0.06] flex h-7 max-w-[9rem] shrink-0 items-center gap-1 rounded-md px-1.5 text-[12px] font-semibold"
+                className="text-muted hover:text-text hover:bg-text/[0.05] flex h-7 max-w-[9rem] shrink-0 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium"
               >
                 <span className="truncate">{t(`github.pulls.filterShort.${filter}`)}</span>
                 <ChevronDown className="size-3 shrink-0 opacity-70" />
@@ -194,7 +194,7 @@ function PullGroupOn({
             type="button"
             data-github-suggest-create
             onClick={() => openNewPull(near, repo)}
-            className="text-accent-text hover:bg-text/[0.06] flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pl-6 text-left text-[12.5px] font-semibold"
+            className="text-accent-text hover:bg-text/[0.05] flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pl-6 text-left text-[12.5px] font-medium"
           >
             <GitPullRequestCreate className="size-3.5 shrink-0" />
             <span className="truncate">
@@ -219,7 +219,7 @@ function PullGroupOn({
           <button
             type="button"
             onClick={() => void openUrl(`${repoUrl(gh.repo)}/pulls`)}
-            className="text-accent-text hover:bg-text/[0.06] flex h-7 w-full items-center gap-1.5 rounded-md pl-6 text-left text-[12.5px]"
+            className="text-accent-text hover:bg-text/[0.05] flex h-7 w-full items-center gap-1.5 rounded-md pl-6 text-left text-[12.5px]"
           >
             {t('github.pulls.more', { count: more })}
             <SquareArrowOutUpRight className="size-3" />
@@ -279,7 +279,7 @@ function PullRow({
         aria-label={`#${String(p.number)} ${p.title}`}
         data-github-pull={p.number}
         data-current={current || undefined}
-        className="group hover:bg-text/[0.06] flex h-7 items-center gap-1 rounded-md pr-1"
+        className="group hover:bg-text/[0.05] flex h-7 items-center gap-1 rounded-md pr-1"
       >
         <button
           type="button"
@@ -294,7 +294,7 @@ function PullRow({
           <PullIcon look={look} className="size-3.5" />
           <span className="text-text min-w-0 flex-1 truncate">{p.title}</span>
           {current ? (
-            <span className="bg-accent-soft text-accent-text shrink-0 rounded px-1 text-[10px] font-bold tracking-wide uppercase">
+            <span className="bg-accent-soft text-accent-text shrink-0 rounded-[5px] px-1 text-[10.5px] font-medium">
               {t('github.pulls.current')}
             </span>
           ) : null}

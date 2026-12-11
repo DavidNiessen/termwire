@@ -756,16 +756,16 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
                 // Starts with the place it shows (only an icon in a narrow pane).
                 aria-label={t('sftp.chooseHostFrom', { place: placeLabel })}
                 title={t('sftp.chooseHost')}
-                className="hover:bg-text/[0.06] data-[state=open]:bg-text/[0.08] -ml-1 flex min-w-0 items-center gap-1.5 rounded-lg py-0.5 pr-1 pl-1 text-left @3xs:gap-2 @3xs:pr-1.5"
+                className="hover:bg-text/[0.05] data-[state=open]:bg-text/[0.08] -ml-1 flex min-w-0 items-center gap-1.5 rounded-[var(--radius-control)] py-0.5 pr-1 pl-1 text-left @3xs:gap-2 @3xs:pr-1.5"
               >
                 {host ? (
                   <OsIcon os={host.os} size="sm" />
                 ) : source.kind === 'container' ? (
-                  <span className="bg-accent-soft text-accent-text flex size-7 shrink-0 items-center justify-center rounded-lg">
+                  <span className="bg-accent-soft text-accent-text flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-tab)]">
                     <Container className="size-3.5" />
                   </span>
                 ) : (
-                  <span className="bg-accent-soft text-accent-text flex size-7 shrink-0 items-center justify-center rounded-lg">
+                  <span className="bg-accent-soft text-accent-text flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-tab)]">
                     <HardDrive className="size-3.5" />
                   </span>
                 )}
@@ -832,7 +832,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
           <Button
             size="icon-sm"
             variant="ghost"
-            className={cn('@md:hidden', filter && 'bg-accent-soft text-accent-text')}
+            className={cn('@md:hidden', filter && 'bg-text/[0.08] text-accent-text')}
             aria-label={filter ? t('sftp.filteredBy', { filter }) : t('sftp.filter')}
             title={filter ? t('sftp.filteredBy', { filter }) : t('sftp.filter')}
             onClick={() => setFilterOpen(true)}
@@ -976,7 +976,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
       </div>
       <div
         className={cn(
-          'text-subtle grid gap-3 border-y border-[var(--border)] px-4 py-1.5 text-[11px] font-medium tracking-wide whitespace-nowrap',
+          'text-subtle grid gap-3 border-y border-[var(--border)] px-4 py-1.5 text-[12px] font-medium whitespace-nowrap',
           COLUMNS,
         )}
       >
@@ -1027,9 +1027,9 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
                 onFocus={() => setSel((s) => (s.focus === e.path ? s : { ...s, focus: e.path }))}
                 className={cn(
                   // One line at any width: every row is as tall as the others.
-                  'grid h-9 cursor-default items-center gap-3 rounded-lg px-2.5 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] pointer-coarse:h-11',
+                  'grid h-8 cursor-default items-center gap-3 rounded-[var(--radius-tab)] px-2.5 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] pointer-coarse:h-11',
                   COLUMNS,
-                  isSel ? 'bg-accent-soft' : 'hover:bg-surface-2',
+                  isSel ? 'bg-text/[0.08]' : 'hover:bg-text/[0.05]',
                   e.hidden && 'opacity-60',
                   isDrop(e.path) && 'ring-accent bg-accent-soft ring-2',
                 )}
@@ -1171,7 +1171,7 @@ function DragPreview() {
       <div
         role="status"
         aria-live="polite"
-        className="bg-surface-3 border-border-strong pointer-events-none fixed z-[60] flex max-w-72 items-center gap-2 rounded-xl border px-3 py-1.5 text-[12.5px] shadow-[var(--shadow)]"
+        className="bg-surface-3 border-border-strong pointer-events-none fixed z-[60] flex max-w-72 items-center gap-2 rounded-[10px] border px-3 py-1.5 text-[12.5px] shadow-[var(--shadow)]"
         style={{ left: drag.x + 14, top: drag.y + 12 }}
       >
         {drag.items.length > 1 ? (

@@ -62,9 +62,7 @@ export function ProblemsPanel({ near }: { near?: string | undefined }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center px-3">
-        <span className="text-subtle flex-1 text-[11px] font-extrabold tracking-[0.1em] uppercase">
-          {t('editor.problems')}
-        </span>
+        <span className="text-subtle flex-1 text-[12px] font-medium">{t('editor.problems')}</span>
       </div>
       {files.length === 0 ? (
         <p className="text-subtle px-3 py-2 text-[12.5px]">{t('editor.noProblems')}</p>
@@ -88,7 +86,7 @@ export function ProblemsPanel({ near }: { near?: string | undefined }) {
                     return n;
                   })
                 }
-                className="hover:bg-text/[0.06] flex h-7 w-full items-center gap-1.5 rounded-md px-1 text-left text-[13px]"
+                className="hover:bg-text/[0.05] flex h-7 w-full items-center gap-1.5 rounded-md px-1 text-left text-[13px]"
               >
                 <ChevronRight
                   className={cn(
@@ -98,7 +96,7 @@ export function ProblemsPanel({ near }: { near?: string | undefined }) {
                 />
                 <EntryIcon name={doc?.name ?? ''} kind="file" className="size-3.5" />
                 <span className="text-text min-w-0 flex-1 truncate font-semibold">{doc?.name}</span>
-                <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-bold tabular-nums">
+                <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-medium tabular-nums">
                   {list.length}
                 </span>
               </button>
@@ -112,7 +110,7 @@ export function ProblemsPanel({ near }: { near?: string | undefined }) {
                         type="button"
                         onClick={() => jump(id, p)}
                         className={cn(
-                          'hover:bg-text/[0.06] flex w-full items-start gap-2 rounded-md py-1 pr-2 pl-7 text-left text-[12.5px]',
+                          'hover:bg-text/[0.05] flex w-full items-start gap-2 rounded-md py-1 pr-2 pl-7 text-left text-[12.5px]',
                           aiShown && fixable(doc) && 'pr-8',
                         )}
                       >

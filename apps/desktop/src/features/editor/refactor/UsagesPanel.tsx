@@ -49,7 +49,7 @@ function HeaderButton({
         type="button"
         aria-label={label}
         onClick={onClick}
-        className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-full transition-colors [&>svg]:size-3.5"
+        className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors [&>svg]:size-3.5"
       >
         {children}
       </button>
@@ -101,7 +101,7 @@ function ItemRow({
       aria-selected={false}
       aria-level={2}
       className={cn(
-        'hover:bg-text/[0.06] flex h-6 items-center gap-1.5 rounded-md pr-2 pl-6',
+        'hover:bg-text/[0.05] flex h-6 items-center gap-1.5 rounded-md pr-2 pl-6',
         check && !check.on && 'opacity-50',
       )}
     >
@@ -146,7 +146,7 @@ function FileGroup({
   const on = excluded ? keys.filter((k) => !excluded.has(k)).length : keys.length;
   return (
     <div role="treeitem" aria-expanded={open} aria-selected={false} aria-label={group.name}>
-      <div className="hover:bg-text/[0.06] flex h-7 items-center gap-1.5 rounded-md px-1">
+      <div className="hover:bg-text/[0.05] flex h-7 items-center gap-1.5 rounded-md px-1">
         <button
           type="button"
           data-usage-row
@@ -178,7 +178,7 @@ function FileGroup({
             className="accent-accent size-3.5 shrink-0"
           />
         ) : null}
-        <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-bold tabular-nums">
+        <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-medium tabular-nums">
           {excluded ? `${String(on)}/${String(keys.length)}` : keys.length}
         </span>
       </div>
@@ -232,9 +232,7 @@ function FileStepRow({ step }: { step: FileStep }) {
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div role="group" aria-label={label}>
-      <div className="text-subtle px-2 pt-2 pb-1 text-[10.5px] font-extrabold tracking-[0.08em] uppercase">
-        {label}
-      </div>
+      <div className="text-subtle px-2 pt-2 pb-1 text-[12px] font-medium">{label}</div>
       {children}
     </div>
   );
@@ -250,7 +248,7 @@ export function UsagesPanel() {
 
   const header = (
     <div className="flex h-10 shrink-0 items-center gap-0.5 pr-1.5 pl-3">
-      <span className="text-subtle min-w-0 flex-1 truncate text-[11px] font-extrabold tracking-[0.1em] uppercase">
+      <span className="text-subtle min-w-0 flex-1 truncate text-[12px] font-medium">
         {result?.kind === 'rename' ? t('refactor.renamePreview') : t('refactor.usages')}
       </span>
       {result?.kind === 'usages' ? (

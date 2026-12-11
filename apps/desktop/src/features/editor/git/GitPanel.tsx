@@ -485,7 +485,7 @@ function CommitBox({
             void commit();
           }
         }}
-        className="border-border-input bg-surface-3 text-text placeholder:text-subtle focus:border-accent max-h-40 min-h-16 w-full resize-y rounded-lg border px-2 py-1.5 text-[13px] leading-snug outline-none"
+        className="border-border-input bg-surface-2 text-text placeholder:text-subtle focus:border-accent focus:ring-accent-soft max-h-40 min-h-16 w-full resize-y rounded-[var(--radius-control)] border px-2.5 py-1.5 text-[13px] leading-snug outline-none focus:ring-2"
       />
       <div className="flex items-center gap-2">
         {merging ? (
@@ -611,7 +611,7 @@ function ChangeRow({
         role="treeitem"
         aria-selected={false}
         data-git-file={file.path}
-        className="group hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1"
+        className="group hover:bg-text/[0.05] flex h-7 items-center rounded-md pr-1"
       >
         <button
           type="button"
@@ -710,7 +710,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
 
   const header = (
     <div className="flex h-10 shrink-0 items-center gap-0.5 pr-1.5 pl-3">
-      <span className="text-subtle min-w-0 flex-1 truncate text-[11px] font-extrabold tracking-[0.1em] uppercase">
+      <span className="text-subtle min-w-0 flex-1 truncate text-[12px] font-medium">
         {t('git.changes')}
       </span>
       {found ? (
@@ -721,7 +721,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
             <button
               type="button"
               aria-label={t('git.moreActions')}
-              className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-full transition-colors [&>svg]:size-3.5"
+              className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors [&>svg]:size-3.5"
             >
               <MoreHorizontal />
             </button>
@@ -735,7 +735,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
             aria-label={t(found ? 'git.refresh' : 'sftp.refresh')}
             disabled={busy}
             onClick={refresh}
-            className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-full transition-colors [&>svg]:size-3.5"
+            className="text-muted hover:bg-text/[0.08] hover:text-text flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors [&>svg]:size-3.5"
           >
             {busy ? <Spinner className="size-3.5" /> : <RefreshCw />}
           </button>
@@ -789,7 +789,7 @@ export function GitPanel({ root, near }: { root: FileRef | null; near?: string |
                   aria-haspopup="dialog"
                   disabled={repoBusy}
                   onClick={() => openBranchPicker(found)}
-                  className="text-muted hover:bg-text/[0.06] hover:text-text flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] font-semibold transition-colors disabled:opacity-60"
+                  className="text-muted hover:bg-text/[0.05] hover:text-text flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium transition-colors disabled:opacity-60"
                 >
                   <GitBranch className="size-3.5 shrink-0" />
                   <span className="min-w-0 truncate" data-git-branch={s.branch ?? s.commit ?? ''}>

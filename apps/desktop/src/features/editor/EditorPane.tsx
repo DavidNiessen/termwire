@@ -548,7 +548,7 @@ function DocTab({
             close();
           }}
           className={cn(
-            'text-subtle hover:bg-text/[0.12] hover:text-text relative flex size-6 shrink-0 items-center justify-center rounded transition-opacity focus:opacity-100',
+            'text-subtle hover:bg-text/[0.08] hover:text-text relative flex size-6 shrink-0 items-center justify-center rounded-[6px] transition-opacity focus:opacity-100',
             doc.dirty || active ? 'opacity-100' : 'opacity-0 group-hover/doc:opacity-100',
           )}
         >
@@ -1023,8 +1023,8 @@ function EditorPaneBody({
       onKeyDownCapture={onKeyDownCapture}
     >
       {dropOver ? (
-        <div className="border-accent bg-accent/[0.06] pointer-events-none absolute inset-1 z-40 flex items-center justify-center rounded-xl border-2 border-dashed">
-          <span className="glass-pop rounded-full px-4 py-2 text-[13px] font-bold">
+        <div className="border-accent bg-accent/[0.06] pointer-events-none absolute inset-1 z-40 flex items-center justify-center rounded-[var(--radius-card)] border-2 border-dashed">
+          <span className="glass-pop rounded-[10px] px-3 py-1.5 text-[13px] font-medium">
             {t('editor.dropToOpen')}
           </span>
         </div>

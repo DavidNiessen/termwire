@@ -80,7 +80,7 @@ function StashFiles({ repo, s, near }: { repo: Repo; s: GitStash; near: string |
             role="treeitem"
             aria-selected={false}
             data-git-stash-file={f.path}
-            className="hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1"
+            className="hover:bg-text/[0.05] flex h-7 items-center rounded-md pr-1"
           >
             <button
               type="button"
@@ -163,7 +163,7 @@ function StashRow({
       <ContextMenu items={items}>
         <div
           data-git-stash={s.index}
-          className="group hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1"
+          className="group hover:bg-text/[0.05] flex h-7 items-center rounded-md pr-1"
         >
           <button
             type="button"

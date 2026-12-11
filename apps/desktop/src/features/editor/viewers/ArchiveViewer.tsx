@@ -352,7 +352,7 @@ export function ArchiveViewer({ paneId, doc }: { paneId: string; doc: EditorDoc 
         <div className="min-w-max">
           <div
             role="row"
-            className="bg-surface-1 glass sticky top-0 z-10 grid border-b border-[var(--border)] font-bold"
+            className="bg-surface-1 glass sticky top-0 z-10 grid border-b border-[var(--border)] font-semibold"
             style={{ gridTemplateColumns: template }}
           >
             {columns.map((c) => (
@@ -364,7 +364,7 @@ export function ArchiveViewer({ paneId, doc }: { paneId: string; doc: EditorDoc 
                 onClick={() => sortBy(c.key)}
                 className={cn(
                   cell,
-                  'hover:bg-text/[0.06] flex items-center gap-1',
+                  'hover:bg-text/[0.05] flex items-center gap-1',
                   c.right ? 'justify-end text-right' : 'text-left',
                 )}
               >

@@ -137,7 +137,7 @@ export function RepoPicker({
               onValueChange={setText}
               autoFocus
               placeholder={t('github.clone.search')}
-              className="bg-surface-3 text-text placeholder:text-subtle h-10 min-w-0 flex-1 rounded-xl px-3 text-sm outline-none"
+              className="border-border-input bg-surface-2 text-text placeholder:text-subtle focus:border-accent focus:ring-accent-soft h-8 min-w-0 flex-1 rounded-[var(--radius-control)] border px-2.5 text-[13px] outline-none focus:ring-2 pointer-coarse:h-11 pointer-coarse:text-[15px]"
             />
             {owners.length > 1 ? (
               <div className="w-[clamp(7.5rem,35%,11rem)] shrink-0">
@@ -157,7 +157,7 @@ export function RepoPicker({
               </div>
             ) : null}
           </div>
-          <Command.List className="border-border max-h-[min(40dvh,18rem)] min-h-24 overflow-y-auto rounded-xl border p-1">
+          <Command.List className="border-border max-h-[min(40dvh,18rem)] min-h-24 overflow-y-auto rounded-[var(--radius-card)] border p-1">
             {repos.isLoading ? (
               <Command.Loading>
                 <p className="text-subtle py-6 text-center text-[13px]">{t('common.loading')}</p>
@@ -178,7 +178,7 @@ export function RepoPicker({
                   data-picked={k === picked ? 'true' : undefined}
                   onSelect={() => onPick({ host, owner: r.owner, name: r.name })}
                   className={cn(
-                    'data-[selected=true]:bg-surface-3 flex min-h-11 cursor-default items-start gap-2.5 rounded-lg px-2.5 py-2 text-[13px]',
+                    'data-[selected=true]:bg-text/[0.08] flex min-h-11 cursor-default items-start gap-2.5 rounded-[var(--radius-tab)] px-2.5 py-2 text-[13px]',
                     k === picked && 'bg-accent/[0.10] data-[selected=true]:bg-accent/[0.14]',
                   )}
                 >
@@ -199,7 +199,7 @@ export function RepoPicker({
                         <span className="text-text font-semibold">{r.name}</span>
                       </span>
                       {r.archived ? (
-                        <span className="text-warning border-warning/40 inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 text-[10.5px] font-semibold">
+                        <span className="text-warning border-warning/40 inline-flex shrink-0 items-center gap-1 rounded-[5px] border px-1.5 text-[10.5px] font-medium">
                           <Archive className="size-2.5" />
                           {t('github.clone.archived')}
                         </span>

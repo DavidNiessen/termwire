@@ -479,7 +479,7 @@ function TextMerge({
           />
         </div>
       ) : (
-        <div className="text-subtle flex shrink-0 border-b border-[var(--border)] text-[11.5px] font-semibold">
+        <div className="text-subtle flex shrink-0 border-b border-[var(--border)] text-[11.5px] font-medium">
           <span className="min-w-0 flex-1 truncate px-3 py-1" title={oursLabel}>
             {oursLabel}
           </span>

@@ -146,7 +146,7 @@ function ResizeDialog({
           )}
         </Field>
       </div>
-      <label className="mt-4 flex items-center gap-3 text-[13px] font-semibold">
+      <label className="mt-4 flex items-center gap-3 text-[13px] font-medium">
         <Switch checked={keep} onCheckedChange={setKeep} label={t('imageEdit.keepAspect')} />
         {t('imageEdit.keepAspect')}
       </label>

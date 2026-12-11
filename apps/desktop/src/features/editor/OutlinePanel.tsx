@@ -91,8 +91,8 @@ export function OutlinePanel({ paneId }: { paneId: string | null }) {
       >
         <div
           className={cn(
-            'hover:bg-text/[0.06] flex h-7 items-center gap-1 rounded-md pr-2 text-[13px]',
-            current === it && 'bg-accent-soft text-accent-text',
+            'hover:bg-text/[0.05] flex h-7 items-center gap-1 rounded-md pr-2 text-[13px]',
+            current === it && 'bg-text/[0.08] text-text',
           )}
           style={{ paddingLeft: 4 + depth * 14 }}
         >
@@ -145,7 +145,7 @@ export function OutlinePanel({ paneId }: { paneId: string | null }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center px-3">
-        <span className="text-subtle flex-1 truncate text-[11px] font-extrabold tracking-[0.1em] uppercase">
+        <span className="text-subtle flex-1 truncate text-[12px] font-medium">
           {t('editor.outline')}
         </span>
       </div>

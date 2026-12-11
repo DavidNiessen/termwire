@@ -401,7 +401,7 @@ function CloneDialog({ req, close }: { req: CloneRequest; close: () => void }) {
             ) : (
               <div className="flex items-start justify-between gap-3">
                 <span className="flex flex-col gap-0.5">
-                  <label htmlFor={trustId} className="text-[12.5px] font-bold">
+                  <label htmlFor={trustId} className="text-[12.5px] font-medium">
                     {t('git.clone.trust')}
                   </label>
                   <span className="text-subtle text-xs">{t('git.clone.trustHint')}</span>

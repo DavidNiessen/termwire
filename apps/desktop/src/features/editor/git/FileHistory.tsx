@@ -19,7 +19,7 @@ import { normPath, repoFor, useGit } from './status';
 const LIMIT = 200;
 
 const itemCls =
-  'flex h-12 items-center gap-3 rounded-lg px-3 text-[13px] data-[selected=true]:bg-surface-3';
+  'flex h-12 items-center gap-3 rounded-[var(--radius-tab)] px-2.5 text-[13px] data-[selected=true]:bg-text/[0.08]';
 
 export function HistoryMode({ tabId, close }: { tabId: string; close: () => void }) {
   const { t, i18n } = useTranslation();
@@ -57,7 +57,7 @@ export function HistoryMode({ tabId, close }: { tabId: string; close: () => void
       <Command.Input
         autoFocus
         placeholder={t('git.historyPlaceholder', { name: rel.split('/').pop() ?? '' })}
-        className="bg-surface-3 text-text placeholder:text-subtle mx-2 mb-2 h-10 w-[calc(100%-1rem)] rounded-xl px-3 text-sm outline-none"
+        className="border-border-input bg-surface-2 text-text placeholder:text-subtle focus:border-accent focus:ring-accent-soft mx-2 mb-2 h-9 w-[calc(100%-1rem)] rounded-[var(--radius-control)] border px-2.5 text-[13px] outline-none focus:ring-2 pointer-coarse:h-11 pointer-coarse:text-[15px]"
       />
       <Command.List className="max-h-[50vh] overflow-y-auto px-2">
         <Command.Empty className="text-subtle py-6 text-center text-[13px]">{empty}</Command.Empty>
@@ -73,7 +73,7 @@ export function HistoryMode({ tabId, close }: { tabId: string; close: () => void
                 data-git-commit={shortHash(c.commit)}
                 className={itemCls}
               >
-                <span className="text-accent-text shrink-0 font-mono text-[12px] font-bold">
+                <span className="text-accent-text shrink-0 font-mono text-[12px] font-medium">
                   {shortHash(c.commit)}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">

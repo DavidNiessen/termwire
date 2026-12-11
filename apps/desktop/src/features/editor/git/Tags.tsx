@@ -86,7 +86,7 @@ function TagRow({ repo, tag, now }: { repo: Repo; tag: GitTag; now: number }) {
         aria-label={tag.name}
         data-git-tag={tag.name}
         title={`${tag.message ? `${tag.name} · ${tag.message}` : tag.name}\n${commit} · ${age}`}
-        className="group hover:bg-text/[0.06] flex h-7 items-center gap-1.5 rounded-md pr-1 pl-6 text-[13px]"
+        className="group hover:bg-text/[0.05] flex h-7 items-center gap-1.5 rounded-md pr-1 pl-6 text-[13px]"
       >
         <Tag className="text-muted size-3.5 shrink-0" />
         <span className="text-text max-w-[60%] min-w-0 shrink-0 truncate font-semibold">
@@ -161,7 +161,7 @@ export function TagGroup({ repo }: { repo: Repo }) {
         <button
           type="button"
           onClick={() => setShown(shown + PAGE * 4)}
-          className="text-accent-text hover:bg-text/[0.06] h-7 w-full rounded-md pl-6 text-left text-[12.5px]"
+          className="text-accent-text hover:bg-text/[0.05] h-7 w-full rounded-md pl-6 text-left text-[12.5px]"
         >
           {t('git.tags.showMore', { count: tags.length - shown })}
         </button>

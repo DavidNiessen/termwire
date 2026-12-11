@@ -501,8 +501,8 @@ export function FileTree({
               className={cn(
                 'absolute inset-x-1 flex cursor-default items-center gap-1.5 rounded-md pr-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
                 isSel
-                  ? 'bg-accent-soft text-text'
-                  : 'text-muted hover:bg-text/[0.06] hover:text-text',
+                  ? 'bg-text/[0.08] text-text'
+                  : 'text-muted hover:bg-text/[0.05] hover:text-text',
                 e.hidden && 'opacity-60',
                 drag?.over === e.path && 'bg-accent-soft ring-accent ring-1',
                 drag?.paths.includes(e.path) && 'opacity-50',
@@ -529,7 +529,7 @@ export function FileTree({
                     title={mark.title}
                     data-git-letter={mark.letter}
                     className={cn(
-                      'w-3 shrink-0 text-center font-mono text-[11px] font-bold',
+                      'w-3 shrink-0 text-center font-mono text-[11px] font-semibold',
                       TONE_TEXT[mark.tone],
                     )}
                   >
@@ -556,7 +556,7 @@ export function FileTree({
       </div>
       {drag ? (
         <div
-          className="bg-surface-3 border-border-strong pointer-events-none fixed z-[60] max-w-64 truncate rounded-xl border px-3 py-1.5 text-[12.5px] font-semibold shadow-[var(--shadow)]"
+          className="bg-surface-3 border-border-strong pointer-events-none fixed z-[60] max-w-64 truncate rounded-[10px] border px-3 py-1.5 text-[12.5px] font-semibold shadow-[var(--shadow)]"
           style={{ left: drag.x + 14, top: drag.y + 12 }}
         >
           {drag.paths[0]?.split(/[\\/]/).pop()}

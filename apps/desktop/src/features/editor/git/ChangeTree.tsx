@@ -90,7 +90,7 @@ export function Group({
   const [open, toggle] = useRowOpen(openKey, defaultOpen);
   return (
     <div role="treeitem" aria-expanded={open} aria-selected={false} aria-label={label}>
-      <div className="group hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1">
+      <div className="group hover:bg-text/[0.05] flex h-7 items-center rounded-md pr-1">
         <button
           type="button"
           onClick={toggle}
@@ -106,7 +106,7 @@ export function Group({
         </button>
         {actions}
         {count === undefined ? null : (
-          <span className="bg-text/[0.08] text-muted ml-1 rounded-full px-1.5 text-[11px] font-bold tabular-nums">
+          <span className="bg-text/[0.08] text-muted ml-1 rounded-full px-1.5 text-[11px] font-medium tabular-nums">
             {count}
           </span>
         )}

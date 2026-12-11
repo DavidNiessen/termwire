@@ -328,7 +328,7 @@ function Panel({
       tabIndex={-1}
       data-testid="editor-ai"
       className={cn(
-        'glass-pop border-border-strong pointer-events-auto absolute rounded-lg border px-2.5 py-1.5 shadow-md outline-none',
+        'glass-pop border-border-strong pointer-events-auto absolute rounded-[10px] border px-2.5 py-1.5 shadow-md outline-none',
         hidden && 'pointer-events-none opacity-0',
       )}
       style={{

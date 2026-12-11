@@ -117,11 +117,11 @@ export async function switchBranch(repo: Repo, target: SwitchTarget): Promise<bo
 }
 
 const itemCls =
-  'flex h-10 items-center gap-2.5 rounded-lg px-3 text-[13px] data-[selected=true]:bg-surface-3 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted';
+  'flex h-8 items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 text-[13px] data-[selected=true]:bg-text/[0.08] pointer-coarse:h-10 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted';
 const inputCls =
-  'bg-surface-3 text-text placeholder:text-subtle mx-2 mb-2 h-10 w-[calc(100%-1rem)] rounded-xl px-3 text-sm outline-none';
+  'border-border-input bg-surface-2 text-text placeholder:text-subtle focus:border-accent focus:ring-accent-soft mx-2 mb-2 h-9 w-[calc(100%-1rem)] rounded-[var(--radius-control)] border px-2.5 text-[13px] outline-none focus:ring-2 pointer-coarse:h-11 pointer-coarse:text-[15px]';
 const groupCls =
-  '[&_[cmdk-group-heading]]:text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-extrabold [&_[cmdk-group-heading]]:tracking-[0.08em] [&_[cmdk-group-heading]]:uppercase';
+  '[&_[cmdk-group-heading]]:text-subtle [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:font-medium';
 
 /** Most branches of each group listed. */
 const LIMIT = 300;
@@ -200,7 +200,7 @@ function BranchItem({
         <Highlight text={b.name} positions={positions} />
       </span>
       {b.current ? (
-        <span className="text-accent-text shrink-0 text-[11px] font-bold">
+        <span className="text-accent-text shrink-0 text-[11px] font-medium">
           {t('git.currentBranch')}
         </span>
       ) : null}

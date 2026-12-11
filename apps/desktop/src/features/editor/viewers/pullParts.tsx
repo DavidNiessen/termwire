@@ -83,7 +83,7 @@ export function SectionTabs<S extends string>({
           onClick={() => onSection(tab.id)}
           onKeyDown={onKeyDown}
           className={cn(
-            'flex h-9 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-[13px] font-semibold transition-colors @max-[30rem]:px-1.5 [&>svg]:size-3.5 @max-[30rem]:[&>svg]:hidden',
+            'flex h-9 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-[13px] font-medium transition-colors @max-[30rem]:px-1.5 [&>svg]:size-3.5 @max-[30rem]:[&>svg]:hidden',
             section === tab.id
               ? 'border-accent text-text'
               : 'text-muted hover:text-text border-transparent',
@@ -92,7 +92,7 @@ export function SectionTabs<S extends string>({
           {tab.icon}
           {tab.label}
           {tab.count === undefined ? null : (
-            <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-bold tabular-nums">
+            <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-medium tabular-nums">
               {tab.count}
             </span>
           )}

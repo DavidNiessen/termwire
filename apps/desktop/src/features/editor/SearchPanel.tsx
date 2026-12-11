@@ -67,7 +67,7 @@ export function SearchToggle({
         className={cn(
           'flex size-6 shrink-0 items-center justify-center rounded-md transition-colors [&>svg]:size-3.5',
           on
-            ? 'bg-accent-soft text-accent-text'
+            ? 'bg-text/[0.08] text-accent-text'
             : 'text-subtle hover:bg-text/[0.08] hover:text-text',
         )}
       >
@@ -304,7 +304,7 @@ export function ContentMatches({
           : path;
         return (
           <div key={path} role="treeitem" aria-expanded={open} aria-selected={false}>
-            <div className="group hover:bg-text/[0.06] flex h-7 items-center gap-1.5 rounded-md pr-1 pl-1">
+            <div className="group hover:bg-text/[0.05] flex h-7 items-center gap-1.5 rounded-md pr-1 pl-1">
               <button
                 type="button"
                 data-result
@@ -332,7 +332,7 @@ export function ContentMatches({
                   </span>
                 ) : null}
               </button>
-              <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-bold tabular-nums">
+              <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-medium tabular-nums">
                 {list.length}
               </span>
               {onReplaceFile ? (
@@ -375,7 +375,7 @@ export function ContentMatches({
                           preview: true,
                         })
                       }
-                      className="hover:bg-text/[0.06] focus-visible:bg-text/[0.06] text-muted flex h-6 w-full items-center gap-2 rounded-md pr-2 pl-8 text-left font-mono text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="hover:bg-text/[0.05] focus-visible:bg-text/[0.05] text-muted flex h-6 w-full items-center gap-2 rounded-md pr-2 pl-8 text-left font-mono text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                       title={`${rel}:${String(m.line)}`}
                     >
                       <span className="text-subtle w-8 shrink-0 text-right tabular-nums">

@@ -172,7 +172,7 @@ export function IncomingRow({ transfer }: { transfer: Transfer }) {
   const { t } = useTranslation();
   return (
     <div
-      className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 whitespace-nowrap opacity-70 pointer-coarse:h-11"
+      className="flex h-8 items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 whitespace-nowrap opacity-70 pointer-coarse:h-11"
       data-testid="incoming-transfer"
     >
       <TransferIcon transfer={transfer}>

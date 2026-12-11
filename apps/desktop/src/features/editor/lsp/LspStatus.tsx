@@ -265,7 +265,7 @@ export function LspStatus({
           title={t('lsp.logTitle', { server: st.name })}
           className="sm:max-w-3xl"
         >
-          <pre className="bg-surface-2 border-border text-muted max-h-[60vh] overflow-auto rounded-xl border p-3 font-mono text-[11.5px] whitespace-pre-wrap">
+          <pre className="bg-surface-2 border-border text-muted max-h-[60vh] overflow-auto rounded-[var(--radius-card)] border p-3 font-mono text-[11.5px] whitespace-pre-wrap">
             {log.length > 0 ? log.join('\n') : t('lsp.logEmpty')}
           </pre>
         </Dialog>

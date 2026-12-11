@@ -74,9 +74,7 @@ function moveFocus(
 function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="flex h-7 items-center gap-2 px-2 pt-1">
-      <span className="text-subtle flex-1 truncate text-[10.5px] font-extrabold tracking-[0.1em] uppercase">
-        {children}
-      </span>
+      <span className="text-subtle flex-1 truncate text-[12px] font-medium">{children}</span>
       {aside}
     </div>
   );
@@ -232,7 +230,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={onFieldKey}
-              className="peer h-8 rounded-[10px] pr-8 pl-8 text-[12.5px]"
+              className="peer h-8 rounded-[var(--radius-control)] pr-8 pl-8 text-[12.5px]"
             />
             {query ? (
               <Tooltip content={t('explorer.clearSearch')}>
@@ -279,7 +277,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
                     );
                   }
                 }}
-                className="h-8 rounded-[10px] pr-8 text-[12.5px]"
+                className="h-8 rounded-[var(--radius-control)] pr-8 text-[12.5px]"
               />
               <Tooltip content={t('editor.replaceAll')}>
                 <button
@@ -343,14 +341,14 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
                 placeholder={t('editor.includePlaceholder')}
                 value={opts.include}
                 onChange={(e) => setOpts((o) => ({ ...o, include: e.target.value }))}
-                className="h-8 rounded-[10px] text-[12.5px]"
+                className="h-8 rounded-[var(--radius-control)] text-[12.5px]"
               />
               <Input
                 aria-label={t('editor.exclude')}
                 placeholder={t('editor.excludePlaceholder')}
                 value={opts.exclude}
                 onChange={(e) => setOpts((o) => ({ ...o, exclude: e.target.value }))}
-                className="h-8 rounded-[10px] text-[12.5px]"
+                className="h-8 rounded-[var(--radius-control)] text-[12.5px]"
               />
             </div>
           ) : null}
@@ -389,7 +387,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
                             preview: true,
                           })
                         }
-                        className="hover:bg-text/[0.06] focus-visible:bg-text/[0.06] flex h-7 w-full items-center gap-1.5 rounded-md pr-2 pl-2 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                        className="hover:bg-text/[0.05] focus-visible:bg-text/[0.05] flex h-7 w-full items-center gap-1.5 rounded-md pr-2 pl-2 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                       >
                         <EntryIcon name={base} kind="file" className="size-3.5" />
                         <span className="text-text shrink-0 truncate font-semibold">
@@ -410,7 +408,7 @@ export function ExplorerSearch({ root, near }: { root: FileRef; near?: string | 
                     type="button"
                     data-result
                     onClick={() => setAllNames(!allNames)}
-                    className="text-accent-text hover:bg-text/[0.06] focus-visible:bg-text/[0.06] flex h-6 w-full items-center rounded-md pl-7 text-left text-[12px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    className="text-accent-text hover:bg-text/[0.05] focus-visible:bg-text/[0.05] flex h-6 w-full items-center rounded-md pl-7 text-left text-[12px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   >
                     {allNames
                       ? t('explorer.fewerNames')

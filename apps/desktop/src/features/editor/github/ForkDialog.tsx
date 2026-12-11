@@ -103,7 +103,7 @@ function ForkDialog({ repo, on, close }: { repo: Repo; on: RepoOnGitHub; close: 
   const option = (value: ForkRemotes, title: string, text: string, disabled = false) => (
     <label
       className={cn(
-        'border-border grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-0.5 rounded-xl border px-3 py-2.5 text-[13px]',
+        'border-border grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-0.5 rounded-[var(--radius-card)] border px-3 py-2.5 text-[13px]',
         chosen === value && 'border-accent bg-accent/[0.06]',
         disabled && 'cursor-not-allowed opacity-50',
       )}
@@ -204,7 +204,9 @@ function ForkDialog({ repo, on, close }: { repo: Repo; on: RepoOnGitHub; close: 
               aria-label={t('github.fork.remotes')}
               className="flex flex-col gap-2"
             >
-              <span className="text-text text-[12.5px] font-bold">{t('github.fork.remotes')}</span>
+              <span className="text-text text-[12.5px] font-medium">
+                {t('github.fork.remotes')}
+              </span>
               {option(
                 'swap',
                 t('github.fork.swap', { remote: on.remote }),
