@@ -273,8 +273,38 @@ describe('appearance preferences', () => {
       animate: false,
       dimInactivePanes: true,
     });
+    // A theme mode without a chosen preset: the default themes.
+    expect(legacyPrefs(JSON.stringify({ state: { theme: 'dark' } }))).toEqual({
+      ...DEFAULT_PREFS,
+      mode: 'dark',
+    });
     expect(legacyPrefs(JSON.stringify({ state: { hostView: 'grid' } }))).toBeNull();
     expect(legacyPrefs('not json')).toBeNull();
+  });
+  it('move untouched old defaults to Basalt and keep chosen themes', () => {
+    const old = {
+      version: 1,
+      mode: 'dark',
+      themeDark: 'pulse-iris',
+      themeLight: 'pulse-iris-light',
+    };
+    expect(cleanPrefs(old)).toEqual({ ...DEFAULT_PREFS, mode: 'dark' });
+    expect(cleanPrefs({ ...old, version: undefined })).toMatchObject({ themeDark: 'basalt' });
+    // A theme chosen in either slot keeps both.
+    expect(cleanPrefs({ ...old, themeLight: 'paper' })).toMatchObject({
+      themeDark: 'pulse-iris',
+      themeLight: 'paper',
+    });
+    expect(cleanPrefs({ ...old, themeDark: 'pulse-ember' })).toMatchObject({
+      themeDark: 'pulse-ember',
+      themeLight: 'pulse-iris-light',
+    });
+    // From version 2 on, Pulse · Iris is a choice like any other.
+    expect(cleanPrefs({ ...old, version: 2 })).toMatchObject({
+      version: 2,
+      themeDark: 'pulse-iris',
+      themeLight: 'pulse-iris-light',
+    });
   });
   it('are cleaned when read', () => {
     expect(cleanPrefs({ mode: 'neon', frameRate: 'fast', animate: 'yes' })).toEqual(DEFAULT_PREFS);
