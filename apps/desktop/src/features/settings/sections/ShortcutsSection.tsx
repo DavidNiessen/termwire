@@ -74,7 +74,7 @@ function ShortcutRecorder({
           onRecord(binding);
         }
       }}
-      className="bg-surface-3 border-accent text-text h-7 w-40 rounded-md border px-2 text-[12px] outline-none"
+      className="bg-surface-3 border-accent text-text h-7 w-40 rounded-[var(--radius-tab)] border px-2 text-[12px] outline-none"
     />
   );
 }

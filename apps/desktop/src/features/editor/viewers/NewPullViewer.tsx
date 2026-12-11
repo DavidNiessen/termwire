@@ -201,7 +201,7 @@ function NewPull({
 
   const header = (
     <header className="flex flex-col gap-1">
-      <h1 className="text-text flex items-center gap-2 text-[19px] leading-snug font-bold @max-[40rem]:text-[16px]">
+      <h1 className="text-text flex items-center gap-2 text-[18px] leading-snug font-semibold @max-[40rem]:text-[16px]">
         <GitPullRequestCreate className="text-accent-text size-5 shrink-0" />
         {t('github.create.title')}
       </h1>
@@ -310,11 +310,11 @@ function NewPull({
           />
 
           <section
-            className="border-border bg-surface-1 flex flex-col gap-3 rounded-2xl border p-4 @max-[40rem]:p-3"
+            className="border-border bg-surface-1 flex flex-col gap-3 rounded-[var(--radius-card)] border p-4 @max-[40rem]:p-3"
             aria-label={t('github.create.details')}
           >
             <label className="flex flex-col gap-1.5">
-              <span className="text-text text-[12.5px] font-bold">
+              <span className="text-text text-[12.5px] font-medium">
                 {t('github.create.titleLabel')}
               </span>
               <Input
@@ -327,7 +327,7 @@ function NewPull({
             </label>
             <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-text text-[12.5px] font-bold" id={`${ids}-body`}>
+                <span className="text-text text-[12.5px] font-medium" id={`${ids}-body`}>
                   {t('github.create.bodyLabel')}
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
@@ -378,7 +378,7 @@ function NewPull({
                 <div
                   aria-labelledby={`${ids}-body`}
                   role="region"
-                  className="border-border min-h-48 rounded-[12px] border px-4 py-3"
+                  className="border-border min-h-48 rounded-[var(--radius-card)] border px-4 py-3"
                   data-github-new-preview
                 >
                   {body.trim() ? (
@@ -440,7 +440,7 @@ function NewPull({
                 {form.section === 'commits' ? (
                   <Commits commits={c.commits} more={c.moreCommits} />
                 ) : (
-                  <ul className="border-border divide-border divide-y rounded-xl border">
+                  <ul className="border-border divide-border divide-y rounded-[var(--radius-card)] border">
                     {c.files.map((f) => {
                       const file = asPullFile(f);
                       return (
@@ -504,14 +504,12 @@ function CompareBar({
   const { t } = useTranslation();
   return (
     <div
-      className="border-border bg-surface-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border px-4 py-3 @max-[40rem]:px-3"
+      className="border-border bg-surface-1 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-card)] border px-4 py-3 @max-[40rem]:px-3"
       data-github-compare
     >
       <GitPullRequestArrow className="text-subtle size-4 shrink-0 @max-[40rem]:hidden" />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="text-subtle text-[12px] font-bold tracking-[0.06em] uppercase">
-          {t('github.create.into')}
-        </span>
+        <span className="text-subtle text-[12px] font-medium">{t('github.create.into')}</span>
         {choices.length > 1 && into ? (
           <Select
             aria-label={t('github.create.intoRepo')}
@@ -584,7 +582,7 @@ function HeadBadge({
   return (
     <span
       data-github-head-state={state}
-      className={cn('rounded-full px-2 py-0.5 text-[11.5px] font-bold', HEAD_TONE[state])}
+      className={cn('rounded-[6px] px-2 py-0.5 text-[11.5px] font-medium', HEAD_TONE[state])}
     >
       {label}
     </span>
@@ -683,7 +681,7 @@ function Notice({
       data-github-notice={marker}
       role={tone === 'warning' ? 'alert' : 'status'}
       className={cn(
-        'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-2.5 text-[13px]',
+        'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-card)] border px-4 py-2.5 text-[13px]',
         NOTICE_TONE[tone],
       )}
     >
@@ -698,7 +696,7 @@ function Commits({ commits, more }: { commits: GitCommit[]; more: boolean }) {
   const [now] = useState(Date.now);
   return (
     <div className="flex flex-col gap-2">
-      <ul className="border-border divide-border divide-y rounded-xl border">
+      <ul className="border-border divide-border divide-y rounded-[var(--radius-card)] border">
         {commits.map((c) => (
           <li
             key={c.commit}
@@ -765,7 +763,7 @@ function BaseBranchPicker({
           value={query}
           onValueChange={setQuery}
           placeholder={t('github.create.searchBranches')}
-          className="bg-surface-3 text-text placeholder:text-subtle mx-2 mb-2 h-10 w-[calc(100%-1rem)] rounded-xl px-3 text-sm outline-none"
+          className="border-border-input bg-surface-2 text-text placeholder:text-subtle focus:border-accent focus:ring-accent-soft mx-2 mb-2 h-9 w-[calc(100%-1rem)] rounded-[var(--radius-control)] border px-2.5 text-[13px] outline-none focus:ring-2 pointer-coarse:h-11 pointer-coarse:text-[15px]"
         />
         <Command.List className="max-h-[min(50dvh,420px)] overflow-y-auto px-2 pb-2">
           {branches.isLoading ? (
@@ -789,12 +787,12 @@ function BaseBranchPicker({
                 onPick(name);
                 onClose();
               }}
-              className="data-[selected=true]:bg-surface-3 flex h-10 items-center gap-2.5 rounded-lg px-3 text-[13px] [&>svg]:size-4 [&>svg]:shrink-0"
+              className="data-[selected=true]:bg-text/[0.08] flex h-8 items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 text-[13px] pointer-coarse:h-10 [&>svg]:size-4 [&>svg]:shrink-0"
             >
               <GitBranch className="text-muted" />
               <span className="text-text min-w-0 flex-1 truncate font-mono">{name}</span>
               {name === current ? (
-                <span className="text-accent-text text-[11px] font-bold">
+                <span className="text-accent-text text-[11px] font-medium">
                   {t('github.create.chosen')}
                 </span>
               ) : null}

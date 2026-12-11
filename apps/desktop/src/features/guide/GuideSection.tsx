@@ -38,7 +38,7 @@ export function GuideSection() {
           <ExternalLink className="size-3.5" />
         </Button>
       </div>
-      <Heading className="text-subtle mt-5 mb-2 text-[11px] font-extrabold tracking-[0.08em] uppercase">
+      <Heading className="text-subtle mt-4 mb-2 text-[12px] font-medium">
         {t('guide.chapters')}
       </Heading>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -47,13 +47,13 @@ export function GuideSection() {
             key={c}
             type="button"
             onClick={() => openGuide(c)}
-            className="border-border hover:bg-text/[0.05] flex items-start gap-3 rounded-2xl border p-3 text-left transition-colors"
+            className="border-border hover:bg-text/[0.05] flex items-start gap-3 rounded-[var(--radius-card)] border p-3 text-left transition-colors"
           >
-            <span className="bg-accent-soft text-accent-text flex size-8 shrink-0 items-center justify-center rounded-full [&>svg]:size-4">
+            <span className="bg-accent-soft text-accent-text flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] [&>svg]:size-4">
               {CHAPTER_ICON[c]}
             </span>
             <span className="min-w-0">
-              <span className="block text-[13.5px] font-bold">{t(`guide.${c}.title`)}</span>
+              <span className="block text-[13px] font-semibold">{t(`guide.${c}.title`)}</span>
               <span className="text-muted mt-0.5 line-clamp-2 block text-xs">
                 {t(`guide.${c}.summary`)}
               </span>

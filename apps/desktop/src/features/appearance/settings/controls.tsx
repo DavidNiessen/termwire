@@ -37,7 +37,7 @@ export function ColorInput({
   return (
     <span className={cn('flex items-center gap-1.5', className)}>
       <span
-        className="border-border-strong relative size-8 shrink-0 overflow-hidden rounded-lg border"
+        className="border-border-strong relative size-8 shrink-0 overflow-hidden rounded-[var(--radius-control)] border"
         style={{ background: shown }}
         title={swatchOnly ? shown : undefined}
       >
@@ -60,7 +60,7 @@ export function ColorInput({
       {swatchOnly ? null : (
         <Input
           aria-label={`${label} (hex)`}
-          className="h-8 w-[5.5rem] rounded-lg px-2 font-mono text-[12px]"
+          className="w-[5.5rem] px-2 font-mono text-[12px]"
           value={draft ?? value}
           onChange={(e) => {
             const v = e.target.value.trim();
@@ -214,7 +214,7 @@ export function FontPicker({
           autoFocus
           aria-label={label}
           aria-describedby={id}
-          className="h-10 w-48"
+          className="w-48"
           placeholder={t('appearance.fontName')}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
@@ -275,7 +275,7 @@ export function FontPicker({
 /** A small heading inside a card (one level below its title). */
 export function Subhead({ children }: { children: ReactNode }) {
   return (
-    <Heading className="text-subtle mt-4 mb-1 text-[11px] font-extrabold tracking-[0.08em] uppercase first:mt-0">
+    <Heading className="text-subtle mt-4 mb-1 text-[12px] font-medium first:mt-0">
       {children}
     </Heading>
   );

@@ -393,7 +393,7 @@ function OfferPanel({
               {info.qrSvg ? (
                 <img
                   alt={t('sync.pairQr')}
-                  className="size-56 rounded-xl bg-white p-3"
+                  className="size-56 rounded-[var(--radius-card)] bg-white p-3"
                   src={`data:image/svg+xml;base64,${btoa(info.qrSvg)}`}
                 />
               ) : (
@@ -453,7 +453,7 @@ function OfferPanel({
               </p>
             )}
           </div>
-          <p className="bg-surface-3 text-muted w-full rounded-xl p-3 text-xs">
+          <p className="bg-surface-3 text-muted w-full rounded-[var(--radius-control)] p-3 text-xs">
             {info.target
               ? t('sync.pairWithTarget', { target: info.target })
               : t('sync.pairOneTime')}
@@ -580,7 +580,7 @@ export function SyncSettings({
           {targets.map((tg) => (
             <div
               key={tg.id}
-              className="bg-surface-3 flex min-w-0 items-center gap-3 rounded-xl p-3"
+              className="bg-surface-3 flex min-w-0 items-center gap-3 rounded-[var(--radius-control)] px-3 py-2.5"
             >
               <span className="text-accent-text [&>svg]:size-5">{icon(tg.config.type)}</span>
               <div className="min-w-0 flex-1">

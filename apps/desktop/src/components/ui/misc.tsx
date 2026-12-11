@@ -78,13 +78,13 @@ export function Card({
       data-settings-card
       data-title-match={titleMatch || undefined}
       className={cn(
-        'bg-surface-2 border-border glass-edge rounded-[var(--radius-card)] border p-5',
+        'bg-surface-2 border-border rounded-[var(--radius-card)] border p-4',
         className,
       )}
     >
       {title ? (
         <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <Heading className="text-[15px] font-extrabold">{title}</Heading>
+          <Heading className="text-[13.5px] font-semibold">{title}</Heading>
           {actions}
         </header>
       ) : null}
@@ -113,11 +113,11 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 px-6 py-16 text-center">
-      <div className="bg-accent-soft text-accent-text relative flex size-14 items-center justify-center rounded-full [&>svg]:size-6">
+      <div className="bg-accent-soft text-accent-text relative flex size-12 items-center justify-center rounded-[12px] [&>svg]:size-5">
         {icon}
       </div>
       <div>
-        <p className="text-[16px] font-extrabold">{title}</p>
+        <p className="text-[15px] font-semibold">{title}</p>
         {description ? (
           <p className="text-muted mx-auto mt-1 max-w-sm text-[13px] text-pretty">{description}</p>
         ) : null}
@@ -129,10 +129,8 @@ export function EmptyState({
 
 export function SectionHeader({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mt-7 mb-3 flex items-center justify-between first:mt-0">
-      <h2 className="text-subtle on-backdrop text-[11px] font-extrabold tracking-[0.1em] uppercase">
-        {children}
-      </h2>
+    <div className="mt-6 mb-2.5 flex items-center justify-between first:mt-0">
+      <h2 className="text-subtle on-backdrop text-[12px] font-medium">{children}</h2>
       {actions}
     </div>
   );
@@ -161,7 +159,7 @@ export function Row({
       className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1.5"
     >
       <div className="min-w-0 flex-[1_1_12rem]">
-        <div className="text-[13.5px] font-bold">{label}</div>
+        <div className="text-[13px] font-medium">{label}</div>
         {description ? <div className="text-muted mt-0.5 text-xs">{description}</div> : null}
       </div>
       <div className="max-w-full shrink-0">{children}</div>
@@ -175,7 +173,7 @@ export function Row({
 export function CardIntro({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
     <div className="border-border mb-2 flex gap-3 border-b pb-4">
-      <div className="bg-accent-soft text-accent-text flex size-10 shrink-0 items-center justify-center rounded-xl [&_svg]:size-5">
+      <div className="bg-accent-soft text-accent-text flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] [&_svg]:size-[18px]">
         {icon}
       </div>
       <p className="text-muted text-[13px]">{children}</p>
@@ -198,8 +196,8 @@ export function PageHeader({
   return (
     <header className={cn('flex flex-wrap items-end justify-between gap-x-4 gap-y-3', className)}>
       <div className="on-backdrop min-w-0">
-        <h1 className="font-display text-[30px] leading-tight">{title}</h1>
-        {description ? <p className="text-muted mt-1 text-[13px]">{description}</p> : null}
+        <h1 className="font-display text-[22px] leading-tight">{title}</h1>
+        {description ? <p className="text-muted mt-0.5 text-[12.5px]">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>

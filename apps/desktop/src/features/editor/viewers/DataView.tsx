@@ -41,6 +41,7 @@ import { cn } from '@/lib/cn';
 import { useBreakpoint } from '@/lib/platform';
 
 import { copyText } from '../../files/actions';
+import { useRowHeight } from '../../files/rowHeight';
 import { CodeEditor } from '../CodeEditor';
 import { DATA_COMMAND_LABELS, dataCommandsFor, runDataCommand } from '../dataCommands';
 import { modelOf } from '../documents';
@@ -66,7 +67,8 @@ import {
   type Row,
 } from './dataTree';
 
-const ROW = 24;
+/** Row height with a mouse (taller with a finger: see files/rowHeight.ts). */
+const ROW_FINE = 24;
 const OVERSCAN = 12;
 
 type Ed = MonacoEditor.IStandaloneCodeEditor;
@@ -192,6 +194,7 @@ function DataTree({
   stale,
   label,
 }: TreeProps) {
+  const ROW = useRowHeight(ROW_FINE, 40);
   const { t } = useTranslation();
   const [selected, setSelected] = useState<string | null>(null);
   const [scroll, setScroll] = useState(0);
@@ -389,7 +392,7 @@ function DataTree({
                     </span>
                   )}
                   <span className="min-w-4 flex-1" />
-                  <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
+                  <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100">
                     <DropdownMenu
                       items={menu(row)}
                       trigger={
@@ -512,7 +515,7 @@ export function DataView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-9 shrink-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto border-b border-[var(--border)] px-2">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border)] px-2 py-0.5">
         {leading}
         <IconSegmented<DataMode>
           value={mode}

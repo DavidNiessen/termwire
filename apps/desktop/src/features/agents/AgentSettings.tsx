@@ -203,7 +203,7 @@ function HostScope({
         />
       </Row>
       {!status.settings.allHosts ? (
-        <ul className="border-border mt-1 grid max-h-56 gap-0.5 overflow-y-auto rounded-lg border p-1.5">
+        <ul className="border-border mt-1 grid max-h-56 gap-0.5 overflow-y-auto rounded-[var(--radius-control)] border p-1.5">
           {hosts.length === 0 ? (
             <li className="text-subtle p-1.5 text-[13px]">{t('agents.noHosts')}</li>
           ) : (
@@ -259,7 +259,7 @@ function ClientSetup({ status }: { status: AgentStatus }) {
       )}
       <div className="relative">
         <pre
-          className="bg-surface-1 overflow-x-auto rounded-lg p-3 pr-11 font-mono text-xs whitespace-pre select-text"
+          className="bg-surface-1 overflow-x-auto rounded-[var(--radius-card)] p-3 pr-11 font-mono text-xs whitespace-pre select-text"
           data-testid="agent-config"
         >
           {config.text}

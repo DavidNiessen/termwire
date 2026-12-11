@@ -104,7 +104,7 @@ export function AccessoryBar({
         press(k.seq);
       }}
       className={cn(
-        'bg-surface-3 text-text active:bg-accent active:text-accent-fg flex h-9 shrink-0 items-center justify-center rounded-lg font-mono text-[13px]',
+        'bg-surface-3 text-text active:bg-accent active:text-accent-fg flex h-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] font-mono text-[13px]',
         k.wide ? 'min-w-12 px-2' : 'w-10',
       )}
     >
@@ -121,7 +121,7 @@ export function AccessoryBar({
         set(!on);
       }}
       className={cn(
-        'flex h-9 min-w-12 shrink-0 items-center justify-center rounded-lg px-2 text-[13px] font-medium',
+        'flex h-9 min-w-12 shrink-0 items-center justify-center rounded-[var(--radius-control)] px-2 text-[13px] font-medium',
         on ? 'bg-accent text-accent-fg' : 'bg-surface-3 text-text',
       )}
     >
@@ -148,7 +148,7 @@ export function AccessoryBar({
           e.preventDefault();
           setPage(page === 'main' ? 'symbols' : page === 'symbols' ? 'fn' : 'main');
         }}
-        className="bg-surface-4 text-muted flex h-9 min-w-12 shrink-0 items-center justify-center rounded-lg px-2 text-[12px]"
+        className="bg-surface-4 text-muted flex h-9 min-w-12 shrink-0 items-center justify-center rounded-[var(--radius-control)] px-2 text-[12px]"
         aria-label={t('terminal.moreKeys')}
       >
         {page === 'main' ? '#+=' : page === 'symbols' ? 'Fn' : '←→'}
@@ -161,7 +161,7 @@ export function AccessoryBar({
           e.preventDefault();
           onFontSize(-1);
         }}
-        className="bg-surface-3 flex size-9 shrink-0 items-center justify-center rounded-lg"
+        className="bg-surface-3 flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)]"
       >
         <Minus className="size-4" />
       </button>
@@ -172,7 +172,7 @@ export function AccessoryBar({
           e.preventDefault();
           onFontSize(1);
         }}
-        className="bg-surface-3 flex size-9 shrink-0 items-center justify-center rounded-lg"
+        className="bg-surface-3 flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)]"
       >
         <Plus className="size-4" />
       </button>

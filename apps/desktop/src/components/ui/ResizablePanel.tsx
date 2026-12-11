@@ -10,6 +10,10 @@
  * the width it is shown at. While it is dragged only its own width changes, on the DOM; the
  * width is handed to `onWidth` once, on release, and the work a size change sets off waits for
  * then too (see lib/layoutDrag).
+ *
+ * A column drawn as one of the window's rounded panes (`pane`) clips its content to its corners,
+ * so the edge cannot sit inside it: the pane is an inner box, and the edge spans the gap of the
+ * window's colour between it and its neighbour.
  */
 import {
   forwardRef,
@@ -71,10 +75,28 @@ export interface ResizablePanelProps extends HTMLAttributes<HTMLElement> {
   onWidth: (width: number) => void;
   /** The edge's accessible name ("Resize the host details"). */
   label: string;
+  /**
+   * The classes of the pane the content is drawn in (`PANE` from components/ui/frame): the
+   * column is then a rounded pane beside a gap, and its edge lies in that gap.
+   */
+  pane?: string;
 }
 
 export const ResizablePanel = forwardRef<HTMLElement, ResizablePanelProps>(function ResizablePanel(
-  { as: Tag = 'div', side, width, limits, onWidth, label, className, style, children, id, ...rest },
+  {
+    as: Tag = 'div',
+    side,
+    width,
+    limits,
+    onWidth,
+    label,
+    pane,
+    className,
+    style,
+    children,
+    id,
+    ...rest
+  },
   ref,
 ) {
   const { t } = useTranslation();
@@ -158,7 +180,7 @@ export const ResizablePanel = forwardRef<HTMLElement, ResizablePanelProps>(funct
       style={panelStyle}
       {...rest}
     >
-      {children}
+      {pane === undefined ? children : <div className={cn('size-full', pane)}>{children}</div>}
       <div
         ref={edgeRef}
         role="separator"
@@ -176,7 +198,14 @@ export const ResizablePanel = forwardRef<HTMLElement, ResizablePanelProps>(funct
         onKeyDown={onKeyDown}
         className={cn(
           'group absolute inset-y-0 z-10 w-2 cursor-col-resize touch-none outline-none',
-          side === 'left' ? '-left-1' : '-right-1',
+          pane === undefined
+            ? side === 'left'
+              ? '-left-1'
+              : '-right-1'
+            : // Centred in the gap beside the pane.
+              side === 'left'
+              ? '-left-[calc(var(--frame-gap)/2+4px)]'
+              : '-right-[calc(var(--frame-gap)/2+4px)]',
         )}
       >
         {/* The line turns accent while hovered (after a moment), focused or dragged. */}

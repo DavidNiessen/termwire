@@ -123,8 +123,8 @@ export function AgentApprovals() {
     >
       <div className="grid gap-3" data-testid="agent-approval">
         <div className="flex items-center gap-3">
-          <div className="bg-accent-soft text-accent-text flex size-9 shrink-0 items-center justify-center rounded-xl">
-            <Bot className="size-5" />
+          <div className="bg-accent-soft text-accent-text flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)]">
+            <Bot className="size-[18px]" />
           </div>
           <div className="min-w-0">
             <div className="text-[13px] font-semibold">{current.title}</div>
@@ -142,7 +142,7 @@ export function AgentApprovals() {
           ) : null}
         </div>
         {current.details ? (
-          <pre className="bg-surface-2 max-h-72 overflow-auto rounded-lg p-3 font-mono text-xs break-all whitespace-pre-wrap select-text">
+          <pre className="bg-surface-2 border-border max-h-72 overflow-auto rounded-[var(--radius-control)] border p-3 font-mono text-xs break-all whitespace-pre-wrap select-text">
             {current.details}
           </pre>
         ) : null}

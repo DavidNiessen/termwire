@@ -219,7 +219,7 @@ function TriggerRules({
           <div
             key={i}
             data-testid="trigger-rule"
-            className="border-border/60 grid gap-2 rounded-lg border p-2"
+            className="border-border/60 grid gap-2 rounded-[var(--radius-control)] border p-2"
           >
             <div className="flex flex-wrap items-center gap-2">
               <Input
@@ -334,7 +334,7 @@ function HighlightRules({
               aria-label={t('settings.ruleColor')}
               value={r.color}
               onChange={(e) => set(i, { color: e.target.value })}
-              className="border-border h-9 w-10 cursor-pointer rounded-lg border bg-transparent p-1"
+              className="border-border-input h-8 w-9 cursor-pointer rounded-[var(--radius-control)] border bg-transparent p-1 pointer-coarse:h-11"
             />
             <Switch
               label={t('settings.ruleCase')}

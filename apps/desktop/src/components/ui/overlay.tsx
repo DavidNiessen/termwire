@@ -14,6 +14,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
+import { useBreakpoint } from '@/lib/platform';
 
 import { SubHeadings } from './misc';
 
@@ -48,24 +49,24 @@ export function Dialog({
           {...(description ? {} : { 'aria-describedby': undefined })}
           className={cn(
             'glass-pop fixed z-50 flex max-h-[min(88dvh,760px)] flex-col border focus:outline-none',
-            'inset-x-0 bottom-0 rounded-t-[24px] pb-[env(safe-area-inset-bottom)]',
-            'animate-slide-up sm:animate-pop sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[min(92vw,520px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[22px] sm:pb-0',
+            'inset-x-0 bottom-0 rounded-t-[14px] pb-[env(safe-area-inset-bottom)]',
+            'animate-slide-up sm:animate-pop sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[min(92vw,520px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[14px] sm:pb-0',
             className,
           )}
         >
-          <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3">
+          <div className="flex items-start justify-between gap-4 px-5 pt-4 pb-3">
             <div className="min-w-0">
-              <DialogPrimitive.Title className="text-[17px] font-extrabold tracking-tight">
+              <DialogPrimitive.Title className="text-[15px] font-semibold">
                 {title}
               </DialogPrimitive.Title>
               {description ? (
-                <DialogPrimitive.Description className="text-muted mt-1 text-[13px]">
+                <DialogPrimitive.Description className="text-muted mt-0.5 text-[12.5px]">
                   {description}
                 </DialogPrimitive.Description>
               ) : null}
             </div>
             <DialogPrimitive.Close
-              className="text-subtle hover:bg-text/[0.08] hover:text-text -mt-1 -mr-1 rounded-full p-2 transition-colors pointer-coarse:p-2.5"
+              className="text-subtle hover:bg-text/[0.05] hover:text-text -mt-1 -mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-10"
               aria-label={t('common.close')}
             >
               <X className="size-4" />
@@ -78,7 +79,7 @@ export function Dialog({
           {footer ? (
             // Wraps when its buttons are wider than the dialog (a phone): the last, default one
             // stays bottom right.
-            <div className="border-border flex flex-wrap justify-end gap-2 border-t px-5 py-3.5">
+            <div className="border-border flex flex-wrap justify-end gap-2 border-t px-5 py-3">
               {footer}
             </div>
           ) : null}
@@ -89,9 +90,9 @@ export function Dialog({
 }
 
 const menuContent =
-  'glass-pop animate-pop z-50 max-h-[var(--radix-dropdown-menu-content-available-height,70vh)] min-w-52 overflow-y-auto rounded-[16px] border p-1.5';
+  'glass-pop animate-pop z-50 max-h-[var(--radix-dropdown-menu-content-available-height,70vh)] min-w-48 overflow-y-auto rounded-[10px] border p-1';
 const menuItem =
-  'text-text data-[highlighted]:bg-text/[0.08] flex h-9 cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-[13.5px] font-bold outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:text-muted';
+  'text-text data-[highlighted]:bg-text/[0.08] flex h-8 cursor-pointer items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 text-[13px] font-medium outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:text-muted';
 
 export interface MenuEntry {
   label: ReactNode;
@@ -115,6 +116,8 @@ interface MenuKit {
   SubTrigger: typeof DropdownPrimitive.SubTrigger | typeof ContextPrimitive.SubTrigger;
   SubContent: typeof DropdownPrimitive.SubContent | typeof ContextPrimitive.SubContent;
   Portal: typeof DropdownPrimitive.Portal | typeof ContextPrimitive.Portal;
+  Group: typeof DropdownPrimitive.Group | typeof ContextPrimitive.Group;
+  Label: typeof DropdownPrimitive.Label | typeof ContextPrimitive.Label;
 }
 
 const DROPDOWN: MenuKit = {
@@ -124,6 +127,8 @@ const DROPDOWN: MenuKit = {
   SubTrigger: DropdownPrimitive.SubTrigger,
   SubContent: DropdownPrimitive.SubContent,
   Portal: DropdownPrimitive.Portal,
+  Group: DropdownPrimitive.Group,
+  Label: DropdownPrimitive.Label,
 };
 
 const CONTEXT: MenuKit = {
@@ -133,11 +138,13 @@ const CONTEXT: MenuKit = {
   SubTrigger: ContextPrimitive.SubTrigger,
   SubContent: ContextPrimitive.SubContent,
   Portal: ContextPrimitive.Portal,
+  Group: ContextPrimitive.Group,
+  Label: ContextPrimitive.Label,
 };
 
 /** Long menus (a block's actions) and the menus of the tool areas use smaller rows. */
-const denseItem = 'h-7 rounded-[7px] text-[13px] font-medium pointer-coarse:h-10 [&>svg]:size-3.5';
-const denseContent = 'rounded-[12px] p-1';
+const denseItem = 'h-7 gap-2 rounded-[6px] px-2 text-[12.5px] pointer-coarse:h-10 [&>svg]:size-3.5';
+const denseContent = 'min-w-44';
 
 /**
  * Menus opened inside it use small rows by default: the editor, the explorer and the git panel,
@@ -206,13 +213,27 @@ function RunWhenGone({ pending }: { pending: RefObject<(() => void) | null> }) {
   return null;
 }
 
+/**
+ * How a menu shows: small rows, and submenus `inline` (on a phone: a phone has no room for a
+ * submenu beside its menu, so their entries follow their name in the menu itself).
+ */
+interface MenuLook {
+  dense: boolean;
+  inline: boolean;
+}
+
+/** The look of a menu: small rows as asked or as its area says, submenus inline on a phone. */
+function useMenuLook(dense: boolean | undefined): MenuLook {
+  return { dense: useDense(dense), inline: useBreakpoint() === 'phone' };
+}
+
 function renderEntries(
   items: MenuItemDef[],
   kit: MenuKit,
   later: (action: () => void) => void,
-  dense = false,
+  { dense, inline }: MenuLook,
 ): ReactNode {
-  const { Item, Separator: Sep, Sub, SubTrigger, SubContent, Portal } = kit;
+  const { Item, Separator: Sep, Sub, SubTrigger, SubContent, Portal, Group, Label } = kit;
   // Labels line up: where some entries have an icon, the others keep its place.
   const gutter = items.some((i) => !i.separator && i.icon !== undefined && i.icon !== null);
   const icon = (item: MenuEntry) =>
@@ -222,14 +243,25 @@ function renderEntries(
     ) : null);
   return items.map((item, i) => {
     if (item.separator) {
-      return (
-        <Sep
-          key={`sep-${String(i)}`}
-          className={cn('bg-border-strong mx-1 h-px', dense ? 'my-1' : 'my-1.5')}
-        />
-      );
+      return <Sep key={`sep-${String(i)}`} className="bg-border mx-1.5 my-1 h-px" />;
     }
     const cls = cn(menuItem, dense && denseItem, item.danger && 'text-danger [&>svg]:text-danger');
+    if (item.items && inline) {
+      // Its name as a heading, then its entries (a line apart from what comes before).
+      const after = i > 0 && !items[i - 1]?.separator;
+      return (
+        <Group
+          key={`sub-${String(i)}`}
+          aria-label={typeof item.label === 'string' ? item.label : undefined}
+        >
+          {after ? <Sep className="bg-border mx-1.5 my-1 h-px" /> : null}
+          <Label className="text-subtle flex items-center gap-2 px-2.5 pt-1.5 pb-1 text-[12px] font-medium [&>svg]:size-3.5">
+            {item.label}
+          </Label>
+          {renderEntries(item.items, kit, later, { dense, inline })}
+        </Group>
+      );
+    }
     if (item.items) {
       return (
         <Sub key={`sub-${String(i)}`}>
@@ -246,7 +278,7 @@ function renderEntries(
               sideOffset={dense ? 4 : 6}
               className={cn(menuContent, dense && denseContent)}
             >
-              {renderEntries(item.items, kit, later, dense)}
+              {renderEntries(item.items, kit, later, { dense, inline })}
             </SubContent>
           </Portal>
         </Sub>
@@ -261,7 +293,7 @@ function renderEntries(
       >
         {icon(item)}
         <span className="flex-1">{item.label}</span>
-        {item.shortcut ? <span className="text-subtle text-[11px]">{item.shortcut}</span> : null}
+        {item.shortcut ? <span className="text-subtle text-[11.5px]">{item.shortcut}</span> : null}
       </Item>
     );
   });
@@ -279,7 +311,7 @@ export function DropdownMenu({
   /** Smaller rows (default: as the area says, see `DenseMenusProvider`). */
   dense?: boolean;
 }) {
-  const dense = useDense(denseProp);
+  const look = useMenuLook(denseProp);
   const { later, gone, onCloseAutoFocus } = useAfterClose();
   return (
     <DropdownPrimitive.Root>
@@ -288,10 +320,10 @@ export function DropdownMenu({
         <DropdownPrimitive.Content
           align={align}
           sideOffset={6}
-          className={cn(menuContent, dense && denseContent)}
+          className={cn(menuContent, look.dense && denseContent)}
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          {renderEntries(items, DROPDOWN, later, dense)}
+          {renderEntries(items, DROPDOWN, later, look)}
           {gone}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
@@ -309,17 +341,17 @@ export function ContextMenu({
   /** Smaller rows (default: as the area says, see `DenseMenusProvider`). */
   dense?: boolean;
 }) {
-  const dense = useDense(denseProp);
+  const look = useMenuLook(denseProp);
   const { later, gone, onCloseAutoFocus } = useAfterClose();
   return (
     <ContextPrimitive.Root>
       <ContextPrimitive.Trigger asChild>{children}</ContextPrimitive.Trigger>
       <ContextPrimitive.Portal>
         <ContextPrimitive.Content
-          className={cn(menuContent, dense && denseContent)}
+          className={cn(menuContent, look.dense && denseContent)}
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          {renderEntries(items, CONTEXT, later, dense)}
+          {renderEntries(items, CONTEXT, later, look)}
           {gone}
         </ContextPrimitive.Content>
       </ContextPrimitive.Portal>
@@ -342,7 +374,7 @@ export function PointMenu({
   /** Smaller rows, for long menus (default: as the area says, see `DenseMenusProvider`). */
   dense?: boolean;
 }) {
-  const dense = useDense(denseProp);
+  const look = useMenuLook(denseProp);
   // (It gives the keyboard back to no one: it was opened at a point, not from an element.)
   const { later, gone, onCloseAutoFocus } = useAfterClose(false);
   return (
@@ -356,14 +388,14 @@ export function PointMenu({
       </DropdownPrimitive.Trigger>
       <DropdownPrimitive.Portal>
         <DropdownPrimitive.Content
-          className={cn(menuContent, dense && denseContent)}
+          className={cn(menuContent, look.dense && denseContent)}
           align="start"
           side="bottom"
           sideOffset={2}
           collisionPadding={8}
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          {renderEntries(items, DROPDOWN, later, dense)}
+          {renderEntries(items, DROPDOWN, later, look)}
           {gone}
         </DropdownPrimitive.Content>
       </DropdownPrimitive.Portal>
@@ -408,7 +440,7 @@ export function Sheet({
         {/* Announced by its title alone (it has no description). */}
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className="glass-pop animate-slide-up fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col rounded-t-[24px] border border-b-0 pb-[env(safe-area-inset-bottom)] focus:outline-none"
+          className="glass-pop animate-slide-up fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col rounded-t-[14px] border border-b-0 pb-[env(safe-area-inset-bottom)] focus:outline-none"
         >
           <div className="bg-surface-4 mx-auto mt-2 h-1 w-10 rounded-full" aria-hidden />
           {named ? (

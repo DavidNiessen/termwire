@@ -3,8 +3,8 @@
 /**
  * Footer for marketing pages, built like the tool it belongs to: a terminal status line with
  * what the project promises, the links as directory listings, and a full-width wordmark that
- * rises out of the bottom edge letter by letter as the footer scrolls in and is lit by a glow
- * that follows the pointer. A back-to-top button ends it.
+ * rises out of the bottom edge letter by letter as the footer scrolls in and is lit where the
+ * pointer is. A back-to-top button ends it.
  */
 import { ArrowUp, ArrowUpRight, ChevronRight } from '@lucide/vue';
 import { withBase } from 'vitepress';
@@ -125,7 +125,7 @@ function light(e: PointerEvent) {
     </div>
 
     <div ref="mark" class="mark" aria-hidden="true">
-      <div v-for="layer in ['base', 'glow']" :key="layer" class="mark-row" :class="layer">
+      <div v-for="layer in ['base', 'lit']" :key="layer" class="mark-row" :class="layer">
         <span v-for="(ch, i) in WORD" :key="i" class="mark-ch" :style="{ '--i': i }">{{ ch }}</span>
       </div>
     </div>
@@ -136,25 +136,10 @@ function light(e: PointerEvent) {
 .footer {
   position: relative;
   margin-top: 80px;
-  padding-top: 64px;
+  padding-top: 56px;
   overflow: hidden;
   isolation: isolate;
-  background:
-    radial-gradient(70% 60% at 50% 110%, rgb(var(--glow-1) / 0.22), transparent 70%),
-    linear-gradient(180deg, transparent, color-mix(in oklab, var(--bg) 40%, transparent));
-}
-.footer::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgb(var(--glow-1) / 0.6),
-    rgb(var(--glow-2) / 0.6),
-    transparent
-  );
+  border-top: 1px solid var(--border);
 }
 
 /* --------------------------------------------------------- status line */
@@ -163,17 +148,16 @@ function light(e: PointerEvent) {
   flex-wrap: wrap;
   align-items: stretch;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: color-mix(in oklab, var(--code-bg) 85%, transparent);
+  background: var(--code-bg);
   font-size: 12.5px;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
 .seg {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 9px 14px;
+  padding: 8px 12px;
   border-right: 1px solid var(--border);
   color: var(--text-2);
   white-space: nowrap;
@@ -182,13 +166,13 @@ function light(e: PointerEvent) {
   color: var(--text-3);
 }
 .seg b {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ok);
 }
 .seg-head {
-  background: linear-gradient(90deg, var(--accent-soft), transparent);
+  background: var(--surface-2);
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 .seg-tail {
   flex: 1;
@@ -210,29 +194,26 @@ function light(e: PointerEvent) {
 .top {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) repeat(4, minmax(0, 1fr));
-  gap: 32px;
-  margin-top: 56px;
+  gap: 28px;
+  margin-top: 48px;
 }
 .pitch {
   max-width: 320px;
-  font-size: 20px;
+  font-size: 18px;
   line-height: 1.35;
-  letter-spacing: -0.02em;
-  font-weight: 560;
+  letter-spacing: -0.016em;
+  font-weight: 600;
 }
 .soft {
   display: block;
   margin-top: 6px;
-  font-size: 15px;
-  font-weight: 450;
+  font-size: 14.5px;
+  font-weight: 400;
   letter-spacing: 0;
   color: var(--text-3);
 }
 .about .btn {
-  margin-top: 22px;
-  height: 42px;
-  padding: 0 18px;
-  font-size: 14px;
+  margin-top: 20px;
 }
 .col {
   display: grid;
@@ -251,9 +232,9 @@ function light(e: PointerEvent) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: 30px;
   width: fit-content;
-  font-size: 14.5px;
+  font-size: 14px;
   color: var(--text-2);
   transition: color 0.25s;
 }
@@ -284,8 +265,8 @@ function light(e: PointerEvent) {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 24px;
-  margin-top: 56px;
-  padding-top: 20px;
+  margin-top: 48px;
+  padding-top: 18px;
   border-top: 1px solid var(--border);
   font-size: 13px;
   color: var(--text-3);
@@ -295,13 +276,13 @@ function light(e: PointerEvent) {
   align-items: center;
   gap: 6px;
   margin-left: auto;
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 999px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border);
   color: var(--text-2);
   font-size: 13px;
-  font-weight: 560;
+  font-weight: 500;
   transition:
     border-color 0.25s,
     color 0.25s;
@@ -333,9 +314,9 @@ function light(e: PointerEvent) {
   margin-top: 24px;
   margin-bottom: -0.2em;
   font-size: clamp(88px, 21.5vw, 360px);
-  font-weight: 700;
+  font-weight: 640;
   line-height: 0.8;
-  letter-spacing: -0.065em;
+  letter-spacing: -0.06em;
   user-select: none;
   pointer-events: none;
 }
@@ -343,8 +324,8 @@ function light(e: PointerEvent) {
   display: flex;
   justify-content: center;
 }
-/* The lit copy sits on the dim one, shown only in a spotlight around the pointer. */
-.glow {
+/* The lit copy sits on the dim one, shown only in a soft circle around the pointer. */
+.lit {
   position: absolute;
   inset: 0;
   -webkit-mask-image: radial-gradient(
@@ -367,11 +348,8 @@ function light(e: PointerEvent) {
 .base .mark-ch {
   color: color-mix(in oklab, var(--text) 9%, transparent);
 }
-.glow .mark-ch {
-  background: var(--grad-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+.lit .mark-ch {
+  color: color-mix(in oklab, var(--accent-text) 42%, transparent);
 }
 
 @media (max-width: 960px) {

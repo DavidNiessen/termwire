@@ -25,7 +25,7 @@ function ImportedFont({ font }: { font: AssetMeta }) {
   return (
     <div className="border-border flex items-center gap-3 border-t py-2.5 first:border-t-0">
       <div className="min-w-0 flex-1">
-        <div className="text-[13.5px] font-bold">{font.name}</div>
+        <div className="text-[13px] font-medium">{font.name}</div>
         <div
           className="text-muted truncate text-[15px]"
           style={{ fontFamily: `"${assetFontFamily(font.id)}", system-ui` }}

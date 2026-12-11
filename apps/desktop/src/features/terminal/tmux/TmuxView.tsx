@@ -152,7 +152,7 @@ export function TmuxView({
   const active: TmuxWindow | undefined = state.windows.find((w) => w.id === state.active);
   const activePane = active?.activePane ?? active?.panes[0]?.pane ?? null;
   const iconButton =
-    'text-muted hover:text-text hover:bg-surface-3 flex size-7 items-center justify-center rounded-md';
+    'text-muted hover:text-text hover:bg-text/[0.05] flex size-7 items-center justify-center rounded-[var(--radius-tab)]';
 
   return (
     <div
@@ -166,16 +166,16 @@ export function TmuxView({
         className="border-border/60 flex shrink-0 items-center gap-1 border-b px-2"
         style={{ height: STRIP_PX }}
       >
-        <span className="text-subtle mr-1 font-mono text-[11px] font-semibold">tmux</span>
+        <span className="text-subtle mr-1 font-mono text-[11px] font-medium">tmux</span>
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {state.windows.map((w, i) => (
             <div
               key={w.id}
               className={cn(
-                'group flex h-6 shrink-0 items-center gap-1 rounded-md pr-1 pl-2 text-[12px]',
+                'group flex h-6 shrink-0 items-center gap-1 rounded-[6px] pr-1 pl-2 text-[12px] font-medium',
                 w.id === state.active
-                  ? 'bg-accent-soft text-accent-text'
-                  : 'text-muted hover:bg-surface-3',
+                  ? 'bg-text/[0.08] text-text'
+                  : 'text-muted hover:bg-text/[0.05]',
               )}
             >
               <button
@@ -192,7 +192,7 @@ export function TmuxView({
                 type="button"
                 aria-label={t('terminal.tmux.closeWindow', { name: w.name || w.id })}
                 onClick={() => client.killWindow(w.id)}
-                className="hover:bg-text/[0.08] -mr-1 flex size-6 shrink-0 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus:opacity-100"
+                className="hover:bg-text/[0.08] -mr-1 flex size-6 shrink-0 items-center justify-center rounded-[5px] opacity-0 group-hover:opacity-100 focus:opacity-100"
               >
                 <X className="size-3" />
               </button>
@@ -235,7 +235,7 @@ export function TmuxView({
           aria-label={t('terminal.tmux.detach')}
           title={t('terminal.tmux.detachHint')}
           onClick={() => client.detach()}
-          className="text-muted hover:text-text hover:bg-surface-3 flex h-7 items-center gap-1 rounded-md px-2 text-[12px]"
+          className="text-muted hover:text-text hover:bg-text/[0.05] flex h-7 items-center gap-1 rounded-[var(--radius-tab)] px-2 text-[12px] font-medium"
         >
           <LogOut className="size-3.5" aria-hidden />
           {t('terminal.tmux.detach')}

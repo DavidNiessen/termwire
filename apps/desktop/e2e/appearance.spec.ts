@@ -23,8 +23,14 @@ test.beforeEach(({ isMobile }) => {
 
 test('applies a flat theme and an animated one', async ({ page }) => {
   await openAppearance(page);
-  // The default: Pulse · Iris, glass over the glow.
-  expect(await root(page, 'data-theme-id')).toBe('pulse-iris');
+  // The default: Basalt, solid panes on a solid frame.
+  expect(await root(page, 'data-theme-id')).toBe('basalt');
+  expect(await root(page, 'data-surfaces')).toBe('solid');
+  await expect(page.locator('.backdrop')).toHaveAttribute('data-background', 'solid');
+
+  // The previous default, Pulse · Iris: glass over the glow.
+  await page.getByRole('button', { name: 'Pulse · Iris', exact: true }).click();
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('pulse-iris');
   expect(await root(page, 'data-surfaces')).toBe('glass');
 
   await page.getByRole('button', { name: 'Graphite', exact: true }).click();
@@ -58,7 +64,7 @@ test('choosing a light theme in dark mode shows it, even one with a dark partner
   // The toast says why the mode changed and can undo it.
   await expect(page.getByText('Switched to light mode to show it')).toBeVisible();
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect.poll(() => root(page, 'data-theme-id')).toBe('pulse-iris');
+  await expect.poll(() => root(page, 'data-theme-id')).toBe('basalt');
   expect(await root(page, 'data-theme')).toBe('dark');
 
   // Choosing Paper again keeps Graphite, its partner, for dark mode.
@@ -72,21 +78,19 @@ test('changing a built-in theme saves a copy of it', async ({ page }) => {
   await openAppearance(page);
   await page.getByRole('tab', { name: 'Colours' }).click();
   await page.getByRole('textbox', { name: 'Accent (hex)', exact: true }).fill('#ff5500');
-  await expect.poll(() => root(page, 'data-theme-id')).not.toBe('pulse-iris');
-  await expect(page.getByRole('textbox', { name: 'Theme name' })).toHaveValue(
-    'Pulse · Iris (custom)',
-  );
+  await expect.poll(() => root(page, 'data-theme-id')).not.toBe('basalt');
+  await expect(page.getByRole('textbox', { name: 'Theme name' })).toHaveValue('Basalt (custom)');
   await page.getByRole('tab', { name: 'Themes' }).click();
   await expect(page.getByRole('combobox', { name: 'Dark theme' })).toHaveValue(
     (await root(page, 'data-theme-id')) ?? '',
   );
   // The original is untouched.
-  await expect(page.getByRole('button', { name: 'Pulse · Iris', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Basalt', exact: true })).toBeVisible();
   // Reset brings back the original's colours.
   await page.getByRole('button', { name: 'Reset' }).click();
   await page.getByRole('tab', { name: 'Colours' }).click();
   await expect(page.getByRole('textbox', { name: 'Accent (hex)', exact: true })).toHaveValue(
-    '#b3a6ff',
+    '#a594ff',
   );
 });
 
@@ -148,9 +152,7 @@ test("the editor's colours, bold and backdrop come from the theme", async ({ pag
     'true',
   );
   // A built-in theme stays as it was: the change makes a copy.
-  await expect(page.getByRole('textbox', { name: 'Theme name' })).toHaveValue(
-    'Pulse · Iris (custom)',
-  );
+  await expect(page.getByRole('textbox', { name: 'Theme name' })).toHaveValue('Basalt (custom)');
   await page.getByRole('radio', { name: 'Solid', exact: true }).click();
   await page.getByRole('textbox', { name: 'Background (hex)', exact: true }).fill('#102030');
 
@@ -190,7 +192,7 @@ test('the settings list scrolls when the window is too short for it, on a panel 
     await expect(last).toHaveAttribute('aria-current', 'page');
   };
 
-  // Pulse · Iris: the list on the page itself.
+  // Basalt: the list on the page itself.
   expect(await root(page, 'data-busy')).toBeNull();
   await reachLast();
 

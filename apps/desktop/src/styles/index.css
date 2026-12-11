@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 @import 'tailwindcss';
+@import '@fontsource-variable/inter';
 @import '@fontsource-variable/manrope';
 @import '@fontsource-variable/archivo/wdth.css';
 @import '@fontsource/jetbrains-mono/400.css';
@@ -9,10 +10,10 @@
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 /*
- * Design tokens ("Pulse"), in three layers:
+ * Design tokens, in three layers:
  *   1. Theme values: neutrals, text, accent and glow. The values below are those of the default
- *      theme (Pulse · Iris) in dark and light; the active theme (features/appearance) sets its
- *      own on <html>.
+ *      theme (Basalt) in dark and light; the active theme (features/appearance) sets its own on
+ *      <html>.
  *   2. Semantic Tailwind colors (@theme inline): bg, surface-*, text, muted, accent, primary…
  *      Components only ever use these names, never raw hex values.
  *   3. Component tokens: radii, fonts, elevation and motion.
@@ -23,42 +24,43 @@
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0b0f12;
+  /* The window frame: the title bar and the gaps between panes. */
+  --bg: #0c0e12;
   /*
-   * Glass surfaces: translucent layers over the ambient glow (components/Ambient.tsx). Panels
-   * (surface-1, sidebar) are tinted with the page colour and frosted with the `glass`
-   * utility; cards, fields and chips (surface-2…4) are white washes of rising strength.
+   * Panes and cards. Panels (surface-1, sidebar) are the theme's panel colour (glass themes
+   * make them translucent and frost them with the `glass` utility); cards, fields and chips
+   * (surface-2…4) are white washes of rising strength.
    */
-  --sidebar: color-mix(in oklab, var(--bg) 45%, transparent);
-  --surface-1: color-mix(in oklab, var(--bg) 72%, transparent);
+  --sidebar: #15171c;
+  --surface-1: #15171c;
   --surface-2: rgb(255 255 255 / 0.045);
   --surface-3: rgb(255 255 255 / 0.075);
   --surface-4: rgb(255 255 255 / 0.13);
-  /* Floating layers (menus, popovers, overlays on the terminal): nearly opaque frosted glass. */
-  --glass-pop: color-mix(in oklab, var(--bg) 82%, rgb(255 255 255 / 0.18));
+  /* Floating layers (menus, popovers, overlays on the terminal). */
+  --glass-pop: color-mix(in oklab, #15171c 93%, #ffffff);
   --glass-border: rgb(255 255 255 / 0.1);
-  --glass-highlight: rgb(255 255 255 / 0.08);
-  --glass-blur: 22px;
+  --glass-highlight: rgb(255 255 255 / 0.04);
+  --glass-blur: 0px;
   --border: rgb(255 255 255 / 0.075);
   --border-strong: rgb(255 255 255 / 0.13);
   --border-input: rgb(255 255 255 / 0.15);
-  --text: #f5f7fa;
-  --text-muted: #aeb5bf;
-  --text-subtle: #9ea5ae;
-  --primary: #ffffff;
-  --primary-hover: #e9edf1;
-  --primary-fg: #0b0f12;
-  --success: #4ade80;
-  --success-soft: rgb(74 222 128 / 0.14);
+  --text: #e6e8eb;
+  --text-muted: #acb1b9;
+  --text-subtle: #adb0b7;
+  --primary: #f2f3f5;
+  --primary-hover: #dadde1;
+  --primary-fg: #0c0e12;
+  --success: #6fd08c;
+  --success-soft: rgb(111 208 140 / 0.14);
   --success-fg: var(--bg);
-  --warning: #fbbf24;
-  --warning-soft: rgb(251 191 36 / 0.14);
+  --warning: #f0c35e;
+  --warning-soft: rgb(240 195 94 / 0.14);
   --warning-fg: var(--bg);
-  --danger: #f98383;
-  --danger-soft: rgb(248 113 113 / 0.14);
+  --danger: #f59698;
+  --danger-soft: rgb(242 119 122 / 0.14);
   --danger-fg: var(--bg);
-  --info: #8ec5ff;
-  --info-soft: rgb(142 197 255 / 0.14);
+  --info: #7cb3ff;
+  --info-soft: rgb(124 179 255 / 0.14);
   --info-fg: var(--bg);
   --merged-fg: var(--bg);
   --overlay: rgb(3 5 8 / 0.5);
@@ -66,73 +68,80 @@
   --shadow:
     0 24px 60px -16px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.09),
     inset 0 1px 0 0 var(--glass-highlight);
-  --titlebar-bg: color-mix(in oklab, var(--bg) 35%, transparent);
   --glow-strength: 0.32;
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg: #eef0f5;
-  --sidebar: rgb(255 255 255 / 0.42);
-  --surface-1: rgb(255 255 255 / 0.72);
-  --surface-2: rgb(255 255 255 / 0.58);
-  --surface-3: rgb(11 15 18 / 0.05);
-  --surface-4: rgb(11 15 18 / 0.1);
-  --glass-pop: rgb(255 255 255 / 0.86);
-  --glass-border: rgb(255 255 255 / 0.75);
-  --glass-highlight: rgb(255 255 255 / 0.9);
-  --glass-blur: 22px;
-  --border: rgb(11 15 18 / 0.08);
-  --border-strong: rgb(11 15 18 / 0.13);
-  --border-input: rgb(11 15 18 / 0.16);
-  --text: #0b0f12;
-  --text-muted: #4a5260;
-  --text-subtle: #585f6b;
-  --primary: #0b0f12;
-  --primary-hover: #262c33;
+  --bg: #e6e7eb;
+  --sidebar: #fbfbfc;
+  --surface-1: #fbfbfc;
+  --surface-2: #fbfbfc;
+  --surface-3: rgb(22 24 29 / 0.05);
+  --surface-4: rgb(22 24 29 / 0.1);
+  --glass-pop: #fbfbfc;
+  --glass-border: rgb(22 24 29 / 0.1);
+  --glass-highlight: rgb(255 255 255 / 0.6);
+  --glass-blur: 0px;
+  --border: rgb(22 24 29 / 0.08);
+  --border-strong: rgb(22 24 29 / 0.13);
+  --border-input: rgb(22 24 29 / 0.16);
+  --text: #16181d;
+  --text-muted: #4d525c;
+  --text-subtle: #545862;
+  --primary: #16181d;
+  --primary-hover: #2b2e35;
   --primary-fg: #ffffff;
-  --success: #126d34;
-  --success-soft: rgb(22 163 74 / 0.12);
+  --success: #116631;
+  --success-soft: rgb(21 128 61 / 0.12);
   --success-fg: #ffffff;
-  --warning: #994708;
-  --warning-soft: rgb(217 119 6 / 0.12);
+  --warning: #904207;
+  --warning-soft: rgb(180 83 9 / 0.12);
   --warning-fg: #ffffff;
-  --danger: #b71e1e;
+  --danger: #b21d1d;
   --danger-soft: rgb(220 38 38 / 0.1);
   --danger-fg: #ffffff;
-  --info: #1d4ed8;
+  --info: #1c4cd3;
   --info-soft: rgb(29 78 216 / 0.1);
   --info-fg: #ffffff;
   --merged-fg: #ffffff;
-  --overlay: rgb(11 15 18 / 0.28);
-  --shadow-sm: 0 1px 2px rgb(11 15 18 / 0.06);
+  --overlay: rgb(22 24 29 / 0.28);
+  --shadow-sm: 0 1px 2px rgb(22 24 29 / 0.06);
   --shadow:
-    0 20px 50px -20px rgb(11 15 18 / 0.3), 0 0 0 1px var(--border-strong),
+    0 20px 50px -20px rgb(22 24 29 / 0.3), 0 0 0 1px var(--border-strong),
     inset 0 1px 0 0 var(--glass-highlight);
-  --titlebar-bg: rgb(255 255 255 / 0.35);
   --glow-strength: 0.3;
 }
 
 /*
- * The accent and glow of the default theme (Pulse · Iris), until the active theme's tokens are
+ * The accent, glow and type of the default theme (Basalt), until the active theme's tokens are
  * set on <html> (features/appearance/apply.ts: inline custom properties, which win over these).
  */
 :root {
-  --accent: #b3a6ff;
-  --accent-hover: #c6bcff;
-  --accent-fg: #0f0b1f;
-  --accent-text: #b3a6ff;
-  --glow-1: 130 110 255;
-  --glow-2: 90 140 230;
+  --accent: #a594ff;
+  --accent-hover: #b8aaff;
+  --accent-fg: #0e0b1e;
+  --accent-text: #b3a5ff;
+  --glow-1: 42 47 58;
+  --glow-2: 27 30 37;
   --app-font-sans:
-    'Manrope Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --app-font-display: 'Archivo Variable', var(--app-font-sans);
+    'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --app-font-display: var(--app-font-sans);
   --app-font-mono:
     'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
-  --glass-pop-blur: 28px;
-}
-:root:not([data-theme='light']) {
-  --bg: #0d0c12;
+  --glass-pop-blur: 0px;
+  /* Titles (`font-display`) and body text: see typeTokens in features/appearance/derive.ts. */
+  --display-weight: 640;
+  --display-stretch: 100%;
+  --display-tracking: -0.022em;
+  --ui-weight: 450;
+  /*
+   * The window's frame: the panes (sidebar, content, terminals) are rounded cards
+   * (`rounded-pane`) set apart by a gap of the window's own colour.
+   */
+  --frame-gap: 6px;
+  /* Tabs and the buttons of the title bar and pane headers. */
+  --radius-tab: 7px;
 }
 [data-theme='light'] {
   --accent: #5b47e0;
@@ -219,8 +228,10 @@
   --shadow-xs: var(--shadow-sm);
   --font-sans: var(--app-font-sans);
   --font-mono: var(--app-font-mono);
-  --radius-card: 18px;
-  --radius-control: 12px;
+  --radius-card: 10px;
+  --radius-control: 8px;
+  /* Panes of the window's frame (--frame-gap): sidebar, content, terminals. */
+  --radius-pane: 10px;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -265,12 +276,12 @@
   }
 }
 
-/* Wide display face for page titles and the wordmark. */
+/* The display face, for page titles and the wordmark (wide and heavy in Pulse's Archivo). */
 @utility font-display {
   font-family: var(--app-font-display);
-  font-stretch: 125%;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  font-stretch: var(--display-stretch);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
 }
 
 @theme {
@@ -379,13 +390,14 @@
 
   body {
     @apply bg-bg text-text font-sans antialiased;
-    font-weight: 500;
-    font-feature-settings: 'cv11', 'ss01';
+    font-weight: var(--ui-weight);
+    /* Inter: the single-storey a, the straight-sided 1 and the open digits (ignored by others). */
+    font-feature-settings: 'cv11', 'ss01', 'cv05';
     -webkit-tap-highlight-color: transparent;
     -webkit-user-select: none;
     user-select: none;
     margin: 0;
-    font-size: 14px;
+    font-size: 13px;
     line-height: 1.5;
   }
 
@@ -550,15 +562,34 @@
 .vp-card:first-child {
   border-top: 0;
 }
-/* A failed command: a red tint and a red bar on its left. */
-.vp-card-failed {
-  background: color-mix(in oklab, var(--vp-fail, #e05561) 8%, transparent);
-  box-shadow: inset 3px 0 0 var(--vp-fail, #e05561);
+/* A click selects a block: a quiet wash of the text colour under the pointer says so. */
+.vp-card:hover {
+  background: color-mix(in oklab, var(--vp-fg, var(--text)) 3%, transparent);
 }
-/* The selected block (click, or Ctrl/⌘+Shift+↑/↓). */
+/* A failed command: a red tint and a red bar on its left. */
+.vp-card-failed,
+.vp-card-failed:hover {
+  background: color-mix(in oklab, var(--vp-fail, #e05561) 6%, transparent);
+  box-shadow: inset 2px 0 0 var(--vp-fail, #e05561);
+}
+/*
+ * Washes are light, and their strength is `CARD_WASH` (features/terminal/blockView/snapshot.ts):
+ * the cards' text keeps the terminal's minimum contrast against the most washed of them.
+ *
+ * The selected block (click, or Ctrl/⌘+Shift+↑/↓): a wash of the text colour, as selected rows
+ * elsewhere in the app, and a bar in the theme's blue. A failed one keeps its red tint under it.
+ */
 .vp-card[data-selected] {
-  background: color-mix(in oklab, var(--vp-select, #3b82f6) 22%, transparent);
-  box-shadow: inset 3px 0 0 var(--vp-select, #3b82f6);
+  background: color-mix(in oklab, var(--vp-fg, var(--text)) 6%, transparent);
+  box-shadow: inset 2px 0 0 var(--vp-select, #3b82f6);
+}
+.vp-card-failed[data-selected] {
+  background:
+    linear-gradient(
+      color-mix(in oklab, var(--vp-fg, var(--text)) 6%, transparent),
+      color-mix(in oklab, var(--vp-fg, var(--text)) 6%, transparent)
+    ),
+    color-mix(in oklab, var(--vp-fail, #e05561) 6%, transparent);
 }
 /*
  * The prompt and command line. It has no background of its own, stuck to the top over the
@@ -594,20 +625,32 @@
 }
 /* A bookmarked block: a yellow bar on its left. */
 .vp-card[data-bookmarked]:not([data-selected]) {
-  box-shadow: inset 3px 0 0 var(--vp-bookmark, #e5b84a);
+  box-shadow: inset 2px 0 0 var(--vp-bookmark, #e5b84a);
 }
-/* Filtering a block's output (block menu → Filter block output). */
+/* Filtering a block's output (block menu → Filter block output): a small field, as the app's. */
 .vp-card-filter {
   display: flex;
   align-items: center;
   gap: 6px;
+  height: 28px;
   margin: 2px 0 6px;
-  padding: 2px 4px 2px 8px;
+  padding: 0 3px 0 8px;
   border: 1px solid var(--border-input, var(--border));
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--surface-2);
+  color: var(--text);
   font-family: var(--font-sans, system-ui);
   font-size: 12px;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.vp-card-filter:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.vp-card-filter input::placeholder {
+  color: var(--text-subtle);
 }
 .vp-card-meta {
   display: flex;
@@ -617,7 +660,7 @@
   height: var(--vp-line);
   font-family: var(--font-sans, system-ui);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 /* Status and actions show on hover (and on the selected block); a failure always shows. */
@@ -628,7 +671,7 @@
 .vp-card:hover .vp-card-status,
 .vp-card[data-selected] .vp-card-status,
 .vp-card-failed .vp-card-status {
-  opacity: 0.85;
+  opacity: 1;
 }
 .vp-card-actions {
   display: flex;
@@ -642,16 +685,35 @@
   opacity: 1;
 }
 .vp-card-action {
+  position: relative;
   display: grid;
   place-items: center;
   width: 24px;
   height: 22px;
   border-radius: 6px;
   color: var(--text-muted);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 .vp-card-action:hover {
-  background: var(--surface-3);
+  background: color-mix(in oklab, var(--text) 8%, transparent);
   color: var(--text);
+}
+.vp-card-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* Touch: wider, and a 44px tall hit area around the 22px button. */
+@media (pointer: coarse) {
+  .vp-card-action {
+    width: 36px;
+  }
+  .vp-card-action::before {
+    content: '';
+    position: absolute;
+    inset: -11px 0;
+  }
 }
 /* The prompt under the blocks, set off from them. */
 .vp-live-sep {
@@ -696,9 +758,15 @@
 .vp-card-link:hover {
   text-decoration-line: underline;
 }
+/*
+ * Search matches: a light tint that keeps the text's own colour readable, outlined to stand out
+ * (the outline leans towards the text colour, so it shows on light backgrounds too).
+ */
 .vp-card-hit {
   border-radius: 2px;
-  background: color-mix(in oklab, #f5c542 45%, transparent);
+  background: color-mix(in oklab, #f5c542 15%, transparent);
+  outline: 1px solid color-mix(in oklab, #f5c542 75%, var(--vp-fg, var(--text)));
+  outline-offset: -1px;
 }
 .vp-card-current {
   background: #f5c542;
@@ -732,7 +800,7 @@
   border: 1px solid color-mix(in oklab, var(--vp-chip) 38%, transparent);
   background: color-mix(in oklab, var(--vp-chip) 12%, transparent);
   color: var(--vp-chip);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.45;
 }
 .vp-chip-icon {
@@ -1032,8 +1100,8 @@
 .terminal-host .vp-block-fail {
   pointer-events: none;
   box-sizing: border-box;
-  background: color-mix(in oklab, var(--vp-fail, #e05561) 9%, transparent);
-  border-left: 3px solid var(--vp-fail, #e05561);
+  background: color-mix(in oklab, var(--vp-fail, #e05561) 6%, transparent);
+  border-left: 2px solid var(--vp-fail, #e05561);
 }
 .terminal-host .vp-block-badge {
   pointer-events: auto;
@@ -1044,7 +1112,7 @@
   padding-right: 4px;
   font-family: var(--font-sans, system-ui);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   color: color-mix(in oklab, var(--vp-color) 80%, var(--text));
   opacity: 0.55;
@@ -1055,7 +1123,7 @@
   position: absolute;
   inset: 2px 0;
   z-index: -1;
-  border-radius: 999px;
+  border-radius: 5px;
   background: color-mix(in oklab, var(--vp-color) 14%, transparent);
 }
 .terminal-host .vp-block-badge:hover,

@@ -40,7 +40,7 @@ function CodeBlock({ code, label }: { code: string; label: string }) {
     <div className="relative">
       <pre
         aria-label={label}
-        className="bg-surface-2 border-border max-h-56 overflow-auto rounded-[10px] border p-3 pr-10 font-mono text-[11.5px] leading-[1.45] break-all whitespace-pre-wrap"
+        className="bg-surface-2 border-border max-h-56 overflow-auto rounded-[var(--radius-card)] border p-3 pr-10 font-mono text-[11.5px] leading-[1.45] break-all whitespace-pre-wrap"
       >
         {code}
       </pre>
@@ -51,7 +51,7 @@ function CodeBlock({ code, label }: { code: string; label: string }) {
         onClick={() =>
           void writeText(code).then(() => toast.success(t('terminal.integrationPrompt.copied')))
         }
-        className="text-muted hover:text-text hover:bg-surface-3 absolute top-2 right-2 grid size-7 place-items-center rounded-md"
+        className="text-muted hover:text-text hover:bg-text/[0.05] absolute top-2 right-2 grid size-7 place-items-center rounded-[var(--radius-tab)]"
       >
         <Copy className="size-3.5" />
       </button>
@@ -169,7 +169,7 @@ export function IntegrationPrompt({
           type="button"
           aria-expanded={details}
           onClick={() => setDetails((d) => !d)}
-          className="text-accent hover:text-accent-hover flex items-center gap-1.5 self-start text-[12.5px] font-semibold"
+          className="text-accent hover:text-accent-hover flex items-center gap-1.5 self-start text-[12.5px] font-medium"
         >
           <Code2 className="size-4" aria-hidden />
           {t('terminal.integrationPrompt.show')}

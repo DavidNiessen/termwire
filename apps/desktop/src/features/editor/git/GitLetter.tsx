@@ -14,7 +14,11 @@ export function GitLetter({ change, className }: { change: GitChange; className?
     <span
       title={t(`git.change.${change}`)}
       data-git-letter={changeLetter(change)}
-      className={cn('font-mono text-[11px] font-bold', TONE_TEXT[changeTone(change)], className)}
+      className={cn(
+        'font-mono text-[11px] font-semibold',
+        TONE_TEXT[changeTone(change)],
+        className,
+      )}
     >
       {changeLetter(change)}
     </span>

@@ -187,10 +187,10 @@ function Note({
       data-github-gate
       className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-12 text-center"
     >
-      <span className="bg-text/[0.06] text-muted flex size-12 items-center justify-center rounded-full">
+      <span className="bg-text/[0.06] text-muted flex size-12 items-center justify-center rounded-[var(--radius-card)]">
         <GitHubMark className="size-6" />
       </span>
-      {title ? <h2 className="text-text text-[15px] font-bold">{title}</h2> : null}
+      {title ? <h2 className="text-text text-[15px] font-semibold">{title}</h2> : null}
       <p className={cn('text-[13px] leading-relaxed', tone ? 'text-danger' : 'text-muted')}>
         {text}
       </p>

@@ -29,7 +29,7 @@ const tags = [
     <header class="head container">
       <p class="eyebrow" v-reveal>devices</p>
       <h2 id="devices-title" class="h-section" v-reveal="80">
-        One vault. <span class="serif grad-text">Every screen.</span>
+        One vault. <span class="accent-words">Every screen.</span>
       </h2>
       <p class="lede" v-reveal="160">
         A touch-first layout with a terminal key bar on iOS, iPadOS and Android. Pair a phone with a
@@ -94,8 +94,8 @@ const tags = [
   align-items: center;
   gap: 6px;
   margin-top: 18px;
-  font-weight: 560;
-  color: var(--accent);
+  font-weight: 500;
+  color: var(--accent-text);
 }
 .more svg {
   transition: transform 0.3s var(--ease-out);
@@ -111,13 +111,10 @@ const tags = [
 }
 .desk {
   position: relative;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 0.12);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.1),
-    var(--shadow-lg),
-    0 0 120px -20px rgb(var(--glow-1) / 0.4);
+  box-shadow: var(--shadow-lg);
   /*
    * It swells to full size as it passes the middle: 96% … 100%, as a move towards the viewer
    * under a perspective of its own rather than a scale(). The two look the same, but Safari
@@ -130,7 +127,7 @@ const tags = [
 .desk img {
   width: 100%;
   height: auto;
-  background: #0d0c12;
+  background: #0c0e12;
 }
 .phone {
   position: absolute;
@@ -149,15 +146,13 @@ const tags = [
 }
 .tag {
   position: absolute;
-  padding: 8px 16px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  /* Frosted, so the name reads over the screenshots it floats above. */
-  background: color-mix(in oklab, var(--bg) 72%, transparent);
-  backdrop-filter: blur(14px) saturate(1.3);
-  -webkit-backdrop-filter: blur(14px) saturate(1.3);
-  font-size: 14px;
-  font-weight: 560;
+  padding: 6px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  /* Solid, so the name reads over the screenshots it floats above. */
+  background: var(--bg-elev);
+  font-size: 13.5px;
+  font-weight: 500;
   color: var(--text-2);
   white-space: nowrap;
   box-shadow: var(--shadow-md);
@@ -180,7 +175,7 @@ const tags = [
   }
   .tag {
     font-size: 12px;
-    padding: 6px 12px;
+    padding: 5px 10px;
   }
   .tag.edge-l {
     --ax: 0%;

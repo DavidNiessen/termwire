@@ -3,9 +3,9 @@
 /**
  * The opening shot. A pinned, scroll-scrubbed scene in two acts:
  *
- * 1. The headline (whose last line a key decrypts) sits over the WebGL aurora, with the real
+ * 1. The headline (whose last line a key decrypts) sits over a faint WebGL smoke, with the real
  *    app leaning back below it like a screen on a desk. Scrolling lifts the copy away while the
- *    window rises, stands upright and grows to fill the stage; glass status chips fly out of it
+ *    window rises, stands upright and grows to fill the stage; status chips fly out of it
  *    to the parts of the app they describe.
  * 2. Held full-size, the app shows three things in turn, each wiping in from the right with
  *    its own chips and caption: the terminal (command blocks, autocomplete, Termwire's prompt),
@@ -519,7 +519,7 @@ function render() {
   const at = { x: G.origin.x + d.x, y: G.origin.y + d.y + rise * G.svh, z: d.z };
   const off = unrotate({ x: G.eye.x - at.x, y: G.eye.y - at.y, z: G.eye.z - at.z }, rx, ry);
   const eye = { x: G.pivot.x + off.x, y: G.pivot.y + off.y, z: G.pivot.z + off.z };
-  put(P.halo, 'opacity', f(0.38 + a * 0.2));
+  put(P.halo, 'opacity', f(0.16 + a * 0.08));
   put(
     P.halo,
     'transform',
@@ -680,7 +680,7 @@ const LEDE =
           <span class="line plx" data-k="1">
             <AcceptLine :text="HEADLINE" :start="820" :step="24" />
           </span>
-          <span class="line serif accent-line plx" data-k="0.78">
+          <span class="line accent-line plx" data-k="0.78">
             <DecryptLine text="in one encrypted app." :delay="decryptAt" :duration="1200" />
           </span>
         </h1>
@@ -888,21 +888,21 @@ h1 .plx {
   width: min(1100px, 90vw);
   height: 60vh;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(var(--glow-1) / 0.22), transparent);
+  background: radial-gradient(closest-side, rgb(var(--glow-1) / 0.07), transparent);
   transform: translate3d(-50%, -50%, 0);
   pointer-events: none;
 }
 .headline {
-  font-size: clamp(46px, 8.4vw, 124px);
-  line-height: 0.95;
+  font-size: clamp(42px, 7.4vw, 108px);
+  line-height: 1;
 }
 .line {
   display: block;
 }
+/* The second line, in the accent: the same type, one solid tone. */
 .accent-line {
-  font-size: 1.08em;
-  line-height: 1.05;
-  padding: 0 0.08em 0.1em;
+  padding: 0 0.04em 0.08em;
+  color: var(--accent-text);
 }
 .sub {
   max-width: 620px;
@@ -912,11 +912,11 @@ h1 .plx {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
-  margin-top: 30px;
+  gap: 10px;
+  margin-top: 28px;
 }
 .btn-glass {
-  background: color-mix(in oklab, var(--bg) 70%, transparent);
+  background: var(--bg-elev);
 }
 .platforms {
   margin-top: 16px;
@@ -979,11 +979,10 @@ h1 .plx {
     from 0deg at 50% 50%,
     rgb(var(--glow-1)),
     rgb(var(--glow-2)),
-    rgb(var(--glow-3)),
     rgb(var(--glow-1))
   );
   filter: blur(80px);
-  opacity: 0.38;
+  opacity: 0.16;
   /* Turned with a transform, so the blur is rasterised once and only composited after. */
   transform: translateZ(-200px) scale(1.15);
   will-change: transform, opacity;
@@ -994,11 +993,10 @@ h1 .plx {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 18px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  background: rgb(10 9 16 / 0.8);
+  border-radius: 12px;
+  border: 1px solid rgb(255 255 255 / 0.13);
+  background: #0c0e12;
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.12),
     0 50px 140px -30px rgb(0 0 0 / 0.85),
     0 0 0 1px rgb(0 0 0 / 0.4);
   transform: translateZ(0);
@@ -1026,7 +1024,7 @@ h1 .plx {
   pointer-events: none;
   background: radial-gradient(
     40% 55% at var(--gx, 50%) var(--gy, 40%),
-    rgb(255 255 255 / 0.1),
+    rgb(255 255 255 / 0.06),
     transparent 70%
   );
   opacity: var(--glare, 0);
@@ -1078,16 +1076,14 @@ h1 .plx {
   top: var(--y);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 14px 9px 9px;
-  border-radius: 16px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  /* Solid glass: a backdrop blur on something that moves every frame is too costly. */
-  background: linear-gradient(180deg, rgb(34 30 52 / 0.92), rgb(18 16 28 / 0.9));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.1),
-    0 20px 50px -18px rgb(0 0 0 / 0.8);
-  color: #f3f2f8;
+  gap: 9px;
+  padding: 7px 12px 7px 7px;
+  border-radius: var(--radius);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  /* A solid panel, as the app's popovers are (and nothing to blur on every frame). */
+  background: #1b1d23;
+  box-shadow: 0 20px 50px -18px rgb(0 0 0 / 0.8);
+  color: #e6e8eb;
   font-size: 13px;
   white-space: nowrap;
   /* They arrive with their act (see render()). */
@@ -1099,11 +1095,11 @@ h1 .plx {
 .chip-icon {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
   color: var(--tone);
-  background: color-mix(in oklab, var(--tone) 18%, transparent);
+  background: color-mix(in oklab, var(--tone) 16%, transparent);
 }
 .tone-iris {
   --tone: var(--iris-300);
@@ -1126,7 +1122,7 @@ h1 .plx {
 }
 .chip-text .mono {
   font-size: 11.5px;
-  color: rgb(255 255 255 / 0.55);
+  color: #a3a8b1;
 }
 /* ------------------------------------------------------------ act text */
 /*
@@ -1184,7 +1180,7 @@ h1 .plx {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   transform-origin: left;
   transform: scaleX(var(--f, 0));
 }
@@ -1219,7 +1215,6 @@ h1 .plx {
   vertical-align: -0.14em;
   border-radius: 0.08em;
   background: var(--accent);
-  box-shadow: 0 0 0.5em rgb(var(--glow-1) / 0.7);
   animation: cur-blink 1.05s steps(1) infinite;
 }
 .typing .cur {
@@ -1254,10 +1249,8 @@ h1 .plx {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
-  font-weight: 560;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-3);
   transform: translateX(-50%);
   animation: cue-in 1s var(--ease-out) 1.6s both;
@@ -1341,10 +1334,9 @@ h1 .plx {
     filter: none;
     background: radial-gradient(
       closest-side,
-      rgb(var(--glow-1) / 0.85),
-      rgb(var(--glow-2) / 0.45) 45%,
-      rgb(var(--glow-3) / 0.12) 70%,
-      transparent
+      rgb(var(--glow-1) / 0.32),
+      rgb(var(--glow-2) / 0.14) 45%,
+      transparent 75%
     );
   }
   .phone {
@@ -1370,7 +1362,7 @@ h1 .plx {
     font-size: 11.5px;
     line-height: 1.25;
     white-space: normal;
-    border-radius: 13px;
+    border-radius: 9px;
   }
   .chip-icon {
     width: 22px;
@@ -1438,10 +1430,8 @@ h1 .plx {
 
 /* ---------------------------------------------------------- light theme */
 :global(html:not(.dark)) .window {
-  border-color: rgb(30 20 80 / 0.14);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.4),
-    0 50px 120px -30px rgb(40 20 120 / 0.45);
+  border-color: rgb(22 24 29 / 0.16);
+  box-shadow: 0 50px 120px -30px rgb(22 24 29 / 0.4);
 }
 
 /* ------------------------------------------------------- reduced motion */

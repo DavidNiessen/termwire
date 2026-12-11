@@ -241,7 +241,7 @@ export function TableView({ doc }: { doc: EditorDoc }) {
         <div className="min-w-max">
           <div
             role="row"
-            className="bg-surface-1 glass sticky top-0 z-10 grid font-sans font-bold"
+            className="bg-surface-1 glass sticky top-0 z-10 grid font-sans font-semibold"
             style={{ gridTemplateColumns: template }}
           >
             <span role="columnheader" className={cn(cell, 'text-subtle text-right')}>
@@ -271,7 +271,7 @@ export function TableView({ doc }: { doc: EditorDoc }) {
                   onDoubleClick={() => header && startEdit(0, c)}
                   className={cn(
                     cell,
-                    'hover:bg-text/[0.06] relative flex items-center gap-1 text-left',
+                    'hover:bg-text/[0.05] relative flex items-center gap-1 text-left',
                   )}
                 >
                   <span className="min-w-0 truncate">

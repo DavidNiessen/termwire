@@ -247,7 +247,7 @@ export function UnlockMethods({
         </Row>
 
         <div className="border-border mt-2 border-t pt-3">
-          <div className="flex items-center gap-2 text-[13.5px] font-bold">
+          <div className="flex items-center gap-2 text-[13px] font-semibold">
             <Hash className="size-4" />
             {t('unlock.pinTitle')}
             {m.pin ? <span className="text-success text-xs">{t('unlock.on')}</span> : null}
@@ -311,7 +311,7 @@ export function UnlockMethods({
           {passkeys.map((p) => (
             <li key={p.id} className="flex items-center gap-2 text-[13.5px]">
               <Usb className="text-muted size-4" />
-              <span className="flex-1 font-bold">{p.label || t('unlock.securityKey')}</span>
+              <span className="flex-1 font-medium">{p.label || t('unlock.securityKey')}</span>
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -365,7 +365,7 @@ export function UnlockMethods({
             {twoFactorKeys.map((p) => (
               <li key={p.id} className="flex items-center gap-2 text-[13.5px]">
                 <Usb className="text-muted size-4" />
-                <span className="flex-1 font-bold">{p.label || t('unlock.securityKey')}</span>
+                <span className="flex-1 font-medium">{p.label || t('unlock.securityKey')}</span>
                 {twoFactorKeys.length > 1 ? (
                   <Button
                     size="icon-sm"
@@ -638,7 +638,7 @@ function CodesDialog({ codes, onClose }: { codes: string[]; onClose: () => void 
       }
     >
       <ol
-        className="bg-surface-2 selectable grid gap-1.5 rounded-xl px-5 py-4 font-mono text-[14px]"
+        className="bg-surface-2 selectable grid gap-1.5 rounded-[var(--radius-card)] px-4 py-3 font-mono text-[13px]"
         data-testid="recovery-codes"
       >
         {codes.map((c, i) => (

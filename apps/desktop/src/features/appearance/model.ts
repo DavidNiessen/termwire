@@ -281,12 +281,23 @@ export interface ThemeDef {
   editor: ThemeEditor;
 }
 
-/** Fonts bundled with the app (always available, before unlock too). */
+/**
+ * Fonts bundled with the app (always available, before unlock too): `ui`, `display` and `mono`
+ * are the default theme's; Manrope and Archivo are Pulse's.
+ */
 export const BUNDLED_FONTS = {
-  ui: 'Manrope Variable',
-  display: 'Archivo Variable',
+  ui: 'Inter Variable',
+  display: 'Inter Variable',
   mono: 'JetBrains Mono',
+  manrope: 'Manrope Variable',
+  archivo: 'Archivo Variable',
 } as const;
+
+/**
+ * Display faces drawn wide and heavy (`font-display`): the bundled Archivo, whose width axis
+ * the titles use. Every other face is set at its normal width, in a lighter weight.
+ */
+export const WIDE_DISPLAY_FONTS: ReadonlySet<string> = new Set([BUNDLED_FONTS.archivo]);
 
 /** Prefix of a reference to an imported asset (font or image). */
 export const ASSET_PREFIX = 'asset:';
@@ -313,4 +324,13 @@ export function isBusy(theme: ThemeDef): boolean {
 /** Whether the theme is flat: solid surfaces over a plain colour. */
 export function isFlat(theme: ThemeDef): boolean {
   return theme.surfaces.style === 'solid' && theme.background.kind === 'solid';
+}
+
+/**
+ * The theme's text colours that lie straight on its background picture (the lock screen, the
+ * window's frame): body, secondary and accent text. `overlay.readable` keeps them at 4.5:1.
+ */
+export function readableTexts(theme: ThemeDef): string[] {
+  const c = theme.colors;
+  return [c.text, c.textMuted, c.accentText];
 }

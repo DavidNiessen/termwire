@@ -133,7 +133,7 @@ export const vReveal: Directive<HTMLElement, RevealValue> = {
 type Cleanup = () => void;
 const cleanups = new WeakMap<HTMLElement, Cleanup>();
 
-/** `v-spotlight`: exposes the pointer position as `--mx`/`--my` for the `.spotlight` glow. */
+/** `v-spotlight`: exposes the pointer position as `--mx`/`--my` for the `.spotlight` light. */
 export const vSpotlight: Directive<HTMLElement> = {
   getSSRProps: () => ({}),
   mounted(el) {

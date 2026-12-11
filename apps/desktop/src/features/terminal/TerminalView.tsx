@@ -116,7 +116,12 @@ import {
 import { attachBlockView, type BlockView, type Card, type ViewMode } from './blockView/controller';
 import { searchCards, searchRows, type RowMatch } from './blockView/search';
 import { colourCommand } from './blockView/commandColour';
-import { textPalette, type SnapshotOptions, type StyledLine } from './blockView/snapshot';
+import {
+  cardColourScheme,
+  textPalette,
+  type SnapshotOptions,
+  type StyledLine,
+} from './blockView/snapshot';
 import { blockMarkdown } from './blockTools';
 import { newSnippet, SnippetEditor } from '../snippets/SnippetsView';
 import {
@@ -3429,9 +3434,29 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     settings.letterSpacing,
   ]);
   /** The theme's colours, which the cards are drawn in (a theme change recolours them). */
-  const cardScheme = useMemo(() => colourScheme(themeId, appTheme), [themeId, appTheme]);
+  const cardScheme = useMemo(
+    () => cardColourScheme(colourScheme(themeId, appTheme)),
+    [themeId, appTheme],
+  );
   /** The palette as the cards draw text in it (chips are text in the palette's colours). */
   const chipPalette = useMemo(() => textPalette(cardScheme), [cardScheme]);
+  /**
+   * The theme's colours for the inline AI line, its ANSI colours as the cards draw them (at the
+   * terminal's minimum contrast): it is drawn by the app, not by the terminal, which would
+   * enforce it.
+   */
+  const inlineTheme = useMemo(() => {
+    const th = themeColors(themeId, appTheme);
+    const at = (i: number, own: string | undefined) => chipPalette[i] ?? own;
+    return {
+      ...th,
+      red: at(1, th.red),
+      green: at(2, th.green),
+      yellow: at(3, th.yellow),
+      magenta: at(5, th.magenta),
+      brightBlack: at(8, th.brightBlack),
+    };
+  }, [themeId, appTheme, chipPalette]);
   /**
    * Text drawn dimmer than the terminal's (`mutedText`), readable on its background: the cards'
    * prompt chips and the suggestion to complete the command. `null` without an opaque text colour.
@@ -4868,7 +4893,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     <InlineRoom.Provider value={makeRoom}>
       <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" style={{ background }}>
         {searchOpen ? (
-          <div className="glass-pop absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-xl border p-1">
+          <div className="glass-pop absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-[10px] border p-1 max-sm:left-3 max-sm:flex-wrap">
             {searchScope !== null ? (
               <button
                 type="button"
@@ -4879,7 +4904,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   setSearchScope(null);
                   runSearch('live');
                 }}
-                className="bg-surface-3 text-muted hover:text-text flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium whitespace-nowrap"
+                className="bg-text/[0.08] text-muted hover:text-text flex h-7 items-center gap-1 rounded-[var(--radius-tab)] px-2 text-[11px] font-medium whitespace-nowrap"
               >
                 {t('terminal.blockMenu.inBlock')}
                 <X className="size-3" />
@@ -4889,7 +4914,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               autoFocus
               aria-label={t('terminal.search')}
               placeholder={t('terminal.search')}
-              className="h-8 w-48 font-mono"
+              className="h-7 w-48 min-w-0 font-mono max-sm:grow max-sm:basis-[calc(100%-5rem)]"
               spellCheck={false}
               value={searchTerm}
               onChange={(e) => {
@@ -4907,7 +4932,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }}
             />
             <span
-              className="text-subtle min-w-12 text-center text-[11px] tabular-nums"
+              className="text-subtle min-w-12 text-center text-[12px] tabular-nums max-sm:mr-auto"
               aria-live="polite"
             >
               {searchTerm && searchResults
@@ -4935,10 +4960,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   runSearch('live', searchTerm, next);
                 }}
                 className={cn(
-                  'flex h-7 min-w-7 items-center justify-center rounded-md px-1 font-mono text-[12px]',
+                  'flex h-7 min-w-7 items-center justify-center rounded-[var(--radius-tab)] px-1 font-mono text-[12px] pointer-coarse:h-10 pointer-coarse:min-w-10',
                   searchOpts[key]
-                    ? 'bg-accent-soft text-accent-text'
-                    : 'text-muted hover:bg-surface-3',
+                    ? 'bg-text/[0.08] text-accent-text'
+                    : 'text-muted hover:bg-text/[0.05] hover:text-text',
                   key === 'wholeWord' && 'underline decoration-dotted underline-offset-2',
                 )}
               >
@@ -5260,6 +5285,37 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }}
             />
           ) : null}
+          {/*
+            Hints, copy mode and the command editor: over the terminal's own area (its origin is
+            the root's, see cellGeometry), so their bars stay above the context and keys bars.
+          */}
+          {hintMode ? (
+            <HintOverlay
+              hints={hintMode.hints}
+              typed={hintMode.typed}
+              geometry={hintMode.geometry}
+              fontFamily={fontStack}
+              fontSize={fontSize}
+              onPick={pickHint}
+            />
+          ) : null}
+          {copyMode && copyView ? (
+            <CopyModeOverlay
+              row={copyView.row}
+              col={copyView.col}
+              geometry={copyView.geometry}
+              selecting={copyMode.anchor !== null}
+            />
+          ) : null}
+          {overlay?.kind === 'composer' ? (
+            <Composer
+              initial={overlay.initial}
+              fontFamily={fontStack}
+              onInsert={(c) => putLine(c, false)}
+              onRun={(c) => putLine(c, true)}
+              onClose={closeOverlay}
+            />
+          ) : null}
         </div>
         {termMenu ? (
           <PointMenu
@@ -5309,36 +5365,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           />
         ) : null}
 
-        {hintMode ? (
-          <HintOverlay
-            hints={hintMode.hints}
-            typed={hintMode.typed}
-            geometry={hintMode.geometry}
-            fontFamily={fontStack}
-            fontSize={fontSize}
-            onPick={pickHint}
-          />
-        ) : null}
-
         {dropDir ? (
           <div
             data-testid="upload-drop"
-            className="border-accent bg-accent/10 pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed"
+            className="border-accent bg-accent/10 pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-[var(--radius-card)] border-2 border-dashed"
           >
-            <span className="glass-pop text-text flex items-center gap-2 rounded-lg border px-3 py-2 text-[13px]">
+            <span className="glass-pop text-text flex items-center gap-2 rounded-[10px] border px-3 py-2 text-[13px] font-medium">
               <Upload className="size-4" aria-hidden />
               {t('terminal.upload.drop', { dir: dropDir === '~' ? '~' : shortenHome(dropDir) })}
             </span>
           </div>
-        ) : null}
-
-        {copyMode && copyView ? (
-          <CopyModeOverlay
-            row={copyView.row}
-            col={copyView.col}
-            geometry={copyView.geometry}
-            selecting={copyMode.anchor !== null}
-          />
         ) : null}
 
         {bellFlash ? (
@@ -5542,7 +5578,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               // The terminal's own background, so the line reads as part of it.
               background,
             }}
-            theme={themeColors(themeId, appTheme)}
+            theme={inlineTheme}
             onPlace={(c) => putLine(c, false, true)}
             onRunLine={() => writeSession('\r')}
             onRestore={() => {
@@ -5557,15 +5593,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               setInlineAi(null);
               useApp.getState().setSection('settings');
             }}
-          />
-        ) : null}
-        {overlay?.kind === 'composer' ? (
-          <Composer
-            initial={overlay.initial}
-            fontFamily={fontStack}
-            onInsert={(c) => putLine(c, false)}
-            onRun={(c) => putLine(c, true)}
-            onClose={closeOverlay}
           />
         ) : null}
         {blockMenu ? (
@@ -5612,7 +5639,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
         {tab.status === 'connecting' && !prompt ? (
           <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
-            <div className="glass-pop text-muted flex items-center gap-2 rounded-full border px-4 py-2 text-[13px]">
+            <div className="glass-pop text-muted flex items-center gap-2 rounded-[10px] border px-3 py-1.5 text-[13px]">
               <Loader2 className="size-4 animate-spin" />
               {t('terminal.connecting', { target: tab.title })}
             </div>
@@ -5697,7 +5724,7 @@ async function safePaste(
   const review = reviewPaste(text, whole, risk);
   if (review) {
     const preview = (
-      <span className="bg-text/[0.06] text-text mt-2 block max-h-48 overflow-auto rounded-lg p-2 font-mono text-[12px] whitespace-pre">
+      <span className="bg-text/[0.06] text-text mt-2 block max-h-48 overflow-auto rounded-[6px] p-2 font-mono text-[12px] whitespace-pre">
         {visibleControls(text)}
       </span>
     );

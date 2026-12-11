@@ -66,12 +66,12 @@ function PaletteCard({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'flex flex-col gap-1.5 rounded-xl p-1.5 text-left ring-2 ring-transparent ring-inset',
+        'flex flex-col gap-1.5 rounded-[var(--radius-card)] p-1.5 text-left ring-2 ring-transparent ring-inset',
         active && 'ring-accent',
       )}
     >
       <div
-        className="border-border flex h-14 flex-col justify-center gap-1 rounded-lg border px-2.5"
+        className="border-border flex h-14 flex-col justify-center gap-1 rounded-[6px] border px-2.5"
         style={{ background }}
       >
         <Swatches colors={colors} />
@@ -94,7 +94,7 @@ function PaletteEditor({
     <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
       {ANSI.map((name, i) => (
         <label key={name} className="flex flex-col items-start gap-1">
-          <span className="text-subtle text-[10.5px] font-bold">
+          <span className="text-subtle text-[11px] font-medium">
             {t(`appearance.ansi.${name}`)}
           </span>
           <ColorInput

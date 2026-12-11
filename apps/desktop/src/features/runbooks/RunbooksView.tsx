@@ -90,9 +90,9 @@ function StepEditor({
 }) {
   const { t } = useTranslation();
   return (
-    <li className="bg-surface-2 grid gap-2.5 rounded-[var(--radius-card)] p-3">
+    <li className="bg-surface-2 border-border grid gap-2 rounded-[var(--radius-card)] border p-3">
       <div className="flex items-center gap-2">
-        <span className="bg-accent-soft text-accent-text grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-extrabold">
+        <span className="bg-accent-soft text-accent-text grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold">
           {index + 1}
         </span>
         <Input
@@ -137,7 +137,7 @@ function StepEditor({
         placeholder="sudo systemctl restart {{service:nginx}}"
         onChange={(e) => onChange({ ...step, script: e.target.value })}
       />
-      <div className="grid gap-2.5 sm:grid-cols-[1fr_8rem]">
+      <div className="grid gap-2 sm:grid-cols-[1fr_8rem]">
         <Input
           aria-label={t('runbooks.expect')}
           placeholder={t('runbooks.expectPlaceholder')}
@@ -358,7 +358,7 @@ function StartRunDialog({
         </>
       }
     >
-      <div className="grid gap-4">
+      <div className="grid gap-3">
         {vars.map((v) => (
           <Field key={v.name} label={v.name}>
             {(id) => (
@@ -370,10 +370,10 @@ function StartRunDialog({
             )}
           </Field>
         ))}
-        <ol className="bg-surface-2 selectable grid max-h-48 gap-2 overflow-auto rounded-xl p-3 text-[12px]">
+        <ol className="bg-surface-2 selectable grid max-h-48 gap-2 overflow-auto rounded-[var(--radius-control)] p-3 text-[12px]">
           {runbook.steps.map((s, i) => (
             <li key={i}>
-              <div className="flex items-center gap-1.5 font-bold">
+              <div className="flex items-center gap-1.5 font-medium">
                 {i + 1}. {s.label}
                 {s.confirm ? <Badge tone="warning">{t('runbooks.asks')}</Badge> : null}
               </div>
@@ -396,7 +396,7 @@ function StartRunDialog({
             {hosts.map((h) => (
               <label
                 key={h.id}
-                className="hover:bg-surface-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px]"
+                className="hover:bg-text/[0.05] flex items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 py-1.5 text-[13px]"
               >
                 <input
                   type="checkbox"
@@ -491,7 +491,7 @@ function RunDialog({ runId, onClose }: { runId: string; onClose: () => void }) {
         {waiting !== null ? (
           <div
             role="alert"
-            className="bg-warning-soft border-warning/30 flex flex-wrap items-center gap-3 rounded-xl border p-3 text-[13px]"
+            className="bg-warning-soft border-warning/30 flex flex-wrap items-center gap-3 rounded-[var(--radius-control)] border px-3 py-2 text-[13px]"
           >
             <Pause className="text-warning size-4" />
             <span className="min-w-0 flex-1">
@@ -533,7 +533,7 @@ function RunDialog({ runId, onClose }: { runId: string; onClose: () => void }) {
             <tbody>
               {run.hosts.map((h, hi) => (
                 <tr key={h.host}>
-                  <td className="py-1 pr-3 font-bold whitespace-nowrap">{h.label}</td>
+                  <td className="py-1 pr-3 font-medium whitespace-nowrap">{h.label}</td>
                   {h.steps.map((s, si) => (
                     <td key={si} className="px-1 py-1">
                       <button
@@ -542,8 +542,8 @@ function RunDialog({ runId, onClose }: { runId: string; onClose: () => void }) {
                         aria-pressed={cell?.h === hi && cell.s === si}
                         onClick={() => setCell({ h: hi, s: si })}
                         className={cn(
-                          'hover:bg-surface-3 flex min-h-9 items-center gap-1.5 rounded-lg px-2 pointer-coarse:min-h-11',
-                          cell?.h === hi && cell.s === si && 'bg-surface-3',
+                          'hover:bg-text/[0.05] flex min-h-8 items-center gap-1.5 rounded-[var(--radius-tab)] px-2 pointer-coarse:min-h-11',
+                          cell?.h === hi && cell.s === si && 'bg-text/[0.08]',
                         )}
                       >
                         <StepIcon status={s.status} />
@@ -560,7 +560,7 @@ function RunDialog({ runId, onClose }: { runId: string; onClose: () => void }) {
         </div>
         {selected && cell ? (
           <div className="grid gap-1.5">
-            <p className="text-[12.5px] font-bold">
+            <p className="text-[12.5px] font-semibold">
               {run.hosts[cell.h]?.label} · {run.stepLabels[cell.s]} ·{' '}
               {t(`runbooks.status.${selected.status}`)}
               {selected.exitStatus !== null
@@ -568,7 +568,7 @@ function RunDialog({ runId, onClose }: { runId: string; onClose: () => void }) {
                 : ''}
             </p>
             {selected.note ? <p className="text-muted text-[12px]">{selected.note}</p> : null}
-            <pre className="bg-surface-2 selectable max-h-72 overflow-auto rounded-xl p-3 font-mono text-[11.5px] whitespace-pre-wrap">
+            <pre className="bg-surface-2 selectable max-h-72 overflow-auto rounded-[var(--radius-control)] p-3 font-mono text-[11.5px] whitespace-pre-wrap">
               {selected.output || t('runbooks.noOutput')}
             </pre>
           </div>
@@ -609,7 +609,7 @@ function HistoryDialog({
               <button
                 type="button"
                 onClick={() => onOpen(r.id)}
-                className="hover:bg-surface-2 flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-left text-[13px]"
+                className="hover:bg-text/[0.05] flex min-h-9 min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 text-left text-[13px] pointer-coarse:min-h-11"
               >
                 <RunStatusBadge status={r.status} />
                 <span className="min-w-0 flex-1 truncate">
@@ -681,9 +681,9 @@ export function RunbooksView() {
       <PageHeader
         title={t('nav.runbooks')}
         description={t('runbooks.intro')}
-        className="px-4 pt-4 sm:px-8 sm:pt-7"
+        className="px-4 pt-4 sm:px-6 sm:pt-5"
       />
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6">
         <SearchInput
           className="w-full sm:max-w-xs"
           aria-label={t('common.search')}
@@ -696,7 +696,7 @@ export function RunbooksView() {
           {t('runbooks.new')}
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-8 sm:px-6">
         {filtered.length === 0 ? (
           <EmptyState
             icon={<ListChecks />}
@@ -709,7 +709,7 @@ export function RunbooksView() {
             }
           />
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3">
             {filtered.map((r) => {
               const last = lastRun(r.id);
               return (
@@ -732,9 +732,9 @@ export function RunbooksView() {
                     },
                   ]}
                 >
-                  <div className="bg-surface-2 flex flex-col gap-2 rounded-[var(--radius-card)] p-3.5">
+                  <div className="bg-surface-2 border-border flex flex-col gap-2 rounded-[var(--radius-card)] border p-3">
                     <div className="flex items-center gap-2">
-                      <span className="text-accent-text min-w-0 flex-1 truncate font-medium">
+                      <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
                         {r.label}
                       </span>
                       {last ? <RunStatusBadge status={last.status} /> : null}

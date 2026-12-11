@@ -478,9 +478,9 @@ export function KeychainView() {
       <PageHeader
         title={t('nav.keychain')}
         description={t('keychain.intro')}
-        className="px-4 pt-4 sm:px-8 sm:pt-7"
+        className="px-4 pt-4 sm:px-6 sm:pt-5"
       />
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6">
         <Segmented
           ariaLabel={t('nav.keychain')}
           value={tab}
@@ -562,7 +562,7 @@ export function KeychainView() {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-8 sm:px-6">
         {tab === 'keys' ? (
           keys.length === 0 ? (
             <EmptyState
@@ -576,7 +576,7 @@ export function KeychainView() {
               }
             />
           ) : (
-            <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3">
               {keys.map((k) => (
                 <ContextMenu
                   key={k.id}
@@ -600,8 +600,8 @@ export function KeychainView() {
                     },
                   ]}
                 >
-                  <div className="bg-surface-2 flex items-center gap-3 rounded-[var(--radius-card)] p-3.5">
-                    <div className="bg-warning-soft text-warning flex size-9 shrink-0 items-center justify-center rounded-[11px]">
+                  <div className="bg-surface-2 border-border flex items-center gap-3 rounded-[var(--radius-card)] border p-3">
+                    <div className="bg-warning-soft text-warning flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)]">
                       {k.storage.type === 'hardware' ? (
                         <ShieldCheck className="size-4" />
                       ) : (
@@ -610,7 +610,7 @@ export function KeychainView() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="truncate font-medium">{k.label}</span>
+                        <span className="truncate text-[13px] font-semibold">{k.label}</span>
                         {storageBadge(k, t)}
                       </div>
                       <div className="text-subtle truncate font-mono text-[11px]">
@@ -647,7 +647,7 @@ export function KeychainView() {
             }
           />
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3">
             {identities.map((i) => (
               <ContextMenu
                 key={i.id}
@@ -664,13 +664,13 @@ export function KeychainView() {
                 <button
                   type="button"
                   onClick={() => setEditing(i)}
-                  className="bg-surface-2 hover:bg-surface-3 flex items-center gap-3 rounded-[var(--radius-card)] p-3.5 text-left"
+                  className="bg-surface-2 border-border hover:border-border-strong hover:bg-text/[0.06] flex items-center gap-3 rounded-[var(--radius-card)] border p-3 text-left transition-[background-color,border-color] duration-150"
                 >
-                  <div className="bg-accent-soft text-accent-text flex size-9 items-center justify-center rounded-[11px]">
+                  <div className="bg-accent-soft text-accent-text flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)]">
                     <UserRound className="size-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="truncate font-medium">{i.label}</div>
+                    <div className="truncate text-[13px] font-semibold">{i.label}</div>
                     <div className="text-subtle truncate text-xs">
                       {i.username}
                       {i.password ? ` · ${t('hosts.password')}` : ''}

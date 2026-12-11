@@ -109,8 +109,8 @@ const settled = useSettled(parsed.value.end);
 @keyframes tok-in {
   from {
     opacity: 0;
-    transform: translateY(0.45em);
-    filter: blur(5px);
+    transform: translateY(0.4em);
+    filter: blur(3px);
   }
 }
 /* The block cursor at the edge of the stream: each word holds it for a moment. */
@@ -123,7 +123,6 @@ const settled = useSettled(parsed.value.end);
   width: 0.5em;
   border-radius: 2px;
   background: var(--accent);
-  box-shadow: 0 0 0.6em rgb(var(--glow-1) / 0.7);
   opacity: 0;
   pointer-events: none;
   animation: cursor calc(var(--step) * 1.6) steps(1) calc(var(--start) + var(--i) * var(--step));
@@ -152,10 +151,10 @@ const settled = useSettled(parsed.value.end);
 /* Key phrases: they take their colour and a marker sweeps in under them. */
 .kw {
   --kw-mix: 78%;
-  font-weight: 560;
+  font-weight: 500;
   background-image: linear-gradient(
-    color-mix(in oklab, var(--tone) 26%, transparent),
-    color-mix(in oklab, var(--tone) 26%, transparent)
+    color-mix(in oklab, var(--tone) 20%, transparent),
+    color-mix(in oklab, var(--tone) 20%, transparent)
   );
   background-repeat: no-repeat;
   background-position: 0 88%;

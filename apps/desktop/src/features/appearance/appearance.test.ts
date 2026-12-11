@@ -13,7 +13,7 @@ import {
   toHex,
 } from './color';
 import { textBackdrops, themeTokens } from './derive';
-import { THEME_SCHEMA } from './model';
+import { readableTexts, THEME_SCHEMA } from './model';
 import { DEFAULT_PREFS, cleanLibrary, cleanPrefs, legacyPrefs } from './prefs';
 import { ThemeError, normalizeTheme } from './validate';
 
@@ -39,21 +39,22 @@ describe('colour helpers', () => {
     expect(contrast(ensureContrast('#777777', '#000000', 7), '#000000')).toBeGreaterThanOrEqual(7);
   });
   it('limits what lies behind text so it stays readable', () => {
-    // Light text on a dark theme: only a ceiling, and text keeps 4.5:1 and muted text 3:1 at it.
-    const [min, max] = luminanceLimits('#eeeeee', '#999999', '#101014');
+    // Light text on a dark theme: only a ceiling, and each text colour keeps 4.5:1 at it.
+    const [min, max] = luminanceLimits(['#eeeeee', '#999999', '#a594ff'], '#101014');
     expect(min).toBe(0);
     const brightest = limitLuminance('#ffffff', [min, max]);
     expect(luminance(brightest)).toBeCloseTo(max, 2);
-    expect(contrast('#eeeeee', brightest)).toBeGreaterThanOrEqual(4.45);
-    expect(contrast('#999999', brightest)).toBeGreaterThanOrEqual(2.95);
+    for (const text of ['#eeeeee', '#999999', '#a594ff']) {
+      expect(contrast(text, brightest), text).toBeGreaterThanOrEqual(4.45);
+    }
     // Dark text on a light theme: only a floor.
-    const [lo, hi] = luminanceLimits('#1a1a1a', '#555555', '#fafafa');
+    const [lo, hi] = luminanceLimits(['#1a1a1a', '#555555'], '#fafafa');
     expect(hi).toBe(1);
-    expect(contrast('#1a1a1a', limitLuminance('#000000', [lo, hi]))).toBeGreaterThanOrEqual(4.45);
+    expect(contrast('#555555', limitLuminance('#000000', [lo, hi]))).toBeGreaterThanOrEqual(4.45);
     // Colours inside the limits stay as they are.
     expect(limitLuminance('#202020', [min, max])).toBe('#202020');
     // Never stricter than the theme's own background, even when its text is faint on it.
-    const [, faint] = luminanceLimits('#888888', '#777777', '#666666');
+    const [, faint] = luminanceLimits(['#888888', '#777777'], '#666666');
     expect(faint).toBeGreaterThanOrEqual(luminance('#666666'));
   });
   it('keeps the hue when dimming', () => {
@@ -66,23 +67,43 @@ describe('colour helpers', () => {
 describe('theme tokens', () => {
   it('reproduces the stylesheet values for the default dark theme', () => {
     const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === DEFAULT_DARK)!);
-    expect(t['--bg']).toBe('#0d0c12');
-    expect(t['--accent']).toBe('#b3a6ff');
-    expect(t['--glow-1']).toBe('130 110 255');
-    expect(t['--glow-2']).toBe('90 140 230');
-    expect(t['--glow-strength']).toBe('0.32');
-    expect(t['--sidebar']).toBe('color-mix(in oklab, #0d0c12 45%, transparent)');
-    expect(t['--surface-1']).toBe('color-mix(in oklab, #0d0c12 72%, transparent)');
+    expect(t['--bg']).toBe('#0c0e12');
+    expect(t['--accent']).toBe('#a594ff');
+    expect(t['--accent-text']).toBe('#b3a5ff');
+    expect(t['--text-muted']).toBe('#acb1b9');
+    expect(t['--glow-1']).toBe('42 47 58');
+    expect(t['--glow-2']).toBe('27 30 37');
+    expect(t['--sidebar']).toBe('#15171c');
+    expect(t['--surface-1']).toBe('#15171c');
     expect(t['--surface-2']).toBe('rgb(255 255 255 / 0.045)');
-    expect(t['--glass-blur']).toBe('22px');
-    expect(t['--titlebar-bg']).toBe('color-mix(in oklab, #0d0c12 35%, transparent)');
+    expect(t['--glass-pop']).toBe('color-mix(in oklab, #15171c 93%, #ffffff)');
+    expect(t['--glass-blur']).toBe('0px');
+    expect(t['--danger']).toBe('#f59698');
+    expect(t['--display-weight']).toBe('640');
+    expect(t['--ui-weight']).toBe('450');
   });
   it('reproduces the stylesheet values for the default light theme', () => {
     const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === DEFAULT_LIGHT)!);
-    expect(t['--bg']).toBe('#eef0f5');
+    expect(t['--bg']).toBe('#e6e7eb');
     expect(t['--accent']).toBe('#5b47e0');
-    expect(t['--sidebar']).toBe('color-mix(in oklab, #ffffff 42%, transparent)');
+    expect(t['--sidebar']).toBe('#fbfbfc');
+    expect(t['--surface-1']).toBe('#fbfbfc');
+    expect(t['--text-subtle']).toBe('#545862');
+    expect(t['--success']).toBe('#116631');
     expect(t['--glow-strength']).toBe('0.3');
+  });
+  it('keeps Pulse glass over the glow, in its own wide titles', () => {
+    const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === 'pulse-iris')!);
+    expect(t['--bg']).toBe('#0d0c12');
+    expect(t['--sidebar']).toBe('color-mix(in oklab, #0d0c12 45%, transparent)');
+    expect(t['--surface-1']).toBe('color-mix(in oklab, #0d0c12 72%, transparent)');
+    expect(t['--glass-blur']).toBe('22px');
+    expect(t['--glow-1']).toBe('130 110 255');
+    expect(t['--display-stretch']).toBe('125%');
+    expect(t['--display-weight']).toBe('800');
+    expect(t['--ui-weight']).toBe('500');
+    const light = themeTokens(BUILTIN_THEMES.find((x) => x.id === 'pulse-iris-light')!);
+    expect(light['--sidebar']).toBe('color-mix(in oklab, #ffffff 42%, transparent)');
   });
   it('makes solid surfaces opaque and unblurred', () => {
     const t = themeTokens(BUILTIN_THEMES.find((x) => x.id === 'graphite')!);
@@ -154,6 +175,27 @@ describe('built-in themes', () => {
       }
     },
   );
+  it.each(
+    BUILTIN_THEMES.filter((t) => t.surfaces.style === 'solid').map((t) => [t.id, t] as const),
+  )('%s sets its panes apart from the window frame', (_, t) => {
+    // Panes have no border of their own: a flat theme's panel colour must differ from its
+    // frame (`bg`) for the gaps between the panes to show.
+    expect(contrast(t.colors.panel, t.colors.bg)).toBeGreaterThanOrEqual(1.04);
+  });
+  it.each(
+    BUILTIN_THEMES.filter((t) => t.background.kind !== 'solid').map((t) => [t.id, t] as const),
+  )('%s keeps its text readable straight on its picture', (_, t) => {
+    // The lock screen and the window's frame set body, secondary and accent text right on
+    // the background picture: at its brightest (darkest on light themes) they keep 4.5:1.
+    expect(t.overlay.readable).toBe(true);
+    const limits = luminanceLimits(readableTexts(t), t.colors.bg);
+    const extremes = [limitLuminance('#ffffff', limits), limitLuminance('#000000', limits)];
+    for (const text of readableTexts(t)) {
+      for (const under of extremes) {
+        expect(contrast(text, under), `${text} on ${under}`).toBeGreaterThanOrEqual(4.45);
+      }
+    }
+  });
 });
 
 describe('normalizeTheme', () => {
@@ -193,10 +235,10 @@ describe('normalizeTheme', () => {
     expect(
       normalize({ name: 'I', background: { ...image, asset: 'asset:abc-1' } }).background,
     ).toMatchObject({ kind: 'image', asset: 'asset:abc-1' });
-    // Anything else is not an image of the vault.
+    // Anything else is not an image of the vault: the default background instead.
     for (const asset of ['https://example.com/x.png', 'asset:../x', 'abc']) {
-      expect(normalize({ name: 'I', background: { ...image, asset } }).background.kind).toBe(
-        'animated',
+      expect(normalize({ name: 'I', background: { ...image, asset } }).background).toEqual(
+        defaultTheme('dark').background,
       );
     }
   });
@@ -253,8 +295,38 @@ describe('appearance preferences', () => {
       animate: false,
       dimInactivePanes: true,
     });
+    // A theme mode without a chosen preset: the default themes.
+    expect(legacyPrefs(JSON.stringify({ state: { theme: 'dark' } }))).toEqual({
+      ...DEFAULT_PREFS,
+      mode: 'dark',
+    });
     expect(legacyPrefs(JSON.stringify({ state: { hostView: 'grid' } }))).toBeNull();
     expect(legacyPrefs('not json')).toBeNull();
+  });
+  it('move untouched old defaults to Basalt and keep chosen themes', () => {
+    const old = {
+      version: 1,
+      mode: 'dark',
+      themeDark: 'pulse-iris',
+      themeLight: 'pulse-iris-light',
+    };
+    expect(cleanPrefs(old)).toEqual({ ...DEFAULT_PREFS, mode: 'dark' });
+    expect(cleanPrefs({ ...old, version: undefined })).toMatchObject({ themeDark: 'basalt' });
+    // A theme chosen in either slot keeps both.
+    expect(cleanPrefs({ ...old, themeLight: 'paper' })).toMatchObject({
+      themeDark: 'pulse-iris',
+      themeLight: 'paper',
+    });
+    expect(cleanPrefs({ ...old, themeDark: 'pulse-ember' })).toMatchObject({
+      themeDark: 'pulse-ember',
+      themeLight: 'pulse-iris-light',
+    });
+    // From version 2 on, Pulse · Iris is a choice like any other.
+    expect(cleanPrefs({ ...old, version: 2 })).toMatchObject({
+      version: 2,
+      themeDark: 'pulse-iris',
+      themeLight: 'pulse-iris-light',
+    });
   });
   it('are cleaned when read', () => {
     expect(cleanPrefs({ mode: 'neon', frameRate: 'fast', animate: 'yes' })).toEqual(DEFAULT_PREFS);

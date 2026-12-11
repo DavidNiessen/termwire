@@ -42,7 +42,7 @@ function useKeys(): Record<string, string> {
 function ChapterNav({ chapter }: { chapter: GuideChapter }) {
   const { t } = useTranslation();
   return (
-    <nav aria-label={t('guide.chapters')} className="hidden flex-col gap-0.5 md:flex">
+    <nav aria-label={t('guide.chapters')} className="hidden max-w-[224px] flex-col gap-0.5 md:flex">
       {GUIDE_CHAPTERS.map((c, i) => (
         <button
           key={c}
@@ -50,7 +50,7 @@ function ChapterNav({ chapter }: { chapter: GuideChapter }) {
           aria-current={c === chapter ? 'step' : undefined}
           onClick={() => useGuide.setState({ chapter: c })}
           className={cn(
-            'flex h-8 items-center gap-2 rounded-full px-3 text-left text-[12.5px] font-bold transition-colors [&>svg]:size-3.5 [&>svg]:shrink-0',
+            'flex h-8 items-center gap-2 rounded-[var(--radius-tab)] px-2.5 text-left text-[13px] font-medium transition-colors pointer-coarse:h-10 [&>svg]:size-3.5 [&>svg]:shrink-0',
             c === chapter
               ? 'bg-text/[0.08] text-text [&>svg]:text-accent-text'
               : 'text-muted hover:bg-text/[0.05] hover:text-text',
@@ -151,18 +151,18 @@ export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => v
         </>
       }
     >
-      <div className="grid gap-5 md:grid-cols-[180px_1fr]">
+      <div className="grid gap-4 md:grid-cols-[minmax(168px,max-content)_1fr]">
         <ChapterNav chapter={chapter} />
         <div className="flex min-w-0 flex-col gap-4" data-guide-chapter={chapter}>
           <div ref={top}>
             <GuideIllustration chapter={chapter} />
           </div>
           <div aria-live="polite">
-            <h3 className="flex items-center gap-2 text-[18px] font-extrabold tracking-tight [&>svg]:size-[18px]">
+            <h3 className="flex items-center gap-2 text-[16px] font-semibold [&_svg]:size-4">
               <span className="text-accent-text">{CHAPTER_ICON[chapter]}</span>
               {t(`guide.${chapter}.title`)}
             </h3>
-            <p className="mt-1.5 text-[14px] leading-relaxed text-pretty">
+            <p className="mt-1 text-[13.5px] leading-relaxed text-pretty">
               {rich(t(`guide.${chapter}.lead`, keys))}
             </p>
           </div>

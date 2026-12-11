@@ -39,7 +39,7 @@ export function NetProgress({
             type="button"
             aria-label={t('git.stop')}
             onClick={onStop}
-            className="text-muted hover:bg-text/[0.08] hover:text-text flex size-6 shrink-0 items-center justify-center rounded-md [&>svg]:size-3.5"
+            className="text-muted hover:bg-text/[0.08] hover:text-text flex size-6 shrink-0 items-center justify-center rounded-md pointer-coarse:size-10 [&>svg]:size-3.5"
           >
             <X />
           </button>

@@ -349,12 +349,10 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 .build {
   align-self: center;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border-strong);
-  background: color-mix(in oklab, var(--code-bg) 92%, transparent);
-  box-shadow:
-    0 30px 70px -30px rgb(0 0 0 / 0.6),
-    0 0 80px -40px rgb(var(--glow-1) / 0.7);
+  background: var(--code-bg);
+  box-shadow: 0 30px 70px -30px rgb(0 0 0 / 0.6);
   font-size: 12.5px;
   transform: perspective(1200px) rotateY(calc((1 - var(--bp)) * -18deg))
     translate3d(calc((1 - var(--bp)) * 60px), 0, 0);
@@ -400,7 +398,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 .build-line b {
   min-width: 9ch;
   text-align: right;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ok);
 }
 .build-line.done b {
@@ -421,14 +419,14 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 .build-progress span {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--mint-400));
+  background: var(--accent);
   transform-origin: left;
   transform: scaleX(var(--bp));
 }
 
 /* -------------------------------------------------------------- the deck */
 .deck {
-  --stick: calc(var(--vp-nav-height, 64px) + 28px);
+  --stick: calc(var(--nav-h) + 28px);
   margin-top: 56px;
 }
 /*
@@ -447,19 +445,11 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   height: min(calc(100svh - var(--stick) - 90px), 640px);
   min-height: 460px;
   margin-bottom: 34vh;
-  padding: clamp(28px, 3.4vw, 48px);
-  border-radius: 28px;
-  border: 1px solid color-mix(in oklab, var(--tone) 28%, var(--border));
-  background:
-    radial-gradient(
-      70% 90% at 100% 0%,
-      color-mix(in oklab, var(--tone) 16%, transparent),
-      transparent 70%
-    ),
-    linear-gradient(160deg, color-mix(in oklab, var(--tone) 7%, var(--bg-elev)), var(--bg-elev) 55%);
-  box-shadow:
-    0 -1px 0 color-mix(in oklab, var(--tone) 40%, transparent) inset,
-    0 40px 90px -30px rgb(0 0 0 / 0.55);
+  padding: clamp(24px, 3vw, 40px);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  box-shadow: 0 40px 90px -30px rgb(0 0 0 / 0.55);
   overflow: hidden;
   isolation: isolate;
   transform-origin: 50% 0;
@@ -475,6 +465,9 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 }
 .card:last-child {
   margin-bottom: 0;
+}
+:global(html:not(.dark)) .card {
+  box-shadow: 0 30px 70px -30px rgb(22 24 29 / 0.28);
 }
 /* Sunk cards dim under a veil of the page colour, so the stack reads front to back. */
 .card::after {
@@ -509,26 +502,24 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 .kicker {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: color-mix(in oklab, var(--tone) 75%, var(--text));
+  font-weight: 500;
+  color: var(--text-2);
 }
 .count {
-  padding: 4px 9px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in oklab, var(--tone) 40%, transparent);
-  background: color-mix(in oklab, var(--tone) 12%, transparent);
-  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-3);
 }
 .copy h3 {
-  margin-top: 16px;
-  font-size: clamp(28px, 3vw, 42px);
-  line-height: 1.06;
-  letter-spacing: -0.035em;
-  font-weight: 600;
+  margin-top: 14px;
+  font-size: clamp(26px, 2.7vw, 38px);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-weight: 620;
   text-wrap: balance;
 }
 .text {
@@ -562,11 +553,11 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
 }
 .more {
   display: inline-block;
-  margin-top: 18px;
+  margin-top: 16px;
   padding: 4px 0;
-  font-weight: 550;
+  font-weight: 500;
   font-size: 14.5px;
-  color: color-mix(in oklab, var(--tone) 80%, var(--text));
+  color: var(--accent-text);
 }
 .more:hover {
   text-decoration: underline;
@@ -579,12 +570,10 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   position: relative;
   margin: 0;
   aspect-ratio: 16 / 10;
-  border-radius: 14px;
+  border-radius: var(--radius);
   border: 1px solid rgb(255 255 255 / 0.12);
-  background: #0d0c12;
-  box-shadow:
-    0 30px 70px -20px rgb(0 0 0 / 0.6),
-    0 0 90px -30px color-mix(in oklab, var(--tone) 70%, transparent);
+  background: #0c0e12;
+  box-shadow: 0 30px 70px -20px rgb(0 0 0 / 0.6);
   overflow: hidden;
   transform-origin: 50% 100%;
   /*
@@ -609,7 +598,7 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   height: 100%;
 }
 .dim {
-  fill: rgb(4 3 10 / 0.5);
+  fill: rgb(5 6 9 / 0.5);
   opacity: 0;
   transition: opacity 0.9s var(--ease-out) 0.35s;
 }
@@ -621,17 +610,16 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   vector-effect: non-scaling-stroke;
   stroke-dasharray: 100;
   stroke-dashoffset: 100;
-  filter: drop-shadow(0 0 6px var(--tone));
   transition: stroke-dashoffset 1.1s var(--ease-in-out);
 }
 .label {
   position: absolute;
-  padding: 3px 10px;
-  border-radius: 999px;
+  padding: 2px 8px;
+  border-radius: 6px;
   background: var(--tone);
-  color: #0b0a10;
+  color: #0c0e12;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
   opacity: 0;
   transform: translate(var(--shift, -50%), 4px) scale(0.85);
@@ -646,8 +634,8 @@ const src = (name: string) => withBase(`/screens/${name}.webp`);
   background: linear-gradient(
     100deg,
     transparent,
-    rgb(255 255 255 / 0.1) 45%,
-    rgb(255 255 255 / 0.16) 50%,
+    rgb(255 255 255 / 0.05) 45%,
+    rgb(255 255 255 / 0.08) 50%,
     transparent 60%
   );
   transform: translateX(-120%) skewX(-12deg);

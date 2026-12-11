@@ -72,10 +72,12 @@ import { loadMonaco, type MonacoApi } from '../monaco/loader';
 import { THEME_NAME } from '../monaco/theme';
 import { useEditorSettings } from '../settings';
 import type { EditorDoc } from '../store';
-import { BarText, Gap, ToolButton, ViewerBar } from './common';
+import { BarText, Gap, ToolButton, useNarrow, ViewerBar } from './common';
 
 type Pane = 'ours' | 'result' | 'theirs';
 const PANES: Pane[] = ['ours', 'result', 'theirs'];
+/** The narrowest viewer (px) that shows the three versions side by side. */
+const MIN_THREE_UP = 420;
 
 export function MergeViewer({ doc }: { doc: EditorDoc }) {
   const { t } = useTranslation();
@@ -167,7 +169,10 @@ function TextMerge({
   const [scrollTop, setScrollTop] = useState(0);
   const { settings } = useEditorSettings();
   const terminalFont = useTerminalFont();
-  const compact = useBreakpoint() === 'phone';
+  const root = useRef<HTMLDivElement>(null);
+  // One version at a time on phones and in panes too narrow for three side by side.
+  const narrow = useNarrow(root, MIN_THREE_UP);
+  const compact = useBreakpoint() === 'phone' || narrow;
   const [shown, setShown] = useState<Pane>('result');
   const target = doc.merge;
 
@@ -384,7 +389,7 @@ function TextMerge({
   const theirsLabel = labelOf(t('merge.theirs'), file.theirsName);
   const busy = view.busy;
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={root} className="flex h-full min-h-0 flex-col">
       <ViewerBar>
         <ToolButton label={t('merge.previous')} disabled={!view.pending} onClick={() => goTo(-1)}>
           <ArrowUp />
@@ -479,7 +484,7 @@ function TextMerge({
           />
         </div>
       ) : (
-        <div className="text-subtle flex shrink-0 border-b border-[var(--border)] text-[11.5px] font-semibold">
+        <div className="text-subtle flex shrink-0 border-b border-[var(--border)] text-[11.5px] font-medium">
           <span className="min-w-0 flex-1 truncate px-3 py-1" title={oursLabel}>
             {oursLabel}
           </span>

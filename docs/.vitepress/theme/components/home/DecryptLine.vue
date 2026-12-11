@@ -3,8 +3,8 @@
 /**
  * A line that starts as ciphertext and is decrypted in front of you. The ciphertext sits there
  * in monospace, then starts to churn: every glyph cycles through random characters, heating up
- * as a beam of light approaches. The beam sweeps along the line, and each letter it crosses
- * locks into place in a flash and cools into the gradient. The beam is made of a slice per
+ * as a beam approaches. The beam sweeps along the line, and each letter it crosses locks into
+ * place with a brief flash and settles in the accent colour. The beam is made of a slice per
  * letter, so it follows the text across a line break.
  *
  * The timing is CSS, so it starts with the first paint; the churning glyphs are a short script
@@ -35,9 +35,8 @@ const chars = computed(() => {
       c,
       i,
       glyph: GLYPHS[h % 64] ?? 'x',
-      // When the beam reaches this letter, and where along the gradient it sits.
+      // When the beam reaches this letter.
       at: Math.round(props.delay + step * i),
-      mix: Math.round((i / Math.max(1, list.length - 1)) * 100),
     };
   });
 });
@@ -103,11 +102,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
     <span class="glyphs" aria-hidden="true">
       <template v-for="(word, wi) in words" :key="wi"
         ><span class="word"
-          ><span
-            v-for="ch in word"
-            :key="ch.i"
-            class="ch"
-            :style="{ '--at': `${ch.at}ms`, '--mix': `${ch.mix}%` }"
+          ><span v-for="ch in word" :key="ch.i" class="ch" :style="{ '--at': `${ch.at}ms` }"
             ><span class="plain">{{ ch.c }}</span
             ><span class="cipher">{{ ch.glyph }}</span></span
           ></span
@@ -128,7 +123,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
 @keyframes appear {
   from {
     opacity: 0;
-    filter: blur(8px);
+    filter: blur(6px);
   }
 }
 .word {
@@ -136,12 +131,12 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
   white-space: nowrap;
 }
 .ch {
-  --tint: color-mix(in oklab, rgb(var(--glow-1)) calc(100% - var(--mix)), rgb(var(--glow-2)));
+  --tint: var(--accent-text);
   position: relative;
   display: inline-block;
 }
 
-/* The plain letter: hidden until the beam crosses it, then it locks in with a flash. */
+/* The plain letter: hidden until the beam crosses it, then it locks in with a brief flash. */
 .plain {
   display: inline-block;
   color: var(--tint);
@@ -150,23 +145,20 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
 @keyframes lock {
   0% {
     opacity: 0;
-    color: #fff;
-    transform: translateY(-0.12em) scale(1.18);
-    text-shadow: 0 0 0.5em rgb(var(--glow-2));
+    color: var(--text);
+    transform: translateY(-0.1em) scale(1.12);
   }
   25% {
     opacity: 1;
-    color: #fff;
-    text-shadow: 0 0 0.35em rgb(var(--glow-1));
+    color: var(--text);
   }
   100% {
     color: var(--tint);
     transform: none;
-    text-shadow: 0 0 0 transparent;
   }
 }
 
-/* The ciphertext: dim, then hot just before the beam reaches it, then gone. */
+/* The ciphertext: dim, then lit just before the beam reaches it, then gone. */
 .cipher {
   position: absolute;
   inset: 0;
@@ -182,9 +174,8 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
 }
 @keyframes heat {
   to {
-    color: rgb(var(--glow-2));
-    text-shadow: 0 0 0.6em rgb(var(--glow-2) / 0.9);
-    transform: scale(1.25);
+    color: var(--accent-text);
+    transform: scale(1.2);
   }
 }
 @keyframes burn {
@@ -203,10 +194,13 @@ onBeforeUnmount(() => cancelAnimationFrame(raf));
   left: 0;
   width: 0.07em;
   border-radius: 0.04em;
-  background: linear-gradient(180deg, transparent, #fff 30%, rgb(var(--glow-2)) 70%, transparent);
-  box-shadow:
-    0 0 0.25em rgb(var(--glow-2)),
-    0 0 0.7em rgb(var(--glow-1) / 0.8);
+  background: linear-gradient(
+    180deg,
+    transparent,
+    var(--accent) 30%,
+    var(--accent) 70%,
+    transparent
+  );
   opacity: 0;
   pointer-events: none;
   animation: beam calc(var(--step) * 1.25) linear calc(var(--at) - var(--step) * 0.25);

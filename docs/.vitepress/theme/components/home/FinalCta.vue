@@ -3,7 +3,7 @@
 /**
  * Closing call to action. The headline assembles as it scrolls in: every letter starts scattered
  * (its own deterministic offset, spin and blur) and settles into place with the scroll, then
- * the pointer lights it. Magnetic download and source buttons below.
+ * a faint light follows the pointer across the box. Magnetic download and source buttons below.
  */
 import { ArrowRight, Download } from '@lucide/vue';
 import { withBase } from 'vitepress';
@@ -31,8 +31,8 @@ const rand = () => {
   return seed / 2147483647 - 0.5;
 };
 const lines = [
-  { text: 'Take back', serif: false },
-  { text: 'your keys.', serif: true },
+  { text: 'Take back', accent: false },
+  { text: 'your keys.', accent: true },
 ].map((line) => ({
   ...line,
   chars: [...line.text].map((c, k) => ({
@@ -56,14 +56,14 @@ function move(e: PointerEvent) {
 <template>
   <section class="cta">
     <div ref="box" v-parallax="0.08" class="box container" @pointermove="move">
-      <div class="glow" aria-hidden="true" />
+      <div class="halo" aria-hidden="true" />
       <h2 ref="headline" class="big">
         <span class="sr-only">Take back your keys.</span>
         <span
           v-for="line in lines"
           :key="line.text"
           class="line"
-          :class="{ serif: line.serif }"
+          :class="{ accent: line.accent }"
           aria-hidden="true"
           ><span
             v-for="ch in line.chars"
@@ -99,8 +99,8 @@ function move(e: PointerEvent) {
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 24px;
-  padding-block: 100px;
+  gap: 22px;
+  padding-block: 88px;
   text-align: center;
   border-radius: var(--radius-xl);
   overflow: hidden;
@@ -116,12 +116,13 @@ function move(e: PointerEvent) {
   background:
     radial-gradient(
       600px circle at var(--cx) var(--cy),
-      rgb(var(--glow-1) / 0.22),
+      rgb(var(--glow-1) / 0.06),
       transparent 60%
     ),
-    linear-gradient(180deg, var(--surface-2), transparent);
+    var(--bg-elev);
 }
-.glow {
+/* A faint, slowly turning tint at the bottom of the box. */
+.halo {
   position: absolute;
   left: 50%;
   bottom: -60%;
@@ -134,11 +135,10 @@ function move(e: PointerEvent) {
     from 90deg,
     rgb(var(--glow-1)),
     rgb(var(--glow-2)),
-    rgb(var(--glow-3)),
     rgb(var(--glow-1))
   );
   filter: blur(120px);
-  opacity: 0.35;
+  opacity: 0.08;
   animation: spin 16s linear infinite;
 }
 @keyframes spin {
@@ -147,20 +147,18 @@ function move(e: PointerEvent) {
   }
 }
 .big {
-  font-size: clamp(52px, 10vw, 150px);
-  line-height: 0.92;
-  font-weight: 650;
-  letter-spacing: -0.06em;
+  font-size: clamp(48px, 9vw, 132px);
+  line-height: 0.95;
+  font-weight: 640;
+  letter-spacing: -0.05em;
   padding-bottom: 0.12em;
 }
 .line {
   display: block;
   white-space: nowrap;
 }
-.line.serif {
-  font-weight: 400;
-  letter-spacing: -0.03em;
-  padding: 0 0.06em;
+.line.accent {
+  padding: 0 0.04em;
 }
 /*
  * --p comes from the scroll engine (0 → 1 as the box scrolls in). Each letter waits for its
@@ -183,7 +181,7 @@ function move(e: PointerEvent) {
   opacity: calc(0.1 + var(--e) * 0.9);
   will-change: transform, opacity;
 }
-.line.serif .ch {
+.line.accent .ch {
   color: var(--accent-text);
 }
 .lede {
@@ -193,7 +191,7 @@ function move(e: PointerEvent) {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
-  margin-top: 8px;
+  gap: 10px;
+  margin-top: 6px;
 }
 </style>

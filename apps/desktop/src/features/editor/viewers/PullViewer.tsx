@@ -192,7 +192,7 @@ function Header({
       <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-2">
         {/* Narrow, the actions go under the title rather than squeeze it. */}
         <div className="flex items-start gap-3 @max-[40rem]:flex-col @max-[40rem]:gap-2">
-          <h1 className="text-text min-w-0 flex-1 text-[19px] leading-snug font-bold break-words @max-[40rem]:text-[16px]">
+          <h1 className="text-text min-w-0 flex-1 text-[18px] leading-snug font-semibold break-words @max-[40rem]:text-[16px]">
             {p.title} <span className="text-subtle font-normal">#{p.number}</span>
           </h1>
           <div className="flex shrink-0 items-center gap-1 @max-[40rem]:-ml-1.5">
@@ -237,7 +237,7 @@ function Header({
           <span
             data-github-state={look}
             className={cn(
-              'inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] font-bold',
+              'inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium',
               LOOK_BADGE[look],
             )}
           >
@@ -311,6 +311,15 @@ function CheckoutButton({ target, d }: { target: PullTarget; d: PullDetail }) {
   );
 }
 
+/** The fills an avatar takes, each with the text colour the theme keeps readable on it. */
+const AVATAR_TONES = [
+  'bg-accent text-accent-fg',
+  'bg-info text-info-fg',
+  'bg-success text-success-fg',
+  'bg-warning text-warning-fg',
+  'bg-merged text-merged-fg',
+] as const;
+
 /** A person: the first letter of their login in a colour of their own. */
 function Avatar({ login, className }: { login: string | null; className?: string }) {
   const name = login ?? '?';
@@ -319,9 +328,9 @@ function Avatar({ login, className }: { login: string | null; className?: string
   return (
     <span
       aria-hidden
-      style={{ background: `var(--graph-${String((hash % 7) + 1)})` }}
       className={cn(
-        'inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white uppercase',
+        'inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold uppercase',
+        AVATAR_TONES[hash % AVATAR_TONES.length],
         className,
       )}
     >
@@ -354,7 +363,7 @@ function Conversation({ d, target, now }: { d: PullDetail; target: PullTarget; n
           <button
             type="button"
             onClick={() => void openUrl(p.url)}
-            className="text-accent-text hover:bg-text/[0.05] flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12.5px] font-semibold"
+            className="text-accent-text hover:bg-text/[0.05] flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] py-2 text-[12.5px] font-medium"
           >
             {t('github.pr.hiddenEvents', { count: d.hiddenEvents })}
             <SquareArrowOutUpRight className="size-3" />
@@ -393,7 +402,7 @@ function Conversation({ d, target, now }: { d: PullDetail; target: PullTarget; n
               {p.labels.map((l) => (
                 <li
                   key={l.name}
-                  className="inline-flex h-5 items-center rounded-full border px-2 text-[11.5px] font-semibold"
+                  className="inline-flex h-5 items-center rounded-[5px] border px-1.5 text-[11.5px] font-medium"
                   style={labelStyle(l.color)}
                 >
                   {l.name}
@@ -444,9 +453,7 @@ function Side({
   return (
     <section className="border-border @[56rem]:border-b @[56rem]:pb-4">
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <h2 className="text-subtle text-[11px] font-extrabold tracking-[0.08em] uppercase">
-          {title}
-        </h2>
+        <h2 className="text-subtle text-[12px] font-medium">{title}</h2>
         {action}
       </div>
       {children}
@@ -473,7 +480,9 @@ function Card({
 }) {
   const { t, i18n } = useTranslation();
   return (
-    <article className={cn('border-border overflow-hidden rounded-xl border', tone)}>
+    <article
+      className={cn('border-border overflow-hidden rounded-[var(--radius-card)] border', tone)}
+    >
       <header className="bg-text/[0.035] border-border flex min-w-0 items-center gap-2 border-b px-3 py-2 text-[12.5px]">
         <Avatar login={author} />
         <span className="text-text truncate font-semibold">{author ?? t('github.ghost')}</span>
@@ -624,7 +633,7 @@ function StatusBox({ d, target, now }: { d: PullDetail; target: PullTarget; now:
       <div
         data-github-status={p.state}
         className={cn(
-          'flex flex-wrap items-center gap-2.5 rounded-xl border px-4 py-3 text-[13px]',
+          'flex flex-wrap items-center gap-2.5 rounded-[var(--radius-card)] border px-4 py-3 text-[13px]',
           merged ? 'border-merged/50 bg-merged/[0.06]' : 'border-danger/40 bg-danger/[0.05]',
         )}
       >
@@ -714,7 +723,7 @@ function StatusBox({ d, target, now }: { d: PullDetail; target: PullTarget; now:
     <section
       data-github-status="open"
       aria-label={t('github.status.title')}
-      className="border-border divide-border divide-y overflow-hidden rounded-xl border"
+      className="border-border divide-border divide-y overflow-hidden rounded-[var(--radius-card)] border"
     >
       {rows.map((r) => {
         const Icon = iconFor(r.tone);
@@ -743,13 +752,13 @@ function Commits({ d, target, now }: { d: PullDetail; target: PullTarget; now: n
         <button
           type="button"
           onClick={() => void openUrl(`${d.pull.url}/commits`)}
-          className="text-accent-text hover:bg-text/[0.05] flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12.5px] font-semibold"
+          className="text-accent-text hover:bg-text/[0.05] flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] py-2 text-[12.5px] font-medium"
         >
           {t('github.pr.hiddenCommits', { count: hidden })}
           <SquareArrowOutUpRight className="size-3" />
         </button>
       ) : null}
-      <ul className="border-border divide-border divide-y rounded-xl border">
+      <ul className="border-border divide-border divide-y rounded-[var(--radius-card)] border">
         {d.commits.map((c) => (
           <li key={c.oid}>
             <button
@@ -805,7 +814,7 @@ function Checks({ d }: { d: PullDetail }) {
   return (
     <div className="flex flex-col gap-2">
       <p className="text-muted text-[12.5px]">{summary.join(' · ')}</p>
-      <ul className="border-border divide-border divide-y rounded-xl border">
+      <ul className="border-border divide-border divide-y rounded-[var(--radius-card)] border">
         {d.checks.map((c, i) => {
           const { icon: Icon, tone } = CHECK_ICON[c.state];
           const label = t(`github.checkState.${c.state}`);
@@ -872,7 +881,7 @@ function Files({ d, target, paneId }: { d: PullDetail; target: PullTarget; paneI
         {t('github.pr.inFiles', { count: d.changedFiles })} ·{' '}
         {t('github.pr.comparedWith', { commit: shortHash(data.mergeBase) })}
       </p>
-      <ul className="border-border divide-border divide-y rounded-xl border">
+      <ul className="border-border divide-border divide-y rounded-[var(--radius-card)] border">
         {data.files.map((f) => (
           <FileRow key={f.path} f={f} onOpen={() => void openPullFile(paneId, target, data, f)} />
         ))}
@@ -881,7 +890,7 @@ function Files({ d, target, paneId }: { d: PullDetail; target: PullTarget; paneI
         <button
           type="button"
           onClick={() => void openUrl(`${d.pull.url}/files`)}
-          className="text-accent-text hover:bg-text/[0.05] flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12.5px] font-semibold"
+          className="text-accent-text hover:bg-text/[0.05] flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] py-2 text-[12.5px] font-medium"
         >
           {t('github.pr.moreFiles')}
           <SquareArrowOutUpRight className="size-3" />

@@ -372,7 +372,7 @@ export function LogViewer({ doc }: { doc: EditorDoc }) {
         <button
           type="button"
           onClick={() => void loadEarlier()}
-          className="text-subtle hover:text-text border-b border-[var(--border)] py-1 text-[12px] font-semibold"
+          className="text-subtle hover:text-text border-b border-[var(--border)] py-1 text-[12px] font-medium"
         >
           {t('log.earlier', { size: formatBytes(state.start) })}
         </button>

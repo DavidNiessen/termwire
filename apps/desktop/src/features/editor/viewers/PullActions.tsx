@@ -115,10 +115,10 @@ export function Composer({ target, d }: { target: PullTarget; d: PullDetail }) {
     <section
       aria-labelledby={`${ids}-title`}
       data-github-composer
-      className="border-border flex flex-col gap-2 rounded-xl border p-3"
+      className="border-border flex flex-col gap-2 rounded-[var(--radius-card)] border p-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={`${ids}-title`} className="text-text text-[13px] font-bold">
+        <h2 id={`${ids}-title`} className="text-text text-[13.5px] font-semibold">
           {t('github.compose.title')}
         </h2>
         <Segmented
@@ -153,7 +153,7 @@ export function Composer({ target, d }: { target: PullTarget; d: PullDetail }) {
         <div
           role="region"
           aria-labelledby={`${ids}-title`}
-          className="border-border min-h-28 rounded-[12px] border px-4 py-3"
+          className="border-border min-h-28 rounded-[var(--radius-card)] border px-4 py-3"
         >
           {empty ? (
             <p className="text-subtle text-[13px]">{t('github.create.nothingToPreview')}</p>
@@ -530,7 +530,7 @@ function ReviewersDialog({
       value={login}
       data-github-candidate={login}
       onSelect={() => toggle(login)}
-      className="data-[selected=true]:bg-surface-3 flex h-10 items-center gap-2.5 rounded-lg px-3 text-[13px]"
+      className="data-[selected=true]:bg-text/[0.08] flex h-8 items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 text-[13px] pointer-coarse:h-10"
     >
       <span
         className={cn(
@@ -580,7 +580,7 @@ function ReviewersDialog({
           value={query}
           onValueChange={setQuery}
           placeholder={t('github.reviewers.search')}
-          className="bg-surface-3 text-text placeholder:text-subtle mx-2 mb-2 h-10 w-[calc(100%-1rem)] rounded-xl px-3 text-sm outline-none"
+          className="border-border-input bg-surface-2 text-text placeholder:text-subtle focus:border-accent focus:ring-accent-soft mx-2 mb-2 h-9 w-[calc(100%-1rem)] rounded-[var(--radius-control)] border px-2.5 text-[13px] outline-none focus:ring-2 pointer-coarse:h-11 pointer-coarse:text-[15px]"
         />
         <Command.List className="max-h-[min(45dvh,360px)] overflow-y-auto px-2 pb-2">
           {people.isLoading ? (

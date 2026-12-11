@@ -8,7 +8,7 @@ import { cn } from '@/lib/cn';
 type Variant = 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger' | 'outline';
 type Size = 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm';
 
-// Pill buttons. `primary` is the inverse of the page (white on dark, ink on light); `accent`
+// Buttons with rounded corners (`--radius-control`). `primary` is the inverse of the page (white on dark, ink on light); `accent`
 // uses the theme's accent and is kept for the one action a screen is about.
 const variants: Record<Variant, string> = {
   primary: 'bg-primary text-primary-fg hover:bg-primary-hover shadow-xs',
@@ -21,10 +21,10 @@ const variants: Record<Variant, string> = {
 
 // Pointer-coarse (touch) screens get 44px hit targets.
 const sizes: Record<Size, string> = {
-  sm: 'h-8 px-3.5 text-[13px] gap-1.5 pointer-coarse:h-10',
-  md: 'h-9 px-4 text-[13.5px] gap-2 pointer-coarse:h-11',
-  lg: 'h-11 px-6 text-[15px] gap-2',
-  icon: 'size-9 pointer-coarse:size-11',
+  sm: 'h-7 px-2.5 text-[12.5px] gap-1.5 pointer-coarse:h-10 [&_svg]:size-3.5',
+  md: 'h-8 px-3 text-[13px] gap-1.5 pointer-coarse:h-11 [&_svg]:size-4',
+  lg: 'h-10 px-5 text-[14px] gap-2',
+  icon: 'size-8 pointer-coarse:size-11',
   'icon-sm': 'size-7 pointer-coarse:size-10',
 };
 
@@ -56,7 +56,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={asChild ? undefined : (type ?? 'button')}
       disabled={disabled ?? loading}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full font-bold whitespace-nowrap select-none [&_svg]:shrink-0',
+        'inline-flex shrink-0 items-center justify-center rounded-[var(--radius-control)] font-medium whitespace-nowrap select-none [&_svg]:shrink-0',
         'transition-[background-color,color,border-color,box-shadow,transform] duration-150 active:translate-y-px',
         'disabled:pointer-events-none disabled:opacity-45',
         variants[variant],

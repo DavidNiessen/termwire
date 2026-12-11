@@ -51,7 +51,7 @@ async function toggle(e: MouseEvent) {
     title="Toggle dark theme"
     @click="toggle"
   >
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
       <mask id="tt-moon">
         <rect width="24" height="24" fill="#fff" />
         <circle class="bite" cx="24" cy="4" r="7" fill="#000" />
@@ -70,13 +70,19 @@ async function toggle(e: MouseEvent) {
 .theme-toggle {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 999px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
   transition:
     color 0.2s,
     background-color 0.2s;
+}
+@media (pointer: coarse) {
+  .theme-toggle {
+    width: 40px;
+    height: 40px;
+  }
 }
 .theme-toggle:hover {
   color: var(--text);

@@ -75,7 +75,7 @@ export function MediaViewer({
             <button
               type="button"
               aria-label={t('viewer.speed')}
-              className="text-muted hover:bg-text/[0.08] hover:text-text flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-[12px] font-semibold"
+              className="text-muted hover:bg-text/[0.08] hover:text-text flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium"
             >
               <Gauge className="size-4" />
               {speed}×
@@ -95,13 +95,16 @@ export function MediaViewer({
         ) : kind === 'video' ? (
           // Captions are not part of a plain video file.
           // eslint-disable-next-line jsx-a11y/media-has-caption
-          <video {...common} className="max-h-full max-w-full rounded-lg shadow-[var(--shadow)]" />
+          <video
+            {...common}
+            className="max-h-full max-w-full rounded-[var(--radius-card)] shadow-[var(--shadow)]"
+          />
         ) : (
-          <div className="bg-surface-2 border-border glass-edge flex w-full max-w-xl flex-col items-center gap-4 rounded-[var(--radius-card)] border p-6">
+          <div className="bg-surface-2 border-border flex w-full max-w-xl flex-col items-center gap-4 rounded-[var(--radius-card)] border p-5">
             <div className="bg-accent-soft text-accent-text flex size-20 items-center justify-center rounded-full">
               <Music className="size-9" />
             </div>
-            <p className="text-text max-w-full truncate font-bold">{doc.name}</p>
+            <p className="text-text max-w-full truncate text-[15px] font-semibold">{doc.name}</p>
             {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
             <audio {...common} className="w-full" />
           </div>

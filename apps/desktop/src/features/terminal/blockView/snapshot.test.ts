@@ -3,6 +3,8 @@ import { Terminal } from '@xterm/xterm';
 import { describe, expect, it } from 'vitest';
 
 import {
+  CARD_WASH,
+  cardColourScheme,
   DEFAULT_BG,
   DEFAULT_FG,
   palette,
@@ -12,8 +14,9 @@ import {
   textColour,
   textPalette,
   trimEnd,
+  type ColourScheme,
 } from './snapshot';
-import { contrast } from '@/features/appearance/color';
+import { contrast, mix } from '@/features/appearance/color';
 
 const write = (t: Terminal, d: string) =>
   new Promise<void>((resolve) => {
@@ -138,5 +141,43 @@ describe('block snapshots', () => {
     ]);
     expect(lines[2]?.covered).toBe(true);
     expect(plainText(lines)).toBe('before\n\n\nafter');
+  });
+});
+
+describe('card colours', () => {
+  it('keep the minimum contrast on a selected failed card, the most washed one', () => {
+    const scheme: ColourScheme = {
+      palette: [
+        '#2a2e36',
+        '#c8323c',
+        '#1c7d45',
+        '#99650c',
+        '#2a5fd0',
+        '#7a45d6',
+        '#0f7685',
+        '#8b909a',
+      ],
+      foreground: '#2a2e36',
+      background: '#fbfbfc',
+      minimumContrast: 4.5,
+      behind: '#fbfbfc',
+    };
+    const card = cardColourScheme(scheme);
+    expect(card.background).toBe(scheme.background);
+    const washed = mix(mix(scheme.behind, '#c8323c', CARD_WASH), scheme.foreground, CARD_WASH);
+    for (const colour of textPalette(card)) {
+      expect(contrast(colour, washed)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('leave a scheme with see-through colours as it is', () => {
+    const scheme: ColourScheme = {
+      palette: ['#000000', '#ff0000'],
+      foreground: 'var(--text)',
+      background: '#000000',
+      minimumContrast: 4.5,
+      behind: '#000000',
+    };
+    expect(cardColourScheme(scheme)).toBe(scheme);
   });
 });

@@ -57,8 +57,8 @@ function Row({
         if (e.key === 'Enter') onPick();
       }}
       className={cn(
-        'flex h-7 cursor-pointer items-center gap-2 rounded-[8px] px-2 text-[12.5px]',
-        active ? 'bg-accent/20' : 'hover:bg-text/[0.06]',
+        'flex h-7 cursor-pointer items-center gap-2 rounded-[6px] px-2 text-[12.5px]',
+        active ? 'bg-text/[0.08]' : 'hover:bg-text/[0.05]',
       )}
     >
       <EntryIcon name={item.name} kind="file" className="size-3.5 shrink-0" />
@@ -170,7 +170,7 @@ function Popup({ popup }: { popup: NavPopup }) {
       aria-label={popup.title}
       data-navigation-popup
       onKeyDown={onKeyDown}
-      className="glass-pop animate-pop fixed z-50 flex flex-col overflow-hidden rounded-[14px] border p-1.5"
+      className="glass-pop animate-pop fixed z-50 flex flex-col overflow-hidden rounded-[10px] border p-1"
       style={{
         left: place?.left ?? popup.x,
         top: place?.top ?? popup.y,
@@ -179,8 +179,8 @@ function Popup({ popup }: { popup: NavPopup }) {
         visibility: place ? 'visible' : 'hidden',
       }}
     >
-      <div className="flex items-center gap-2 px-2 pt-0.5 pb-1.5">
-        <span className="text-text min-w-0 truncate text-[13px] font-bold">{popup.title}</span>
+      <div className="flex items-center gap-2 px-2 pt-1 pb-1.5">
+        <span className="text-text min-w-0 truncate text-[13px] font-semibold">{popup.title}</span>
         <span className="text-subtle shrink-0 text-[11.5px] tabular-nums">
           {count}
           {popup.cut ? ` · ${t('navigation.cut')}` : ''}
@@ -196,7 +196,7 @@ function Popup({ popup }: { popup: NavPopup }) {
               close(false);
               open?.();
             }}
-            className="text-muted hover:bg-text/[0.08] hover:text-text flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[11.5px] font-semibold [&>svg]:size-3.5"
+            className="text-muted hover:bg-text/[0.05] hover:text-text flex h-6 shrink-0 items-center gap-1 rounded-[6px] px-2 text-[11.5px] font-medium [&>svg]:size-3.5"
           >
             <FileSymlink />
             {t('navigation.openInView')}
@@ -216,7 +216,7 @@ function Popup({ popup }: { popup: NavPopup }) {
         aria-expanded
         aria-controls={listId}
         aria-activedescendant={shown.length > 0 ? `${listId}-${String(current)}` : undefined}
-        className="bg-text/[0.05] text-text placeholder:text-subtle mx-1 mb-1 h-7 rounded-[8px] px-2 text-[12.5px] outline-none"
+        className="border-border-input bg-surface-2 text-text placeholder:text-subtle focus:border-accent mx-1 mb-1 h-7 rounded-[var(--radius-tab)] border px-2 text-[12.5px] outline-none"
       />
       <div ref={list} id={listId} role="listbox" className="min-h-0 flex-1 overflow-y-auto">
         {shown.map((item, i) => (

@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import { BUILTIN_THEMES, defaultTheme } from '@/features/appearance/builtins';
 import type { ThemeDef } from '@/features/appearance/model';
-import { themeColors } from '@/features/terminal/themes';
+import { contrast } from '@/features/appearance/color';
+import { ensureTextContrast } from '@/features/terminal/contrast';
+import { minimumContrast, themeColors } from '@/features/terminal/themes';
 
 import { editorPalette } from './palette';
 
@@ -19,9 +21,43 @@ describe('editorPalette', () => {
     const p = editorPalette(theme, null);
     expect(p.tokens.keyword.color).toBe(term.magenta);
     expect(p.tokens.string.color).toBe(term.green);
-    expect(p.tokens.comment).toMatchObject({ color: term.brightBlack, italic: true, bold: false });
+    // Comments take the faint grey, drawn readable as the terminal draws it.
+    expect(p.tokens.comment).toMatchObject({ italic: true, bold: false });
+    expect(p.tokens.comment.color).toBe(
+      ensureTextContrast(term.brightBlack ?? '', p.background, minimumContrast(null, theme)),
+    );
     expect(p.tokens.parameter.italic).toBe(true);
     expect(p.brackets).toHaveLength(6);
+  });
+
+  it('keeps the syntax colours of every included theme readable on the editor', () => {
+    for (const theme of BUILTIN_THEMES) {
+      const p = editorPalette(theme, null);
+      const page =
+        p.background.endsWith('00') && p.background.length === 9 ? theme.colors.bg : p.background;
+      const minimum = minimumContrast(null, theme);
+      for (const [name, style] of Object.entries(p.tokens)) {
+        expect(
+          contrast(style.color, page),
+          `${theme.id}: ${name} ${style.color} on ${page}`,
+        ).toBeGreaterThanOrEqual(Math.min(minimum, 4.5) - 0.01);
+      }
+    }
+  });
+
+  it('keeps a colour the theme sets itself as it is, readable or not', () => {
+    const theme = defaultTheme('dark');
+    const own = {
+      ...theme,
+      editor: {
+        ...theme.editor,
+        tokens: {
+          ...theme.editor.tokens,
+          comment: { ...theme.editor.tokens.comment, color: '#303030' },
+        },
+      },
+    };
+    expect(editorPalette(own, null).tokens.comment.color).toBe('#303030');
   });
 
   it('follows a chosen terminal colour scheme', () => {

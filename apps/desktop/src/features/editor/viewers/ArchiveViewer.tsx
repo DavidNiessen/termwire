@@ -31,6 +31,7 @@ import { commands, errorMessage } from '@/lib/ipc';
 
 import { copyText } from '../../files/actions';
 import { EntryIcon } from '../../files/fileIcons';
+import { useRowHeight } from '../../files/rowHeight';
 import { sourceKey, useEditor, type EditorDoc } from '../store';
 import {
   allFolders,
@@ -46,7 +47,8 @@ import { extractArchive, openArchiveEntry } from './archiveActions';
 import { BarText, formatBytes, Gap, ToolButton, ViewerBar } from './common';
 import { ViewerError } from './ViewerError';
 
-const ROW = 28;
+/** Row height with a mouse (taller with a finger: see files/rowHeight.ts). */
+const ROW_FINE = 28;
 const OVERSCAN = 12;
 
 /** What a viewer showed, per document: kept while it is switched away from and back. */
@@ -71,6 +73,7 @@ function formatTime(ms: number | null): string {
 }
 
 export function ArchiveViewer({ paneId, doc }: { paneId: string; doc: EditorDoc }) {
+  const ROW = useRowHeight(ROW_FINE);
   const { t } = useTranslation();
   const ref = doc.ref;
   const listing = useQuery({
@@ -352,7 +355,7 @@ export function ArchiveViewer({ paneId, doc }: { paneId: string; doc: EditorDoc 
         <div className="min-w-max">
           <div
             role="row"
-            className="bg-surface-1 glass sticky top-0 z-10 grid border-b border-[var(--border)] font-bold"
+            className="bg-surface-1 glass sticky top-0 z-10 grid border-b border-[var(--border)] font-semibold"
             style={{ gridTemplateColumns: template }}
           >
             {columns.map((c) => (
@@ -364,7 +367,7 @@ export function ArchiveViewer({ paneId, doc }: { paneId: string; doc: EditorDoc 
                 onClick={() => sortBy(c.key)}
                 className={cn(
                   cell,
-                  'hover:bg-text/[0.06] flex items-center gap-1',
+                  'hover:bg-text/[0.05] flex items-center gap-1',
                   c.right ? 'justify-end text-right' : 'text-left',
                 )}
               >

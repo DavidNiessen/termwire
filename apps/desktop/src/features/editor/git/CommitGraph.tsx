@@ -124,9 +124,9 @@ function RefBadge({ r }: { r: ShownRef }) {
       data-git-ref={r.name}
       title={[r.name, ...r.remotes].join(', ')}
       className={cn(
-        'flex h-[18px] max-w-[40%] min-w-0 shrink-0 items-center gap-1 rounded-full border px-1.5 text-[11px] leading-none [&>svg]:size-3 [&>svg]:shrink-0',
+        'flex h-[18px] max-w-[40%] min-w-0 shrink-0 items-center gap-1 rounded-[5px] border px-1.5 text-[11px] leading-none [&>svg]:size-3 [&>svg]:shrink-0',
         r.current
-          ? 'border-accent/50 bg-accent-soft text-accent-text font-bold'
+          ? 'border-accent/50 bg-accent-soft text-accent-text font-medium'
           : 'border-border-strong text-muted',
       )}
     >
@@ -234,7 +234,7 @@ function CommitDetail({
             role="treeitem"
             aria-selected={false}
             data-git-commit-file={f.path}
-            className="hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1"
+            className="hover:bg-text/[0.05] flex h-7 items-center rounded-md pr-1 pointer-coarse:h-11"
           >
             <button
               type="button"
@@ -332,7 +332,7 @@ function CommitRow({
       <ContextMenu items={items}>
         <div
           data-git-graph-commit={c.commit}
-          className="hover:bg-text/[0.06] flex h-7 items-center rounded-md pr-1"
+          className="hover:bg-text/[0.05] flex h-7 items-center rounded-md pr-1"
         >
           <button
             type="button"
@@ -472,7 +472,7 @@ export function GraphGroup({ repo, near }: { repo: Repo; near: string | undefine
           type="button"
           disabled={list.isFetchingNextPage}
           onClick={() => void list.fetchNextPage()}
-          className="text-accent-text hover:bg-text/[0.06] h-7 w-full rounded-md pl-6 text-left text-[12.5px] disabled:opacity-60"
+          className="text-accent-text hover:bg-text/[0.05] h-7 w-full rounded-md pl-6 text-left text-[12.5px] disabled:opacity-60 pointer-coarse:h-11"
         >
           {list.isFetchingNextPage ? t('common.loading') : t('git.graph.loadMore')}
         </button>

@@ -74,7 +74,7 @@ useScene(root, {
         <header class="copy">
           <p class="eyebrow">anatomy</p>
           <h2 id="anatomy-title" class="h-section">
-            Four layers. <span class="serif grad-text">Nothing leaks.</span>
+            Four layers. <span class="accent-words">Nothing leaks.</span>
           </h2>
           <p class="lede">
             Pull Termwire apart and follow one connection through it. Your keys do their work deep
@@ -210,23 +210,19 @@ useScene(root, {
   margin-top: 18px;
   max-width: 460px;
 }
-.serif {
-  font-size: 1.06em;
-  padding-right: 0.06em;
-}
 
 /* --------------------------------------------------------------- labels */
 .labels {
   list-style: none;
-  margin: 32px 0 0;
+  margin: 28px 0 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 .label {
   display: flex;
-  gap: 14px;
-  padding: 12px 14px;
+  gap: 12px;
+  padding: 10px 12px;
   border-radius: var(--radius);
   border: 1px solid transparent;
   color: var(--text-3);
@@ -253,9 +249,9 @@ useScene(root, {
   display: grid;
   place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border);
   color: var(--text-3);
   transition:
@@ -265,9 +261,9 @@ useScene(root, {
 }
 .label.on {
   color: var(--text-2);
-  border-color: color-mix(in oklab, var(--accent) 35%, var(--border));
-  background: linear-gradient(90deg, var(--accent-soft), transparent);
-  transform: translateX(6px);
+  border-color: color-mix(in oklab, var(--accent) 30%, var(--border));
+  background: var(--accent-soft);
+  transform: translateX(4px);
 }
 .label.on strong {
   color: var(--text);
@@ -349,40 +345,37 @@ useScene(root, {
 .slab {
   position: absolute;
   inset: 0;
-  border-radius: 18px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  background: linear-gradient(160deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.02) 60%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.12),
-    0 30px 60px -20px rgb(0 0 0 / 0.6);
+  border-radius: 12px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  background: #15171c;
+  box-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.6);
   overflow: hidden;
   transition:
     box-shadow 0.5s,
     border-color 0.5s;
 }
 .slab.hot {
-  border-color: color-mix(in oklab, var(--accent) 80%, transparent);
+  border-color: var(--iris-400);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.16),
-    0 0 0 1px var(--accent),
-    0 0 60px rgb(var(--glow-1) / 0.55);
+    0 0 0 1px var(--iris-400),
+    0 30px 60px -20px rgb(0 0 0 / 0.6);
 }
 /* Each layer floats at its own height once the stack comes apart. */
 .l-hw {
   transform: translateZ(calc(var(--gap) * -1.5));
-  background: linear-gradient(160deg, rgb(40 36 60 / 0.92), rgb(16 14 24 / 0.92));
+  background: #1b1d23;
 }
 .l-core {
   transform: translateZ(calc(var(--gap) * -0.5));
-  background: linear-gradient(160deg, rgb(60 46 130 / 0.75), rgb(22 18 40 / 0.85));
+  background: #24213a;
 }
 .l-ipc {
   transform: translateZ(calc(var(--gap) * 0.5));
-  background: linear-gradient(160deg, rgb(40 120 160 / 0.28), rgb(10 20 30 / 0.55));
+  background: rgb(22 34 54 / 0.82);
 }
 .l-ui {
   transform: translateZ(calc(var(--gap) * 1.5));
-  background: #0d0c12;
+  background: #0c0e12;
 }
 .l-ui img {
   width: 100%;
@@ -395,12 +388,11 @@ useScene(root, {
   position: absolute;
   right: 12px;
   bottom: 10px;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   background: rgb(0 0 0 / 0.55);
   color: rgb(255 255 255 / 0.85);
   font-size: 11px;
-  letter-spacing: 0.04em;
   opacity: var(--sep);
 }
 
@@ -408,10 +400,9 @@ useScene(root, {
 .die {
   position: absolute;
   inset: 22% 26%;
-  border-radius: 12px;
+  border-radius: 8px;
   background:
-    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.04) 0 2px, transparent 2px 10px),
-    linear-gradient(145deg, #2c2840, #141220);
+    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.04) 0 2px, transparent 2px 10px), #23262d;
   border: 1px solid rgb(255 255 255 / 0.16);
 }
 .die-pin {
@@ -420,7 +411,7 @@ useScene(root, {
   height: 14%;
   left: calc(var(--n) * 7.6% - 3%);
   border-radius: 2px;
-  background: linear-gradient(180deg, #c9c2e6, #7c74a3);
+  background: linear-gradient(180deg, #c4c7ce, #7a7e88);
 }
 .die-pin-t {
   top: -16%;
@@ -453,33 +444,30 @@ useScene(root, {
 .module {
   display: grid;
   place-items: center;
-  border-radius: 10px;
-  border: 1px solid rgb(255 255 255 / 0.16);
-  background: rgb(255 255 255 / 0.06);
+  border-radius: 7px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.05);
   color: rgb(255 255 255 / 0.85);
   font-size: clamp(10px, 0.9vw, 13px);
 }
 .module:first-child,
 .module:nth-child(2) {
-  border-color: rgb(var(--glow-1) / 0.8);
-  background: rgb(var(--glow-1) / 0.25);
-  box-shadow: 0 0 18px rgb(var(--glow-1) / 0.5);
+  border-color: rgb(165 148 255 / 0.7);
+  background: rgb(165 148 255 / 0.2);
 }
 
 /* IPC: a field of lines, the call and the zero counter. */
 .field {
   position: absolute;
   inset: 0;
-  background:
-    repeating-linear-gradient(0deg, rgb(90 215 240 / 0.14) 0 1px, transparent 1px 14px),
-    radial-gradient(60% 80% at 50% 50%, rgb(90 215 240 / 0.18), transparent 70%);
+  background: repeating-linear-gradient(0deg, rgb(124 179 255 / 0.12) 0 1px, transparent 1px 14px);
 }
 .ipc-call {
   position: absolute;
   left: 8%;
   top: 22%;
-  padding: 6px 10px;
-  border-radius: 8px;
+  padding: 5px 9px;
+  border-radius: 7px;
   background: rgb(0 0 0 / 0.45);
   color: var(--cyan-300);
   font-size: clamp(10px, 0.95vw, 13px);
@@ -499,7 +487,7 @@ useScene(root, {
 }
 
 /*
- * Tokens: little glowing capsules that ride between the layers in a lift shaft just beside the
+ * Tokens: little labels that ride between the layers in a lift shaft just beside the
  * stack (so they never cut through a slab). Each has a start and an end height (in gaps), faces
  * the viewer, and is visible only while its phase runs.
  */
@@ -510,16 +498,16 @@ useScene(root, {
   position: absolute;
   left: 114%;
   top: 30%;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: #fff;
-  color: #0a0912;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: #f2f3f5;
+  color: #0c0e12;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   box-shadow:
-    0 0 0 4px rgb(var(--glow-1) / 0.35),
-    0 0 30px 6px rgb(var(--glow-1) / 0.8);
+    0 0 0 3px rgb(165 148 255 / 0.35),
+    0 8px 20px -6px rgb(0 0 0 / 0.5);
   transform: translate(-50%, -50%)
     translateZ(calc((var(--from) + (var(--to) - var(--from)) * var(--t)) * var(--gap) + 2px))
     rotateZ(calc(var(--tip) * 36deg - var(--p) * 6deg)) rotateX(calc(var(--tip) * -58deg));
@@ -536,8 +524,8 @@ useScene(root, {
   --t: var(--t2);
   background: var(--amber-400);
   box-shadow:
-    0 0 0 4px rgb(244 193 92 / 0.3),
-    0 0 30px 6px rgb(244 193 92 / 0.7);
+    0 0 0 3px rgb(240 195 94 / 0.3),
+    0 8px 20px -6px rgb(0 0 0 / 0.5);
 }
 .t-sig {
   --from: -1.5;
@@ -545,32 +533,30 @@ useScene(root, {
   --t: var(--t3);
   background: var(--mint-400);
   box-shadow:
-    0 0 0 4px rgb(95 214 155 / 0.3),
-    0 0 30px 6px rgb(95 214 155 / 0.7);
+    0 0 0 3px rgb(111 208 140 / 0.3),
+    0 8px 20px -6px rgb(0 0 0 / 0.5);
 }
 .t-handle {
   --from: -0.5;
   --to: 1.5;
   --t: var(--t4);
 }
-/* The lift shaft: a vertical line of light beside the stack while the connection runs. */
+/* The lift shaft: a thin vertical line beside the stack while the connection runs. */
 .beam {
   position: absolute;
   left: 114%;
   top: 30%;
-  width: 3px;
+  width: 2px;
   height: calc(var(--gap) * 3);
   background: linear-gradient(
     180deg,
-    rgb(var(--glow-1) / 0),
-    rgb(var(--glow-1) / 0.9),
-    rgb(var(--glow-2) / 0.9),
-    rgb(var(--glow-1) / 0)
+    rgb(165 148 255 / 0),
+    rgb(165 148 255 / 0.8) 20% 80%,
+    rgb(165 148 255 / 0)
   );
   transform-origin: 50% 0;
   transform: translate(-50%, 0) translateZ(calc(var(--gap) * 1.5)) rotateX(-90deg);
   opacity: calc(clamp(0, (var(--p) - 0.32) * 20, 1) * clamp(0, (0.86 - var(--p)) * 20, 1));
-  filter: blur(0.5px);
 }
 
 /* ---------------------------------------------------------------- light */

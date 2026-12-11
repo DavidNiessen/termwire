@@ -7,6 +7,8 @@
  */
 import type { IBuffer, IBufferCell, ITheme } from '@xterm/xterm';
 
+import { mix } from '@/features/appearance/color';
+
 import { readableText } from '../contrast';
 
 /**
@@ -62,6 +64,26 @@ export function textColour(s: RunStyle, scheme: ColourScheme): string | undefine
   // draws a dark box behind it over the app's translucent panels).
   const own = s.fg !== undefined ? fg : undefined;
   return s.dim ? `color-mix(in srgb, ${own ?? 'currentColor'} 55%, transparent)` : own;
+}
+
+/**
+ * How much of the text colour, and of the failure colour (red), the cards' states lay over their
+ * background: `.vp-card[data-selected]` and `.vp-card-failed` in styles/index.css.
+ */
+export const CARD_WASH = 0.06;
+
+/**
+ * `scheme` for the cards: text measured against a selected failed card's background, the most
+ * washed one, so it keeps the minimum contrast in every state of a card and not only on the
+ * bare background. Unchanged where the colours are not opaque hex codes.
+ */
+export function cardColourScheme(scheme: ColourScheme): ColourScheme {
+  const red = scheme.palette[1];
+  if (!HEX6.test(scheme.behind) || !HEX6.test(scheme.foreground) || !red || !HEX6.test(red)) {
+    return scheme;
+  }
+  const failed = mix(scheme.behind, red, CARD_WASH);
+  return { ...scheme, behind: mix(failed, scheme.foreground, CARD_WASH).slice(0, 7) };
 }
 
 /** The palette as text colours on the default background (see `textColour`). */

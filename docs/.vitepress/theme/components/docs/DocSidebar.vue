@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 /**
- * Docs navigation. Sections collapse, and a glowing marker glides to the current page whenever
+ * Docs navigation. Sections collapse, and a marker glides to the current page whenever
  * the route changes.
  */
 import { BookOpen, ChevronDown } from '@lucide/vue';
@@ -118,42 +118,30 @@ watch(
   left: 0;
   right: 0;
   top: 0;
-  border-radius: 10px;
-  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
   pointer-events: none;
   transition:
     transform 0.5s var(--ease-out),
     height 0.5s var(--ease-out),
     opacity 0.3s;
 }
-.marker::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--accent);
-  box-shadow: 0 0 12px var(--accent);
-}
 .group-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 10px;
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
-  letter-spacing: -0.005em;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 .group-head:hover {
-  background: var(--surface);
+  background: var(--surface-2);
 }
 .group-icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .chev {
   margin-left: auto;
@@ -181,8 +169,8 @@ watch(
 .item {
   position: relative;
   display: block;
-  padding: 6px 12px 6px 35px;
-  border-radius: 10px;
+  padding: 5px 10px 5px 34px;
+  border-radius: var(--radius-sm);
   font-size: 14px;
   color: var(--text-2);
   transition: color 0.2s;
@@ -192,6 +180,6 @@ watch(
 }
 .item.active {
   color: var(--text);
-  font-weight: 550;
+  font-weight: 500;
 }
 </style>

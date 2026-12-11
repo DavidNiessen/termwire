@@ -95,8 +95,8 @@ export function NewTabDialog() {
       title={t('tabs.new')}
       className="sm:w-[min(92vw,600px)]"
     >
-      <div className="relative mb-4">
-        <Search className="text-subtle absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+      <div className="relative mb-3">
+        <Search className="text-subtle pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
         <input
           autoFocus
           value={query}
@@ -114,7 +114,7 @@ export function NewTabDialog() {
           }}
           placeholder={t('tabs.searchPlaceholder')}
           aria-label={t('tabs.searchPlaceholder')}
-          className="bg-surface-3 focus:border-accent h-11 w-full rounded-xl border border-transparent pr-3 pl-9 text-sm outline-none"
+          className="border-border-input bg-surface-2 text-text placeholder:text-subtle focus:border-accent focus:ring-accent-soft h-9 w-full rounded-[var(--radius-control)] border pr-2.5 pl-8 text-[13px] outline-none focus:ring-2 pointer-coarse:h-11 pointer-coarse:text-[15px]"
         />
       </div>
       {platform.localTerminal && profiles.length === 0 ? (
@@ -131,16 +131,14 @@ export function NewTabDialog() {
         </Button>
       ) : null}
       {platform.localTerminal && profiles.length > 0 && !query ? (
-        <div className="mb-4">
-          <h3 className="text-subtle mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
-            {t('profiles.local')}
-          </h3>
+        <div className="mb-3">
+          <h3 className="text-subtle mb-1.5 text-[12px] font-medium">{t('profiles.local')}</h3>
           <div className="flex flex-wrap gap-1.5">
             {profiles.map((p) => (
               <button
                 key={p.id}
                 type="button"
-                className="bg-surface-2 hover:bg-surface-3 flex h-9 items-center gap-2 rounded-lg px-3 text-[13px]"
+                className="bg-text/[0.05] hover:bg-text/[0.08] flex h-8 items-center gap-2 rounded-[var(--radius-control)] px-2.5 text-[13px] font-medium pointer-coarse:h-11 [&>svg]:size-4"
                 onClick={() => {
                   openLocalTerminal(undefined, p.id);
                   close();
@@ -154,14 +152,12 @@ export function NewTabDialog() {
         </div>
       ) : null}
       {!query ? (
-        <div className="mb-4">
-          <h3 className="text-subtle mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
-            {t('explorerTab.label')}
-          </h3>
+        <div className="mb-3">
+          <h3 className="text-subtle mb-1.5 text-[12px] font-medium">{t('explorerTab.label')}</h3>
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              className="bg-surface-2 hover:bg-surface-3 flex h-9 items-center gap-2 rounded-lg px-3 text-[13px]"
+              className="bg-text/[0.05] hover:bg-text/[0.08] flex h-8 items-center gap-2 rounded-[var(--radius-control)] px-2.5 text-[13px] font-medium pointer-coarse:h-11 [&>svg]:size-4"
               onClick={() => {
                 openExplorer(LOCAL);
                 close();
@@ -174,14 +170,12 @@ export function NewTabDialog() {
         </div>
       ) : null}
       {!query ? (
-        <div className="mb-4">
-          <h3 className="text-subtle mb-1.5 text-[11px] font-semibold tracking-wide uppercase">
-            {t('containers.title')}
-          </h3>
+        <div className="mb-3">
+          <h3 className="text-subtle mb-1.5 text-[12px] font-medium">{t('containers.title')}</h3>
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              className="bg-surface-2 hover:bg-surface-3 flex h-9 items-center gap-2 rounded-lg px-3 text-[13px]"
+              className="bg-text/[0.05] hover:bg-text/[0.08] flex h-8 items-center gap-2 rounded-[var(--radius-control)] px-2.5 text-[13px] font-medium pointer-coarse:h-11 [&>svg]:size-4"
               onClick={() => {
                 close();
                 openContainersPicker();
@@ -194,9 +188,7 @@ export function NewTabDialog() {
         </div>
       ) : null}
       <div className="mb-1.5 flex items-center justify-between">
-        <h3 className="text-subtle text-[11px] font-semibold tracking-wide uppercase">
-          {t('tabs.recent')}
-        </h3>
+        <h3 className="text-subtle text-[12px] font-medium">{t('tabs.recent')}</h3>
         {picked.length >= 2 ? (
           <Button size="sm" variant="primary" onClick={createWorkspace}>
             <LayoutGrid className="size-4" />
@@ -208,7 +200,7 @@ export function NewTabDialog() {
         {recent.map((h) => (
           <div
             key={h.id}
-            className="hover:bg-surface-2 flex h-11 items-center gap-3 rounded-lg px-2"
+            className="hover:bg-text/[0.05] flex h-10 items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 pointer-coarse:h-11"
           >
             <input
               type="checkbox"
@@ -221,14 +213,14 @@ export function NewTabDialog() {
             />
             <button
               type="button"
-              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
               onClick={() => {
                 sessions.connectHost(h);
                 close();
               }}
             >
               <OsIcon os={h.os} size="sm" />
-              <span className="min-w-0 flex-1 truncate text-[13px]">{h.label}</span>
+              <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{h.label}</span>
               <span className="text-subtle truncate text-xs">{h.address}</span>
             </button>
             <Button

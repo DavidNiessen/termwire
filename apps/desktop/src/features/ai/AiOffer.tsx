@@ -101,8 +101,8 @@ export function AiOffer() {
       }
     >
       <div className="flex gap-3">
-        <div className="bg-accent-soft text-accent-text flex size-10 shrink-0 items-center justify-center rounded-xl">
-          <Brain className="size-5" />
+        <div className="bg-accent-soft text-accent-text flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)]">
+          <Brain className="size-[18px]" />
         </div>
         <ul className="text-muted grid list-disc gap-1 pl-4 text-[13px]">
           <li>{t('ai.offerPointAsk')}</li>

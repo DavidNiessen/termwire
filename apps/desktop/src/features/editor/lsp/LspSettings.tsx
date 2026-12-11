@@ -230,7 +230,7 @@ function ServerRow({
       className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-2"
     >
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-[13.5px] font-bold">
+        <div className="flex items-center gap-2 text-[13px] font-medium">
           <span className="truncate">{s.name}</span>
           <Badge tone={BADGE[status]}>
             {status === 'needs'
@@ -301,7 +301,7 @@ function ManagedFolder() {
     <div data-setting hidden={!match} className="border-border mt-2 grid gap-2 border-t pt-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-lsp-runtime>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-[13.5px] font-bold">
+          <div className="flex items-center gap-2 text-[13px] font-medium">
             <span>{t('lsp.runtime')}</span>
             <Badge tone={node.installed ? 'success' : 'neutral'}>
               {node.installed

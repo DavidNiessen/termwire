@@ -81,10 +81,11 @@ export function luminance(hex: string): number {
   return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
 }
 
-/** The contrast body text keeps over a background picture (WCAG AA). */
+/**
+ * The contrast text keeps over a background picture (WCAG AA): body text, secondary text and
+ * links alike, since the lock screen and the window's frame set all of them straight on it.
+ */
 export const READABLE_CONTRAST = 4.5;
-/** The contrast secondary text keeps over it. */
-export const READABLE_MUTED_CONTRAST = 3;
 
 /** `[min, max]` WCAG luminance behind `text` for it to keep `ratio` (never past `bg`). */
 function limitsFor(text: string, bg: string, ratio: number): [number, number] {
@@ -96,13 +97,18 @@ function limitsFor(text: string, bg: string, ratio: number): [number, number] {
 
 /**
  * How bright what lies behind the theme's text may get (WCAG luminance, `[min, max]`): dark
- * enough under light text, light enough under dark text, for body text (`text`) to keep 4.5:1
- * and secondary text (`muted`) 3:1. Never stricter than the background `bg` itself.
+ * enough under light text, light enough under dark text, for each of `texts` (the body,
+ * secondary and accent text colours) to keep 4.5:1. Never stricter than the background `bg`
+ * itself.
  */
-export function luminanceLimits(text: string, muted: string, bg: string): [number, number] {
-  const [a0, a1] = limitsFor(text, bg, READABLE_CONTRAST);
-  const [b0, b1] = limitsFor(muted, bg, READABLE_MUTED_CONTRAST);
-  return [Math.max(a0, b0), Math.min(a1, b1)];
+export function luminanceLimits(texts: readonly string[], bg: string): [number, number] {
+  return texts.reduce<[number, number]>(
+    ([lo, hi], text) => {
+      const [a, b] = limitsFor(text, bg, READABLE_CONTRAST);
+      return [Math.max(lo, a), Math.min(hi, b)];
+    },
+    [0, 1],
+  );
 }
 
 /** `hex` made darker or lighter (toward black or white, same hue) to a luminance in `limits`. */

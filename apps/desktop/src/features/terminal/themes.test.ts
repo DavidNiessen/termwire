@@ -27,18 +27,29 @@ describe('terminal theme colours', () => {
     expect(themeColors('pulse', light).scrollbarSliderBackground).toMatch(/^#[0-5][0-9a-f]{5}33$/i);
   });
 
-  it('keeps the default look: see-through Pulse in the accent colour', () => {
+  it('draws the default theme in the colour of its panes', () => {
     const c = themeColors(null, dark);
+    expect(c.background).toBe(dark.colors.panel);
+    expect(terminalBackdrop(null, dark)).toBe(dark.colors.panel);
+    expect(c.cursor).toBe(dark.colors.accent);
+    expect(themeColors(null, light).background).toBe(light.colors.panel);
+    expect(terminalBackdrop(null, light)).toBe(light.colors.panel);
+  });
+
+  it('keeps the Pulse look: see-through, in the accent colour', () => {
+    const pulse = BUILTIN_THEMES.find((t) => t.id === 'pulse-iris')!;
+    const pulseLight = BUILTIN_THEMES.find((t) => t.id === 'pulse-iris-light')!;
+    const c = themeColors(null, pulse);
     // See-through, in about the colour behind it (the app background, darkened by the tint).
     expect(c.background).toBe('#0c0b1100');
     expect(c.cursor).toBe('#b3a6ff');
     expect(c.cursorAccent).toBe('#0d0c12');
-    expect(terminalBackdrop(null, dark)).toBe(
+    expect(terminalBackdrop(null, pulse)).toBe(
       'color-mix(in oklab, color-mix(in oklab, var(--bg) 82%, black) 50%, transparent)',
     );
-    expect(minimumContrast(null, dark)).toBe(4.5);
-    expect(themeColors(null, light).background).toBe('#f7f7fa');
-    expect(terminalBackdrop(null, light)).toBe('#f7f7fa');
+    expect(minimumContrast(null, pulse)).toBe(4.5);
+    expect(themeColors(null, pulseLight).background).toBe('#f7f7fa');
+    expect(terminalBackdrop(null, pulseLight)).toBe('#f7f7fa');
   });
 
   it("draws a chosen scheme on its own background, at the theme's minimum contrast", () => {

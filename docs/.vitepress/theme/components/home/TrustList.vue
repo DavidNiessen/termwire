@@ -45,7 +45,7 @@ const ROWS = [
           <a :href="withBase(r.link)" class="row">
             <span class="title">{{ r.title }}</span>
             <span class="text">{{ r.text }}</span>
-            <span class="go"><ArrowUpRight :size="22" /></span>
+            <span class="go"><ArrowUpRight :size="18" /></span>
           </a>
         </li>
       </ol>
@@ -75,7 +75,7 @@ const ROWS = [
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 40px;
   align-items: center;
   gap: 24px;
-  padding: 30px 12px;
+  padding: 24px 12px;
   border-bottom: 1px solid var(--border);
   isolation: isolate;
   overflow: hidden;
@@ -85,12 +85,7 @@ const ROWS = [
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(
-    90deg,
-    rgb(var(--glow-1) / 0.16),
-    rgb(var(--glow-2) / 0.06) 60%,
-    transparent
-  );
+  background: linear-gradient(90deg, var(--surface-2), transparent);
   transform: scaleX(0);
   transform-origin: left;
   transition: transform 0.7s var(--ease-out);
@@ -100,9 +95,9 @@ const ROWS = [
   transform: scaleX(1);
 }
 .title {
-  font-size: clamp(22px, 2.6vw, 34px);
+  font-size: clamp(20px, 2.3vw, 30px);
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.028em;
   line-height: 1.1;
 }
 .text {
@@ -114,9 +109,9 @@ const ROWS = [
 .go {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border);
   color: var(--text-2);
   transition:
@@ -125,14 +120,14 @@ const ROWS = [
     color 0.3s,
     border-color 0.3s;
 }
-.row:hover .row:hover .text {
+.row:hover .text {
   color: var(--text-2);
 }
 .row:hover .go {
   transform: rotate(45deg);
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--bg);
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 @media (max-width: 860px) {
   .row {

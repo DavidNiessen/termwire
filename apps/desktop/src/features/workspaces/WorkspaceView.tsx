@@ -20,6 +20,7 @@ import { Fragment, useEffect, useRef, type KeyboardEvent, type PointerEvent } fr
 import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
+import { PANE } from '@/components/ui/frame';
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { useAppearance } from '@/features/appearance/store';
@@ -38,6 +39,8 @@ import {
 import { EditorPane } from '../editor/EditorPane';
 import type { ShortcutId } from '../palette/shortcuts';
 import { ExplorerPane } from '../sftp/ExplorerView';
+import { shortenHome } from '../terminal/ContextBar';
+import { terminalCwd, useTerminalCwd } from '../terminal/cwdStore';
 import { useTabTooltip } from '../terminal/tabTitle';
 import { MIN_PANE, requestClose, splitPane } from '../terminal/tabActions';
 import { TerminalSlot } from '../terminal/TerminalLayer';
@@ -135,8 +138,8 @@ function paneMenu(
 }
 
 /**
- * A pane header: the pane's kind and title in the middle, its actions at the right;
- * the header moves the pane when dragged and maximizes it when double-clicked.
+ * A pane header: the pane's kind, title and working directory on the left, its actions at the
+ * right; the header moves the pane when dragged and maximizes it when double-clicked.
  */
 function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | ExplorerTab }) {
   const { t } = useTranslation();
@@ -144,18 +147,15 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
   const toggleZoom = useApp((s) => s.toggleZoom);
   const items = paneMenu(t, ws, pane, shortcut);
   const tooltip = useTabTooltip(pane);
+  const reported = useTerminalCwd((s) => s.byTab[pane.id]);
+  const cwd = pane.kind === 'terminal' ? terminalCwd(pane, reported) : null;
+  const where = cwd ? shortenHome(cwd) : null;
   const Icon = pane.kind === 'terminal' ? SquareTerminal : FolderOpen;
   return (
     <ContextMenu items={items}>
       <div
         data-pane-header={pane.id}
-        className={cn(
-          'group/header text-muted @container grid h-8 shrink-0 cursor-grab items-center gap-2 border-b border-[var(--border)] pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing',
-          // The broadcast badge keeps its room (as an icon alone in a narrow pane).
-          ws.broadcast && pane.kind === 'terminal'
-            ? 'grid-cols-[minmax(max-content,1fr)_minmax(0,max-content)_minmax(max-content,1fr)]'
-            : 'grid-cols-[minmax(0,1fr)_minmax(0,max-content)_minmax(max-content,1fr)]',
-        )}
+        className="group/header text-muted @container flex h-8 shrink-0 cursor-grab items-center gap-2 pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing pointer-coarse:h-11"
         onPointerDown={(e) =>
           startDrag(e, { kind: 'pane', id: pane.id, wsId: ws.id, title: pane.title })
         }
@@ -164,14 +164,19 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
         }}
         title={t('panes.dragHint')}
       >
-        <span className="flex min-w-0">
-          {ws.broadcast && pane.kind === 'terminal' ? <BroadcastBadge ws={ws} /> : null}
-        </span>
-        <span className="flex min-w-0 items-center justify-center gap-1.5">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <Icon className="size-3.5 shrink-0" />
           <span className="text-text min-w-0 truncate font-medium" title={tooltip}>
             {pane.title}
           </span>
+          {where && where !== pane.title ? (
+            <span
+              className="text-subtle min-w-0 shrink-[4] truncate @max-[16rem]:hidden"
+              title={cwd ?? ''}
+            >
+              {where}
+            </span>
+          ) : null}
           {pane.kind === 'terminal' && (pane.unread || pane.status !== 'connected') ? (
             <span
               className={cn(
@@ -181,15 +186,15 @@ function PaneHeader({ ws, pane }: { ws: WorkspaceTab; pane: TerminalTab | Explor
               aria-label={pane.unread ? t('panes.unread') : t(`status.${pane.status}`)}
             />
           ) : null}
+          {/* The broadcast badge keeps its room (as an icon alone in a narrow pane). */}
+          {ws.broadcast && pane.kind === 'terminal' ? <BroadcastBadge ws={ws} /> : null}
         </span>
-        <span className="flex justify-end">
-          <PaneActions
-            ws={ws}
-            pane={pane}
-            items={items}
-            closeLabel={t('tabs.closePane', { title: pane.title })}
-          />
-        </span>
+        <PaneActions
+          ws={ws}
+          pane={pane}
+          items={items}
+          closeLabel={t('tabs.closePane', { title: pane.title })}
+        />
       </div>
     </ContextMenu>
   );
@@ -210,7 +215,7 @@ function BroadcastBadge({ ws }: { ws: WorkspaceTab }) {
           setBroadcast(ws.id, false);
           refocus(ws.id);
         }}
-        className="bg-danger/15 text-danger hover:bg-danger/25 flex h-6 min-w-0 items-center gap-1 rounded-full px-2 text-[11px] font-bold transition-colors"
+        className="bg-danger/15 text-danger hover:bg-danger/25 flex h-5 min-w-0 shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-[11px] font-semibold transition-colors"
       >
         <Radio className="size-3 shrink-0" />
         <span className="hidden truncate @[20rem]:inline">{t('broadcast.badge')}</span>
@@ -231,6 +236,7 @@ function Pane({
   header: boolean;
 }) {
   const focusPane = useApp((s) => s.focusPane);
+  const phone = useBreakpoint() === 'phone';
   const dim = useAppearance((s) => s.prefs.dimInactivePanes);
   const focused = ws.focused === pane.id;
   const zoomed = ws.zoomed === pane.id;
@@ -243,6 +249,9 @@ function Pane({
       data-focused={focused || undefined}
       className={cn(
         'flex min-h-0 min-w-0 flex-col',
+        // Each pane is a pane of the window's frame (phones show one, edge to edge).
+        PANE,
+        phone && 'rounded-none',
         // A maximized pane shows over its hidden split, but only while its tab is shown: a
         // `visible` pane would show through any other tab (Home, Settings) too.
         zoomed ? cn('absolute inset-0 z-[1]', active && 'visible') : 'relative h-full w-full',
@@ -289,12 +298,12 @@ function Pane({
           )}
         />
       ) : null}
-      {/* Which pane has the keyboard: a small triangle in its corner. */}
+      {/* Which pane has the keyboard: an accent edge around it. */}
       {focused && many ? (
         <div
           aria-hidden
           data-focus-mark
-          className="border-t-accent pointer-events-none absolute top-0 left-0 z-[3] size-0 border-t-[9px] border-r-[9px] border-r-transparent"
+          className="ring-accent/45 rounded-pane pointer-events-none absolute inset-0 z-[3] ring-1 ring-inset"
         />
       ) : null}
     </div>
@@ -414,8 +423,9 @@ function Divider({
       // Above the terminals; where dividers meet, the outer one wins.
       style={{ zIndex: 20 - path.length }}
       className={cn(
-        'group bg-border relative shrink-0 outline-none',
-        row ? 'w-px cursor-col-resize' : 'h-px cursor-row-resize',
+        // The gap between two panes of the frame.
+        'group relative shrink-0 outline-none',
+        row ? 'w-[var(--frame-gap)] cursor-col-resize' : 'h-[var(--frame-gap)] cursor-row-resize',
       )}
     >
       {/* A wider grab area than the hairline; the line turns accent while hovered or dragged. */}
@@ -490,7 +500,7 @@ function PaneTree({
   );
 }
 
-/** Phones: one pane at a time, chosen from a row of chips. */
+/** Phones: one pane at a time, chosen from a row of tabs. */
 function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
   const { t } = useTranslation();
   const focusPane = useApp((s) => s.focusPane);
@@ -508,8 +518,10 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
           aria-selected={p.id === ws.focused}
           onClick={() => focusPane(ws.id, p.id)}
           className={cn(
-            'flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium',
-            p.id === ws.focused ? 'bg-surface-3 text-text' : 'text-muted',
+            'relative flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-tab)] px-2.5 text-[12px] font-medium pointer-coarse:h-9',
+            // Touch: a 44px tall hit area, into the strip's padding.
+            "pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1 pointer-coarse:before:content-['']",
+            p.id === ws.focused ? 'bg-text/[0.08] text-text' : 'text-muted hover:bg-text/[0.05]',
           )}
         >
           {p.kind === 'terminal' ? (

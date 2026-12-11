@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
-/** A thin gradient bar under the nav that fills as the page is read. */
+/** A thin accent bar under the nav that fills as the page is read. */
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 const progress = ref(0);
@@ -42,7 +42,6 @@ span {
   display: block;
   height: 100%;
   transform-origin: left;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2), rgb(var(--glow-3)));
-  box-shadow: 0 0 12px rgb(var(--glow-1) / 0.8);
+  background: var(--accent);
 }
 </style>

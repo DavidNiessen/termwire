@@ -29,7 +29,7 @@ export function CopyModeOverlay({
       />
       <div
         role="status"
-        className="glass-pop text-muted absolute right-3 bottom-3 flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[12px]"
+        className="glass-pop text-muted absolute right-3 bottom-3 flex items-center gap-2 rounded-[10px] border px-2.5 py-1.5 text-[12px]"
       >
         <span className="text-text font-medium">
           {selecting ? t('terminal.copyMode.selecting') : t('terminal.copyMode.title')}

@@ -101,7 +101,7 @@ export function HintOverlay({
           </div>
         );
       })}
-      <div className="glass-pop text-muted absolute right-3 bottom-3 flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[12px]">
+      <div className="glass-pop text-muted absolute right-3 bottom-3 flex items-center gap-2 rounded-[10px] border px-2.5 py-1.5 text-[12px]">
         <span>{t('terminal.hints.copy')}</span>
         <Kbd>⇧</Kbd>
         <span>{t('terminal.hints.insert')}</span>

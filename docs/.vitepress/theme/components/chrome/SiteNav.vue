@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 /**
- * Top navigation. On marketing pages it floats as a pill that gains a glass background once the
- * page scrolls (its size and position never change, so it does not jump); in the docs it is a
- * full-width bar. A highlight slides between
+ * Top navigation. On marketing pages it floats as a compact bar that gains a solid background
+ * once the page scrolls (its size and position never change, so it does not jump); in the docs it
+ * is a full-width bar. A highlight slides between
  * links under the pointer. Phones get a full-screen menu with staggered links.
  */
 import { Menu, Search, X } from '@lucide/vue';
@@ -199,9 +199,7 @@ watch(menuOpen, async (open, wasOpen) => {
 /* Docs: a full-width bar */
 .nav--doc {
   border-bottom: 1px solid transparent;
-  background: color-mix(in oklab, var(--bg) 70%, transparent);
-  backdrop-filter: blur(16px) saturate(1.4);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  background: var(--bg);
 }
 .nav--doc.scrolled {
   border-bottom-color: var(--border);
@@ -210,17 +208,17 @@ watch(menuOpen, async (open, wasOpen) => {
   padding: 0 clamp(16px, 2.4vw, 32px);
 }
 
-/* Landing: a floating pill */
+/* Landing: a floating bar */
 .nav--landing {
-  top: 14px;
+  top: 10px;
   padding: 0 var(--gutter);
 }
 .nav--landing .nav-inner {
   max-width: 1120px;
-  height: 56px;
+  height: 48px;
   margin: 0 auto;
-  padding: 0 8px 0 16px;
-  border-radius: 999px;
+  padding: 0 8px 0 12px;
+  border-radius: var(--radius);
   border: 1px solid transparent;
   transition:
     background-color 0.4s,
@@ -229,21 +227,19 @@ watch(menuOpen, async (open, wasOpen) => {
 }
 .nav--landing.scrolled .nav-inner,
 .nav--landing.open .nav-inner {
-  background: color-mix(in oklab, var(--bg-elev) 72%, transparent);
+  background: var(--bg-elev);
   border-color: var(--border);
   box-shadow: var(--shadow-md);
-  backdrop-filter: blur(20px) saturate(1.5);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   margin-right: auto;
-  font-weight: 640;
-  font-size: 16.5px;
-  letter-spacing: -0.025em;
+  font-weight: 620;
+  font-size: 15.5px;
+  letter-spacing: -0.02em;
 }
 
 .links {
@@ -257,7 +253,7 @@ watch(menuOpen, async (open, wasOpen) => {
   left: 0;
   top: 0;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   pointer-events: none;
   transition:
@@ -267,9 +263,9 @@ watch(menuOpen, async (open, wasOpen) => {
 }
 .link {
   position: relative;
-  padding: 7px 14px;
-  border-radius: 999px;
-  font-size: 14.5px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
   font-weight: 500;
   color: var(--text-2);
   transition: color 0.2s;
@@ -282,13 +278,12 @@ watch(menuOpen, async (open, wasOpen) => {
   content: '';
   position: absolute;
   left: 50%;
-  bottom: 1px;
+  bottom: 0;
   width: 4px;
   height: 4px;
   margin-left: -2px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 10px var(--accent);
 }
 
 .actions {
@@ -301,14 +296,14 @@ watch(menuOpen, async (open, wasOpen) => {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
-  padding: 0 8px 0 12px;
+  height: 32px;
+  padding: 0 6px 0 10px;
   margin-right: 4px;
-  border-radius: 999px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-3);
-  font-size: 14px;
+  font-size: 13.5px;
   transition:
     border-color 0.2s,
     color 0.2s,
@@ -324,18 +319,18 @@ watch(menuOpen, async (open, wasOpen) => {
 }
 .search-kbd {
   font-family: var(--font-mono);
-  font-size: 12px;
-  padding: 2px 7px;
-  border-radius: 999px;
+  font-size: 11.5px;
+  padding: 1px 6px;
+  border-radius: 5px;
   border: 1px solid var(--border);
   color: var(--text-3);
 }
 .icon-btn {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 999px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
   transition:
     color 0.2s,
@@ -357,7 +352,7 @@ watch(menuOpen, async (open, wasOpen) => {
     display: none;
   }
   .search-btn {
-    width: 38px;
+    width: 32px;
     padding: 0;
     justify-content: center;
     border: 0;
@@ -377,10 +372,8 @@ watch(menuOpen, async (open, wasOpen) => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: calc(var(--nav-h) + 40px) var(--gutter) 40px;
-  background: color-mix(in oklab, var(--bg) 88%, transparent);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  padding: calc(var(--nav-h) + 32px) var(--gutter) 32px;
+  background: var(--bg);
 }
 .mobile-menu nav {
   display: grid;
@@ -389,11 +382,11 @@ watch(menuOpen, async (open, wasOpen) => {
 .m-link {
   display: flex;
   align-items: baseline;
-  gap: 16px;
+  gap: 14px;
   padding: 10px 0;
-  font-size: clamp(34px, 10vw, 52px);
-  font-weight: 600;
-  letter-spacing: -0.04em;
+  font-size: clamp(28px, 8vw, 40px);
+  font-weight: 620;
+  letter-spacing: -0.03em;
   line-height: 1.1;
   border-bottom: 1px solid var(--border);
 }
@@ -411,8 +404,7 @@ watch(menuOpen, async (open, wasOpen) => {
 @keyframes m-in {
   from {
     opacity: 0;
-    transform: translateY(24px);
-    filter: blur(6px);
+    transform: translateY(20px);
   }
 }
 .menu-enter-active,
@@ -430,13 +422,19 @@ watch(menuOpen, async (open, wasOpen) => {
 .menu-leave-from {
   clip-path: circle(150% at calc(100% - 40px) 40px);
 }
-/* Touch screens: a lighter blur behind the bar, which is composited on every scroll frame. */
-@media (hover: none), (pointer: coarse) {
-  .nav--doc,
-  .nav--landing.scrolled .nav-inner,
-  .nav--landing.open .nav-inner {
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+/* Touch screens: buttons keep a 40px target. */
+@media (pointer: coarse) {
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+  .search-btn {
+    height: 40px;
+  }
+}
+@media (pointer: coarse) and (max-width: 860px) {
+  .search-btn {
+    width: 40px;
   }
 }
 </style>

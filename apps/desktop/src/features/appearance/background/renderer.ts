@@ -5,7 +5,7 @@
  * so a still frame (reduced motion, previews) is the same picture as the moving one.
  */
 import { limitLuminance, luminanceLimits, parseHex } from '../color';
-import type { AnimatedBackground, EffectId, ThemeDef } from '../model';
+import { readableTexts, type AnimatedBackground, type EffectId, type ThemeDef } from '../model';
 import { SHADERS, VERTEX } from './shaders';
 
 export interface EffectParams {
@@ -32,7 +32,7 @@ export function effectParams(bg: AnimatedBackground, theme: ThemeDef): EffectPar
     bg: theme.colors.bg,
     light: theme.scheme === 'light',
     limits: theme.overlay.readable
-      ? luminanceLimits(theme.colors.text, theme.colors.textMuted, theme.colors.bg)
+      ? luminanceLimits(readableTexts(theme), theme.colors.bg)
       : [0, 1],
   };
 }

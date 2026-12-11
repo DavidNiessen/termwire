@@ -161,12 +161,12 @@ export function DiffViewer({ doc }: { doc: EditorDoc }) {
         ) : null}
       </ViewerBar>
       {sideBySide ? (
-        <div className="text-subtle grid shrink-0 grid-cols-2 border-b border-[var(--border)] text-[11.5px] font-semibold">
+        <div className="text-subtle grid shrink-0 grid-cols-2 border-b border-[var(--border)] text-[11.5px] font-medium">
           <span className="truncate px-3 py-1">{leftLabel}</span>
           <span className="truncate px-3 py-1">{rightLabel}</span>
         </div>
       ) : (
-        <div className="text-subtle shrink-0 truncate border-b border-[var(--border)] px-3 py-1 text-[11.5px] font-semibold">
+        <div className="text-subtle shrink-0 truncate border-b border-[var(--border)] px-3 py-1 text-[11.5px] font-medium">
           {leftLabel} ↔ {rightLabel}
         </div>
       )}

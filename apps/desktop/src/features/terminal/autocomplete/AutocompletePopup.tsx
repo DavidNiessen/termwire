@@ -86,7 +86,7 @@ export function AutocompletePopup({
       data-testid="autocomplete"
       data-placement={view.above ? 'above' : 'below'}
       className={cn(
-        'glass-pop animate-fade-in absolute z-20 flex w-[min(28rem,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border py-1',
+        'glass-pop animate-fade-in absolute z-20 flex w-[min(28rem,calc(100%-1rem))] flex-col overflow-hidden rounded-[10px] border py-1',
         view.above && '-translate-y-full',
       )}
       style={{ left: view.left, top: view.top, maxHeight: view.maxHeight }}
@@ -107,8 +107,8 @@ export function AutocompletePopup({
               aria-selected={i === view.selected}
               tabIndex={-1}
               className={cn(
-                'flex h-[30px] items-center gap-2 px-2.5 text-[13px]',
-                i === view.selected ? 'bg-accent-soft text-text' : 'text-muted',
+                'mx-1 flex h-[30px] items-center gap-2 rounded-[6px] px-2 text-[13px]',
+                i === view.selected ? 'bg-text/[0.08] text-text' : 'text-muted',
               )}
               onMouseMove={() => onHover(i)}
               onClick={() => onPick(i)}
@@ -137,7 +137,7 @@ export function AutocompletePopup({
               )}
               {/* Outlined, not filled: on the selected row a fill would be a third layer under
                   its text (the popover, the selection, the badge). */}
-              <span className="text-muted shrink-0 rounded border border-[var(--border-strong)] px-1.5 text-[11px]">
+              <span className="text-muted border-border-strong shrink-0 rounded-[5px] border px-1.5 text-[11px]">
                 {t(`terminal.autocomplete.kind.${item.kind}`)}
               </span>
             </div>
@@ -154,7 +154,7 @@ export function AutocompletePopup({
           ) : null}
         </div>
       ) : null}
-      <div className="text-subtle border-border mt-1 shrink-0 border-t px-2.5 pt-1 text-[11px]">
+      <div className="text-subtle border-border mt-1 shrink-0 border-t px-2.5 pt-1 text-[11px] leading-snug">
         {t('terminal.autocomplete.hint')}
       </div>
     </div>

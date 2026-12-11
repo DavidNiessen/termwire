@@ -288,7 +288,7 @@ export function HistoryPopup({
       data-testid="history-popup"
       data-placement={above ? 'above' : 'below'}
       className={cn(
-        'glass-pop animate-fade-in absolute z-30 flex w-[min(36rem,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border',
+        'glass-pop animate-fade-in absolute z-30 flex w-[min(36rem,calc(100%-1rem))] flex-col overflow-hidden rounded-[10px] border',
         above && '-translate-y-full',
       )}
       style={{ left: placement.left, top: placement.top, maxHeight: placement.maxHeight }}
@@ -298,7 +298,7 @@ export function HistoryPopup({
       }}
     >
       <div className="border-border flex h-9 shrink-0 items-center gap-2 border-b px-2.5">
-        <span className="text-subtle shrink-0 text-[11px] font-bold tracking-wider uppercase">
+        <span className="text-subtle shrink-0 text-[12px] font-medium">
           {t('terminal.history.title')}
         </span>
         <Search className="text-subtle ml-1 size-3.5 shrink-0" aria-hidden />
@@ -399,8 +399,8 @@ export function HistoryPopup({
                   onClick={() => onInsert(entry.command)}
                   onKeyDown={() => undefined}
                   className={cn(
-                    'flex h-[30px] shrink-0 cursor-pointer items-center gap-2 px-2.5 text-[13px]',
-                    i === index ? 'bg-accent-soft text-text' : 'text-muted',
+                    'mx-1 flex h-[30px] shrink-0 cursor-pointer items-center gap-2 rounded-[6px] px-2 text-[13px]',
+                    i === index ? 'bg-text/[0.08] text-text' : 'text-muted',
                   )}
                 >
                   <SquareTerminal
@@ -443,7 +443,7 @@ export function HistoryPopup({
           </>
         )}
       </div>
-      <div className="text-subtle border-border shrink-0 truncate border-t px-2.5 py-1 text-[11px]">
+      <div className="text-subtle border-border shrink-0 border-t px-2.5 py-1 text-[11px] leading-snug">
         {onPreview
           ? t('terminal.history.hintBrowse')
           : t('terminal.history.hint', { run: formatShortcut(platform, 'Mod+↵') })}

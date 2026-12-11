@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <script setup lang="ts">
 /**
- * Documentation page: a glass sidebar, the Markdown content under a header with the section,
+ * Documentation page: a sidebar pane, the Markdown content under a header with the section,
  * reading time and last update, "on this page" and the page footer (edit link, previous/next).
- * Section dividers draw themselves as their heading scrolls in, over a slowly drifting aurora.
+ * Section dividers draw themselves as their heading scrolls in.
  * On small screens the sidebar becomes a drawer and the outline a dropdown.
  */
 import {
@@ -114,7 +114,6 @@ const lastUpdated = computed(() => {
 
 <template>
   <div class="doc-shell">
-    <div class="aurora" aria-hidden="true"><span /><span /><span /></div>
     <!-- Mobile toolbar -->
     <div class="doc-bar">
       <button type="button" class="bar-btn" @click="drawerOpen = true">
@@ -231,94 +230,36 @@ const lastUpdated = computed(() => {
 
 <style scoped>
 .doc-shell {
-  --sidebar-w: 272px;
-  --outline-w: 220px;
+  --sidebar-w: 260px;
+  --outline-w: 216px;
+  --doc-gap: clamp(24px, 3.4vw, 56px);
   position: relative;
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--outline-w);
-  gap: clamp(32px, 4vw, 64px);
+  gap: var(--doc-gap);
   max-width: 1440px;
   margin: 0 auto;
-  padding: calc(var(--nav-h) + 32px) clamp(16px, 2.4vw, 32px) 80px;
-}
-/* A slowly drifting aurora behind the page header, fading into the page. */
-.aurora {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 640px;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-  mask-image: linear-gradient(180deg, #000 30%, transparent);
-  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent);
-}
-.aurora span {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(60px);
-  opacity: 0.55;
-  animation: drift 26s var(--ease-in-out) infinite alternate;
-}
-.aurora span:nth-child(1) {
-  left: 8%;
-  top: -220px;
-  width: 640px;
-  height: 420px;
-  background: radial-gradient(closest-side, rgb(var(--glow-1) / 0.45), transparent);
-}
-.aurora span:nth-child(2) {
-  left: 46%;
-  top: -260px;
-  width: 520px;
-  height: 380px;
-  background: radial-gradient(closest-side, rgb(var(--glow-2) / 0.35), transparent);
-  animation-duration: 31s;
-  animation-delay: -9s;
-}
-.aurora span:nth-child(3) {
-  right: 4%;
-  top: -180px;
-  width: 420px;
-  height: 320px;
-  background: radial-gradient(closest-side, rgb(var(--glow-3) / 0.22), transparent);
-  animation-duration: 37s;
-  animation-delay: -17s;
-}
-@keyframes drift {
-  50% {
-    transform: translate3d(60px, 40px, 0) scale(1.15, 0.9);
-  }
-  100% {
-    transform: translate3d(-50px, 10px, 0) scale(0.9, 1.1);
-  }
+  padding: calc(var(--nav-h) + 20px) clamp(12px, 2vw, 24px) 80px;
 }
 .doc-sidebar,
 .doc-outline {
   position: sticky;
-  top: calc(var(--nav-h) + 24px);
+  top: calc(var(--nav-h) + 20px);
   align-self: start;
-  max-height: calc(100vh - var(--nav-h) - 40px);
+  max-height: calc(100vh - var(--nav-h) - 32px);
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-/* Both side columns are panes of frosted glass. */
+/* The sidebar is a pane, like the app's; the outline is a plain list beside the text. */
 .doc-sidebar {
-  padding: 14px 10px 18px;
-  border-radius: var(--radius-lg);
+  padding: 10px 8px 14px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
-  backdrop-filter: blur(20px) saturate(1.3);
-  -webkit-backdrop-filter: blur(20px) saturate(1.3);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  background: var(--bg-elev);
 }
 .doc-outline {
-  padding: 16px 14px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--surface), transparent);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  padding: 8px 4px;
 }
 .doc-main {
   min-width: 0;
@@ -329,33 +270,31 @@ const lastUpdated = computed(() => {
 .doc-head {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 22px;
+  gap: 6px;
+  margin-bottom: 18px;
   animation: page-in 0.6s var(--ease-out) both;
 }
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 999px;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
-  background: color-mix(in oklab, var(--bg) 50%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--surface);
   font-size: 12.5px;
-  font-weight: 540;
+  font-weight: 500;
   color: var(--text-3);
 }
 .chip-section {
-  color: var(--accent);
-  border-color: color-mix(in oklab, var(--accent) 30%, transparent);
+  color: var(--accent-text);
+  border-color: color-mix(in oklab, var(--accent) 26%, transparent);
   background: var(--accent-soft);
 }
 .doc-foot {
-  margin-top: 72px;
-  padding-top: 24px;
+  margin-top: 64px;
+  padding-top: 20px;
   border-top: 1px solid var(--border);
 }
 .meta {
@@ -371,7 +310,7 @@ const lastUpdated = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 500;
 }
 .edit:hover {
@@ -381,19 +320,17 @@ const lastUpdated = computed(() => {
 .pager {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin-top: 32px;
+  gap: 10px;
+  margin-top: 24px;
 }
 .pager-card {
   position: relative;
   display: grid;
-  gap: 6px;
-  padding: 22px 24px;
-  border-radius: var(--radius-lg);
+  gap: 4px;
+  padding: 16px 18px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--bg-elev);
   overflow: hidden;
   transition:
     border-color 0.3s,
@@ -405,7 +342,7 @@ const lastUpdated = computed(() => {
   position: absolute;
   inset: auto 0 0;
   height: 2px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   transform: scaleX(0);
   transform-origin: left;
   transition: transform 0.5s var(--ease-out);
@@ -418,7 +355,6 @@ const lastUpdated = computed(() => {
 }
 .pager-card:hover {
   border-color: var(--border-strong);
-  background: var(--surface-2);
   transform: translateY(-2px);
 }
 .pager-card:hover::after {
@@ -445,8 +381,8 @@ const lastUpdated = computed(() => {
 }
 .pager-title {
   font-weight: 600;
-  font-size: 18px;
-  letter-spacing: -0.015em;
+  font-size: 16.5px;
+  letter-spacing: -0.012em;
   color: var(--text);
 }
 
@@ -462,28 +398,28 @@ const lastUpdated = computed(() => {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgb(4 3 8 / 0.5);
-  backdrop-filter: blur(4px);
+  background: rgb(3 5 8 / 0.5);
+}
+html:not(.dark) .drawer-backdrop {
+  background: rgb(22 24 29 / 0.28);
 }
 .drawer {
   position: absolute;
   inset: 0 auto 0 0;
   width: min(320px, 86vw);
-  padding: 20px 16px;
+  padding: 12px 10px;
   overflow-y: auto;
-  background: color-mix(in oklab, var(--bg-elev) 78%, transparent);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  background: var(--bg-elev);
   border-right: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
 }
 .drawer-close {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  margin: 0 0 8px auto;
-  border-radius: 999px;
+  width: 40px;
+  height: 40px;
+  margin: 0 0 4px auto;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
 }
 .drawer-close:hover {
@@ -506,11 +442,6 @@ const lastUpdated = computed(() => {
   transform: translateX(-100%);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .aurora span {
-    animation: none;
-  }
-}
 @media (max-width: 1280px) {
   .doc-shell {
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
@@ -531,7 +462,7 @@ const lastUpdated = computed(() => {
     display: flex;
     grid-column: 2;
     justify-self: end;
-    margin-bottom: calc(-1 * clamp(32px, 4vw, 64px) + 8px);
+    margin-bottom: calc(-1 * var(--doc-gap) + 8px);
   }
   .doc-main {
     grid-column: 2;
@@ -539,12 +470,10 @@ const lastUpdated = computed(() => {
   .doc-bar .bar-btn:first-child {
     display: none;
   }
-  /* A pill of its own, readable over the text it floats above. */
+  /* A button of its own, solid so it reads over the text it floats above. */
   .doc-bar .bar-btn {
     border: 1px solid var(--border);
-    background: color-mix(in oklab, var(--bg) 80%, transparent);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: var(--bg-elev);
   }
 }
 @media (max-width: 960px) {
@@ -555,20 +484,15 @@ const lastUpdated = computed(() => {
   .doc-sidebar {
     display: none;
   }
-  .aurora {
-    height: 420px;
-  }
   .doc-bar {
     position: sticky;
     top: var(--nav-h);
     z-index: 20;
     display: flex;
     justify-content: space-between;
-    margin: 0 calc(-1 * clamp(16px, 2.4vw, 32px));
-    padding: 8px clamp(16px, 2.4vw, 32px);
-    background: color-mix(in oklab, var(--bg) 80%, transparent);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    margin: 0 calc(-1 * clamp(12px, 2vw, 24px));
+    padding: 6px clamp(12px, 2vw, 24px);
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
   }
   .pager {
@@ -578,10 +502,10 @@ const lastUpdated = computed(() => {
 .bar-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 999px;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
   font-size: 13.5px;
   font-weight: 500;
   color: var(--text-2);
@@ -605,17 +529,15 @@ const lastUpdated = computed(() => {
   width: min(320px, calc(100vw - 32px));
   max-height: 60vh;
   overflow-y: auto;
-  padding: 8px;
+  padding: 6px;
   border-radius: var(--radius);
   border: 1px solid var(--border-strong);
-  background: color-mix(in oklab, var(--bg-elev) 82%, transparent);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
 }
 .outline-drop a {
-  padding: 7px 10px;
-  border-radius: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
   font-size: 14px;
   color: var(--text-2);
 }

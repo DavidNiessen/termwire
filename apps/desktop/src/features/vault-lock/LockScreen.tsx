@@ -53,9 +53,12 @@ function Brand() {
   const { t } = useTranslation();
   return (
     <div className="mb-8 flex flex-col items-center text-center lg:items-start lg:text-left">
-      <Logo className="mb-6 size-14" />
-      <h1 className="font-display text-[44px] leading-none uppercase sm:text-[52px]">termwire</h1>
-      <p className="text-muted mt-3 text-[15px] font-semibold">{t('lock.tagline')}</p>
+      <Logo className="mb-5 size-12" />
+      {/* The name, then what it is, in one block of two tones. */}
+      <h1 className="font-display text-[30px] leading-[1.15] sm:text-[34px]">Termwire</h1>
+      <p className="font-display text-muted text-[30px] leading-[1.15] sm:text-[34px]">
+        {t('lock.tagline')}
+      </p>
     </div>
   );
 }
@@ -80,11 +83,11 @@ function Promises() {
     <ul className="hidden flex-col gap-5 lg:flex">
       {items.map((i) => (
         <li key={i.title} className="flex gap-3.5">
-          <span className="bg-text/[0.07] text-accent-text flex size-10 shrink-0 items-center justify-center rounded-full [&>svg]:size-[18px]">
+          <span className="bg-text/[0.07] text-accent-text flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] [&>svg]:size-4">
             {i.icon}
           </span>
           <span>
-            <span className="block text-[15px] font-extrabold">{i.title}</span>
+            <span className="block text-[13.5px] font-semibold">{i.title}</span>
             <span className="text-muted mt-0.5 block text-[13px] leading-relaxed">{i.body}</span>
           </span>
         </li>
@@ -94,7 +97,7 @@ function Promises() {
 }
 
 const panel =
-  'bg-surface-1 glass border-glass-border flex flex-col gap-4 rounded-[28px] border p-6 shadow-[var(--shadow)] sm:p-7';
+  'bg-surface-1 glass border-glass-border flex flex-col gap-4 rounded-[14px] border p-5 shadow-[var(--shadow)] sm:p-6';
 
 function RestoreOrPair({
   mode,
@@ -148,7 +151,7 @@ function RestoreOrPair({
   };
   return (
     <div className={panel}>
-      <h2 className="text-[18px] font-extrabold tracking-tight">
+      <h2 className="text-[16px] font-semibold">
         {mode === 'restore' ? t('lock.restoreTitle') : t('lock.pairTitle')}
       </h2>
       <p className="text-muted text-[13px]">
@@ -335,13 +338,11 @@ function UnlockForm({
   return (
     <form onSubmit={submit} className={panel}>
       <div className="flex items-center gap-3">
-        <span className="bg-accent-soft text-accent-text flex size-10 items-center justify-center rounded-full">
+        <span className="bg-accent-soft text-accent-text flex size-9 items-center justify-center rounded-[var(--radius-control)]">
           <Lock className="size-[18px]" />
         </span>
         <div>
-          <h2 className="text-[18px] leading-tight font-extrabold tracking-tight">
-            {t('lock.unlockTitle')}
-          </h2>
+          <h2 className="text-[16px] leading-tight font-semibold">{t('lock.unlockTitle')}</h2>
           <p className="text-accent-text mt-0.5 font-mono text-[12px]">{name}</p>
         </div>
       </div>
@@ -465,7 +466,7 @@ function UnlockForm({
       {methods.filter((m) => m !== 'recoveryCode').length > 1 ||
       (method === 'recoveryCode' && methods.length > 1) ? (
         <div className="flex flex-col gap-1">
-          <span className="text-subtle text-xs font-bold">{t('unlock.otherMethods')}</span>
+          <span className="text-subtle text-xs font-medium">{t('unlock.otherMethods')}</span>
           <div className="flex flex-wrap gap-1.5">
             {methods
               .filter((m) => m !== method && m !== 'recoveryCode')
@@ -549,14 +550,11 @@ export function NewPasswordScreen({
         aria-labelledby="new-password-title"
       >
         <div className="flex items-center gap-3">
-          <span className="bg-accent-soft text-accent-text flex size-10 items-center justify-center rounded-full">
+          <span className="bg-accent-soft text-accent-text flex size-9 items-center justify-center rounded-[var(--radius-control)]">
             <LifeBuoy className="size-[18px]" />
           </span>
           <div>
-            <h2
-              id="new-password-title"
-              className="text-[18px] leading-tight font-extrabold tracking-tight"
-            >
+            <h2 id="new-password-title" className="text-[16px] leading-tight font-semibold">
               {t('unlock.newPasswordTitle')}
             </h2>
             <p className="text-accent-text mt-0.5 font-mono text-[12px]">{status.active}</p>
@@ -663,12 +661,10 @@ function CreateForm({
   return (
     <form onSubmit={(e) => void submit(e)} className={panel}>
       <div className="flex items-center gap-3">
-        <span className="bg-accent-soft text-accent-text flex size-10 items-center justify-center rounded-full">
+        <span className="bg-accent-soft text-accent-text flex size-9 items-center justify-center rounded-[var(--radius-control)]">
           <ShieldCheck className="size-[18px]" />
         </span>
-        <h2 className="text-[18px] leading-tight font-extrabold tracking-tight">
-          {t('lock.createTitle')}
-        </h2>
+        <h2 className="text-[16px] leading-tight font-semibold">{t('lock.createTitle')}</h2>
       </div>
       <p className="text-muted text-[13px]">{t('lock.createDescription')}</p>
       <Field
@@ -757,7 +753,8 @@ export function LockScreen({
   return (
     <div className="safe-top safe-bottom relative flex min-h-full items-center justify-center overflow-y-auto px-4 py-10">
       <div className="relative grid w-full max-w-sm items-center gap-14 lg:max-w-[920px] lg:grid-cols-[1fr_400px]">
-        <div>
+        {/* What lies straight on the background (not on the form's panel) gets its halo. */}
+        <div className="on-backdrop">
           <Brand />
           <Promises />
         </div>
@@ -769,11 +766,11 @@ export function LockScreen({
               <CreateForm status={status} onChange={onChange} />
               {creating ? (
                 // A second device needs the same vault, not a new one: two vaults never merge.
-                <p className="text-muted mt-4 text-center text-[13px] text-pretty">
+                <p className="text-muted on-backdrop mt-4 text-center text-[13px] text-pretty">
                   {t('lock.otherDeviceHint')}{' '}
                   <button
                     type="button"
-                    className="text-accent-text font-bold hover:underline"
+                    className="text-accent-text font-medium hover:underline"
                     onClick={() => setExtra('pair')}
                   >
                     {t('lock.otherDevicePair')}
@@ -784,10 +781,10 @@ export function LockScreen({
           ) : (
             <UnlockForm status={status} onChange={onChange} />
           )}
-          <div className="mt-5 text-center">
+          <div className="on-backdrop mt-5 text-center">
             <button
               type="button"
-              className="text-accent-text text-[13.5px] font-bold hover:underline"
+              className="text-accent-text text-[13px] font-medium hover:underline"
               onClick={() => {
                 setExtra(null);
                 setMode(mode === 'create' ? 'unlock' : 'create');
@@ -796,7 +793,7 @@ export function LockScreen({
             >
               {mode === 'create' ? t('lock.haveVault') : t('lock.newVault')}
             </button>
-            <div className="text-muted mt-3 flex items-center justify-center gap-3 text-[13px] font-semibold">
+            <div className="text-muted mt-3 flex items-center justify-center gap-3 text-[13px]">
               <button
                 type="button"
                 className="hover:text-text transition-colors"
@@ -816,7 +813,9 @@ export function LockScreen({
               </button>
             </div>
           </div>
-          <p className="text-subtle mt-6 text-center text-xs text-pretty lg:hidden">
+          {/* Muted, not faint: on a background picture only body, muted and accent text are
+              kept readable (appearance/model.ts, readableTexts). */}
+          <p className="text-muted on-backdrop mt-6 text-center text-xs text-pretty lg:hidden">
             {t('lock.serverless')}
           </p>
         </div>

@@ -3,7 +3,7 @@
 import type { CSSProperties } from 'react';
 
 import { limitLuminance, luminanceLimits, withAlpha } from '../color';
-import type { GradientStop, ThemeDef } from '../model';
+import { readableTexts, type GradientStop, type ThemeDef } from '../model';
 
 function stopList(stops: GradientStop[]): string {
   return stops.map((s) => `${s.color} ${String(s.at)}%`).join(', ');
@@ -52,9 +52,7 @@ export function backgroundCss(
   switch (b.kind) {
     case 'gradient': {
       // Kept readable like animated backgrounds (see `ThemeOverlay.readable`).
-      const limits = theme.overlay.readable
-        ? luminanceLimits(theme.colors.text, theme.colors.textMuted, bg)
-        : null;
+      const limits = theme.overlay.readable ? luminanceLimits(readableTexts(theme), bg) : null;
       const stops = limits
         ? b.stops.map((s) => ({ ...s, color: limitLuminance(s.color, limits) }))
         : b.stops;

@@ -71,10 +71,10 @@ const meta = PHONE_SHOTS[props.shot];
   position: relative;
   padding: 3.4cqw;
   border-radius: 14cqw;
-  background: linear-gradient(150deg, #3a3846, #16151c 40%, #24232d);
+  background: linear-gradient(150deg, #383b43, #15171c 40%, #23262d);
   box-shadow:
     inset 0 0 0 0.5cqw rgb(255 255 255 / 0.14),
-    inset 0 0 0 1.2cqw #0b0a0f,
+    inset 0 0 0 1.2cqw #0b0c0f,
     0 40px 70px -24px rgb(0 0 0 / 0.75),
     0 12px 24px -12px rgb(0 0 0 / 0.5);
 }
@@ -97,7 +97,7 @@ const meta = PHONE_SHOTS[props.shot];
   height: 13.6cqw;
   padding: 0 8cqw;
   background: var(--top);
-  color: #f2f1f7;
+  color: #f2f3f5;
   font-family: var(--font-sans);
   font-size: 4.1cqw;
   font-weight: 600;
@@ -140,7 +140,7 @@ const meta = PHONE_SHOTS[props.shot];
   position: absolute;
   width: 1cqw;
   border-radius: 1cqw;
-  background: linear-gradient(90deg, #2a2933, #4a4856);
+  background: linear-gradient(90deg, #2a2c33, #484b54);
 }
 .side-power {
   right: -0.7cqw;

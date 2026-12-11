@@ -33,39 +33,34 @@ or the link may be mistyped.
 .nf {
   display: grid;
   justify-items: center;
-  gap: 28px;
+  gap: 24px;
   min-height: 100vh;
-  padding: calc(var(--nav-h) + 60px) var(--gutter) 80px;
+  padding: calc(var(--nav-h) + 56px) var(--gutter) 80px;
   text-align: center;
-  background: radial-gradient(50% 40% at 50% 20%, rgb(var(--glow-1) / 0.18), transparent 70%);
 }
 .glitch {
   position: relative;
-  font-size: clamp(110px, 22vw, 240px);
-  font-weight: 800;
-  letter-spacing: -0.07em;
+  font-size: clamp(96px, 18vw, 200px);
+  font-weight: 640;
+  letter-spacing: -0.05em;
   line-height: 0.85;
-  background: var(--grad-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--text);
 }
+/* Two slices of the number that jump aside now and then, tinted like a misaligned signal. */
 .glitch::before,
 .glitch::after {
   content: attr(data-text);
   position: absolute;
   inset: 0;
-  background: inherit;
-  -webkit-background-clip: text;
-  background-clip: text;
+  background: var(--bg);
 }
 .glitch::before {
   animation: glitch 2.6s infinite steps(1);
-  text-shadow: -2px 0 rgb(var(--glow-3) / 0.7);
+  color: var(--accent-text);
 }
 .glitch::after {
   animation: glitch 3.1s infinite steps(1) reverse;
-  text-shadow: 2px 0 rgb(var(--glow-2) / 0.7);
+  color: var(--accent-2-text);
 }
 @keyframes glitch {
   0%,
@@ -89,22 +84,22 @@ or the link may be mistyped.
 }
 .term {
   width: min(620px, 100%);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: color-mix(in oklab, var(--code-bg) 85%, transparent);
-  box-shadow: var(--shadow-lg);
+  background: var(--code-bg);
+  box-shadow: var(--shadow-md);
   text-align: left;
   overflow: hidden;
 }
 .term-bar {
   display: flex;
-  gap: 7px;
-  padding: 12px 14px;
+  gap: 6px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border);
 }
 .term-bar span {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: var(--surface-3);
 }
@@ -139,6 +134,6 @@ pre {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
 }
 </style>

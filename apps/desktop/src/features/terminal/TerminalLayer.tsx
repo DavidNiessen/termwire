@@ -86,6 +86,23 @@ function backgroundOf(box: HTMLElement): string {
 }
 
 /**
+ * The rounded corners of the pane of the window's frame that `slot` sits in (`rounded-pane`),
+ * where the slot reaches them: the terminal, drawn over its slot, is rounded alike.
+ */
+function cornersOf(slot: HTMLElement, r: DOMRect): string {
+  const pane = slot.closest<HTMLElement>('.rounded-pane');
+  if (!pane) return '';
+  const p = pane.getBoundingClientRect();
+  const round = getComputedStyle(pane).borderTopLeftRadius;
+  const top = near(r.top, p.top);
+  const bottom = near(r.bottom, p.bottom);
+  const left = near(r.left, p.left);
+  const right = near(r.right, p.right);
+  const at = (on: boolean) => (on ? round : '0px');
+  return [at(top && left), at(top && right), at(bottom && right), at(bottom && left)].join(' ');
+}
+
+/**
  * Renders all terminal tabs (and panes) and keeps each over its slot. A terminal's box follows
  * its slot without rendering: the slots' ResizeObserver writes it to the terminal's element in
  * the same frame (after layout, so reading the slots' boxes does not force one).
@@ -107,21 +124,25 @@ export function TerminalLayer() {
     /** What was last written to each terminal's element. */
     const written = new WeakMap<
       HTMLElement,
-      { box: Box; clip: string; shadow: string; bg: string | undefined }
+      { box: Box; clip: string; shadow: string; bg: string | undefined; radius: string }
     >();
     const measure = () => {
       const base = layer.getBoundingClientRect();
-      const boxes: [HTMLElement, Box][] = [];
+      const boxes: [HTMLElement, Box, string][] = [];
       // All boxes are read before any is written (a write would make the next read lay out).
       for (const el of layer.querySelectorAll<HTMLElement>(':scope > [data-terminal-box]')) {
         const slot = slots.get(el.dataset.terminalBox ?? '');
         // Hidden terminals keep their last box so they do not reflow.
         if (!slot) continue;
         const r = slot.el.getBoundingClientRect();
-        boxes.push([el, [r.left - base.left, r.top - base.top, r.width, r.height]]);
+        boxes.push([
+          el,
+          [r.left - base.left, r.top - base.top, r.width, r.height],
+          cornersOf(slot.el, r),
+        ]);
       }
       const frozen = isLayoutDragging();
-      for (const [el, [left, top, width, height]] of boxes) {
+      for (const [el, [left, top, width, height], radius] of boxes) {
         const prev = written.get(el);
         const [w, h] = frozen && prev ? [prev.box[2], prev.box[3]] : [width, height];
         // (Sub-pixel changes are not written.)
@@ -142,12 +163,13 @@ export function TerminalLayer() {
         if (
           prev?.clip === clip &&
           prev.shadow === shadow &&
+          prev.radius === radius &&
           prev.box.every((v, i) => v === box[i])
         ) {
           continue;
         }
         // The background is read again for the next drag.
-        written.set(el, { box, clip, shadow, bg: frozen ? bg : undefined });
+        written.set(el, { box, clip, shadow, bg: frozen ? bg : undefined, radius });
         const [l, t, bw, bh] = box;
         if (prev?.box[0] !== l) el.style.left = px(l);
         if (prev?.box[1] !== t) el.style.top = px(t);
@@ -155,6 +177,7 @@ export function TerminalLayer() {
         if (prev?.box[3] !== bh) el.style.height = px(bh);
         if (prev?.clip !== clip) el.style.clipPath = clip;
         if (prev?.shadow !== shadow) el.style.boxShadow = shadow;
+        if (prev?.radius !== radius) el.style.borderRadius = radius;
       }
     };
     place = measure;
@@ -187,7 +210,7 @@ export function TerminalLayer() {
             // Its box (left, top, width, height) is set on the DOM, see above; until it has
             // one, the whole layer.
             data-terminal-box={tab.id}
-            className="absolute top-0 left-0 flex h-full min-h-0 w-full flex-col"
+            className="absolute top-0 left-0 flex h-full min-h-0 w-full flex-col overflow-hidden"
             aria-hidden={!on}
             style={{
               visibility: on ? 'visible' : 'hidden',

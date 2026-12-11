@@ -65,9 +65,9 @@ export function SearchToggle({
         aria-pressed={on}
         onClick={onClick}
         className={cn(
-          'flex size-6 shrink-0 items-center justify-center rounded-md transition-colors [&>svg]:size-3.5',
+          'flex size-6 shrink-0 items-center justify-center rounded-md transition-colors pointer-coarse:size-10 [&>svg]:size-3.5',
           on
-            ? 'bg-accent-soft text-accent-text'
+            ? 'bg-text/[0.08] text-accent-text'
             : 'text-subtle hover:bg-text/[0.08] hover:text-text',
         )}
       >
@@ -304,7 +304,7 @@ export function ContentMatches({
           : path;
         return (
           <div key={path} role="treeitem" aria-expanded={open} aria-selected={false}>
-            <div className="group hover:bg-text/[0.06] flex h-7 items-center gap-1.5 rounded-md pr-1 pl-1">
+            <div className="group hover:bg-text/[0.05] flex h-7 items-center gap-1.5 rounded-md pr-1 pl-1 pointer-coarse:h-11">
               <button
                 type="button"
                 data-result
@@ -332,7 +332,7 @@ export function ContentMatches({
                   </span>
                 ) : null}
               </button>
-              <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-bold tabular-nums">
+              <span className="bg-text/[0.08] text-muted rounded-full px-1.5 text-[11px] font-medium tabular-nums">
                 {list.length}
               </span>
               {onReplaceFile ? (
@@ -340,7 +340,7 @@ export function ContentMatches({
                   type="button"
                   aria-label={t('editor.replaceInFile', { name: fileName(path) })}
                   onClick={() => onReplaceFile(path)}
-                  className="text-subtle hover:text-text hidden size-6 items-center justify-center rounded-md group-hover:flex"
+                  className="text-subtle hover:text-text hidden size-6 items-center justify-center rounded-md group-hover:flex pointer-coarse:flex pointer-coarse:size-11"
                 >
                   <Replace className="size-3.5" />
                 </button>
@@ -349,7 +349,7 @@ export function ContentMatches({
                 type="button"
                 aria-label={t('editor.dismiss')}
                 onClick={() => onDismiss(path)}
-                className="text-subtle hover:text-text hidden size-6 items-center justify-center rounded-md group-hover:flex"
+                className="text-subtle hover:text-text hidden size-6 items-center justify-center rounded-md group-hover:flex pointer-coarse:flex pointer-coarse:size-11"
               >
                 <X className="size-3.5" />
               </button>
@@ -375,7 +375,7 @@ export function ContentMatches({
                           preview: true,
                         })
                       }
-                      className="hover:bg-text/[0.06] focus-visible:bg-text/[0.06] text-muted flex h-6 w-full items-center gap-2 rounded-md pr-2 pl-8 text-left font-mono text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="hover:bg-text/[0.05] focus-visible:bg-text/[0.05] text-muted flex h-6 w-full items-center gap-2 rounded-md pr-2 pl-8 text-left font-mono text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] pointer-coarse:h-10"
                       title={`${rel}:${String(m.line)}`}
                     >
                       <span className="text-subtle w-8 shrink-0 text-right tabular-nums">

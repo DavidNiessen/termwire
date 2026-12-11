@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Terminal color schemes. "Pulse", "Midnight", "Daylight", "Ember" and "Glacier" are originals of
- * this project; the others reproduce the published palettes of their (MIT-licensed) upstream
- * themes. "Pulse" is the default: see themeColors.
+ * Terminal color schemes. "Basalt", "Pulse", "Midnight", "Daylight", "Ember" and "Glacier" are
+ * originals of this project; the others reproduce the published palettes of their (MIT-licensed)
+ * upstream themes. "Basalt" is the default theme's (drawn in the colour of its panes); "Pulse"
+ * follows the app theme: see themeColors.
  */
 import type { ITheme } from '@xterm/xterm';
 
@@ -65,6 +66,22 @@ function palette(
 export const PULSE_THEME = 'pulse';
 
 export const TERMINAL_THEMES: TerminalTheme[] = [
+  palette(
+    'basalt',
+    'Basalt',
+    true,
+    { background: '#15171c', foreground: '#d9dce1', cursor: '#a594ff', selection: '#a594ff40' },
+    ['#272a31', '#f2777a', '#6fd08c', '#f0c35e', '#6fa8ff', '#b49cff', '#5fd4dc', '#c9ccd2'],
+    ['#5d636e', '#ff8f91', '#8be3a5', '#ffd57e', '#8fbcff', '#c9b6ff', '#7fe4ea', '#f3f4f6'],
+  ),
+  palette(
+    'basalt-light',
+    'Basalt Light',
+    false,
+    { background: '#fbfbfc', foreground: '#2a2e36', cursor: '#5b47e0', selection: '#5b47e030' },
+    ['#2a2e36', '#c8323c', '#1c7d45', '#99650c', '#2a5fd0', '#7a45d6', '#0f7685', '#8b909a'],
+    ['#5d626c', '#da3d47', '#21894d', '#a66f10', '#356ce0', '#8a55e6', '#13849a', '#c5c9d0'],
+  ),
   palette(
     PULSE_THEME,
     'Pulse',

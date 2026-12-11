@@ -40,7 +40,7 @@ export function PaneDragLayer() {
     <div className="pointer-events-none fixed inset-0 z-[60]" aria-hidden>
       {target?.kind === 'pane' ? (
         <div
-          className="border-accent bg-accent/20 absolute flex items-center justify-center rounded-md border-2 transition-[left,top,width,height] duration-100 ease-out"
+          className="border-accent bg-accent/20 absolute flex items-center justify-center rounded-[var(--radius-pane)] border-2 transition-[left,top,width,height] duration-100 ease-out"
           style={{
             left: target.rect.x,
             top: target.rect.y,
@@ -48,7 +48,7 @@ export function PaneDragLayer() {
             height: target.rect.height,
           }}
         >
-          <span className="bg-accent text-accent-fg rounded-full px-3 py-1 text-[12px] font-bold shadow-[var(--shadow)]">
+          <span className="bg-accent text-accent-fg rounded-[var(--radius-tab)] px-2.5 py-1 text-[12px] font-medium shadow-[var(--shadow)]">
             {hint}
           </span>
         </div>
@@ -65,7 +65,7 @@ export function PaneDragLayer() {
         />
       ) : null}
       <div
-        className="bg-surface-3 text-text absolute flex max-w-60 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-bold shadow-[var(--shadow)]"
+        className="glass-pop text-text absolute flex max-w-60 items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 py-1.5 text-[12px] font-medium shadow-[var(--shadow)]"
         style={{ left: x + 14, top: y + 14 }}
       >
         {icon}
