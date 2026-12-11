@@ -24,8 +24,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DOCS = join(ROOT, 'docs/public/screens');
 /** Where the hero's floating interface parts are described (see `heroScene`). */
 const HERO_LIFTS = join(ROOT, 'docs/.vitepress/theme/components/home/heroLifts.json');
+/** Where the parts the website's app tour frames are in its screenshots (see `hotspot`). */
+const TOUR_HOTSPOTS = join(ROOT, 'docs/.vitepress/theme/components/home/tourHotspots.json');
 const README = join(ROOT, '.github/screenshots');
-
 /**
  * The mock shell prints dates (e.g. "Last login"); a clock that starts here keeps them the same.
  * It keeps running: Termwire waits for a quiet prompt before it loads shell integration.
@@ -64,7 +65,8 @@ const TERMINAL_LIFTS = [
 ];
 const EDITOR_LIFTS = [
   { sel: 'header.drag-region', z: 16 },
-  { sel: 'aside[data-explorer]', z: 26 },
+  // The explorer's whole column: its pane is drawn by a box around the explorer itself.
+  { sel: '[data-region="explorer"]', z: 26, radiusOf: '.rounded-pane' },
   { sel: '[data-editor-pane] [data-pane-header]', z: 40 },
   { sel: '[data-editor-pane] footer[aria-label="Status bar"]', z: 48 },
 ];
@@ -78,6 +80,10 @@ const HOSTS_LIFTS = [
 ];
 
 const written = [];
+/** The app tour's parts, by screenshot, as the scenes note them (`hotspot`). */
+const hotspots = {};
+/** Whether the scenes being shot are the website's, whose app tour frames `hotspots`. */
+let noteHotspots = false;
 /** The browser of the current scale factor (see `withScale`). */
 let browser;
 
@@ -90,7 +96,11 @@ const phones = await withScale(3, () =>
 );
 
 await withScale(DESKTOP_DOCS.deviceScaleFactor, async () => {
+  noteHotspots = true;
   await desktopScenes(DESKTOP_DOCS, (name, png) => saveWebp(name, png));
+  noteHotspots = false;
+  await writeFile(TOUR_HOTSPOTS, `${JSON.stringify(hotspots, null, 2)}\n`);
+  written.push(relative(ROOT, TOUR_HOTSPOTS));
   // Website only: the hero's three screens, each with a clean plate and its floating parts.
   const lifts = {};
   for (const [name, scene, specs] of [
@@ -150,6 +160,7 @@ async function desktopScenes(options, save) {
 // Scenes. Each gets an unlocked app and returns one or more PNG buffers.
 
 async function hostsScene(page) {
+  await hotspot(page, 'hosts', 'form:has(> input[aria-label^="Find a host"])', 'input');
   return shot(page);
 }
 
@@ -160,10 +171,12 @@ async function terminalAndAgentScene(page) {
   const panel = page.getByRole('complementary', { name: 'Side panel' });
   await panel.getByRole('heading', { name: 'Snippets' }).waitFor();
   await panel.getByText('Disk usage').first().waitFor();
+  await hotspot(page, 'terminal', '[data-region="sidePanel"]', '.rounded-pane');
   const terminal = await shot(page);
 
   await page.evaluate(() => window.__mockAgentRequest('systemctl restart nginx'));
   await page.getByRole('dialog').getByText('systemctl restart nginx').waitFor();
+  await hotspot(page, 'agent', '[role="dialog"]');
   return [terminal, await shot(page)];
 }
 
@@ -192,6 +205,7 @@ async function workspaceScene(page) {
     await page.keyboard.type(`${command}\r`);
     await waitForBlocks(page, before + WORKSPACE_HOSTS.length);
   }
+  await hotspot(page, 'workspace', 'button[aria-label="Broadcast input"]');
   return shot(page);
 }
 
@@ -246,7 +260,51 @@ async function editorGitScene(page) {
   await explorer.getByRole('tab', { name: /^Source control/ }).click();
   await page.getByRole('tree', { name: 'Changes' }).getByText('TODO.md').waitFor();
   await explorer.getByRole('textbox').first().fill('Show the latency of each check');
+  await hotspot(page, 'editor', '[data-region="explorer"]', '.rounded-pane');
   return shot(page);
+}
+
+/**
+ * Where the parts `list` names are on the page, in the website images' pixels: for each,
+ * every match on screen, with its corners (its own, or those of the element inside it that
+ * `radiusOf` names, which draws its shape) and its height above the window (`z`, stepped by
+ * `step` between repeated matches).
+ */
+function measure(page, list) {
+  return page.evaluate(
+    ([parts, k]) =>
+      parts.flatMap(({ sel, z = 0, step = 0, radiusOf }) =>
+        [...document.querySelectorAll(sel)]
+          .map((el) => [el, el.getBoundingClientRect()])
+          // Only parts on screen (cards scrolled away and hidden panes are left out).
+          .filter(([, r]) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight)
+          .map(([el, r], i) => {
+            const shape = (radiusOf && el.querySelector(radiusOf)) || el;
+            const own = parseFloat(getComputedStyle(shape).borderTopLeftRadius) || 0;
+            return {
+              x: Math.round(r.x * k),
+              y: Math.round(r.y * k),
+              w: Math.round(r.width * k),
+              h: Math.round(r.height * k),
+              r: Math.round(Math.min(own, r.height / 2) * k),
+              z: z + (i % 3) * step,
+            };
+          }),
+      ),
+    [list, DESKTOP_DOCS.deviceScaleFactor],
+  );
+}
+
+/**
+ * Notes where the part the website's app tour frames in screenshot `name` is (see
+ * `TOUR_HOTSPOTS`), as the scene is shot. Only the website's images keep them.
+ */
+async function hotspot(page, name, sel, radiusOf) {
+  if (!noteHotspots) return;
+  const [box] = await measure(page, [{ sel, radiusOf }]);
+  if (!box) throw new Error(`no ${sel} on the ${name} screen`);
+  const { z: _z, ...rest } = box;
+  hotspots[name] = rest;
 }
 
 /**
@@ -254,31 +312,7 @@ async function editorGitScene(page) {
  * own background shows where they were (`base`), and where each part is, in image pixels.
  */
 async function heroScene(page, specs) {
-  const scale = DESKTOP_DOCS.deviceScaleFactor;
-  const lifts = await page.evaluate(
-    ([list, k]) =>
-      list.flatMap(({ sel, z, step = 0, radiusOf }) =>
-        [...document.querySelectorAll(sel)]
-          .map((el) => [el, el.getBoundingClientRect()])
-          // Only parts on screen (cards scrolled away and hidden panes are left out).
-          .filter(([, r]) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight)
-          .map(([el, r], i) => {
-            // A part's corners, or those of an element inside it that draws its shape.
-            const shape = (radiusOf && el.querySelector(radiusOf)) || el;
-            const own = parseFloat(getComputedStyle(shape).borderTopLeftRadius) || 0;
-            const radius = Math.min(own, r.height / 2);
-            return {
-              x: Math.round(r.x * k),
-              y: Math.round(r.y * k),
-              w: Math.round(r.width * k),
-              h: Math.round(r.height * k),
-              r: Math.round(radius * k),
-              z: z + (i % 3) * step,
-            };
-          }),
-      ),
-    [specs, scale],
-  );
+  const lifts = await measure(page, specs);
   const full = await shot(page);
   await page.evaluate(
     (sels) =>
