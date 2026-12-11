@@ -39,7 +39,7 @@ export function SequenceHint() {
         bp === 'desktop' ? 'bottom-6' : 'top-[calc(env(safe-area-inset-top)+3.5rem)]',
       )}
     >
-      <div className="glass-pop animate-pop w-full max-w-[34rem] overflow-hidden rounded-[16px] border">
+      <div className="glass-pop animate-pop w-full max-w-[34rem] overflow-hidden rounded-[10px] border">
         <div className="flex items-center gap-2 px-3 pt-2.5 pb-2">
           <KeyCaps binding={pressed} />
           <span aria-hidden className="text-subtle text-[12px]">
