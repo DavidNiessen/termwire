@@ -60,6 +60,7 @@ export type ShortcutId =
   | 'jump'
   | 'local'
   | 'sidePanel'
+  | 'ports'
   | 'settings'
   | 'lock'
   | 'nextRegion'
@@ -249,6 +250,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     ...both('Mod+.'),
   },
+  // The Ports view of the side panel (no key by default; one can be set).
+  { id: 'ports', label: 'shortcuts.ports', group: 'app', scope: 'global', ...both() },
   { id: 'settings', label: 'shortcuts.settings', group: 'app', scope: 'global', ...both('Mod+,') },
   { id: 'lock', label: 'shortcuts.lock', group: 'app', scope: 'global', ...both('Mod+Shift+L') },
   // Keyboard navigation: F6 moves between the window's regions (tab bar, project explorer,

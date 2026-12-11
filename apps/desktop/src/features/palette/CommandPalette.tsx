@@ -14,6 +14,7 @@ import {
   Download,
   Equal,
   Eraser,
+  EthernetPort,
   FileDiff,
   FilePlus,
   FileSearch,
@@ -73,7 +74,7 @@ import { Kbd } from '@/components/ui/controls';
 import { Dialog } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { commands } from '@/lib/ipc';
-import { useHosts, useSnippets } from '@/lib/queries';
+import { useHosts, useSettings, useSnippets } from '@/lib/queries';
 import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { useScheme } from '@/features/appearance/resolve';
@@ -139,6 +140,7 @@ import { equalize } from '../workspaces/paneTree';
 import { useAiShown } from '../editor/ai/availability';
 import { askAi, explainAi } from '../editor/ai/session';
 import { EntryIcon } from '../files/fileIcons';
+import { portsReach } from '../ports/actions';
 import { ProfileIcon } from '../terminal/ProfileMenu';
 import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
 import { useQuickTerminal } from '../quick/status';
@@ -152,6 +154,7 @@ import {
   useNeedsYou,
 } from '../terminal/programStatus';
 import { StatusGlyph } from '../terminal/StatusIndicator';
+import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
 import { terminalRegistry, typeText, type TerminalAction } from '../terminal/registry';
 import { renderSnippet, snippetVariables } from '../snippets/SnippetsView';
 import {
@@ -278,6 +281,11 @@ function Palette({ onLock, onImport }: PaletteProps) {
     );
   };
   const term = activeTerminalTab();
+  const { settings: terminalSettings } = useSettings<TerminalSettings>(
+    'terminal',
+    DEFAULT_TERMINAL_SETTINGS,
+  );
+  const portsShown = term !== null && terminalSettings.detectPorts && portsReach(term) !== null;
   // The editor pane you are in (the focused pane of a split, or an editor tab).
   const focused = useApp((s) => focusedPane(s.tabs, s.activeTab));
   const editorTab = focused?.kind === 'editor' ? focused : null;
@@ -509,6 +517,15 @@ function Palette({ onLock, onImport }: PaletteProps) {
               {termAction('zoomIn', <ZoomIn />, ['font', 'bigger'])}
               {termAction('zoomOut', <ZoomOut />, ['font', 'smaller'])}
               {termAction('zoomReset', <Type />, ['font'])}
+              {portsShown
+                ? action(
+                    t('shortcuts.ports'),
+                    <EthernetPort />,
+                    () => useApp.getState().showSidePanel('ports'),
+                    ['ports', 'forward', 'tunnel', 'listening', 'localhost', 'dev server', 'open'],
+                    'ports',
+                  )
+                : null}
             </Command.Group>
           ) : null}
           {editorTab && group ? (

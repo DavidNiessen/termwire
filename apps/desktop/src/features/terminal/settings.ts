@@ -92,6 +92,18 @@ export interface TerminalSettings {
   notifyWhenDone: boolean;
   /** Load, CPU, memory, disk and uptime of Linux hosts in the context bar (read from /proc). */
   hostVitals: boolean;
+  /**
+   * Find the ports programs say they listen on in the output (`http://localhost:5173`,
+   * `listening on port 3000`) and list them in the side panel (see `features/ports`).
+   */
+  detectPorts: boolean;
+  /** Offer a port found in the output in a notice in the terminal: forward and open it. */
+  notifyPorts: boolean;
+  /**
+   * List the ports a Linux SSH host listens on, read from `/proc/net/tcp` over the session's
+   * SFTP channel while the Ports panel is open.
+   */
+  hostPorts: boolean;
   /** Keep an accessible copy of the output for screen readers (xterm's screen reader mode). */
   screenReader: boolean;
   /** Draw Sixel and iTerm2 (IIP) images in the terminal. */
@@ -185,6 +197,9 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   notifyWhenBlocked: true,
   notifyWhenDone: true,
   hostVitals: true,
+  detectPorts: true,
+  notifyPorts: true,
+  hostPorts: true,
   screenReader: false,
   inlineImages: true,
   triggers: [],

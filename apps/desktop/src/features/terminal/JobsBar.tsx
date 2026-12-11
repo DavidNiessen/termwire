@@ -6,7 +6,15 @@
  * `jobs.ts`.
  */
 import { ChevronDown, ChevronUp, Square, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/cn';
@@ -147,6 +155,7 @@ export function JobsBar({
   onFetch,
   onLinkClick,
   offset,
+  children,
 }: {
   jobs: readonly Job[];
   font: BlockFont;
@@ -160,16 +169,19 @@ export function JobsBar({
   onLinkClick?: (e: MouseEvent) => void;
   /** Moved down by this much (under the find bar). */
   offset: number;
+  /** Notices shown under the jobs, in the same corner (a port that started listening). */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  if (jobs.length === 0) return null;
+  if (jobs.length === 0 && !children) return null;
   return (
     <section
       data-testid="jobs-bar"
-      aria-label={t('terminal.jobs.label')}
+      aria-label={jobs.length > 0 ? t('terminal.jobs.label') : undefined}
       className="vp-jobs"
       style={offset ? { top: 8 + offset } : undefined}
     >
+      {children}
       {jobs.map((j) => (
         <JobRow
           key={j.key}

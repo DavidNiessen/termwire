@@ -47,6 +47,9 @@ export type VaultSection =
 
 export type SessionStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
 
+/** The views of the terminal side panel. */
+export type SidePanelView = 'snippets' | 'history' | 'themes' | 'ai' | 'ports';
+
 export interface TerminalTab {
   id: string;
   kind: 'terminal';
@@ -353,6 +356,8 @@ interface AppState {
   activeTab: string;
   paletteOpen: boolean;
   sidePanelOpen: boolean;
+  /** The view the terminal side panel shows. */
+  sidePanelView: SidePanelView;
   /** The Vault tab's left navigation is collapsed to its icon rail (desktop). */
   navCollapsed: boolean;
   newTabOpen: boolean;
@@ -414,6 +419,9 @@ interface AppState {
   moveTab: (from: number, to: number) => void;
   setPaletteOpen: (o: boolean) => void;
   setSidePanelOpen: (o: boolean) => void;
+  /** Opens the terminal side panel at a view. */
+  showSidePanel: (view: SidePanelView) => void;
+  setSidePanelView: (view: SidePanelView) => void;
   setNavCollapsed: (collapsed: boolean) => void;
   setNewTabOpen: (o: boolean) => void;
 }
@@ -431,6 +439,7 @@ export const useApp = create<AppState>()(
       activeTab: VAULT_TAB,
       paletteOpen: false,
       sidePanelOpen: false,
+      sidePanelView: 'snippets',
       navCollapsed: false,
       newTabOpen: false,
       closedTabs: [],
@@ -684,6 +693,8 @@ export const useApp = create<AppState>()(
         }),
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
       setSidePanelOpen: (sidePanelOpen) => set({ sidePanelOpen }),
+      showSidePanel: (sidePanelView) => set({ sidePanelOpen: true, sidePanelView }),
+      setSidePanelView: (sidePanelView) => set({ sidePanelView }),
       setNavCollapsed: (navCollapsed) => set({ navCollapsed }),
       setNewTabOpen: (newTabOpen) => set({ newTabOpen }),
     }),

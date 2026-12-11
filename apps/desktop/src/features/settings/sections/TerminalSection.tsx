@@ -109,6 +109,15 @@ export function TerminalSection() {
         {toggle('contextBar', t('settings.contextBar'), t('settings.contextBarHint'))}
         {toggle('hostVitals', t('settings.hostVitals'), t('settings.hostVitalsHint'))}
       </Card>
+      <Card title={t('settings.ports')}>
+        {toggle('detectPorts', t('settings.detectPorts'), t('settings.detectPortsHint'))}
+        {settings.detectPorts ? (
+          <>
+            {toggle('notifyPorts', t('settings.notifyPorts'), t('settings.notifyPortsHint'))}
+            {toggle('hostPorts', t('settings.hostPorts'), t('settings.hostPortsHint'))}
+          </>
+        ) : null}
+      </Card>
       <Card title={t('settings.highlightRules')}>
         {toggle('highlightKeywords', t('settings.highlightKeywords'))}
         <HighlightRules
