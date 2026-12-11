@@ -230,6 +230,29 @@ export function Kbd({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Whether the last press was a touch (and no key has been pressed since). A tap focuses what it
+ * taps, and a tooltip opens on focus: on a touch screen it would then stay over what is next to
+ * it until something else takes the keyboard. Tooltips name buttons for a mouse or a keyboard.
+ */
+let touched = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      touched = e.pointerType === 'touch';
+    },
+    { capture: true, passive: true },
+  );
+  window.addEventListener(
+    'keydown',
+    () => {
+      touched = false;
+    },
+    { capture: true, passive: true },
+  );
+}
+
 export function Tooltip({
   content,
   children,
@@ -239,8 +262,13 @@ export function Tooltip({
   children: ReactElement;
   side?: 'top' | 'bottom' | 'left' | 'right';
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <TooltipPrimitive.Root delayDuration={400}>
+    <TooltipPrimitive.Root
+      delayDuration={400}
+      open={open}
+      onOpenChange={(o) => setOpen(o && !touched)}
+    >
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
