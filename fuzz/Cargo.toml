@@ -163,3 +163,10 @@ path = "fuzz_targets/terminal_text.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "program_status"
+path = "fuzz_targets/program_status.rs"
+test = false
+doc = false
+bench = false

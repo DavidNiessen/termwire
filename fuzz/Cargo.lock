@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "cloud-inventory"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "core-model",
  "hex",
@@ -422,7 +422,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "container-engine"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -452,7 +452,7 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "core-model"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1912,7 +1912,7 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "hw-keys"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2143,7 +2143,7 @@ dependencies = [
 
 [[package]]
 name = "importers"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "base64 0.22.1",
  "core-model",
@@ -2440,7 +2440,7 @@ dependencies = [
 
 [[package]]
 name = "mosh-proto"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -3472,7 +3472,7 @@ dependencies = [
 
 [[package]]
 name = "session-log"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "core-model",
  "miniz_oxide 0.8.9",
@@ -3487,7 +3487,7 @@ dependencies = [
 
 [[package]]
 name = "sftp-engine"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "russh-sftp",
@@ -3696,7 +3696,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-engine"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3776,7 +3776,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3826,7 +3826,7 @@ dependencies = [
 
 [[package]]
 name = "telnet-proto"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "thiserror",
  "tokio",
@@ -3848,7 +3848,7 @@ dependencies = [
 
 [[package]]
 name = "term-intel"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "core-model",
  "serde",
@@ -4137,7 +4137,7 @@ dependencies = [
 
 [[package]]
 name = "vault"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "argon2 0.5.3",
  "base64 0.22.1",

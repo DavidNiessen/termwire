@@ -7,11 +7,15 @@
 //! local AI) context such as "the last command failed with this output" without them ever
 //! seeing the raw stream. Without shell integration it still keeps the last lines of output.
 //!
+//! It also keeps the [`StatusBoard`] of the programs that report their status (`OSC 7501`,
+//! `OSC 9;4`; see [`crate::status`]), whose records end with the prompt that follows them.
+//!
 //! Memory is bounded: at most [`MAX_BLOCKS`] blocks of at most [`MAX_BLOCK_LINES`] lines of
 //! at most 1 KiB (the middle of longer outputs is dropped, long lines are wrapped) and
 //! [`MAX_TAIL_LINES`] lines of plain tail — about 32 MiB per session in the worst case.
 
 use crate::shell::{ShellEvent, parse_osc};
+use crate::status::StatusBoard;
 use crate::vt::{LineBuf, VtEvent, VtScanner};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -110,6 +114,7 @@ pub struct BlockRecorder {
     tail: VecDeque<String>,
     integration: bool,
     nonce: Option<String>,
+    status: StatusBoard,
 }
 
 impl Default for BlockRecorder {
@@ -134,6 +139,7 @@ impl BlockRecorder {
             tail: VecDeque::new(),
             integration: false,
             nonce: None,
+            status: StatusBoard::new(),
         }
     }
 
@@ -198,6 +204,7 @@ impl BlockRecorder {
             ShellEvent::Cwd(c) => self.cwd = Some(c),
             ShellEvent::PromptStart => {
                 self.integration = true;
+                self.status.prompt_started();
                 // A command that ended without `D` (e.g. bash without the D mark).
                 self.finish(None, now);
                 self.line.clear();
@@ -236,6 +243,12 @@ impl BlockRecorder {
                 self.finish(exit, now);
                 self.phase = Phase::Idle;
             }
+            ShellEvent::ProgramStatus(command) => {
+                self.status.apply(command, now);
+            }
+            ShellEvent::Progress { state, percent } => {
+                self.status.progress(state, percent, now);
+            }
             _ => {}
         }
     }
@@ -260,6 +273,17 @@ impl BlockRecorder {
         if self.blocks.len() > MAX_BLOCKS {
             self.blocks.pop_front();
         }
+    }
+
+    /// The status records programs reported (see [`crate::status`]).
+    #[must_use]
+    pub fn status(&self) -> &StatusBoard {
+        &self.status
+    }
+
+    /// The status records, to mark them seen or end them with the session.
+    pub fn status_mut(&mut self) -> &mut StatusBoard {
+        &mut self.status
     }
 
     /// Finished blocks, oldest first.
@@ -346,6 +370,43 @@ mod tests {
 
     fn prompt(cwd: &str) -> String {
         format!("\x1b]7;file://host{cwd}\x07{A}\x1b[32muser@host\x1b[0m:{cwd}$ {B}")
+    }
+
+    #[test]
+    fn keeps_program_status_until_the_next_prompt() {
+        use crate::status::ProgramState;
+        let states = |r: &BlockRecorder| -> Vec<(String, ProgramState)> {
+            r.status()
+                .records()
+                .into_iter()
+                .map(|x| (x.id, x.state))
+                .collect()
+        };
+        let mut r = BlockRecorder::new();
+        r.feed(prompt("/srv").as_bytes(), 1);
+        r.feed(b"make\r\n\x1b]133;C\x07\x1b]9;4;1;40\x07", 2);
+        assert_eq!(states(&r), [(String::new(), ProgramState::Working)]);
+        assert_eq!(r.status().records()[0].progress, Some(40));
+        // Split across chunks, ended by ST.
+        r.feed(b"\x1b]7501;id=build:sta", 3);
+        r.feed(
+            b"te=blocked:kind=question\x1b\\\x1b]7501;id=lint:state=done\x07",
+            4,
+        );
+        assert_eq!(
+            states(&r),
+            [
+                ("build".into(), ProgramState::Blocked),
+                ("lint".into(), ProgramState::Done)
+            ]
+        );
+        // Progress is ignored now; the next prompt ends what was live.
+        r.feed(b"\x1b]9;4;1;90\x07\x1b]133;D;0\x07", 5);
+        assert_eq!(r.status().len(), 2);
+        r.feed(prompt("/srv").as_bytes(), 6);
+        assert_eq!(states(&r), [("lint".into(), ProgramState::Done)]);
+        assert!(r.status_mut().mark_seen());
+        assert!(r.status().is_empty());
     }
 
     #[test]
