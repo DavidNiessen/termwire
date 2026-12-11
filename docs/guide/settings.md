@@ -13,19 +13,19 @@ The **Search settings** field at the top of the settings sidebar searches every 
 
 ## The sections
 
-| Section           | What you set there                                                                                                          | Details                                                                  |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| **Appearance**    | Themes, colours, fonts, backgrounds, glass, pane dimming                                                                    | [Themes & appearance](/guide/appearance)                                 |
-| **Terminal**      | Suggestions, command blocks, prompt, cursor, scrollback, profiles, output highlighting, tmux, paste guard, default terminal | [The terminal](/guide/terminal), [Command blocks](/guide/command-blocks) |
-| **Editor**        | Font, tabs and indentation, auto save, Vim or IntelliJ keys, file names in terminals, file associations, language servers   | [The editor](/guide/editor)                                              |
-| **General**       | Language, reopening tabs, tab titles, notifications, the bell                                                               | [below](#general)                                                        |
-| **Shortcuts**     | Every keyboard shortcut, key sequences and the leader key, and changing them                                                | [Keyboard shortcuts](/guide/keyboard-shortcuts)                          |
-| **Local AI**      | The on-device model for turning plain language into commands                                                                | [Local AI](/guide/local-ai)                                              |
-| **AI agents**     | Letting AI tools work with your hosts over MCP, with your approval                                                          | [AI agents](/guide/ai-agents)                                            |
-| **Security**      | Unlock methods, auto-lock, recovery codes, session logs, vault key rotation, deleting the vault                             | [The vault](/concepts/vault)                                             |
-| **Sync & backup** | Sync targets, pairing a device, encrypted backups                                                                           | [Sync, backup & pairing](/guide/sync)                                    |
-| **Guide**         | The in-app tour                                                                                                             | [below](#the-in-app-guide)                                               |
-| **About**         | Version, updates, source code                                                                                               |                                                                          |
+| Section           | What you set there                                                                                                                          | Details                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| **Appearance**    | Themes, colours, fonts, backgrounds, glass, pane dimming                                                                                    | [Themes & appearance](/guide/appearance)                                                                                   |
+| **Terminal**      | Suggestions, command blocks, prompt, cursor, scrollback, profiles, output highlighting, tmux, paste guard, quick terminal, default terminal | [The terminal](/guide/terminal), [Quick terminal](/guide/terminal#quick-terminal), [Command blocks](/guide/command-blocks) |
+| **Editor**        | Font, tabs and indentation, auto save, Vim or IntelliJ keys, file names in terminals, file associations, language servers                   | [The editor](/guide/editor)                                                                                                |
+| **General**       | Language, reopening tabs, tab titles, notifications, the bell                                                                               | [below](#general)                                                                                                          |
+| **Shortcuts**     | Every keyboard shortcut, key sequences and the leader key, and changing them                                                                | [Keyboard shortcuts](/guide/keyboard-shortcuts)                                                                            |
+| **Local AI**      | The on-device model for turning plain language into commands                                                                                | [Local AI](/guide/local-ai)                                                                                                |
+| **AI agents**     | Letting AI tools work with your hosts over MCP, with your approval                                                                          | [AI agents](/guide/ai-agents)                                                                                              |
+| **Security**      | Unlock methods, auto-lock, recovery codes, session logs, vault key rotation, deleting the vault                                             | [The vault](/concepts/vault)                                                                                               |
+| **Sync & backup** | Sync targets, pairing a device, encrypted backups                                                                                           | [Sync, backup & pairing](/guide/sync)                                                                                      |
+| **Guide**         | The in-app tour                                                                                                                             | [below](#the-in-app-guide)                                                                                                 |
+| **About**         | Version, updates, source code                                                                                                               |                                                                                                                            |
 
 ## Which settings travel to your other devices
 
@@ -36,6 +36,7 @@ Some belong to one device and never leave it:
 - the **language** of the app;
 - **unlock methods** (master password, Windows Hello / Touch ID, PIN, security keys);
 - **terminal profiles** (the shells installed on this computer) and installed **language servers**;
+- the **quick terminal**: whether it is on, its shortcut, edge, size and profile (kept outside the vault, so the shortcut works while Termwire is locked);
 - the **tabs to reopen** and their saved output;
 - the credentials of this device's **sync targets**.
 
