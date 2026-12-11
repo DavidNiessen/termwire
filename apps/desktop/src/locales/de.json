@@ -765,7 +765,7 @@
     "keepLogsHint": "Die neuesten Protokolle werden aufbewahrt, ältere beim Ende einer Sitzung gelöscht. Markierte Protokolle bleiben immer erhalten und zählen nicht mit.",
     "logsMaxSize": "Speicher für Protokolle (MiB)",
     "logsMaxSizeHint": "Belegen alle Protokolle zusammen mehr, werden beim Ende einer Sitzung die ältesten nicht markierten gelöscht.",
-    "shortcutsHint": "Klicke auf + und drücke eine Tastenkombination, um ein Kürzel hinzuzufügen; fahre über ein Kürzel, um es zu entfernen. Terminal-Kürzel nehmen der Shell die Taste weg – entferne also die, die du dort brauchst (etwa Strg+R für die Verlaufssuche der Shell).",
+    "shortcutsHint": "Klicke auf + und drücke eine Tastenkombination, um ein Kürzel hinzuzufügen; fahre über ein Kürzel, um es zu entfernen. Terminal-Kürzel nehmen der Shell die Taste weg – entferne also die, die du dort brauchst (etwa Strg+R für die Verlaufssuche der Shell). Drücke mehrere Tasten nacheinander für eine Tastenfolge.",
     "shortcutsShellHint": "In einem Terminal gehen die Tasten, mit denen die Shell bearbeitet (Strg+W, Strg+K, Strg+T, Strg+J … in bash, zsh und fish), und in Vollbildprogrammen wie vim oder tmux alle Strg- und Alt-Tasten an das Terminal, nicht an die App; die abgeblendeten Tasten wirken überall sonst, und jede Aktion hat auch eine Strg+Umschalt-Taste.",
     "shortcutShellKey": "In einem Terminal geht diese Taste an die Shell oder das Programm darin",
     "shortcutsIntelliJHint": "Mit der IntelliJ-Tastenbelegung (Einstellungen → Editor) gehen die Tasten, die IntelliJ verwendet, an den Code-Editor, solange er die Tastatur hat; die abgeblendeten Tasten wirken überall sonst, und jede Aktion bleibt in der Befehlspalette.",
@@ -993,7 +993,23 @@
       "minimapScale": "Größe der Minimap"
     },
     "dimInactivePanes": "Inaktive Bereiche abdunkeln",
-    "dimInactivePanesHint": "In einem geteilten Tab werden die Bereiche ohne Tastaturfokus leicht abgedunkelt."
+    "dimInactivePanesHint": "In einem geteilten Tab werden die Bereiche ohne Tastaturfokus leicht abgedunkelt.",
+    "shortcutPressSequence": "Drücke eine Taste oder bis zu drei nacheinander",
+    "leaderTitle": "Leader-Taste",
+    "leaderKey": "Leader-Taste",
+    "leaderKeyHint": "Eine Taste, die eine Tastenfolge beginnt, wie das Präfix von tmux: drücke sie, dann die nächste Taste (etwa %, um den Bereich zu teilen). Zweimal gedrückt geht sie als die Taste selbst ans Terminal. Aus, bis du eine festlegst.",
+    "leaderPress": "Drücke die Leader-Taste…",
+    "leaderInvalid": "Nimm Strg, Alt oder ⌘ mit einer Taste, oder eine Funktionstaste.",
+    "leaderOff": "Leader-Taste ausschalten",
+    "leaderNone": "Aus",
+    "leaderSet": "Festlegen…",
+    "leaderChange": "Ändern…",
+    "sequenceTimeout": "Zeit für die nächste Taste",
+    "sequenceTimeoutHint": "Wie lange eine begonnene Tastenfolge auf ihre nächste Taste wartet, bevor sie abgebrochen wird.",
+    "milliseconds": "ms",
+    "shortcutPrefixConflict": "Beginnt wie ein Kürzel von {{actions}}: das kürzere wartet auf die nächste Taste und wird nie allein ausgeführt.",
+    "shortcutLeaderConflict": "Das ist die Leader-Taste, die stattdessen eine Tastenfolge beginnt.",
+    "shortcutNeedsLeader": "Wirkt, sobald eine Leader-Taste festgelegt ist (oben)."
   },
   "sftp": {
     "actions": "Aktionen",
@@ -1148,7 +1164,21 @@
     "runTask": "Task ausführen",
     "askAi": "KI fragen",
     "fileExplorer": "Projekt-Explorer ein-/ausblenden",
-    "newExplorer": "Neuer Datei-Explorer-Tab"
+    "newExplorer": "Neuer Datei-Explorer-Tab",
+    "leaderKey": "Leader",
+    "then": "dann"
+  },
+  "sequence": {
+    "cancel": "abbrechen",
+    "status_one": "{{keys}}: eine Taste kann folgen. Esc bricht ab.",
+    "status_other": "{{keys}}: {{count}} Tasten können folgen. Esc bricht ab.",
+    "nextKeys": "Tasten, die folgen können",
+    "more_one": "{{count}} weitere Folge",
+    "more_other": "{{count}} weitere Folgen",
+    "sendLeader": "Diese Taste selbst senden",
+    "none": "Auf keine Taste danach ist etwas gelegt",
+    "hidden_one": "und {{count}} weitere",
+    "hidden_other": "und {{count}} weitere"
   },
   "snippets": {
     "all": "Alle",

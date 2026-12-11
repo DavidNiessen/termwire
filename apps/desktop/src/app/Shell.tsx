@@ -26,6 +26,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from 'react';
@@ -63,11 +64,25 @@ import { useLaunchRequests } from '../features/launch/launch';
 import { LogViewer } from '../features/logs/LogViewer';
 import { CommandPalette } from '../features/palette/CommandPalette';
 import { NewTabDialog } from '../features/palette/NewTabDialog';
+import { placeOf, runEditorAction, runTerminalAction } from '../features/palette/keyTargets';
 import {
+  SequenceController,
+  compile,
+  type KeyContext,
+  type SequenceEntry,
+} from '../features/palette/sequences';
+import { SequenceHint } from '../features/palette/SequenceHint';
+import {
+  DEFAULT_LEADER,
+  LEADER_DOC,
   SHORTCUTS_DOC,
   actionFor,
   editorKeeps,
+  leaderSettings,
+  passKeyThrough,
   useKeymap,
+  type LeaderSettings,
+  type ShortcutId,
   type ShortcutOverrides,
 } from '../features/palette/shortcuts';
 import { ExplorerGlobals, ExplorerPane } from '../features/sftp/ExplorerView';
@@ -194,18 +209,84 @@ function useShortcuts(onLock: () => void) {
     'terminal',
     DEFAULT_TERMINAL_SETTINGS,
   );
+  const { settings: leaderDoc } = useSettings<LeaderSettings>(LEADER_DOC, DEFAULT_LEADER);
+  const leader = useMemo(() => leaderSettings(leaderDoc), [leaderDoc]);
   const editorShortcuts = terminal.editorShortcuts;
   const apple = isApple(platform);
   // Layout effects: the keymap and the handler are there before the window shows the app for
   // the first time, so a shortcut pressed as soon as it shows (right after unlocking) works.
   useLayoutEffect(() => {
-    useKeymap.getState().set(apple, overrides, editorShortcuts);
-  }, [apple, overrides, editorShortcuts]);
+    useKeymap.getState().set(apple, overrides, editorShortcuts, leader);
+  }, [apple, overrides, editorShortcuts, leader]);
+  // Key sequences and the leader key (see `sequences.ts`), matched before anything else.
+  const [sequences] = useState(() => new SequenceController());
   useLayoutEffect(() => {
+    const configure = () => {
+      const st = useKeymap.getState();
+      sequences.configure(compile(st.keymap, st.apple, st.leader.key), st.leader.timeout);
+    };
+    configure();
+    const unsubscribe = useKeymap.subscribe((st, prev) => {
+      if (st.keymap !== prev.keymap || st.leader !== prev.leader) configure();
+      else if (st.recording && !prev.recording) sequences.cancel();
+    });
+    // A click or the window losing focus ends a started sequence.
+    const cancel = () => sequences.cancel();
+    window.addEventListener('blur', cancel);
+    window.addEventListener('pointerdown', cancel, { capture: true });
+    return () => {
+      unsubscribe();
+      window.removeEventListener('blur', cancel);
+      window.removeEventListener('pointerdown', cancel, { capture: true });
+      sequences.dispose();
+    };
+  }, [sequences]);
+  useLayoutEffect(() => {
+    // The key press being handled, for `context` (one object for every press, so matching a
+    // press against the sequences allocates nothing).
+    let current: KeyboardEvent | null = null;
+    const context: KeyContext = {
+      inScope: (scope) => {
+        if (scope === 'global' || !current) return true;
+        const place = placeOf(current.target);
+        return scope === 'terminal' ? place.terminal !== null : place.editor !== null;
+      },
+      // As for a single key: the code editor's editing keys and the keys a shell or program
+      // in the terminal edits with stay theirs.
+      mayStart: () => {
+        const e = current;
+        if (!e) return false;
+        if (editorKeeps(e, apple)) return false;
+        const at = e.target instanceof HTMLElement ? e.target : null;
+        return !(at?.closest('.xterm') && terminalAt(at)?.keepsKey?.(e));
+      },
+    };
+    const runSequence = (entry: SequenceEntry, e: KeyboardEvent) => {
+      if (entry.scope === 'global') run(entry.id, null);
+      else if (entry.scope === 'terminal') runTerminalAction(placeOf(e.target), entry.id);
+      else runEditorAction(placeOf(e.target), entry.id);
+    };
     const handler = (e: KeyboardEvent) => {
-      if (e.type !== 'keydown' || e.isComposing) return;
+      if (e.type !== 'keydown') return;
       const { keymap, recording } = useKeymap.getState();
       if (recording) return;
+      if (!sequences.idle) {
+        current = e;
+        const step = sequences.handle(e, apple, context);
+        current = null;
+        if (step.kind === 'pass') {
+          // The leader twice: the key itself, to whatever has the keyboard.
+          passKeyThrough(e);
+          return;
+        }
+        if (step.kind !== 'none') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (step.kind === 'run') runSequence(step.entry, e);
+          return;
+        }
+      }
+      if (e.isComposing) return;
       // App shortcuts win over the code editor's own keys, except those it needs for editing
       // text (⌘D adds a cursor, Alt+↑/↓ move lines, Vim's control keys…).
       if (editorKeeps(e, apple)) return;
@@ -229,8 +310,17 @@ function useShortcuts(onLock: () => void) {
       // In a terminal, the keys its shell or full-screen program edits with (Ctrl+W, Ctrl+K…
       // outside Apple platforms) are theirs; the app's actions have Ctrl+Shift keys too.
       if (target?.closest('.xterm') && terminalAt(target)?.keepsKey?.(e)) return;
+      if (run(actionFor(e, keymap, apple, 'global'), e)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    /**
+     * Runs global action `action`, for key press `e` (`null` from a key sequence); whether it
+     * did anything (if not, the key goes on to the terminal, editor or list).
+     */
+    const run = (action: ShortcutId | null, e: KeyboardEvent | null): boolean => {
       const s = useApp.getState();
-      const action = actionFor(e, keymap, apple, 'global');
       let handled = true;
       switch (action) {
         case 'palette':
@@ -379,6 +469,10 @@ function useShortcuts(onLock: () => void) {
           break;
         }
         default: {
+          if (!e) {
+            handled = false;
+            break;
+          }
           // Mod+1…9 everywhere, and Alt+1…9 outside Apple platforms as before.
           const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
           const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
@@ -390,14 +484,11 @@ function useShortcuts(onLock: () => void) {
           else handled = false;
         }
       }
-      if (handled) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      return handled;
     };
     window.addEventListener('keydown', handler, { capture: true });
     return () => window.removeEventListener('keydown', handler, { capture: true });
-  }, [platform, apple, sessions, onLock]);
+  }, [platform, apple, sessions, onLock, sequences]);
 }
 
 function SectionView({
@@ -1212,6 +1303,7 @@ export function Shell(props: ShellProps) {
       {bp === 'phone' ? <PhoneShell {...props} /> : <DesktopShell {...props} />}
       {/* Per vault: another vault decides about the tour again. */}
       <GuideHost key={props.status.active ?? ''} />
+      <SequenceHint />
     </>
   );
 }

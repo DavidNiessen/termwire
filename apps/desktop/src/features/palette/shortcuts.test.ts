@@ -6,12 +6,20 @@ import {
   actionFor,
   bindingFromEvent,
   buildKeymap,
+  canonicalBinding,
+  configuredKeymap,
   conflicts,
   editorKeeps,
+  expandLeader,
   intellijTakes,
+  leaderSettings,
   matches,
   parseBinding,
+  parseSequence,
+  passKeyThrough,
+  primaryBinding,
   sameBinding,
+  validLeader,
 } from './shortcuts';
 
 function key(
@@ -134,9 +142,14 @@ describe('shortcuts', () => {
     expect(b && matches(e, b, false)).toBe(true);
   });
 
-  it('has no conflicting defaults', () => {
+  it('has no conflicting defaults, with or without a leader key', () => {
     for (const apple of [false, true]) {
-      expect([...conflicts(buildKeymap(apple)).keys()]).toEqual([]);
+      expect([...conflicts(buildKeymap(apple), apple).keys()]).toEqual([]);
+      for (const leader of ['Ctrl+A', 'Mod+Shift+A']) {
+        expect([...conflicts(buildKeymap(apple, {}, false, leader), apple, leader).keys()]).toEqual(
+          [],
+        );
+      }
     }
     expect(new Set(SHORTCUTS.map((s) => s.id)).size).toBe(SHORTCUTS.length);
   });
@@ -239,5 +252,99 @@ describe('shortcuts', () => {
     const other = buildKeymap(false);
     expect(other.closeTab.every((k) => intellijTakes(k, false))).toBe(true);
     expect(other.save.some((k) => intellijTakes(k, false))).toBe(false);
+  });
+
+  it('parses key sequences and keeps them out of single-key matching', () => {
+    expect(parseSequence('Mod+K Mod+S')).toEqual(['Mod+K', 'Mod+S']);
+    expect(parseSequence('Leader %')).toEqual(['Leader', '%']);
+    expect(parseSequence('Leader Shift+5 X')).toEqual(['Leader', 'Shift+5', 'X']);
+    expect(parseSequence('Mod+T')).toEqual(['Mod+T']);
+    // At most three chords, `Leader` only first and never alone, every chord valid.
+    expect(parseSequence('A B C D')).toBeNull();
+    expect(parseSequence('X Leader')).toBeNull();
+    expect(parseSequence('Leader')).toBeNull();
+    expect(parseSequence('Mod+K Hyper+S')).toBeNull();
+    expect(parseSequence('')).toBeNull();
+    expect(parseBinding('Mod+K Mod+S')).toBeNull();
+    expect(parseBinding('Leader')).toBeNull();
+    // A single key press never matches a sequence (its first chord included).
+    expect(matches(key('k', 'KeyK', { ctrlKey: true }), 'Mod+K Mod+S', false)).toBe(false);
+    const keymap = buildKeymap(false, { palette: ['Mod+K Mod+P'] });
+    expect(actionFor(key('k', 'KeyK', { ctrlKey: true }), keymap, false, 'global')).toBeNull();
+  });
+
+  it('adds the leader bindings only once a leader key is set', () => {
+    const off = buildKeymap(false);
+    expect(off.splitRight).toEqual(['Ctrl+Shift+D', 'Alt+Shift+=']);
+    const on = buildKeymap(false, {}, false, 'Ctrl+A');
+    expect(on.splitRight).toEqual(['Ctrl+Shift+D', 'Alt+Shift+=', 'Ctrl+A %']);
+    expect(on.zoomPane).toContain('Ctrl+A Z');
+    expect(on.renameTab).toContain('Ctrl+A ,');
+    // As set: `Leader` stays, whether or not a leader is set.
+    expect(configuredKeymap(false).splitRight).toContain('Leader %');
+    // A user's own list replaces the defaults, leader ones included.
+    expect(buildKeymap(false, { splitRight: ['Leader V'] }, false, 'Ctrl+A').splitRight).toEqual([
+      'Ctrl+A V',
+    ]);
+    expect(expandLeader('Leader %', '')).toBeNull();
+    expect(expandLeader('Mod+K Mod+S', '')).toBe('Mod+K Mod+S');
+    expect(expandLeader('Leader %', 'Ctrl+Space')).toBe('Ctrl+Space %');
+    // Malformed overrides (from a newer or broken document) are dropped.
+    expect(buildKeymap(false, { newTab: ['A B C D', 'Mod+T'] }).newTab).toEqual(['Mod+T']);
+  });
+
+  it('only takes a leader key that types nothing', () => {
+    expect(validLeader('Ctrl+A')).toBe(true);
+    expect(validLeader('Ctrl+Space')).toBe(true);
+    expect(validLeader('Alt+W')).toBe(true);
+    expect(validLeader('F12')).toBe(true);
+    expect(validLeader('A')).toBe(false);
+    expect(validLeader('Shift+A')).toBe(false);
+    expect(validLeader('Ctrl+Esc')).toBe(false);
+    expect(validLeader('Ctrl+A B')).toBe(false);
+    expect(leaderSettings({ key: 'Q', timeout: 50 })).toEqual({ key: '', timeout: 300 });
+    expect(leaderSettings({ key: 'Ctrl+A', timeout: 2000 })).toEqual({
+      key: 'Ctrl+A',
+      timeout: 2000,
+    });
+    expect(leaderSettings(null)).toEqual({ key: '', timeout: 1500 });
+    expect(leaderSettings({ timeout: Number.NaN }).timeout).toBe(1500);
+    expect(leaderSettings({ timeout: 1e9 }).timeout).toBe(10_000);
+  });
+
+  it('finds sequences that start like another binding, and the leader used alone', () => {
+    // Mod+K is the palette: Mod+K Mod+S makes it wait for a second key.
+    const keymap = buildKeymap(false, { lock: ['Mod+K Mod+L'] });
+    const c = conflicts(keymap, false);
+    expect(c.get('c:k')?.prefix).toEqual(['lock']);
+    expect(c.get('c:k c:l')?.prefix).toEqual(['palette']);
+    // Mod and Ctrl are the same key outside Apple platforms, not on them.
+    expect(canonicalBinding('Mod+T', false)).toBe(canonicalBinding('Ctrl+T', false));
+    expect(canonicalBinding('Mod+T', true)).not.toBe(canonicalBinding('Ctrl+T', true));
+    const same = conflicts(buildKeymap(false, { lock: ['Ctrl+K'] }), false);
+    expect(same.get('c:k')?.same.sort()).toEqual(['lock', 'palette']);
+    // Terminal and editor bindings never compete.
+    const scoped = buildKeymap(false, { clear: ['Alt+Q Alt+S'], save: ['Alt+Q Alt+S'] });
+    expect(conflicts(scoped, false).get('a:q a:s')).toBeUndefined();
+    // Ctrl+Space as the leader: the suggestions' key never runs, the leader bindings are fine.
+    const leader = conflicts(buildKeymap(false, {}, false, 'Ctrl+Space'), false, 'Ctrl+Space');
+    expect(leader.get('c:space')?.leader).toBe(true);
+    expect(leader.get('c:space :%')).toBeUndefined();
+    // Ctrl+B outside Apple platforms is Mod+B (the project explorer, bookmarks) too.
+    const ctrlB = conflicts(buildKeymap(false, {}, false, 'Ctrl+B'), false, 'Ctrl+B');
+    expect(ctrlB.get('c:b')?.leader).toBe(true);
+    expect(conflicts(buildKeymap(true, {}, false, 'Ctrl+B'), true, 'Ctrl+B').size).toBe(0);
+  });
+
+  it('shows a single key in menus before a sequence', () => {
+    const keymap = buildKeymap(false, { lock: ['Ctrl+A L', 'Mod+Shift+L'] });
+    expect(primaryBinding(keymap, 'lock')).toBe('Mod+Shift+L');
+    expect(primaryBinding(buildKeymap(false, { lock: ['Ctrl+A L'] }), 'lock')).toBe('Ctrl+A L');
+  });
+
+  it('lets a passed-through key go past every shortcut', () => {
+    const e = key('t', 'KeyT', { ctrlKey: true });
+    passKeyThrough(e);
+    expect(actionFor(e, buildKeymap(false), false, 'global')).toBeNull();
   });
 });

@@ -330,6 +330,16 @@
   }
 }
 
+/* The time left to finish a key sequence (SequenceHint): the bar shrinks over the timeout. */
+@keyframes tw-sequence-timeout {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 @layer base {
   html,
   body,

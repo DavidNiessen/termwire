@@ -53,7 +53,8 @@ import { copyText, revealInFileExplorer } from '../files/actions';
 import { arrowFocus } from '../focus/arrowFocus';
 import { EntryIcon } from '../files/fileIcons';
 import { TONE_TEXT } from '../files/FileTree';
-import { actionFor, editorKeeps, useKeymap } from '../palette/shortcuts';
+import { registerEditorPane } from '../palette/keyTargets';
+import { actionFor, editorKeeps, useKeymap, type ShortcutId } from '../palette/shortcuts';
 import { parentDir } from '../sftp/paths';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
 import { splitPane } from '../terminal/tabActions';
@@ -922,17 +923,9 @@ function EditorPaneBody({
     return () => window.removeEventListener('keydown', on);
   }, [focused]);
 
-  // Files dropped from the system's file manager open where they are dropped.
-  useEffect(() => (focused ? listenEditorDrops() : undefined), [focused]);
-  const dropOver = useEditorDrop((st) => st.over === tab.id);
-
-  if (!pane) return null;
-
-  const onKeyDownCapture = (e: KeyboardEvent<HTMLElement>) => {
-    const { keymap, apple, recording } = useKeymap.getState();
-    if (recording || e.nativeEvent.isComposing || editorKeeps(e.nativeEvent, apple)) return;
-    const action = actionFor(e.nativeEvent, keymap, apple, 'editor');
-    if (!action) return;
+  /** Runs editor action `action` in this pane; whether it did. */
+  const runAction = (action: ShortcutId): boolean => {
+    if (!pane) return false;
     const where = pane.root ?? tab.root;
     switch (action) {
       case 'save':
@@ -999,14 +992,34 @@ function EditorPaneBody({
       case 'renameSymbol': {
         // Only where the code editor has the keyboard (other viewers keep the key).
         const ed = editorOfPane(tab.id);
-        if (!ed?.hasTextFocus()) return;
+        if (!ed?.hasTextFocus()) return false;
         if (action === 'findUsages') void findUsages(ed, tab.id);
         else void renameSymbol(ed, tab.id);
         break;
       }
       default:
-        return;
+        return false;
     }
+    return true;
+  };
+  // The pane's actions for key sequences, which the app shell matches (see `sequences.ts`).
+  const runActionRef = useRef<(action: ShortcutId) => boolean>(() => false);
+  useEffect(() => registerEditorPane(tab.id, (action) => runActionRef.current(action)), [tab.id]);
+  useEffect(() => {
+    runActionRef.current = runAction;
+  });
+
+  // Files dropped from the system's file manager open where they are dropped.
+  useEffect(() => (focused ? listenEditorDrops() : undefined), [focused]);
+  const dropOver = useEditorDrop((st) => st.over === tab.id);
+
+  if (!pane) return null;
+
+  const onKeyDownCapture = (e: KeyboardEvent<HTMLElement>) => {
+    const { keymap, apple, recording } = useKeymap.getState();
+    if (recording || e.nativeEvent.isComposing || editorKeeps(e.nativeEvent, apple)) return;
+    const action = actionFor(e.nativeEvent, keymap, apple, 'editor');
+    if (!action || !runAction(action)) return;
     e.preventDefault();
     e.stopPropagation();
   };

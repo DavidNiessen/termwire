@@ -1,85 +1,228 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Settings → Shortcuts: every key binding, with recording and conflicts. */
+/**
+ * Settings → Shortcuts: the leader key, and every key binding, with recording (single keys and
+ * sequences) and conflicts.
+ */
 import { Plus, RotateCcw, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
-import { Kbd } from '@/components/ui/controls';
+import { NumberInput } from '@/components/ui/input';
 import { Card, Row } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { useSettings } from '@/lib/queries';
+import { KeyCaps } from '@/features/palette/KeyCaps';
 import {
+  DEFAULT_LEADER,
+  LEADER,
+  LEADER_DOC,
+  MAX_CHORDS,
+  SEQUENCE_TIMEOUT,
   SHORTCUTS,
   SHORTCUTS_DOC,
   SHORTCUT_GROUPS,
+  bindingChords,
   bindingFromEvent,
+  canonicalBinding,
   defaultBindings,
   conflicts,
+  expandLeader,
   intellijTakes,
+  leaderSettings,
+  sameBinding,
   useKeymap,
+  usesLeader,
+  validLeader,
+  type LeaderSettings,
   type ShortcutId,
   type ShortcutOverrides,
 } from '@/features/palette/shortcuts';
 import { useEditorSettings } from '@/features/editor/settings';
 import { bindingIsShellKey } from '@/features/terminal/shellKeys';
 
-function KeyCaps({ binding }: { binding: string }) {
+/** How long recording waits for the next key of a sequence before it keeps what it has. */
+const RECORD_PAUSE_MIN = 1000;
+
+/**
+ * Records the keys pressed while it has focus: one key combination, or with `sequence` up to
+ * `MAX_CHORDS` of them one after the other (it keeps them once no key follows for a moment, or
+ * at the last one). The leader key, pressed first, records as `Leader`. With `accept`, keys it
+ * rejects are not recorded and `rejected` explains why.
+ */
+function ShortcutRecorder({
+  onRecord,
+  onCancel,
+  sequence = false,
+  accept,
+  rejected,
+  label,
+}: {
+  onRecord: (binding: string) => void;
+  onCancel: () => void;
+  sequence?: boolean;
+  accept?: (binding: string) => boolean;
+  rejected?: string;
+  label?: string;
+}) {
+  const { t } = useTranslation();
   const platform = usePlatform();
+  const apple = useKeymap((s) => s.apple);
+  const leader = useKeymap((s) => s.leader);
+  const setRecording = useKeymap((s) => s.setRecording);
+  const [chords, setChords] = useState<string[]>([]);
+  const [error, setError] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const done = useRef(false);
+  const stop = () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stop, []);
+  const finish = (list: string[]) => {
+    stop();
+    if (done.current) return;
+    done.current = true;
+    setRecording(false);
+    // The leader alone is no `Leader …` binding: it is the key itself.
+    onRecord(list.length === 1 && list[0] === LEADER ? leader.key : list.join(' '));
+  };
+  const shown = chords
+    .map((c) => (c === LEADER ? t('shortcuts.leaderKey') : formatShortcut(platform, c)))
+    .join(' › ');
+  const prompt =
+    label ?? (sequence ? t('settings.shortcutPressSequence') : t('settings.shortcutPress'));
   return (
-    <span className="flex gap-1">
-      {formatShortcut(platform, binding)
-        .split(/(?<=.)\+|(?=[⌘⌥⇧⌃])/)
-        .filter(Boolean)
-        .map((k, i) => (
-          <Kbd key={`${k}-${String(i)}`}>{k}</Kbd>
-        ))}
+    <span className="flex flex-col items-end gap-1">
+      <input
+        autoFocus
+        readOnly
+        aria-label={prompt}
+        aria-invalid={error || undefined}
+        placeholder={t('settings.shortcutPress')}
+        title={prompt}
+        value={shown}
+        onFocus={() => setRecording(true)}
+        onBlur={() => {
+          stop();
+          if (done.current) return;
+          done.current = true;
+          setRecording(false);
+          onCancel();
+        }}
+        onKeyDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.repeat || done.current) return;
+          if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+            stop();
+            done.current = true;
+            setRecording(false);
+            onCancel();
+            return;
+          }
+          const binding = bindingFromEvent(e.nativeEvent, apple);
+          if (!binding) return;
+          if (accept && !accept(binding)) {
+            setError(true);
+            return;
+          }
+          setError(false);
+          const chord =
+            sequence && chords.length === 0 && leader.key && sameBinding(binding, leader.key, apple)
+              ? LEADER
+              : binding;
+          const next = [...chords, chord];
+          if (!sequence || next.length >= MAX_CHORDS) {
+            finish(next);
+            return;
+          }
+          setChords(next);
+          stop();
+          timer.current = setTimeout(
+            () => finish(next),
+            Math.max(RECORD_PAUSE_MIN, leader.timeout),
+          );
+        }}
+        className={cn(
+          'bg-surface-3 text-text h-7 w-44 rounded-[var(--radius-tab)] border px-2 text-[12px] outline-none',
+          error ? 'border-danger' : 'border-accent',
+        )}
+      />
+      {error && rejected ? (
+        <span role="alert" className="text-danger max-w-56 text-right text-[11.5px]">
+          {rejected}
+        </span>
+      ) : null}
     </span>
   );
 }
 
-/** Records the next key combination pressed while it has focus. */
-function ShortcutRecorder({
-  onRecord,
-  onCancel,
-}: {
-  onRecord: (binding: string) => void;
-  onCancel: () => void;
-}) {
+/** Settings → Shortcuts → Leader key: the key, and how long a sequence waits. */
+function LeaderCard() {
   const { t } = useTranslation();
-  const apple = useKeymap((s) => s.apple);
-  const setRecording = useKeymap((s) => s.setRecording);
+  const { settings, update } = useSettings<LeaderSettings>(LEADER_DOC, DEFAULT_LEADER);
+  const leader = leaderSettings(settings);
+  const [recording, setRecording] = useState(false);
   return (
-    <input
-      autoFocus
-      readOnly
-      aria-label={t('settings.shortcutPress')}
-      placeholder={t('settings.shortcutPress')}
-      onFocus={() => setRecording(true)}
-      onBlur={() => {
-        setRecording(false);
-        onCancel();
-      }}
-      onKeyDown={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-          onCancel();
-          return;
-        }
-        const binding = bindingFromEvent(e.nativeEvent, apple);
-        if (binding) {
-          setRecording(false);
-          onRecord(binding);
-        }
-      }}
-      className="bg-surface-3 border-accent text-text h-7 w-40 rounded-[var(--radius-tab)] border px-2 text-[12px] outline-none"
-    />
+    <Card title={t('settings.leaderTitle')}>
+      <Row label={t('settings.leaderKey')} description={t('settings.leaderKeyHint')}>
+        <span className="flex flex-wrap items-center justify-end gap-1.5" data-leader-key>
+          {recording ? (
+            <ShortcutRecorder
+              label={t('settings.leaderPress')}
+              accept={validLeader}
+              rejected={t('settings.leaderInvalid')}
+              onCancel={() => setRecording(false)}
+              onRecord={(key) => {
+                setRecording(false);
+                update({ ...leader, key });
+              }}
+            />
+          ) : leader.key ? (
+            <>
+              <KeyCaps binding={leader.key} />
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('settings.leaderOff')}
+                title={t('settings.leaderOff')}
+                onClick={() => update({ ...leader, key: '' })}
+              >
+                <X className="size-3.5" />
+              </Button>
+            </>
+          ) : (
+            <span className="text-subtle text-[12px]">{t('settings.leaderNone')}</span>
+          )}
+          {recording ? null : (
+            <Button size="sm" variant="secondary" onClick={() => setRecording(true)}>
+              {leader.key ? t('settings.leaderChange') : t('settings.leaderSet')}
+            </Button>
+          )}
+        </span>
+      </Row>
+      <Row label={t('settings.sequenceTimeout')} description={t('settings.sequenceTimeoutHint')}>
+        <span className="flex items-center gap-2">
+          <NumberInput
+            aria-label={t('settings.sequenceTimeout')}
+            className="w-24"
+            min={SEQUENCE_TIMEOUT.min}
+            max={SEQUENCE_TIMEOUT.max}
+            value={leader.timeout}
+            onValue={(timeout) => update({ ...leader, timeout })}
+          />
+          <span className="text-subtle text-[13px]">{t('settings.milliseconds')}</span>
+        </span>
+      </Row>
+    </Card>
   );
 }
 
 const NO_OVERRIDES: ShortcutOverrides = {};
+
+const LABELS = new Map<ShortcutId, string>(SHORTCUTS.map((s) => [s.id, s.label]));
 
 export function ShortcutsSection() {
   const { t } = useTranslation();
@@ -88,18 +231,32 @@ export function ShortcutsSection() {
     update,
     replace,
   } = useSettings<ShortcutOverrides>(SHORTCUTS_DOC, NO_OVERRIDES);
+  const platform = usePlatform();
   const keymap = useKeymap((s) => s.keymap);
+  const configured = useKeymap((s) => s.configured);
+  const leader = useKeymap((s) => s.leader);
   const apple = useKeymap((s) => s.apple);
   const editorShortcuts = useKeymap((s) => s.editorShortcuts);
   // With IntelliJ's key bindings the code editor takes the keys IntelliJ uses (`editorKeeps`).
   const intellij = useEditorSettings().settings.keymap === 'intellij';
   const [recording, setRecording] = useState<ShortcutId | null>(null);
-  const clashes = conflicts(keymap);
+  // Conflicts between the bindings in effect (the leader key in place of `Leader`).
+  const clashes = conflicts(keymap, apple, leader.key);
   const set = (id: ShortcutId, keys: string[]) => update({ ...overrides, [id]: keys });
   // Replaced, not merged: a merge would keep the override being removed.
   const reset = (id: ShortcutId) => {
     replace(Object.fromEntries(Object.entries(overrides).filter(([k]) => k !== id)));
   };
+  const actionNames = (ids: ShortcutId[], self: ShortcutId) =>
+    ids
+      .filter((id) => id !== self)
+      .map((id) => t(LABELS.get(id) ?? id))
+      .join(', ');
+  /** Binding `k` as read out (the leader key by name). */
+  const spoken = (k: string) =>
+    bindingChords(k)
+      .map((c) => (c === LEADER ? t('shortcuts.leaderKey') : formatShortcut(platform, c)))
+      .join(' ');
   return (
     <>
       <p className="text-muted mb-4 text-[13px]">{t('settings.shortcutsHint')}</p>
@@ -109,52 +266,88 @@ export function ShortcutsSection() {
       {intellij ? (
         <p className="text-muted -mt-2 mb-4 text-[13px]">{t('settings.shortcutsIntelliJHint')}</p>
       ) : null}
+      <LeaderCard />
       {SHORTCUT_GROUPS.map((group) => (
         <Card key={group} title={t(`settings.shortcutGroup.${group}`)}>
           {SHORTCUTS.filter((s) => s.group === group).map((s) => {
-            const keys = keymap[s.id];
+            const keys = configured[s.id];
             const custom = overrides[s.id] !== undefined;
             const defaults = defaultBindings(s, apple, editorShortcuts);
+            const problems: string[] = [];
             return (
               <Row key={s.id} label={t(s.label)}>
-                <span className="flex flex-wrap items-center justify-end gap-1.5">
+                <span
+                  className="flex flex-wrap items-center justify-end gap-1.5"
+                  data-shortcut={s.id}
+                >
                   {keys.length === 0 && recording !== s.id ? (
                     <span className="text-subtle text-[12px]">{t('settings.shortcutNone')}</span>
                   ) : null}
                   {keys.map((k) => {
+                    const first = bindingChords(k)[0] ?? k;
+                    const leaderKey = usesLeader(k);
+                    // A `Leader …` binding while no leader key is set: it does nothing yet.
+                    const active = expandLeader(k, leader.key);
                     // A key the shell takes in a terminal (Ctrl+W…): the app gets it elsewhere.
-                    const shellKey = s.scope === 'global' && bindingIsShellKey(k, apple);
+                    // (The leader key is the app's everywhere.)
+                    const shellKey =
+                      s.scope === 'global' && !leaderKey && bindingIsShellKey(first, apple);
                     // A key IntelliJ uses: the code editor takes it, the app gets it elsewhere.
-                    const editorKey = intellij && s.scope !== 'terminal' && intellijTakes(k, apple);
-                    const clash = clashes.has(k.toLowerCase());
+                    const editorKey =
+                      intellij &&
+                      s.scope !== 'terminal' &&
+                      !leaderKey &&
+                      intellijTakes(first, apple);
+                    const canonical = active ? canonicalBinding(active, apple) : null;
+                    const clash = canonical ? clashes.get(canonical) : undefined;
+                    const why = clash
+                      ? [
+                          clash.same.some((id) => id !== s.id)
+                            ? t('settings.shortcutConflict', {
+                                actions: actionNames(clash.same, s.id),
+                              })
+                            : '',
+                          clash.prefix.length > 0
+                            ? t('settings.shortcutPrefixConflict', {
+                                keys: spoken(k),
+                                actions: actionNames(clash.prefix, s.id),
+                              })
+                            : '',
+                          clash.leader ? t('settings.shortcutLeaderConflict') : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')
+                      : '';
+                    if (why) problems.push(why);
                     return (
                       <span
                         key={k}
+                        data-binding={k}
                         data-shell-key={shellKey || undefined}
                         data-editor-key={editorKey || undefined}
+                        data-conflict={why ? true : undefined}
+                        data-inactive={active === null || undefined}
                         className={cn(
                           'group/key flex items-center gap-0.5 rounded-md',
-                          clash ? 'ring-warning ring-1' : (shellKey || editorKey) && 'opacity-70',
+                          why
+                            ? 'ring-warning ring-1'
+                            : (shellKey || editorKey || active === null) && 'opacity-60',
                         )}
                         title={
-                          clash
-                            ? t('settings.shortcutConflict', {
-                                actions: (clashes.get(k.toLowerCase()) ?? [])
-                                  .filter((id) => id !== s.id)
-                                  .map((id) => t(`shortcuts.${id}`))
-                                  .join(', '),
-                              })
+                          why ||
+                          (active === null
+                            ? t('settings.shortcutNeedsLeader')
                             : shellKey
                               ? t('settings.shortcutShellKey')
                               : editorKey
                                 ? t('settings.shortcutIntelliJKey')
-                                : undefined
+                                : undefined)
                         }
                       >
                         <KeyCaps binding={k} />
                         <button
                           type="button"
-                          aria-label={t('settings.shortcutRemove', { keys: k })}
+                          aria-label={t('settings.shortcutRemove', { keys: spoken(k) })}
                           onClick={() =>
                             set(
                               s.id,
@@ -170,10 +363,11 @@ export function ShortcutsSection() {
                   })}
                   {recording === s.id ? (
                     <ShortcutRecorder
+                      sequence
                       onCancel={() => setRecording(null)}
                       onRecord={(k) => {
                         setRecording(null);
-                        if (!keys.includes(k)) set(s.id, [...keys, k]);
+                        if (k && !keys.includes(k)) set(s.id, [...keys, k]);
                       }}
                     />
                   ) : (
@@ -192,11 +386,20 @@ export function ShortcutsSection() {
                       size="icon-sm"
                       variant="ghost"
                       aria-label={t('settings.shortcutReset')}
-                      title={`${t('settings.shortcutReset')}: ${defaults.join(', ') || t('settings.shortcutNone')}`}
+                      title={`${t('settings.shortcutReset')}: ${defaults.map(spoken).join(', ') || t('settings.shortcutNone')}`}
                       onClick={() => reset(s.id)}
                     >
                       <RotateCcw className="size-3.5" />
                     </Button>
+                  ) : null}
+                  {/* Conflicts in words too: a tooltip does not show on touch screens. */}
+                  {problems.length > 0 ? (
+                    <span
+                      data-conflict-text
+                      className="text-warning basis-full text-right text-[11.5px]"
+                    >
+                      {problems.join(' ')}
+                    </span>
                   ) : null}
                 </span>
               </Row>

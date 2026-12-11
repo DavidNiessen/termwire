@@ -7,9 +7,15 @@
  * Control key everywhere. Keys are either a printable character (`T`, `,`, `[`, `` ` ``) or a
  * named key (`Tab`, `Up`, `PageDown`, `Space`, `F2`, …).
  *
+ * A binding can also be a sequence of up to three such chords separated by spaces
+ * (`Mod+K Mod+S`: Mod+K, then Mod+S). A sequence may start with `Leader`, the leader key the
+ * user picks in Settings → Shortcuts (off by default): `Leader %` is the leader, then `%`.
+ * Sequences are matched by `sequences.ts`; everything here that matches a single key press
+ * (`matches`, `actionFor`) ignores them.
+ *
  * Every action has one or more default bindings (which may differ between Apple platforms and
  * the rest) and the user can replace them in Settings → Shortcuts; overrides are stored in the
- * vault settings document `shortcuts`.
+ * vault settings document `shortcuts`, the leader key in `leaderKey`.
  */
 import { create } from 'zustand';
 
@@ -34,6 +40,8 @@ export interface Shortcut {
   apple: string[];
   /** Default bindings elsewhere. */
   other: string[];
+  /** Default bindings after the leader key (`Leader …`), active only once a leader is set. */
+  leader?: string[];
 }
 
 export type ShortcutId =
@@ -112,6 +120,8 @@ export type ShortcutId =
 const both = (...keys: string[]) => ({ apple: keys, other: keys });
 
 export const SHORTCUTS: Shortcut[] = [
+  // `leader`: tmux's keys after its prefix (c, x, `,`, n, p, %, ", arrows, o, z), used only once
+  // a leader key is set (Settings → Shortcuts).
   // Tabs. Outside Apple platforms, a key a shell edits with (Ctrl+T, Ctrl+W, Ctrl+K, Ctrl+J…)
   // goes to the terminal when one has focus (see `terminal/shellKeys.ts`), so every action
   // bound to one also has a Ctrl+Shift key, as in other terminal apps.
@@ -122,6 +132,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     apple: ['Mod+T'],
     other: ['Ctrl+T', 'Ctrl+Shift+T'],
+
+    leader: ['Leader C'],
   },
   // A file explorer tab on this device (as ⌘⇧H opens the home folder in Finder).
   {
@@ -146,6 +158,8 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'tabs',
     scope: 'global',
     ...both('Mod+W', 'Mod+Shift+W'),
+
+    leader: ['Leader X'],
   },
   // Ctrl+Shift+T opens a new tab in terminals outside Apple platforms.
   {
@@ -170,6 +184,8 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'tabs',
     scope: 'global',
     ...both('Mod+Shift+R'),
+
+    leader: ['Leader ,'],
   },
   {
     id: 'nextTab',
@@ -179,6 +195,8 @@ export const SHORTCUTS: Shortcut[] = [
     // ⌘⌥ + arrows move between split panes, as in iTerm.
     apple: ['Ctrl+Tab', 'Mod+Shift+]'],
     other: ['Ctrl+Tab', 'Ctrl+PageDown'],
+
+    leader: ['Leader N'],
   },
   {
     id: 'prevTab',
@@ -187,6 +205,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     apple: ['Ctrl+Shift+Tab', 'Mod+Shift+['],
     other: ['Ctrl+Shift+Tab', 'Ctrl+PageUp'],
+
+    leader: ['Leader P'],
   },
   {
     id: 'moveTabLeft',
@@ -404,6 +424,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     apple: ['Mod+D'],
     other: ['Ctrl+Shift+D', 'Alt+Shift+='],
+
+    leader: ['Leader %'],
   },
   {
     id: 'splitDown',
@@ -412,6 +434,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     apple: ['Mod+Shift+D'],
     other: ['Ctrl+Alt+Shift+D', 'Alt+Shift+-'],
+
+    leader: ['Leader "'],
   },
   {
     id: 'focusPaneLeft',
@@ -420,6 +444,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     apple: ['Mod+Alt+Left'],
     other: ['Alt+Left'],
+
+    leader: ['Leader Left'],
   },
   {
     id: 'focusPaneRight',
@@ -428,6 +454,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     apple: ['Mod+Alt+Right'],
     other: ['Alt+Right'],
+
+    leader: ['Leader Right'],
   },
   {
     id: 'focusPaneUp',
@@ -436,6 +464,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     apple: ['Mod+Alt+Up'],
     other: ['Alt+Up'],
+
+    leader: ['Leader Up'],
   },
   {
     id: 'focusPaneDown',
@@ -444,6 +474,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     apple: ['Mod+Alt+Down'],
     other: ['Alt+Down'],
+
+    leader: ['Leader Down'],
   },
   {
     id: 'nextPane',
@@ -452,6 +484,8 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'global',
     apple: ['Mod+]'],
     other: ['Ctrl+Alt+Right'],
+
+    leader: ['Leader O'],
   },
   {
     id: 'prevPane',
@@ -499,6 +533,8 @@ export const SHORTCUTS: Shortcut[] = [
     group: 'workspaces',
     scope: 'global',
     ...both('Mod+Shift+Enter'),
+
+    leader: ['Leader Z'],
   },
   // Editor (only in an editor pane; Mod+W closes the file there, see `editorKeeps` for the keys
   // the code editor keeps).
@@ -644,16 +680,54 @@ export const SHORTCUTS_DOC = 'shortcuts';
 /** Bindings for every action on this platform, with the user's overrides applied. */
 export type Keymap = Record<ShortcutId, string[]>;
 
-/**
- * The default bindings of `s` (`_editorShortcuts`: the terminal's text editor shortcuts, which
- * no longer change any default: Ctrl+F finds in the terminal either way).
- */
-export function defaultBindings(s: Shortcut, apple: boolean, _editorShortcuts = false): string[] {
-  if (apple) return s.apple;
-  return s.other;
+/** The leader key and how long a sequence waits for its next key (settings document `leaderKey`). */
+export interface LeaderSettings {
+  /** The leader chord (`Ctrl+A`, `Ctrl+Space`…), or `''` for none (the default). */
+  key: string;
+  /** Milliseconds a started sequence waits for its next key. */
+  timeout: number;
 }
 
-export function buildKeymap(
+export const LEADER_DOC = 'leaderKey';
+/** The word for the leader key in a binding (`Leader %`). */
+export const LEADER = 'Leader';
+/** The most chords in a sequence (the leader counts as one). */
+export const MAX_CHORDS = 3;
+export const SEQUENCE_TIMEOUT = { min: 300, max: 10_000, default: 1500 };
+export const DEFAULT_LEADER: LeaderSettings = { key: '', timeout: SEQUENCE_TIMEOUT.default };
+
+/** `s` as valid leader settings (the document syncs, so it may come from another version). */
+export function leaderSettings(s: Partial<LeaderSettings> | null | undefined): LeaderSettings {
+  const key = typeof s?.key === 'string' && validLeader(s.key) ? s.key : '';
+  const n = typeof s?.timeout === 'number' && Number.isFinite(s.timeout) ? s.timeout : NaN;
+  const timeout = Number.isNaN(n)
+    ? SEQUENCE_TIMEOUT.default
+    : Math.min(SEQUENCE_TIMEOUT.max, Math.max(SEQUENCE_TIMEOUT.min, Math.round(n)));
+  return { key, timeout };
+}
+
+/**
+ * Whether chord `keys` can be the leader key: with Ctrl, Alt or ⌘ (or a function key), so it
+ * never takes a key that types text, and not Esc, which cancels a sequence.
+ */
+export function validLeader(keys: string): boolean {
+  const b = parseBinding(keys);
+  if (!b || b.key === 'escape') return false;
+  return b.mod || b.ctrl || b.alt || /^f([1-9]|1[0-9]|2[0-4])$/.test(b.key);
+}
+
+/**
+ * The default bindings of `s`, those after the leader key included (`_editorShortcuts`: the
+ * terminal's text editor shortcuts, which no longer change any default: Ctrl+F finds in the
+ * terminal either way).
+ */
+export function defaultBindings(s: Shortcut, apple: boolean, _editorShortcuts = false): string[] {
+  const own = apple ? s.apple : s.other;
+  return s.leader ? [...own, ...s.leader] : own;
+}
+
+/** Bindings for every action as set (overrides or defaults), `Leader …` ones included. */
+export function configuredKeymap(
   apple: boolean,
   overrides: ShortcutOverrides = {},
   editorShortcuts = false,
@@ -662,42 +736,37 @@ export function buildKeymap(
   for (const s of SHORTCUTS) {
     const custom = overrides[s.id];
     map[s.id] = Array.isArray(custom)
-      ? custom.filter((k) => typeof k === 'string' && parseBinding(k) !== null)
+      ? custom.filter((k) => typeof k === 'string' && parseSequence(k) !== null)
       : defaultBindings(s, apple, editorShortcuts);
   }
   return map;
 }
 
-interface KeymapState {
-  apple: boolean;
-  keymap: Keymap;
-  overrides: ShortcutOverrides;
-  /** The terminal's text editor shortcuts are on (they add Ctrl+F for Find). */
-  editorShortcuts: boolean;
-  /** A shortcut is being recorded in Settings: no action runs. */
-  recording: boolean;
-  set: (apple: boolean, overrides: ShortcutOverrides, editorShortcuts?: boolean) => void;
-  setRecording: (recording: boolean) => void;
+/**
+ * The bindings in effect: as set, with `Leader` replaced by the leader key (`Ctrl+A %`), and
+ * without the `Leader …` ones while no leader key is set.
+ */
+export function buildKeymap(
+  apple: boolean,
+  overrides: ShortcutOverrides = {},
+  editorShortcuts = false,
+  leader = '',
+): Keymap {
+  const configured = configuredKeymap(apple, overrides, editorShortcuts);
+  const map = {} as Keymap;
+  for (const s of SHORTCUTS) {
+    const out: string[] = [];
+    for (const k of configured[s.id]) {
+      const active = expandLeader(k, leader);
+      if (active !== null && !out.includes(active)) out.push(active);
+    }
+    map[s.id] = out;
+  }
+  return map;
 }
 
-/** The live keymap, kept in sync with the settings document by the app shell. */
-export const useKeymap = create<KeymapState>()((set) => ({
-  apple: false,
-  keymap: buildKeymap(false),
-  overrides: {},
-  editorShortcuts: false,
-  recording: false,
-  set: (apple, overrides, editorShortcuts = false) =>
-    set({
-      apple,
-      overrides,
-      editorShortcuts,
-      keymap: buildKeymap(apple, overrides, editorShortcuts),
-    }),
-  setRecording: (recording) => set({ recording }),
-}));
-
-interface Binding {
+/** One key press of a binding: its modifiers and its key. */
+export interface Binding {
   mod: boolean;
   ctrl: boolean;
   alt: boolean;
@@ -739,8 +808,27 @@ function normalizeKey(k: string): string {
   return NAMED[lower] ?? lower;
 }
 
-/** Parses a binding string; `null` if it is malformed. */
+/**
+ * Parsed bindings by their text. Every key press is matched against the keymap, so a binding is
+ * parsed once rather than on every press; the keymap is small, and the cache is dropped should
+ * it ever grow past `PARSED_MAX` (bindings from many keymap changes).
+ */
+const parsed = new Map<string, Binding | null>();
+const PARSED_MAX = 1024;
+
+/** Parses a single-chord binding string; `null` if it is malformed or a sequence. */
 export function parseBinding(keys: string): Binding | null {
+  const hit = parsed.get(keys);
+  if (hit !== undefined) return hit;
+  const b = parseChord(keys);
+  if (parsed.size >= PARSED_MAX) parsed.clear();
+  parsed.set(keys, b);
+  return b;
+}
+
+function parseChord(keys: string): Binding | null {
+  // A space separates the chords of a sequence (the space bar is `Space`).
+  if (keys.length === 0 || /\s/.test(keys)) return null;
   // `Mod++` ends in the "+" key.
   const parts = keys.endsWith('++') ? [...keys.slice(0, -2).split('+'), '+'] : keys.split('+');
   const key = parts.pop();
@@ -748,7 +836,7 @@ export function parseBinding(keys: string): Binding | null {
   const mods = parts.map((p) => p.toLowerCase());
   if (mods.some((m) => !MODIFIERS.has(m))) return null;
   const k = normalizeKey(key);
-  if (MODIFIERS.has(k)) return null;
+  if (MODIFIERS.has(k) || k === 'leader') return null;
   return {
     mod: mods.includes('mod'),
     ctrl: mods.includes('ctrl'),
@@ -758,63 +846,118 @@ export function parseBinding(keys: string): Binding | null {
   };
 }
 
-/** Keys the event could stand for: the produced character and the physical key. */
-function eventKeys(e: KeyboardEvent): string[] {
-  const keys = [normalizeKey(e.key)];
-  const code = e.code;
-  if (code.startsWith('Key')) keys.push(code.slice(3).toLowerCase());
-  else if (code.startsWith('Digit')) keys.push(code.slice(5));
-  else if (code.startsWith('Numpad') && /^\d$/.test(code.slice(6))) keys.push(code.slice(6));
-  else {
-    const byCode: Record<string, string> = {
-      Backquote: '`',
-      Minus: '-',
-      Equal: '=',
-      BracketLeft: '[',
-      BracketRight: ']',
-      Backslash: '\\',
-      Semicolon: ';',
-      Quote: "'",
-      Comma: ',',
-      Period: '.',
-      Slash: '/',
-      Space: ' ',
-      NumpadAdd: '+',
-      NumpadSubtract: '-',
-    };
-    const k = byCode[code];
-    if (k) keys.push(k);
-  }
-  return keys;
+/** The chords of a binding (one for a plain shortcut), as written. */
+export function bindingChords(keys: string): string[] {
+  return keys.split(' ').filter(Boolean);
 }
 
-/** Whether `e` matches the binding `keys` on an Apple (`apple`) or other platform. */
-export function matches(e: KeyboardEvent, keys: string, apple: boolean): boolean {
-  const b = parseBinding(keys);
-  if (!b) return false;
+/**
+ * Whether `keys` is a valid binding: one chord, or a sequence of up to `MAX_CHORDS` chords
+ * of which only the first may be `Leader`. Returns its chords as written, or `null`.
+ */
+export function parseSequence(keys: string): string[] | null {
+  if (keys.length > 120) return null;
+  const chords = bindingChords(keys);
+  if (chords.length === 0 || chords.length > MAX_CHORDS) return null;
+  for (const [i, c] of chords.entries()) {
+    if (c === LEADER ? i !== 0 || chords.length === 1 : parseBinding(c) === null) return null;
+  }
+  return chords;
+}
+
+/** Whether binding `keys` starts with the leader key. */
+export function usesLeader(keys: string): boolean {
+  return keys === LEADER || keys.startsWith(`${LEADER} `);
+}
+
+/**
+ * Binding `keys` with `Leader` replaced by the leader chord `leader`; `null` for a `Leader …`
+ * binding while no leader is set, and for a malformed binding.
+ */
+export function expandLeader(keys: string, leader: string): string | null {
+  const chords = parseSequence(keys);
+  if (!chords) return null;
+  if (chords[0] !== LEADER) return chords.join(' ');
+  if (!leader || parseBinding(leader) === null) return null;
+  return [leader, ...chords.slice(1)].join(' ');
+}
+
+/** The key `e.code` names, as `normalizeKey` writes it (`KeyW` → `w`), or `''`. */
+function codeKey(code: string): string {
+  if (code.startsWith('Key') && code.length === 4) return code.slice(3).toLowerCase();
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Numpad') && code.length === 7 && /\d/.test(code[6] ?? '')) {
+    return code.slice(6);
+  }
+  return BY_CODE[code] ?? '';
+}
+
+const BY_CODE: Record<string, string> = {
+  Backquote: '`',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Space: ' ',
+  NumpadAdd: '+',
+  NumpadSubtract: '-',
+};
+
+/** Whether key press `e` matches chord `b` on an Apple (`apple`) or other platform. */
+export function matchesChord(e: KeyboardEvent, b: Binding, apple: boolean): boolean {
   // On Apple platforms Mod is ⌘ and Ctrl is ⌃; elsewhere both mean Control.
   const wantMeta = apple && b.mod;
   const wantCtrl = apple ? b.ctrl : b.mod || b.ctrl;
   if (e.metaKey !== wantMeta || e.ctrlKey !== wantCtrl || e.altKey !== b.alt) return false;
-  const keysOf = eventKeys(e);
+  // The produced character and the physical key both count.
+  const produced = normalizeKey(e.key);
   // Shift changes the produced character ("+" is Shift+= on many layouts), so a binding
   // without Shift that names a shifted symbol still matches.
   if (e.shiftKey !== b.shift) {
     // Space is no symbol: Ctrl+Shift+Space is its own binding, not Ctrl+Space.
     const shiftedSymbol =
       e.shiftKey && !b.shift && !/^[a-z0-9 ]$/.test(b.key) && b.key.length === 1;
-    if (!shiftedSymbol || normalizeKey(e.key) !== b.key) return false;
+    if (!shiftedSymbol || produced !== b.key) return false;
   }
-  return keysOf.includes(b.key);
+  return produced === b.key || codeKey(e.code) === b.key;
 }
 
-/** The action bound to `e` in `keymap`, limited to `scope`. */
+/** Whether `e` matches the single-chord binding `keys` on an Apple (`apple`) or other platform. */
+export function matches(e: KeyboardEvent, keys: string, apple: boolean): boolean {
+  const b = parseBinding(keys);
+  return b !== null && matchesChord(e, b, apple);
+}
+
+/**
+ * Key presses that go on as if no shortcut used them: the second press of the leader key, which
+ * reaches the terminal or text field as the key itself (see `sequences.ts`).
+ */
+const passthrough = new WeakSet<KeyboardEvent>();
+
+/** Lets key press `e` through to whatever has the keyboard, past every app shortcut. */
+export function passKeyThrough(e: KeyboardEvent): void {
+  passthrough.add(e);
+}
+
+/** Whether key press `e` goes through past the app's shortcuts (see `passKeyThrough`). */
+export function isPassedThrough(e: KeyboardEvent): boolean {
+  return passthrough.has(e);
+}
+
+/** The action bound to `e` in `keymap` (a single-chord binding), limited to `scope`. */
 export function actionFor(
   e: KeyboardEvent,
   keymap: Keymap,
   apple: boolean,
   scope: ShortcutScope,
 ): ShortcutId | null {
+  if (passthrough.has(e)) return null;
   for (const s of SHORTCUTS) {
     if (s.scope !== scope) continue;
     if (keymap[s.id].some((k) => matches(e, k, apple))) return s.id;
@@ -938,29 +1081,149 @@ export function bindingFromEvent(e: KeyboardEvent, apple: boolean): string | nul
   return parts.join('+');
 }
 
-/** The first binding of `id` (for menus and tooltips), if any. */
+/**
+ * The binding of `id` to show in menus and tooltips, if any: its first single key, else its
+ * first sequence.
+ */
 export function primaryBinding(keymap: Keymap, id: ShortcutId): string | undefined {
-  return keymap[id][0];
+  const keys = keymap[id];
+  return keys.find((k) => !k.includes(' ')) ?? keys[0];
+}
+
+/** A chord written so that two that are the same key press compare equal. */
+function chordKey(b: Binding, apple: boolean): string {
+  // Outside Apple platforms Mod and Ctrl are both the Control key.
+  const control = apple ? `${b.mod ? 'm' : ''}${b.ctrl ? 'c' : ''}` : b.mod || b.ctrl ? 'c' : '';
+  // The space bar by name: a space separates the chords of a canonical sequence.
+  return `${control}${b.alt ? 'a' : ''}${b.shift ? 's' : ''}:${b.key === ' ' ? 'space' : b.key}`;
 }
 
 /**
- * Which actions share a binding with another action in the same or global scope (terminal and
- * editor shortcuts never compete: a key goes to one or the other).
+ * Binding `keys` (in effect: no `Leader`) written so that the same key presses compare equal
+ * (`Mod+T` and `Ctrl+T` outside Apple platforms), or `null` if it is malformed.
  */
-export function conflicts(keymap: Keymap): Map<string, ShortcutId[]> {
+export function canonicalBinding(keys: string, apple: boolean): string | null {
+  const out: string[] = [];
+  for (const c of bindingChords(keys)) {
+    const b = parseBinding(c);
+    if (!b) return null;
+    out.push(chordKey(b, apple));
+  }
+  return out.length > 0 ? out.join(' ') : null;
+}
+
+/** Why a binding clashes with others (see `conflicts`). */
+export interface Conflict {
+  /** Other actions bound to the same keys. */
+  same: ShortcutId[];
+  /**
+   * Other actions whose binding starts with this one, or that this one starts with: the
+   * shorter one never runs on its own, as the sequence waits for its next key.
+   */
+  prefix: ShortcutId[];
+  /** The binding is the leader key itself, or starts with it without being a `Leader …` one. */
+  leader: boolean;
+}
+
+/**
+ * The bindings in effect (`keymap`, see `buildKeymap`) that clash, by `canonicalBinding`: two
+ * actions in the same or global scope (terminal and editor shortcuts never compete: a key goes
+ * to one or the other) on the same keys, a binding that is the start of another one's sequence,
+ * and the leader key (`leader`) used as a binding of its own.
+ */
+export function conflicts(keymap: Keymap, apple = false, leader = ''): Map<string, Conflict> {
+  const all: { s: Shortcut; key: string; chords: string[] }[] = [];
   const byKey = new Map<string, Shortcut[]>();
   for (const s of SHORTCUTS) {
     for (const k of keymap[s.id]) {
-      const norm = k.toLowerCase();
-      byKey.set(norm, [...(byKey.get(norm) ?? []), s]);
+      const key = canonicalBinding(k, apple);
+      if (!key) continue;
+      all.push({ s, key, chords: key.split(' ') });
+      const list = byKey.get(key);
+      if (list) {
+        if (!list.includes(s)) list.push(s);
+      } else byKey.set(key, [s]);
     }
   }
   const clash = (a: Shortcut, b: Shortcut) =>
-    a.scope === b.scope || a.scope === 'global' || b.scope === 'global';
-  const out = new Map<string, ShortcutId[]>();
-  for (const [k, list] of byKey) {
-    const ids = list.filter((a) => list.some((b) => b !== a && clash(a, b))).map((s) => s.id);
-    if (ids.length > 1) out.set(k, ids);
+    a !== b && (a.scope === b.scope || a.scope === 'global' || b.scope === 'global');
+  const leaderKey = leader ? canonicalBinding(leader, apple) : null;
+  const out = new Map<string, Conflict>();
+  const entry = (key: string) => {
+    let c = out.get(key);
+    if (!c) {
+      c = { same: [], prefix: [], leader: false };
+      out.set(key, c);
+    }
+    return c;
+  };
+  const add = (list: ShortcutId[], id: ShortcutId) => {
+    if (!list.includes(id)) list.push(id);
+  };
+  for (const [key, list] of byKey) {
+    for (const a of list) {
+      if (list.some((b) => clash(a, b))) add(entry(key).same, a.id);
+    }
+  }
+  for (const { s, key, chords } of all) {
+    // A binding on the leader key alone never runs: the leader starts a sequence. (That is
+    // marked on it, not on every sequence after the leader.)
+    if (leaderKey && chords.length === 1 && key === leaderKey) entry(key).leader = true;
+    for (let n = 1; n < chords.length; n++) {
+      const start = chords.slice(0, n).join(' ');
+      if (n === 1 && start === leaderKey) continue;
+      for (const other of byKey.get(start) ?? []) {
+        if (!clash(s, other)) continue;
+        add(entry(key).prefix, other.id);
+        add(entry(start).prefix, s.id);
+      }
+    }
   }
   return out;
 }
+
+interface KeymapState {
+  apple: boolean;
+  /** The bindings in effect (see `buildKeymap`). */
+  keymap: Keymap;
+  /** The bindings as set, `Leader …` ones unexpanded (Settings → Shortcuts edits these). */
+  configured: Keymap;
+  overrides: ShortcutOverrides;
+  /** The leader key and the sequence timeout. */
+  leader: LeaderSettings;
+  /** The terminal's text editor shortcuts are on (they add Ctrl+F for Find). */
+  editorShortcuts: boolean;
+  /** A shortcut is being recorded in Settings: no action runs. */
+  recording: boolean;
+  set: (
+    apple: boolean,
+    overrides: ShortcutOverrides,
+    editorShortcuts?: boolean,
+    leader?: LeaderSettings,
+  ) => void;
+  setRecording: (recording: boolean) => void;
+}
+
+/**
+ * The live keymap, kept in sync with the settings documents by the app shell. (Last in this
+ * module: building the default keymap parses bindings.)
+ */
+export const useKeymap = create<KeymapState>()((set) => ({
+  apple: false,
+  keymap: buildKeymap(false),
+  configured: configuredKeymap(false),
+  overrides: {},
+  leader: DEFAULT_LEADER,
+  editorShortcuts: false,
+  recording: false,
+  set: (apple, overrides, editorShortcuts = false, leader = DEFAULT_LEADER) =>
+    set({
+      apple,
+      overrides,
+      editorShortcuts,
+      leader,
+      keymap: buildKeymap(apple, overrides, editorShortcuts, leader.key),
+      configured: configuredKeymap(apple, overrides, editorShortcuts),
+    }),
+  setRecording: (recording) => set({ recording }),
+}));

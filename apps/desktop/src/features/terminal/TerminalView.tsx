@@ -229,7 +229,7 @@ import {
 } from './keys';
 import { onTyped } from './deadKeys';
 import { heldOptionKeys, optionIsMeta } from './optionKey';
-import { actionFor, useKeymap } from '../palette/shortcuts';
+import { actionFor, isPassedThrough, useKeymap } from '../palette/shortcuts';
 import { requestClose, splitPane } from './tabActions';
 import { handleOpenReport, listingFor, openFromTerminal, registerFileLinks } from './fileLinks';
 import { currentEditorSettings } from '../editor/settings';
@@ -2211,6 +2211,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         });
         return false;
       }
+      // The leader key pressed twice (see `sequences.ts`): the key itself, as if no shortcut
+      // used it (Ctrl+A to the shell, or to tmux in it).
+      if (isPassedThrough(e)) return true;
       if (ac.handleKey(e)) return false;
       if (e.type !== 'keydown') return true;
       // ↑ at an empty prompt opens the command history (Settings → Terminal);
