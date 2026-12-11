@@ -70,7 +70,10 @@ export function useAppearanceFollow(): void {
   );
 }
 
-type Doc = { settings: Record<string, unknown>; loading: boolean };
+interface Doc {
+  settings: Record<string, unknown>;
+  loading: boolean;
+}
 
 /** Vault → store, once loaded (an empty document is one not written yet: keep the store's). */
 function useVaultToStore(prefsDoc: Doc, libraryDoc: Doc): void {

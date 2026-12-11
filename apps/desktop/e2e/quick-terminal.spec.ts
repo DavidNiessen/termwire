@@ -30,10 +30,10 @@ const terminalText = (page: Page) =>
   page.evaluate(() => (window as unknown as Win).__terminalText());
 
 function invoke(page: Page, cmd: string, args?: unknown): Promise<unknown> {
-  return page.evaluate(
-    ([c, a]) => (window as unknown as Win).__TAURI_INTERNALS__.invoke(c as string, a),
-    [cmd, args] as const,
-  );
+  return page.evaluate(([c, a]) => (window as unknown as Win).__TAURI_INTERNALS__.invoke(c, a), [
+    cmd,
+    args,
+  ] as const);
 }
 
 interface Status {
