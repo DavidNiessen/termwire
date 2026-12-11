@@ -47,7 +47,7 @@ jobs:
           - shard: protocols
             targets: telnet_decode mosh_datagram fido2_auth_data tpm_response
           - shard: terminal
-            targets: shell_integration term_generators command_blocks session_log_reader terminal_text program_status proc_net_tcp
+            targets: shell_integration term_generators command_blocks session_log_reader terminal_text program_status proc_net_tcp tw_control
           - shard: vault-sync
             targets: vault_crdt git_protocol git_pack pairing_protocol
     steps:
