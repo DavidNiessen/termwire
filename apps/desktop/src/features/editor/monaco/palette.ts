@@ -14,7 +14,8 @@ import {
   type SyntaxToken,
   type ThemeDef,
 } from '@/features/appearance/model';
-import { terminalBackdrop, themeColors } from '@/features/terminal/themes';
+import { ensureTextContrast } from '@/features/terminal/contrast';
+import { minimumContrast, terminalBackdrop, themeColors } from '@/features/terminal/themes';
 
 export interface ResolvedStyle extends SyntaxStyle {
   color: string;
@@ -41,6 +42,8 @@ export interface EditorPalette {
 }
 
 const clear = (c: string) => c.length === 9 && c.endsWith('00');
+/** An opaque colour (`#rrggbb`, or `#rrggbbff`), which contrast can be measured on. */
+const HEX = /^#[0-9a-f]{6}(ff)?$/i;
 
 /** `hex` as given when it has its own alpha (#rrggbbaa), else with alpha `a`. */
 function seeThrough(hex: string, a: number): string {
@@ -143,9 +146,22 @@ export function editorPalette(theme: ThemeDef, terminalTheme: string | null): Ed
   const dark = theme.scheme === 'dark';
   const base = baseSyntax(theme, terminalTheme);
   const term = themeColors(terminalTheme, theme);
+  const behind = surface(theme, terminalTheme);
   const set = (k: EditorColor) => ed.colors[k];
+  // The colours the theme does not set itself keep the contrast the terminal keeps text at:
+  // a terminal scheme's grey for faint output (its bright black, which comments take) is
+  // drawn brighter in the terminal, and so it is here.
+  const minimum = minimumContrast(terminalTheme, theme);
+  const page = clear(behind.background) ? c.bg : behind.background;
+  const readable = (colour: string) =>
+    minimum > 1 && HEX.test(colour) && HEX.test(page)
+      ? ensureTextContrast(colour, page, minimum)
+      : colour;
   const tokens = Object.fromEntries(
-    SYNTAX_TOKENS.map((k) => [k, { ...ed.tokens[k], color: ed.tokens[k].color ?? base.tokens[k] }]),
+    SYNTAX_TOKENS.map((k) => [
+      k,
+      { ...ed.tokens[k], color: ed.tokens[k].color ?? readable(base.tokens[k]) },
+    ]),
   ) as Record<SyntaxToken, ResolvedStyle>;
   const selection = set('selection');
   const lineHighlight = set('lineHighlight');
@@ -154,7 +170,7 @@ export function editorPalette(theme: ThemeDef, terminalTheme: string | null): Ed
   const find = set('findMatch');
   const findBase = find ?? c.warning;
   return {
-    ...surface(theme, terminalTheme),
+    ...behind,
     foreground: tokens.variable.color,
     tokens,
     cursor: set('cursor') ?? term.cursor ?? c.accent,
