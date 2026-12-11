@@ -10,11 +10,11 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/DavidNiessen/termwire/actions/runs/48859790597"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-light.svg"><img alt="docs: running" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-dark.svg" height="28"></picture></a>
+<a href="https://github.com/DavidNiessen/termwire/actions/runs/48876872286"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-light.svg"><img alt="ci: passing" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-ci-dark.svg" height="28"></picture></a>
 <a href="https://github.com/DavidNiessen/termwire/issues"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-issues-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-issues-light.svg"><img alt="issues: 0 open" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-issues-dark.svg" height="28"></picture></a>
 <a href="https://github.com/DavidNiessen/termwire/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-stars-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-stars-light.svg"><img alt="stars: 0" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-stars-dark.svg" height="28"></picture></a>
 <a href="https://github.com/DavidNiessen/termwire/graphs/contributors"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-contributors-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-contributors-light.svg"><img alt="contributors: 2" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-contributors-dark.svg" height="28"></picture></a>
-<a href="https://github.com/DavidNiessen/termwire/pulls"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-light.svg"><img alt="pull requests: 13 open" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-dark.svg" height="28"></picture></a>
+<a href="https://github.com/DavidNiessen/termwire/pulls"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-light.svg"><img alt="pull requests: 16 open" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/shields-prs-dark.svg" height="28"></picture></a>
 </p>
 
 **A secure, serverless SSH client, terminal and code editor for Windows, macOS, Linux, Android and iOS, with SFTP, Mosh, Telnet and serial.** Your hosts, keys and snippets live in an end-to-end encrypted vault on your devices and sync only through storage you control. There are no accounts, no telemetry and no servers run by this project.
@@ -173,19 +173,8 @@ docker/test-servers/ OpenSSH and friends for integration tests
 ```
 
 <p align="center">
-<a href="https://github.com/DavidNiessen/termwire/commits/main"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-light.svg"><img alt="1 424 commits to DavidNiessen/termwire in the last year" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-dark.svg" width="100%"></picture></a>
+<a href="https://github.com/DavidNiessen/termwire/commits/main"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-light.svg"><img alt="1 439 commits to DavidNiessen/termwire in the last year" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/commit-activity-dark.svg" width="100%"></picture></a>
 </p>
-
-## Project status
-
-Termwire is pre-1.0. These parts are not finished yet:
-
-- **Not yet tested on real hardware:**
-  - FIDO2 keys (including through Windows WebAuthn), Secure Enclave, Windows Hello, Android Keystore, TPM 2.0 device keys on Linux and serial devices (including USB serial adapters on Android);
-  - Mosh against a real `mosh-server`;
-  - the mobile builds.
-
-Issues and pull requests are welcome.
 
 <p align="center">
 <a href="https://github.com/DavidNiessen/termwire/graphs/contributors"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/contributors-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/contributors-light.svg"><img alt="2 contributors to DavidNiessen/termwire" src="https://raw.githubusercontent.com/DavidNiessen/termwire/readme-studio/contributors-dark.svg" width="100%"></picture></a>
