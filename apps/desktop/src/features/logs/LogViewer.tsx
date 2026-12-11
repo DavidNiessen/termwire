@@ -109,7 +109,7 @@ export function LogViewer({ tab }: { tab: LogTab }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-border flex h-11 shrink-0 items-center gap-2 border-b px-3">
+      <div className="border-border flex h-10 shrink-0 items-center gap-2 border-b px-3 pointer-coarse:h-12">
         <span className="text-subtle text-xs">
           {log.data ? t('logs.duration', { seconds: Math.round(log.data.duration ?? 0) }) : null}
         </span>

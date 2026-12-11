@@ -231,7 +231,7 @@ export function ConfigEditor({
                     return (
                       <span
                         key={kid}
-                        className="bg-surface-3 inline-flex h-7 items-center gap-1 rounded-full pr-1 pl-3 text-xs"
+                        className="bg-text/[0.08] inline-flex h-7 items-center gap-1 rounded-[6px] pr-1 pl-2.5 text-xs font-medium"
                       >
                         {k?.label ?? t('hosts.missingKey')}
                         <button
@@ -279,7 +279,7 @@ export function ConfigEditor({
           {showMore ? t('hosts.showLess') : t('hosts.showMore')}
         </button>
         {showMore && (
-          <div className="mt-3 grid gap-4">
+          <div className="mt-3 grid gap-3">
             <Field label={t('hosts.jumpHosts')} hint={t('hosts.jumpHostsHint')}>
               {() => (
                 <div className="flex flex-col gap-1.5">
@@ -288,7 +288,7 @@ export function ConfigEditor({
                     return (
                       <div
                         key={`${hid}-${String(i)}`}
-                        className="bg-surface-3 flex h-9 items-center gap-2 rounded-lg px-2"
+                        className="bg-text/[0.05] flex h-9 items-center gap-2 rounded-[var(--radius-control)] pr-1 pl-2.5 pointer-coarse:h-11"
                       >
                         <span className="text-subtle w-4 text-xs">{i + 1}</span>
                         <span className="flex-1 truncate text-[13px]">
@@ -675,7 +675,7 @@ export function InspectorShell({
   const { t } = useTranslation();
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center justify-between px-4">
+      <div className="flex h-11 shrink-0 items-center justify-between pr-2.5 pl-4">
         <PanelTitle className="text-[14px] font-semibold">{title}</PanelTitle>
         <Button size="icon-sm" variant="ghost" aria-label={t('common.close')} onClick={onClose}>
           <X className="size-4" />

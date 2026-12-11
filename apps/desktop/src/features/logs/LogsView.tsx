@@ -199,7 +199,7 @@ export function LogsView() {
     const hit = searchOutput ? hits.get(l.id) : undefined;
     const kind = kindOf(l);
     return (
-      <li key={l.id} className="bg-surface-2 rounded-xl">
+      <li key={l.id} className="bg-surface-2 border-border rounded-[var(--radius-control)] border">
         <ContextMenu
           items={[
             { label: t('logs.open'), onSelect: () => open(l) },
@@ -223,11 +223,11 @@ export function LogsView() {
           ]}
         >
           {/* Opening the log and its bookmark are buttons side by side (not one in the other). */}
-          <div className="hover:bg-surface-3 flex items-center rounded-xl">
+          <div className="hover:bg-text/[0.05] flex items-center rounded-[calc(var(--radius-control)-1px)] transition-colors duration-150">
             <button
               type="button"
               onClick={() => open(l, hit ? query : undefined)}
-              className="grid min-w-0 flex-1 grid-cols-[auto_1fr] items-center gap-3 rounded-xl py-2.5 pl-3.5 text-left sm:grid-cols-[auto_1.4fr_1fr]"
+              className="grid min-w-0 flex-1 grid-cols-[auto_1fr] items-center gap-3 rounded-[calc(var(--radius-control)-1px)] py-2 pl-3 text-left sm:grid-cols-[auto_1.4fr_1fr]"
             >
               <span className="text-subtle flex size-6 items-center justify-center">
                 {host ? <OsIcon os={host.os} size="sm" /> : KIND_ICONS[kind]}
@@ -255,7 +255,7 @@ export function LogsView() {
               title={l.bookmarked ? t('logs.unbookmark') : t('logs.bookmark')}
               onClick={() => void bookmark(l.id, !l.bookmarked)}
               className={cn(
-                'mr-2 ml-1 shrink-0 rounded-md p-1.5',
+                'hover:bg-text/[0.07] mr-1.5 ml-1 flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-tab)] pointer-coarse:size-10',
                 l.bookmarked ? 'text-accent-text' : 'text-subtle hover:text-text',
               )}
             >
@@ -270,14 +270,14 @@ export function LogsView() {
         {hit ? (
           <ul
             aria-label={t('logs.matchesIn', { name: labelOf(l) })}
-            className="grid gap-0.5 px-3.5 pb-2.5 sm:pl-[3.25rem]"
+            className="grid gap-0.5 px-3 pb-2 sm:pl-[3.25rem]"
           >
             {hit.matches.slice(0, SHOWN_MATCHES).map((m, i) => (
               <li key={i}>
                 <button
                   type="button"
                   onClick={() => open(l, query)}
-                  className="hover:bg-surface-3 text-muted block w-full truncate rounded-md px-2 py-0.5 text-left font-mono text-xs"
+                  className="hover:bg-text/[0.05] text-muted block w-full truncate rounded-[5px] px-2 py-0.5 text-left font-mono text-xs"
                 >
                   <Highlighted line={m.line} query={query} />
                 </button>
@@ -299,9 +299,9 @@ export function LogsView() {
       <PageHeader
         title={t('nav.logs')}
         description={t('logs.description')}
-        className="px-4 pt-4 sm:px-8 sm:pt-7"
+        className="px-4 pt-4 sm:px-6 sm:pt-5"
       />
-      <div className="grid gap-2 px-4 pt-6 sm:px-8">
+      <div className="grid gap-2 px-4 pt-4 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput
             className="basis-full sm:max-w-md sm:flex-1 sm:basis-auto"
@@ -417,7 +417,7 @@ export function LogsView() {
           ) : null}
         </p>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-8 sm:px-8">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-8 sm:px-6">
         {logs.length === 0 ? (
           <EmptyState
             icon={<History />}
@@ -431,7 +431,7 @@ export function LogsView() {
             description={t('logs.noMatchDescription')}
           />
         ) : (
-          <ul aria-label={t('nav.logs')} className="grid gap-1.5">
+          <ul aria-label={t('nav.logs')} className="grid gap-1">
             {shown.map(row)}
           </ul>
         )}

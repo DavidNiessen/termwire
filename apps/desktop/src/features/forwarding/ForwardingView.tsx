@@ -49,11 +49,11 @@ function KindCard({
       data-kind={kind}
       onClick={onClick}
       className={cn(
-        'bg-surface-2 flex flex-col gap-1.5 rounded-xl p-3 text-left ring-2 ring-transparent ring-inset',
-        active && 'ring-accent',
+        'bg-surface-2 border-border flex flex-col gap-1.5 rounded-[var(--radius-card)] border p-3 text-left ring-2 ring-transparent ring-inset',
+        active && 'ring-accent border-transparent',
       )}
     >
-      <span className="text-accent-text [&>svg]:size-5">{icon}</span>
+      <span className="text-accent-text [&>svg]:size-[18px]">{icon}</span>
       <span className="text-[13px] font-medium">{title}</span>
       <span className="text-subtle text-xs">{description}</span>
     </button>
@@ -92,7 +92,7 @@ function RuleEditor({ rule, onClose }: { rule: PortForwardRule; onClose: () => v
         </>
       }
     >
-      <div className="grid gap-4">
+      <div className="grid gap-3">
         <div
           role="radiogroup"
           aria-label={t('forwarding.type')}
@@ -204,7 +204,7 @@ function RuleEditor({ rule, onClose }: { rule: PortForwardRule; onClose: () => v
         d.bindAddress !== '::1' ? (
           <p className="text-warning text-xs">{t('forwarding.exposedWarning')}</p>
         ) : null}
-        <code className="bg-surface-2 text-muted selectable rounded-lg px-3 py-2 font-mono text-[12px]">
+        <code className="bg-surface-2 text-muted selectable rounded-[var(--radius-control)] px-3 py-2 font-mono text-[12px]">
           ssh {opensshFlag(d)}
         </code>
       </div>
@@ -255,7 +255,7 @@ export function ForwardingView() {
       <PageHeader
         title={t('nav.forwarding')}
         description={t(platform.mobile ? 'forwarding.descriptionTouch' : 'forwarding.description')}
-        className="px-4 pt-4 sm:px-8 sm:pt-7"
+        className="px-4 pt-4 sm:px-6 sm:pt-5"
         actions={
           <Button variant="primary" onClick={() => setEditing(blank())}>
             <Plus className="size-4" />
@@ -263,7 +263,7 @@ export function ForwardingView() {
           </Button>
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-8 sm:px-6">
         {rules.length === 0 ? (
           <EmptyState
             icon={<ArrowRightLeft />}
@@ -300,12 +300,12 @@ export function ForwardingView() {
                   ]}
                 >
                   <div
-                    className="bg-surface-2 flex items-center gap-3 rounded-[var(--radius-card)] p-3.5"
+                    className="bg-surface-2 border-border flex items-center gap-3 rounded-[var(--radius-card)] border p-3"
                     onDoubleClick={() => void toggle(r)}
                   >
                     <div
                       className={cn(
-                        'flex size-9 items-center justify-center rounded-[11px]',
+                        'flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)]',
                         status ? 'bg-success-soft text-success' : 'bg-surface-3 text-muted',
                       )}
                     >
@@ -313,7 +313,7 @@ export function ForwardingView() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="truncate font-medium">{r.label}</span>
+                        <span className="truncate text-[13px] font-semibold">{r.label}</span>
                         <Badge>{t(`forwarding.${r.kind}`)}</Badge>
                         {status ? (
                           <Badge tone="success">

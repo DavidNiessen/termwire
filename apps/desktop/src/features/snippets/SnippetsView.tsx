@@ -234,7 +234,7 @@ export function RunSnippetDialog({
         </>
       }
     >
-      <div className="grid gap-4">
+      <div className="grid gap-3">
         {vars.map((v) => (
           <Field key={v.name} label={v.name}>
             {(id) => (
@@ -246,7 +246,7 @@ export function RunSnippetDialog({
             )}
           </Field>
         ))}
-        <pre className="bg-surface-2 selectable max-h-40 overflow-auto rounded-xl p-3 font-mono text-[12px] whitespace-pre-wrap">
+        <pre className="bg-surface-2 selectable max-h-40 overflow-auto rounded-[var(--radius-control)] p-3 font-mono text-[12px] whitespace-pre-wrap">
           {renderSnippet(snippet.script, values)}
         </pre>
         <div>
@@ -255,7 +255,7 @@ export function RunSnippetDialog({
             {hosts.map((h) => (
               <label
                 key={h.id}
-                className="hover:bg-surface-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px]"
+                className="hover:bg-text/[0.05] flex items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 py-1.5 text-[13px]"
               >
                 <input
                   type="checkbox"
@@ -333,9 +333,9 @@ export function SnippetsView() {
       <PageHeader
         title={t('nav.snippets')}
         description={t('snippets.intro')}
-        className="px-4 pt-4 sm:px-8 sm:pt-7"
+        className="px-4 pt-4 sm:px-6 sm:pt-5"
       />
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6">
         <SearchInput
           className="w-full sm:max-w-xs"
           aria-label={t('common.search')}
@@ -366,7 +366,7 @@ export function SnippetsView() {
         </div>
       </div>
       {packages.length > 0 ? (
-        <ScrollStrip className="flex gap-1.5 px-4 pt-4 sm:px-8">
+        <ScrollStrip className="flex gap-1.5 px-4 pt-3 sm:px-6">
           <button
             type="button"
             aria-pressed={pkg === null}
@@ -427,7 +427,7 @@ export function SnippetsView() {
           ) : null}
         </ScrollStrip>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-8 sm:px-6">
         {filtered.length === 0 ? (
           <EmptyState
             icon={<Code2 />}
@@ -443,7 +443,7 @@ export function SnippetsView() {
             }
           />
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3">
             {filtered.map((s) => (
               <ContextMenu
                 key={s.id}
@@ -459,9 +459,9 @@ export function SnippetsView() {
                   },
                 ]}
               >
-                <div className="bg-surface-2 group flex flex-col gap-2 rounded-[var(--radius-card)] p-3.5">
+                <div className="bg-surface-2 border-border group flex flex-col gap-2 rounded-[var(--radius-card)] border p-3">
                   <div className="flex items-center gap-2">
-                    <span className="text-accent-text min-w-0 flex-1 truncate font-medium">
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
                       {s.label}
                     </span>
                     {s.runCount > 0 ? (

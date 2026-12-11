@@ -33,9 +33,9 @@ export function KnownHostsView({ onImport }: { onImport: () => void }) {
       <PageHeader
         title={t('nav.knownHosts')}
         description={t('knownHosts.description')}
-        className="px-4 pt-4 sm:px-8 sm:pt-7"
+        className="px-4 pt-4 sm:px-6 sm:pt-5"
       />
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-6 sm:px-8">
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6">
         <SearchInput
           className="w-full sm:max-w-xs"
           aria-label={t('common.search')}
@@ -48,7 +48,7 @@ export function KnownHostsView({ onImport }: { onImport: () => void }) {
           {t('knownHosts.import')}
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 sm:px-8">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-8 sm:px-6">
         {filtered.length === 0 ? (
           <EmptyState
             icon={<Fingerprint />}
@@ -56,7 +56,7 @@ export function KnownHostsView({ onImport }: { onImport: () => void }) {
             description={t('knownHosts.emptyDescription')}
           />
         ) : (
-          <div className="grid gap-1.5">
+          <div className="grid gap-1">
             {filtered.map((e) => (
               <ContextMenu
                 key={e.id}
@@ -69,7 +69,7 @@ export function KnownHostsView({ onImport }: { onImport: () => void }) {
                   },
                 ]}
               >
-                <div className="bg-surface-2 flex items-center gap-3 rounded-xl px-3.5 py-2.5">
+                <div className="bg-surface-2 border-border flex items-center gap-3 rounded-[var(--radius-control)] border px-3 py-2">
                   {e.marker === 'revoked' ? (
                     <ShieldAlert className="text-danger size-4 shrink-0" />
                   ) : (
