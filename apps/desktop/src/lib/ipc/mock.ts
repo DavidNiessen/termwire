@@ -1295,7 +1295,8 @@ const handlers: Record<string, Handler> = {
     };
     return { git };
   },
-  // The core sends the script (with the session's key for `tw`): the mock shell reads it.
+  // The core sends the script (with the session's key for `tw` and its resume token): the mock
+  // shell reads it.
   term_integration_send: (a) => {
     mockSessionWrite({
       id: a.sessionId,
@@ -1313,12 +1314,6 @@ const handlers: Record<string, Handler> = {
     fish: mockScript('fish'),
     powershell: mockScript('PowerShell'),
   }),
-  // The core sends the script lines itself (they may carry the resume token), then a lone `.`.
-  term_integration_load: (a) => {
-    const lines = mockScript(String(a.shell));
-    mockSessionWrite({ id: a.sessionId, data: `${lines.join('\n')}\n.\n` });
-    return null;
-  },
   // Generation takes a moment, like the real model, and can be cancelled by its request id.
   ai_generate_command: (a) =>
     mockGeneration(a.requestId, {
