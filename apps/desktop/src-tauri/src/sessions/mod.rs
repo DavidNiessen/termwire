@@ -309,6 +309,8 @@ pub struct EventSink {
     resume: ResumeSlot,
     /// Set when the session is to be left running where it can be (see [`Self::keeps_running`]).
     keep: Arc<AtomicBool>,
+    /// It may run in the session host (not a quick terminal, see [`Self::may_keep_running`]).
+    hostable: bool,
 }
 
 impl EventSink {
@@ -322,6 +324,7 @@ impl EventSink {
         control: Arc<crate::control::SessionControl>,
         resume: ResumeSlot,
         keep: Arc<AtomicBool>,
+        hostable: bool,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let out_channel = channel.clone();
@@ -339,7 +342,17 @@ impl EventSink {
             control,
             resume,
             keep,
+            hostable,
         }
+    }
+
+    /// Whether a local terminal of this session may run in the session host, to keep running
+    /// while the app is closed. Not the quick terminal's: it is not reopened on start, so its
+    /// shell would be left running with no tab to come back to (it starts a new one each time
+    /// the app starts anyway).
+    #[cfg_attr(mobile, allow(dead_code))]
+    pub fn may_keep_running(&self) -> bool {
+        self.hostable
     }
 
     /// Whether the session is closed because the vault locks or the app quits rather than
@@ -543,6 +556,7 @@ impl SessionManager {
             control.clone(),
             resume.clone(),
             keep.clone(),
+            window != crate::quick::LABEL,
         );
         sessions.insert(
             id.clone(),
