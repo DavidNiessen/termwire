@@ -24,6 +24,7 @@
 //! * [`risk`]: deterministic [`assess_risk`] rating of command lines.
 //! * [`tokenize`]: quote-aware shell tokenizer used by completion and risk rating.
 //! * [`vt`]: incremental VT escape scanner and ANSI stripper.
+//! * [`resume`]: program resume records (`OSC 7577`), checked against a per-terminal token.
 //!
 //! All parsers are incremental where it matters, robust to arbitrary input splits, never
 //! panic on untrusted input and use bounded memory.
@@ -51,6 +52,7 @@ pub mod listing;
 pub mod password_prompt;
 pub mod ports;
 pub mod redact;
+pub mod resume;
 pub mod risk;
 pub mod scripts;
 pub mod shell;

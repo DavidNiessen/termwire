@@ -187,6 +187,13 @@ impl BlockRecorder {
 
     /// Feeds terminal output received at `now` (unix milliseconds).
     pub fn feed(&mut self, data: &[u8], now: i64) {
+        self.feed_with_osc(data, now, |_| {});
+    }
+
+    /// Feeds terminal output received at `now` (unix milliseconds) like [`Self::feed`], and
+    /// passes the payload of every OSC sequence in it to `on_osc` as well (so another reader
+    /// of OSC sequences needs no scanner of its own).
+    pub fn feed_with_osc(&mut self, data: &[u8], now: i64, mut on_osc: impl FnMut(&[u8])) {
         let mut scanner = std::mem::take(&mut self.scanner);
         scanner.feed(data, |ev| match ev {
             VtEvent::Print(t) => {
@@ -219,6 +226,7 @@ impl BlockRecorder {
                 {
                     self.event(e, now);
                 }
+                on_osc(payload);
             }
         });
         self.scanner = scanner;

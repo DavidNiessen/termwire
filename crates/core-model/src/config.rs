@@ -108,6 +108,21 @@ pub enum ShellIntegrationMode {
     Off,
 }
 
+/// Whether terminals reopened on start run the programs that were running in them again
+/// (programs that register how to restore them with `OSC 7577`), for a host's SSH sessions.
+/// Without a value (the default), the app's setting applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum ProgramResumeMode {
+    /// Run them again.
+    On,
+    /// Ask in the terminal first.
+    Ask,
+    /// Never: the shell starts as usual, and programs are not offered to register.
+    Off,
+}
+
 /// Terminal backspace behaviour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -177,6 +192,9 @@ sparse_struct! {
         pub connect_timeout_secs: u32,
         /// Shell integration in this host's SSH sessions.
         pub shell_integration: ShellIntegrationMode,
+        /// Resuming programs in this host's terminals reopened on start (none: the app's
+        /// setting).
+        pub resume_programs: ProgramResumeMode,
     }
 }
 
@@ -283,6 +301,8 @@ impl Defaults {
                 x11_forwarding: Some(false),
                 connect_timeout_secs: Some(Self::CONNECT_TIMEOUT_SECS),
                 shell_integration: Some(ShellIntegrationMode::Ask),
+                // The app's setting.
+                resume_programs: None,
             },
             mosh: MoshConfig {
                 enabled: Some(false),

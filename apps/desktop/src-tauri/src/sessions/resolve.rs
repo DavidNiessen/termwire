@@ -36,6 +36,8 @@ pub struct SshPlan {
     pub x11_forwarding: bool,
     /// Shell integration in the session's shell (asked, loaded or not).
     pub shell_integration: core_model::ShellIntegrationMode,
+    /// The host's "Resume programs" setting (`None`: the app's).
+    pub resume_programs: Option<core_model::ProgramResumeMode>,
     pub env: Vec<(String, String)>,
     pub startup_script: Option<String>,
     pub keepalive: Option<Duration>,
@@ -137,6 +139,7 @@ fn ssh_plan(snap: &Snapshot, target: &Host) -> CmdResult<SshPlan> {
         agent_confirm: cfg.ssh.agent_confirm.unwrap_or(true),
         x11_forwarding: cfg.ssh.x11_forwarding.unwrap_or(false),
         shell_integration: cfg.ssh.shell_integration.unwrap_or_default(),
+        resume_programs: cfg.ssh.resume_programs,
         env: cfg
             .ssh
             .env
@@ -234,6 +237,7 @@ pub fn plan_for_quick(
         x11_forwarding: false,
         // A quick connection has no host to remember the answer on: it asks every time.
         shell_integration: core_model::ShellIntegrationMode::Ask,
+        resume_programs: None,
         env: Vec::new(),
         startup_script: None,
         keepalive: Some(Duration::from_secs(u64::from(Defaults::KEEPALIVE_SECS))),

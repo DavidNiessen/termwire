@@ -329,6 +329,7 @@ pub fn spawn(
             integration_env.push((term_intel::scripts::PAINTS_VAR.to_owned(), "1".to_owned()));
         }
     }
+    integration_env.extend(resume_env(&prefs, &sink));
     let label = profile.map_or_else(|| shell.program.clone(), |p| p.name);
     spawn_pty(
         app,
@@ -342,6 +343,20 @@ pub fn spawn(
         sink,
     )
 }
+
+/// The program resume token for a new local terminal's environment (`OSC7577_TOKEN`), if the
+/// settings offer resuming (see [`TerminalPrefs::offers_resume`]). It goes last, so a profile's
+/// variables cannot replace it.
+fn resume_env(prefs: &TerminalPrefs, sink: &EventSink) -> Option<(String, String)> {
+    if !prefs.offers_resume() {
+        return None;
+    }
+    let token = sink.enable_resume(true)?;
+    Some((term_intel::resume::TOKEN_ENV.to_owned(), token))
+}
+
+/// How often a local terminal looks for registered programs that ended without saying so.
+const RESUME_PRUNE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Checks a program to run in a local terminal before it is started.
 fn validate_command(command: &LocalCommand) -> CmdResult<()> {
@@ -386,11 +401,13 @@ pub fn spawn_command(
         env: command.env,
         cwd,
     };
+    let prefs: TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
+    let env: Vec<_> = resume_env(&prefs, &sink).into_iter().collect();
     spawn_pty(
         app,
         id,
         shell,
-        Vec::new(),
+        env,
         (session_log::SessionKind::Local, &label),
         cols,
         rows,
@@ -446,6 +463,7 @@ pub(super) fn spawn_pty(
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
         CmdError::internal(format!("could not start the shell {}: {e}", shell.program))
     })?;
+    sink.set_first_process(child.process_id());
     drop(pair.slave);
     let mut reader = pair
         .master
@@ -498,8 +516,13 @@ pub(super) fn spawn_pty(
             let status = child.wait().ok();
             let _ = exit_tx.send(status.map(|s| s.exit_code()));
         });
+        // Registered programs that ended (crashed, killed) without clearing their record.
+        let resumes = sink.resumes();
+        let mut prune = tokio::time::interval(RESUME_PRUNE);
+        prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let reason = loop {
             tokio::select! {
+                _ = prune.tick(), if resumes => sink.prune_resume(),
                 Some(reply) = reply_rx.recv() => {
                     if writer.write_all(&reply).and_then(|()| writer.flush()).is_err() {
                         break None;

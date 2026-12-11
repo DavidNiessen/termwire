@@ -157,6 +157,15 @@ pub enum SessionEvent {
     ShellIntegration {
         mode: core_model::ShellIntegrationMode,
     },
+    /// The program to run again when this terminal is reopened (a program registered with
+    /// `OSC 7577`, see [`term_intel::resume`]); `None` once there is none. Sent when it changes.
+    ProgramResume {
+        program: Option<ResumeProgram>,
+    },
+    /// Sent once connected (SSH): the host's "Resume programs" setting, `None` for the app's.
+    ResumeMode {
+        mode: Option<core_model::ProgramResumeMode>,
+    },
     #[serde(rename_all = "camelCase")]
     HostKey {
         prompt_id: String,
@@ -275,6 +284,19 @@ impl ProgramStatusSnapshot {
             records: board.records().into_iter().map(Into::into).collect(),
         }
     }
+}
+
+/// A program to run again in a reopened terminal: the command it registered (`OSC 7577`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumeProgram {
+    /// A bare program name or an absolute path, then its arguments (one literal each).
+    pub argv: Vec<String>,
+    /// The absolute directory to run it in, if the program named one.
+    pub cwd: Option<String>,
+    /// It was the terminal's first process (a profile that runs it in place of a shell), so
+    /// it is started as the first process again rather than typed at the shell's prompt.
+    pub first: bool,
 }
 
 /// The user's answer to a prompt.

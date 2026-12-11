@@ -1274,31 +1274,19 @@ pub fn term_integration_bootstrap(
     sessions: State<'_, crate::sessions::SessionManager>,
     session_id: String,
 ) -> IntegrationBootstrap {
-    let kind = sessions.get(&session_id).map(|(info, _)| info.kind);
-    // SSH sessions report directory listings, for completing file names without SFTP.
-    let ssh = kind.is_some_and(|k| matches!(k, "ssh" | "quick"));
-    // A local terminal on Windows runs through ConPTY, which paints the screen (WSL's shell is
-    // loaded this way).
-    let paints = cfg!(windows) && kind == Some("local");
-    let prefs: crate::prefs::TerminalPrefs = crate::prefs::load(&app, crate::prefs::TERMINAL);
-    let prompt = prefs.prompt == crate::prefs::PromptStyle::Termwire;
     bootstrap(
         &sessions.nonce(&session_id).unwrap_or_default(),
-        term_intel::scripts::ScriptOptions {
-            list: ssh,
-            prompt,
-            editor: prefs.block_rendering,
-            paints,
-        },
+        script_options(&app, &sessions, &session_id),
     )
 }
 
 /// Sends the integration script for `shell` (as the loader reported it: `bash`, `zsh`, `fish`
 /// or `powershell`) into session `session_id`, after the loader typed from
 /// [`term_integration_bootstrap`] answered: base64 lines, then a lone `.`. Unlike the scripts
-/// in the bootstrap, this one carries the session's terminal control key (for `tw`), which so
-/// never passes through the UI. Returns `false` for a shell without a script (the lone `.` is
-/// sent all the same, so the loader stops reading).
+/// in the bootstrap, this one carries the session's terminal control key (for `tw`) and, where
+/// program resume is on, starts with its resume token: neither passes through the UI. Returns
+/// `false` for a shell without a script (the lone `.` is sent all the same, so the loader
+/// stops reading).
 #[tauri::command]
 #[specta::specta]
 pub fn term_integration_send(
@@ -1307,7 +1295,7 @@ pub fn term_integration_send(
     session_id: String,
     shell: String,
 ) -> CmdResult<bool> {
-    use term_intel::scripts::{Shell, script_with_control};
+    use term_intel::scripts::{Shell, resume_token_line, script_with_control};
     let kind = match shell.as_str() {
         "bash" => Some(Shell::Bash),
         "zsh" => Some(Shell::Zsh),
@@ -1315,18 +1303,13 @@ pub fn term_integration_send(
         "powershell" => Some(Shell::PowerShell),
         _ => None,
     };
-    let session_kind = sessions.get(&session_id).map(|(info, _)| info.kind);
-    let ssh = session_kind.is_some_and(|k| matches!(k, "ssh" | "quick"));
-    // A local terminal on Windows runs through ConPTY, which paints the screen (WSL's shell is
-    // loaded this way).
-    let paints = cfg!(windows) && session_kind == Some("local");
-    let prefs: crate::prefs::TerminalPrefs = crate::prefs::load(&app, crate::prefs::TERMINAL);
+    let ssh = sessions
+        .get(&session_id)
+        .is_some_and(|(info, _)| matches!(info.kind, "ssh" | "quick"));
     let options = term_intel::scripts::ScriptOptions {
         // PowerShell has no listings (its servers have SFTP or are this computer).
         list: ssh && kind != Some(Shell::PowerShell),
-        prompt: prefs.prompt == crate::prefs::PromptStyle::Termwire,
-        editor: prefs.block_rendering,
-        paints,
+        ..script_options(&app, &sessions, &session_id)
     };
     let nonce = sessions.nonce(&session_id).unwrap_or_default();
     let control = sessions.control(&session_id);
@@ -1350,6 +1333,11 @@ pub fn term_integration_send(
                 }
             }),
         );
+        // The resume token goes into the shell's environment first.
+        let token = sessions
+            .resume_token(&session_id)
+            .and_then(|t| resume_token_line(kind, &t));
+        let script = format!("{}{script}", token.unwrap_or_default());
         for line in chunks(&script) {
             text.push_str(&line);
             text.push('\n');
@@ -1358,6 +1346,27 @@ pub fn term_integration_send(
     text.push_str(".\n");
     sessions.send(&session_id, crate::sessions::Input::Data(text.into_bytes()))?;
     Ok(kind.is_some())
+}
+
+/// The options of the integration script for session `session_id`.
+fn script_options(
+    app: &AppHandle,
+    sessions: &crate::sessions::SessionManager,
+    session_id: &str,
+) -> term_intel::scripts::ScriptOptions {
+    let kind = sessions.get(session_id).map(|(info, _)| info.kind);
+    // SSH sessions report directory listings, for completing file names without SFTP.
+    let ssh = kind.is_some_and(|k| matches!(k, "ssh" | "quick"));
+    // A local terminal on Windows runs through ConPTY, which paints the screen (WSL's shell is
+    // loaded this way).
+    let paints = cfg!(windows) && kind == Some("local");
+    let prefs: crate::prefs::TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
+    term_intel::scripts::ScriptOptions {
+        list: ssh,
+        prompt: prefs.prompt == crate::prefs::PromptStyle::Termwire,
+        editor: prefs.block_rendering,
+        paints,
+    }
 }
 
 fn bootstrap(nonce: &str, options: term_intel::scripts::ScriptOptions) -> IntegrationBootstrap {

@@ -80,6 +80,13 @@ async fn run(
                 env.retain(|(k, _)| k != term_intel::scripts::EDITOR_VAR);
                 env.push((term_intel::scripts::EDITOR_VAR.to_owned(), "1".to_owned()));
             }
+            // Programs may register how to resume them (where the server accepts the
+            // variable; the shell integration script sets it otherwise).
+            if let Some(token) = resume_token(&prefs, &plan, sink) {
+                let name = term_intel::resume::TOKEN_ENV;
+                env.retain(|(k, _)| k != name);
+                env.push((name.to_owned(), token));
+            }
             env
         },
         agent_forwarding: plan.agent_forwarding,
@@ -103,6 +110,10 @@ async fn run(
     // The terminal asks about, loads or leaves out shell integration (typed into the shell).
     sink.event(SessionEvent::ShellIntegration {
         mode: plan.shell_integration,
+    });
+    // Whether it runs a program again when it was reopened on start.
+    sink.event(SessionEvent::ResumeMode {
+        mode: plan.resume_programs,
     });
     if shell.x11_refused() {
         sink.output(
@@ -294,6 +305,18 @@ fn attach_files(app: &tauri::AppHandle, id: &str, conn: &ssh_engine::Connection)
 /// Environment for the shell channel: the host's variables, plus the switch that activates
 /// the shell integration scripts (when the server accepts it, see `AcceptEnv`). Its value is
 /// the session's nonce, which a host's own value cannot replace.
+/// The program resume token for an SSH session's shell, if the settings offer resuming there:
+/// on in the app (see [`TerminalPrefs::offers_resume`]), with shell integration (which carries
+/// the token to shells that do not accept the variable), and not off for the host.
+fn resume_token(prefs: &TerminalPrefs, plan: &SshPlan, sink: &EventSink) -> Option<String> {
+    let off = plan.resume_programs == Some(core_model::ProgramResumeMode::Off)
+        || plan.shell_integration == core_model::ShellIntegrationMode::Off;
+    if off || !prefs.shell_integration || !prefs.offers_resume() {
+        return None;
+    }
+    sink.enable_resume(false)
+}
+
 fn shell_env(
     host_env: &[(String, String)],
     shell_integration: bool,

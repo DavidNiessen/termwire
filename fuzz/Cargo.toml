@@ -191,3 +191,10 @@ path = "fuzz_targets/open_link.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "program_resume"
+path = "fuzz_targets/program_resume.rs"
+test = false
+doc = false
+bench = false
