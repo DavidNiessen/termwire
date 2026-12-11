@@ -305,7 +305,7 @@ function HotkeyRecorder({
         const hotkey = hotkeyFromEvent(e.nativeEvent);
         if (hotkey) onRecord(hotkey);
       }}
-      className="bg-surface-3 border-accent text-text h-8 w-44 rounded-md border px-2 text-[12px] outline-none"
+      className="bg-surface-3 border-accent text-text h-8 w-44 rounded-[var(--radius-tab)] border px-2 text-[12px] outline-none"
     />
   );
 }
@@ -379,11 +379,11 @@ function ProfileRow({
 function WaylandHelp({ command }: { command: string }) {
   const { t } = useTranslation();
   return (
-    <div className="border-border my-2 rounded-xl border p-3" data-quick-wayland>
-      <p className="text-[13.5px] font-bold">{t('quickTerminal.waylandTitle')}</p>
+    <div className="border-border my-2 rounded-[var(--radius-card)] border p-3" data-quick-wayland>
+      <p className="text-[13px] font-medium">{t('quickTerminal.waylandTitle')}</p>
       <p className="text-muted mt-1 mb-2 text-[13px]">{t('quickTerminal.wayland')}</p>
       <div className="relative">
-        <pre className="bg-surface-1 overflow-x-auto rounded-lg p-3 pr-11 font-mono text-xs whitespace-pre select-text">
+        <pre className="bg-surface-1 overflow-x-auto rounded-[var(--radius-control)] p-3 pr-11 font-mono text-xs whitespace-pre select-text">
           {command}
         </pre>
         <Button

@@ -28,7 +28,9 @@ import { AppContextMenu } from '@/components/AppContextMenu';
 import { AskHost } from '@/components/ask';
 import { Button } from '@/components/ui/button';
 import { Spinner, TooltipProvider } from '@/components/ui/controls';
+import { PANE } from '@/components/ui/frame';
 import { EmptyState } from '@/components/ui/misc';
+import { cn } from '@/lib/cn';
 import { commands, newId, onVaultLocked, type VaultStatus } from '@/lib/ipc';
 import { isApple, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
@@ -207,7 +209,12 @@ function QuickRoot() {
   return (
     <>
       <Backdrop theme={theme} variant="full" />
-      <main ref={contentRef} className="relative h-full" aria-label={t('quickTerminal.title')}>
+      <main
+        ref={contentRef}
+        // As in the main window: the terminal is a pane on the window's frame.
+        className="relative h-full p-[var(--frame-gap)]"
+        aria-label={t('quickTerminal.title')}
+      >
         <h1 className="sr-only">{t('quickTerminal.title')}</h1>
         {unlocked && current ? (
           <QuickTerminal
@@ -218,7 +225,7 @@ function QuickRoot() {
         ) : current ? (
           <QuickLocked />
         ) : (
-          <div className="flex h-full items-center justify-center">
+          <div className={cn('flex h-full items-center justify-center', PANE)}>
             <Spinner />
           </div>
         )}
@@ -231,7 +238,7 @@ function QuickRoot() {
         richColors
         closeButton
         style={TOAST_GLASS}
-        toastOptions={{ className: 'font-sans glass rounded-[16px]! pr-10!' }}
+        toastOptions={{ className: 'font-sans glass rounded-[10px]! pr-10!' }}
       />
     </>
   );
@@ -297,7 +304,7 @@ function QuickTerminal({ visible, onEnded }: { visible: boolean; onEnded: () => 
   }, [visible, tabId]);
 
   return (
-    <div className="relative h-full" data-quick-terminal>
+    <div className={cn('relative h-full', PANE)} data-quick-terminal>
       {tab ? <TerminalSlot id={tab.id} visible className="h-full" /> : null}
       <TerminalLayer />
     </div>
@@ -315,7 +322,7 @@ function QuickLocked() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   return (
-    <div className="flex h-full items-center justify-center overflow-y-auto">
+    <div className={cn('flex h-full items-center justify-center overflow-y-auto', PANE)}>
       <EmptyState
         icon={<Lock />}
         title={t('quickTerminal.lockedTitle')}
