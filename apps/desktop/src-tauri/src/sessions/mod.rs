@@ -52,6 +52,7 @@ struct Handle {
     status: StatusSignal,
     /// Label of the window that opened it.
     window: String,
+    control: Arc<crate::control::SessionControl>,
 }
 
 /// A random nonce for a new session (32 hex digits). The shell integration scripts append it
@@ -64,6 +65,21 @@ fn new_nonce() -> String {
         return String::new();
     }
     b.iter().fold(String::with_capacity(32), |mut s, x| {
+        use std::fmt::Write as _;
+        let _ = write!(s, "{x:02x}");
+        s
+    })
+}
+
+/// A random control key for a new session (64 hex digits, see [`term_intel::control`]): the
+/// shell integration's `tw` proves with it that a request comes from the shell. Empty when
+/// there is no randomness (then no request is trusted).
+fn new_key() -> String {
+    let mut b = [0u8; 32];
+    if getrandom::fill(&mut b).is_err() {
+        return String::new();
+    }
+    b.iter().fold(String::with_capacity(64), |mut s, x| {
         use std::fmt::Write as _;
         let _ = write!(s, "{x:02x}");
         s
@@ -241,6 +257,7 @@ pub struct EventSink {
     blocks: Blocks,
     nonce: Arc<str>,
     status: StatusSignal,
+    control: Arc<crate::control::SessionControl>,
 }
 
 impl EventSink {
@@ -250,6 +267,7 @@ impl EventSink {
         blocks: Blocks,
         nonce: Arc<str>,
         status: StatusSignal,
+        control: Arc<crate::control::SessionControl>,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let out_channel = channel.clone();
@@ -264,6 +282,7 @@ impl EventSink {
             blocks,
             nonce,
             status,
+            control,
         }
     }
 
@@ -272,15 +291,25 @@ impl EventSink {
         &self.nonce
     }
 
+    /// The session's terminal control: its key and id for the shell (see
+    /// [`term_intel::scripts::Control`]), `None` without a key.
+    #[cfg_attr(mobile, allow(dead_code))]
+    pub fn control(&self) -> Option<term_intel::scripts::Control<'_>> {
+        self.control.vars()
+    }
+
     /// Queues terminal output.
     pub fn output(&self, data: &[u8]) {
         if !data.is_empty() {
-            let status_changed = {
+            let (status_changed, notices) = {
                 let mut blocks = self.blocks.lock();
                 let before = blocks.status().version();
                 blocks.feed(data, now_ms());
-                blocks.status().version() != before
+                (blocks.status().version() != before, blocks.take_notices())
             };
+            if !notices.is_empty() {
+                self.control.notices(notices);
+            }
             let _ = self.output.send(data.to_vec());
             if status_changed {
                 self.status.changed();
@@ -319,6 +348,7 @@ impl SessionManager {
     /// Registers a new session and returns its id, input receiver and event sink.
     pub fn register(
         &self,
+        app: &tauri::AppHandle,
         channel: Channel<SessionEvent>,
         info: SessionInfo,
         window: &str,
@@ -327,6 +357,11 @@ impl SessionManager {
         let (tx, rx) = mpsc::unbounded_channel();
         let prompts: PromptMap = Arc::default();
         let nonce = new_nonce();
+        let control = Arc::new(crate::control::SessionControl::new(
+            app.clone(),
+            id.clone(),
+            new_key(),
+        ));
         let blocks: Blocks = Arc::new(Mutex::new(term_intel::BlockRecorder::with_nonce(&nonce)));
         // First, so the UI knows it before any output.
         let _ = channel.send(SessionEvent::ShellNonce {
@@ -339,6 +374,7 @@ impl SessionManager {
             blocks.clone(),
             Arc::from(nonce.as_str()),
             status.clone(),
+            control.clone(),
         );
         self.sessions.lock().insert(
             id.clone(),
@@ -350,6 +386,7 @@ impl SessionManager {
                 nonce,
                 status,
                 window: window.to_owned(),
+                control,
             },
         );
         (id, rx, sink)
@@ -400,8 +437,15 @@ impl SessionManager {
         Ok(snapshot)
     }
 
+    /// The terminal control of session `id`.
+    pub fn control(&self, id: &str) -> Option<Arc<crate::control::SessionControl>> {
+        self.sessions.lock().get(id).map(|h| h.control.clone())
+    }
+
     pub fn remove(&self, id: &str) {
-        self.sessions.lock().remove(id);
+        if let Some(h) = self.sessions.lock().remove(id) {
+            h.control.closed();
+        }
     }
 
     /// Number of open sessions.
@@ -525,6 +569,9 @@ pub fn finish(app: &tauri::AppHandle, id: &str) {
     use tauri::Manager;
     if let Some(m) = app.try_state::<SessionManager>() {
         m.remove(id);
+    }
+    if let Some(a) = app.try_state::<Arc<crate::agent::AgentState>>() {
+        a.session_ended(id);
     }
     if let Some(c) = app.try_state::<crate::commands::complete::CompletionState>() {
         c.detach(id);

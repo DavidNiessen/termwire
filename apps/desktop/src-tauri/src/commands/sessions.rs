@@ -60,16 +60,30 @@ fn open(
             }),
         _ => None,
     };
-    #[cfg_attr(mobile, allow(unused_mut))]
     let mut info = sessions::SessionInfo::for_target(&request.target, host_label);
     #[cfg(desktop)]
     if let sessions::SessionTarget::Local { profile_id, .. } = &request.target {
         sessions::local::describe(app, profile_id.as_deref(), &mut info);
     }
-    let (id, input, sink) = manager.register(events, info, window);
+    // A terminal `tw run` or an agent asked for (and is still waiting on) takes its label.
+    let agents = app.state::<std::sync::Arc<crate::agent::AgentState>>();
+    let control = request.control.clone().filter(|rid| {
+        let (expected, label) = agents.opening_label(rid);
+        if let Some(l) = label.filter(|_| expected) {
+            info.label = l;
+        }
+        expected
+    });
+    let (id, input, sink) = manager.register(app, events, info, window);
     if let Err(e) = sessions::spawn(app, id.clone(), request, input, sink) {
         manager.remove(&id);
+        if let Some(rid) = &control {
+            agents.terminal_opened(rid, Err(e.message.clone()));
+        }
         return Err(e);
+    }
+    if let Some(rid) = &control {
+        agents.terminal_opened(rid, Ok(id.clone()));
     }
     crate::mobile::update_keep_alive(app);
     Ok(id)

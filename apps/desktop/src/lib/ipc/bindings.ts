@@ -367,6 +367,15 @@ export const commands = {
 	 */
 	termIntegrationBootstrap: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<IntegrationBootstrap>("term_integration_bootstrap", { sessionId }, options),
 	/**
+	 *  Sends the integration script for `shell` (as the loader reported it: `bash`, `zsh`, `fish`
+	 *  or `powershell`) into session `session_id`, after the loader typed from
+	 *  [`term_integration_bootstrap`] answered: base64 lines, then a lone `.`. Unlike the scripts
+	 *  in the bootstrap, this one carries the session's terminal control key (for `tw`), which so
+	 *  never passes through the UI. Returns `false` for a shell without a script (the lone `.` is
+	 *  sent all the same, so the loader stops reading).
+	 */
+	termIntegrationSend: (sessionId: string, shell: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("term_integration_send", { sessionId, shell }, options),
+	/**
 	 *  The container runtimes of `place` (Docker, Podman, Kubernetes), each with whether it can
 	 *  be used, and the Docker and Podman containers and Kubernetes contexts there.
 	 */
@@ -859,6 +868,11 @@ export const commands = {
 	/**  The editor's answer to an agent's request (see `agent::tools::editor`). */
 	agentEditorRespond: (id: string, response: AgentEditorResponse_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_editor_respond", { id, response }, options),
 	/**
+	 *  The UI could not open the terminal `tw run` or an agent asked for (see
+	 *  `agent://run-terminal`): `message` says why, for the caller.
+	 */
+	agentRunTerminalFailed: (requestId: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("agent_run_terminal_failed", { requestId, message }, options),
+	/**
 	 *  Takes the tabs other programs asked for (command line, second launch, `ssh://` links).
 	 *  Returns nothing while the vault is locked: the requests wait for the unlock.
 	 */
@@ -905,6 +919,8 @@ export type AgentApprovalRequest_Deserialize = {
 	/**  What exactly will happen (command, path, content preview). */
 	details: string,
 	destructive: boolean,
+	/**  Asked by `tw` in a terminal (not by an agent): that terminal. */
+	origin?: ApprovalOrigin_Deserialize | null,
 };
 
 /**  An action waiting for the user's decision. */
@@ -917,6 +933,8 @@ export type AgentApprovalRequest_Serialize = {
 	/**  What exactly will happen (command, path, content preview). */
 	details: string,
 	destructive: boolean,
+	/**  Asked by `tw` in a terminal (not by an agent): that terminal. */
+	origin: ApprovalOrigin_Serialize | null,
 };
 
 /**  An agent connected right now. */
@@ -998,6 +1016,11 @@ export type AgentSettings_Deserialize = {
 	hosts?: string[],
 	/**  Mask secrets (tokens, keys, passwords) in terminal text before an agent reads it. */
 	redactSecrets?: boolean,
+	/**
+	 *  `tw run`, `tw send`, … in terminals may ask to control terminals (under the same
+	 *  approval, read-only and host rules as agents), also while agent access is off.
+	 */
+	terminalControl?: boolean,
 };
 
 /**  Device-local agent settings (never synced: granting an agent access is a per-device choice). */
@@ -1011,6 +1034,11 @@ export type AgentSettings_Serialize = {
 	hosts: string[],
 	/**  Mask secrets (tokens, keys, passwords) in terminal text before an agent reads it. */
 	redactSecrets: boolean,
+	/**
+	 *  `tw run`, `tw send`, … in terminals may ask to control terminals (under the same
+	 *  approval, read-only and host rules as agents), also while agent access is off.
+	 */
+	terminalControl: boolean,
 };
 
 /**  Agent settings and live state for the UI. */
@@ -1087,6 +1115,29 @@ export type AiSuggestion = {
 	command: string,
 	explanation: string,
 	risk: string,
+};
+
+/**  The terminal a `tw` request came from. */
+export type ApprovalOrigin = ApprovalOrigin_Serialize | ApprovalOrigin_Deserialize;
+
+/**  The terminal a `tw` request came from. */
+export type ApprovalOrigin_Deserialize = {
+	/**  The terminal's session id, for the UI to name it by its tab. */
+	sessionId: string,
+	/**  The terminal's label (its tab). */
+	terminal: string,
+	/**  Where it runs: a host's label, `None` for this computer. */
+	host?: string | null,
+};
+
+/**  The terminal a `tw` request came from. */
+export type ApprovalOrigin_Serialize = {
+	/**  The terminal's session id, for the UI to name it by its tab. */
+	sessionId: string,
+	/**  The terminal's label (its tab). */
+	terminal: string,
+	/**  Where it runs: a host's label, `None` for this computer. */
+	host: string | null,
 };
 
 /**  When the user is asked before an agent acts. */
@@ -4010,12 +4061,22 @@ export type OpenSessionRequest_Deserialize = {
 	target: SessionTarget_Deserialize,
 	cols: number,
 	rows: number,
+	/**
+	 *  The terminal is the one `tw run` or an agent's `run_in_terminal` asked for: the
+	 *  request id of its `agent://run-terminal` event.
+	 */
+	control?: string | null,
 };
 
 export type OpenSessionRequest_Serialize = {
 	target: SessionTarget_Serialize,
 	cols: number,
 	rows: number,
+	/**
+	 *  The terminal is the one `tw run` or an agent's `run_in_terminal` asked for: the
+	 *  request id of its `agent://run-terminal` event.
+	 */
+	control: string | null,
 };
 
 /**  One way of making Termwire the app the OS opens for terminals. */
@@ -4946,6 +5007,61 @@ export type RuleId = string;
 export type RunStatus = "running" | 
 /**  Waiting for the user to confirm the step in [`RunbookRun::waiting_step`]. */
 "waiting" | "succeeded" | "failed" | "cancelled";
+
+/**
+ *  Asks the UI to open a terminal for `tw run` or `run_in_terminal` (see
+ *  [`RUN_TERMINAL_EVENT`]). The UI opens the session with `request_id` in its request, or
+ *  reports that it could not (`agent_run_terminal_failed`).
+ */
+export type RunTerminalRequest = RunTerminalRequest_Serialize | RunTerminalRequest_Deserialize;
+
+/**
+ *  Asks the UI to open a terminal for `tw run` or `run_in_terminal` (see
+ *  [`RUN_TERMINAL_EVENT`]). The UI opens the session with `request_id` in its request, or
+ *  reports that it could not (`agent_run_terminal_failed`).
+ */
+export type RunTerminalRequest_Deserialize = {
+	requestId: string,
+	/**
+	 *  Open it like this terminal (its session id): the same host, or a local shell with the
+	 *  same profile.
+	 */
+	anchor?: string | null,
+	/**  Without an anchor: a saved host (else a local shell). */
+	hostId?: string | null,
+	/**  `right`, `left`, `up` or `down` of the anchor; `None`: a new tab. */
+	split?: string | null,
+	/**  The tab's title. */
+	label?: string | null,
+	/**  A local shell's start folder. */
+	cwd?: string | null,
+	/**  Show the new terminal (and give it the keyboard). */
+	focus: boolean,
+};
+
+/**
+ *  Asks the UI to open a terminal for `tw run` or `run_in_terminal` (see
+ *  [`RUN_TERMINAL_EVENT`]). The UI opens the session with `request_id` in its request, or
+ *  reports that it could not (`agent_run_terminal_failed`).
+ */
+export type RunTerminalRequest_Serialize = {
+	requestId: string,
+	/**
+	 *  Open it like this terminal (its session id): the same host, or a local shell with the
+	 *  same profile.
+	 */
+	anchor: string | null,
+	/**  Without an anchor: a saved host (else a local shell). */
+	hostId: string | null,
+	/**  `right`, `left`, `up` or `down` of the anchor; `None`: a new tab. */
+	split: string | null,
+	/**  The tab's title. */
+	label: string | null,
+	/**  A local shell's start folder. */
+	cwd: string | null,
+	/**  Show the new terminal (and give it the keyboard). */
+	focus: boolean,
+};
 
 /**
  *  An ordered list of steps run on one or many hosts, with variables, checks and

@@ -46,6 +46,10 @@ pub const APPROVAL_DONE_EVENT: &str = "agent://approval-done";
 pub const AUDIT_EVENT: &str = "agent://audit";
 /// Event asking the UI to open a terminal tab for a host.
 pub const OPEN_TERMINAL_EVENT: &str = "agent://open-terminal";
+/// Event asking the UI to open a terminal that runs a command (payload: [`RunTerminalRequest`]).
+pub const RUN_TERMINAL_EVENT: &str = "agent://run-terminal";
+/// Event asking the UI to close the tab or pane of a terminal (payload: its session id).
+pub const CLOSE_TERMINAL_EVENT: &str = "agent://close-terminal";
 
 const APPROVAL_TIMEOUT: Duration = Duration::from_mins(5);
 const AUDIT_CAPACITY: usize = 500;
@@ -76,6 +80,9 @@ pub struct AgentSettings {
     pub hosts: Vec<String>,
     /// Mask secrets (tokens, keys, passwords) in terminal text before an agent reads it.
     pub redact_secrets: bool,
+    /// `tw run`, `tw send`, … in terminals may ask to control terminals (under the same
+    /// approval, read-only and host rules as agents), also while agent access is off.
+    pub terminal_control: bool,
 }
 
 impl Default for AgentSettings {
@@ -87,6 +94,7 @@ impl Default for AgentSettings {
             all_hosts: true,
             hosts: Vec::new(),
             redact_secrets: true,
+            terminal_control: true,
         }
     }
 }
@@ -139,6 +147,42 @@ pub struct AgentApprovalRequest {
     /// What exactly will happen (command, path, content preview).
     pub details: String,
     pub destructive: bool,
+    /// Asked by `tw` in a terminal (not by an agent): that terminal.
+    pub origin: Option<ApprovalOrigin>,
+}
+
+/// The terminal a `tw` request came from.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalOrigin {
+    /// The terminal's session id, for the UI to name it by its tab.
+    pub session_id: String,
+    /// The terminal's label (its tab).
+    pub terminal: String,
+    /// Where it runs: a host's label, `None` for this computer.
+    pub host: Option<String>,
+}
+
+/// Asks the UI to open a terminal for `tw run` or `run_in_terminal` (see
+/// [`RUN_TERMINAL_EVENT`]). The UI opens the session with `request_id` in its request, or
+/// reports that it could not (`agent_run_terminal_failed`).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RunTerminalRequest {
+    pub request_id: String,
+    /// Open it like this terminal (its session id): the same host, or a local shell with the
+    /// same profile.
+    pub anchor: Option<String>,
+    /// Without an anchor: a saved host (else a local shell).
+    pub host_id: Option<String>,
+    /// `right`, `left`, `up` or `down` of the anchor; `None`: a new tab.
+    pub split: Option<String>,
+    /// The tab's title.
+    pub label: Option<String>,
+    /// A local shell's start folder.
+    pub cwd: Option<String>,
+    /// Show the new terminal (and give it the keyboard).
+    pub focus: bool,
 }
 
 /// The user's answer.
@@ -188,11 +232,30 @@ pub struct AgentState {
     /// `(connection, file)` an agent read from the editor (it may then propose edits to it).
     editor_reads: Mutex<HashSet<(u64, String)>>,
     clients: Mutex<HashMap<u64, AgentClient>>,
+    /// Terminals being opened for `run_in_terminal`, by request id.
+    opening: Mutex<HashMap<String, Opening>>,
+    /// Terminals opened by `run_in_terminal`, by session id.
+    runs: Mutex<HashMap<String, RunState>>,
     /// Bumped to drop every connection (disable, token rotation).
     epoch: watch::Sender<u64>,
     #[cfg_attr(mobile, allow(dead_code))]
     next_connection: AtomicU64,
     listener: Mutex<ListenerState>,
+}
+
+/// A terminal the UI is opening for `run_in_terminal`.
+struct Opening {
+    tx: oneshot::Sender<Result<String, String>>,
+    label: Option<String>,
+}
+
+/// A terminal opened by `run_in_terminal`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RunState {
+    /// The connection that opened it (it may close it without asking).
+    pub opened_by: u64,
+    /// The block its command runs as, once it was typed.
+    pub block: Option<u64>,
 }
 
 #[derive(Default)]
@@ -228,6 +291,8 @@ impl AgentState {
             editor: Mutex::default(),
             editor_reads: Mutex::default(),
             clients: Mutex::default(),
+            opening: Mutex::default(),
+            runs: Mutex::default(),
             epoch: watch::Sender::new(0),
             next_connection: AtomicU64::new(1),
             listener: Mutex::default(),
@@ -255,6 +320,8 @@ impl AgentState {
     pub fn on_vault_locked(&self) {
         self.grants.lock().clear();
         self.deny_pending();
+        // Terminals being opened for commands: their sessions close with the lock.
+        self.opening.lock().clear();
         // The editor forgets its documents: drop what agents asked of it.
         self.editor.lock().clear();
         self.editor_reads.lock().clear();
@@ -267,8 +334,8 @@ impl AgentState {
         }
     }
 
-    #[cfg_attr(mobile, allow(dead_code))]
-    fn connection_id(&self) -> u64 {
+    /// A new connection id (an agent connection, or `tw` in one terminal).
+    pub(crate) fn connection_id(&self) -> u64 {
         self.next_connection.fetch_add(1, Ordering::Relaxed)
     }
 
@@ -383,7 +450,52 @@ impl AgentState {
         }
     }
 
-    fn disconnected(&self, id: u64) {
+    /// Waits for the UI to open the terminal of request `request_id` (see
+    /// [`RunTerminalRequest`]); resolves to its session id.
+    pub(crate) fn expect_terminal(
+        &self,
+        request_id: &str,
+        label: Option<String>,
+    ) -> oneshot::Receiver<Result<String, String>> {
+        let (tx, rx) = oneshot::channel();
+        let mut opening = self.opening.lock();
+        // Requests the UI never answered (closed while opening) go after a while; keep few.
+        opening.retain(|_, o| !o.tx.is_closed());
+        opening.insert(request_id.to_owned(), Opening { tx, label });
+        rx
+    }
+
+    /// Whether the terminal of request `request_id` is still expected, and the label it gets.
+    pub fn opening_label(&self, request_id: &str) -> (bool, Option<String>) {
+        self.opening
+            .lock()
+            .get(request_id)
+            .map_or((false, None), |o| (true, o.label.clone()))
+    }
+
+    /// The UI opened (session id) or could not open (message) the terminal of `request_id`.
+    pub fn terminal_opened(&self, request_id: &str, result: Result<String, String>) {
+        if let Some(o) = self.opening.lock().remove(request_id) {
+            let _ = o.tx.send(result);
+        }
+    }
+
+    pub(crate) fn run_started(&self, session: &str, run: RunState) {
+        self.runs.lock().insert(session.to_owned(), run);
+    }
+
+    pub(crate) fn run(&self, session: &str) -> Option<RunState> {
+        self.runs.lock().get(session).copied()
+    }
+
+    /// A terminal session ended.
+    pub fn session_ended(&self, session: &str) {
+        self.runs.lock().remove(session);
+    }
+
+    /// Forgets the grants of connection `id` (an agent that disconnected, or the terminal `tw`
+    /// asked from that closed).
+    pub(crate) fn disconnected(&self, id: u64) {
         self.clients.lock().remove(&id);
         self.grants.lock().retain(|g| g.0 != id);
         self.editor_reads.lock().retain(|r| r.0 != id);

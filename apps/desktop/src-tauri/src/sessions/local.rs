@@ -143,6 +143,7 @@ fn with_integration(
     shell: &mut ShellCmd,
     kind: Shell,
     nonce: &str,
+    control: Option<term_intel::scripts::Control<'_>>,
 ) -> Vec<(String, String)> {
     use tauri::Manager;
     let dir = app
@@ -150,7 +151,8 @@ fn with_integration(
         .data_dir
         .join("shell-integration");
     let zdotdir = std::env::var("ZDOTDIR").ok();
-    let launch = term_intel::scripts::local_launch(kind, &dir, zdotdir.as_deref(), nonce);
+    let launch =
+        term_intel::scripts::local_launch_with(kind, &dir, zdotdir.as_deref(), nonce, control);
     let Some(args) = profiles::integrated_args(kind, &shell.args, launch.args) else {
         log::info!(
             "{} starts without shell integration: its arguments replace the shell's startup",
@@ -313,7 +315,7 @@ pub fn spawn(
     if prefs.shell_integration
         && let Some(kind) = kind
     {
-        integration_env = with_integration(app, &mut shell, kind, sink.nonce());
+        integration_env = with_integration(app, &mut shell, kind, sink.nonce(), sink.control());
         // Termwire draws the prompt: the scripts leave the line for its chips.
         if !integration_env.is_empty() && prefs.prompt == crate::prefs::PromptStyle::Termwire {
             integration_env.push((term_intel::scripts::PROMPT_VAR.to_owned(), "1".to_owned()));

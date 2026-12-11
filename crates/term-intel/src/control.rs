@@ -56,7 +56,7 @@ pub const MAX_LABEL_CHARS: usize = 64;
 /// The longest path (a folder to run in, a request folder).
 pub const MAX_PATH_BYTES: usize = 1024;
 /// The longest a wait may last.
-pub const MAX_WAIT: Duration = Duration::from_secs(7 * 24 * 3600);
+pub const MAX_WAIT: Duration = Duration::from_hours(7 * 24);
 /// The most lines `tw capture` prints.
 pub const MAX_CAPTURE_LINES: usize = 1000;
 /// The most command blocks `tw capture` prints.
@@ -545,7 +545,7 @@ fn has_controls(s: &str, lines: bool) -> bool {
         .any(|c| c.is_control() && c != '\t' && !(lines && (c == '\n' || c == '\r')))
 }
 
-fn target_value(value: String) -> Result<String, UsageError> {
+fn target_value(value: &str) -> Result<String, UsageError> {
     let t = value.trim();
     if t.is_empty() || t.len() > 256 || has_controls(t, false) {
         return Err(usage("-t takes a terminal id or label"));
@@ -645,7 +645,7 @@ pub fn parse_command(argv: &[String]) -> Result<Command, UsageError> {
             while let Some(opt) = o.next()? {
                 match opt {
                     Opt::Word(w) => words.push(w.to_owned()),
-                    Opt::Value("-t" | "--target", v) => target = Some(target_value(v)?),
+                    Opt::Value("-t" | "--target", v) => target = Some(target_value(&v)?),
                     Opt::Flag("--submit" | "-s" | "--enter") => submit = true,
                     Opt::Flag("--json") => json = true,
                     Opt::Flag(f) | Opt::Value(f, _) => return Err(unknown(f)),
@@ -675,7 +675,7 @@ pub fn parse_command(argv: &[String]) -> Result<Command, UsageError> {
                         }
                         keys.push(w.to_owned());
                     }
-                    Opt::Value("-t" | "--target", v) => target = Some(target_value(v)?),
+                    Opt::Value("-t" | "--target", v) => target = Some(target_value(&v)?),
                     Opt::Flag("--json") => json = true,
                     // `tw key -` or `tw key -- -`: a dash is a key too.
                     Opt::Flag(f) | Opt::Value(f, _) => return Err(unknown(f)),
@@ -693,7 +693,7 @@ pub fn parse_command(argv: &[String]) -> Result<Command, UsageError> {
             let (mut lines, mut blocks) = (None, None);
             while let Some(opt) = o.next()? {
                 match opt {
-                    Opt::Value("-t" | "--target", v) => target = Some(target_value(v)?),
+                    Opt::Value("-t" | "--target", v) => target = Some(target_value(&v)?),
                     Opt::Value("--lines" | "-n", v) => {
                         lines = Some(count("--lines", &v, MAX_CAPTURE_LINES)?);
                     }
@@ -718,7 +718,7 @@ pub fn parse_command(argv: &[String]) -> Result<Command, UsageError> {
             let mut timeout = None;
             while let Some(opt) = o.next()? {
                 match opt {
-                    Opt::Value("-t" | "--target", v) => target = Some(target_value(v)?),
+                    Opt::Value("-t" | "--target", v) => target = Some(target_value(&v)?),
                     Opt::Value("--timeout", v) => timeout = Some(parse_duration(&v)?),
                     Opt::Flag("--json") => json = true,
                     Opt::Word(f) | Opt::Flag(f) | Opt::Value(f, _) => return Err(unknown(f)),
@@ -733,7 +733,7 @@ pub fn parse_command(argv: &[String]) -> Result<Command, UsageError> {
         "events" => {
             while let Some(opt) = o.next()? {
                 match opt {
-                    Opt::Value("-t" | "--target", v) => target = Some(target_value(v)?),
+                    Opt::Value("-t" | "--target", v) => target = Some(target_value(&v)?),
                     Opt::Flag("--json") => json = true,
                     Opt::Word(f) | Opt::Flag(f) | Opt::Value(f, _) => return Err(unknown(f)),
                 }
@@ -752,7 +752,7 @@ pub fn parse_command(argv: &[String]) -> Result<Command, UsageError> {
         "close" => {
             while let Some(opt) = o.next()? {
                 match opt {
-                    Opt::Value("-t" | "--target", v) => target = Some(target_value(v)?),
+                    Opt::Value("-t" | "--target", v) => target = Some(target_value(&v)?),
                     Opt::Flag("--json") => json = true,
                     Opt::Word(f) | Opt::Flag(f) | Opt::Value(f, _) => return Err(unknown(f)),
                 }
@@ -1017,7 +1017,7 @@ mod tests {
                 focus: false,
                 keep_open: false,
                 wait: true,
-                timeout: Some(Duration::from_secs(600)),
+                timeout: Some(Duration::from_mins(10)),
                 json: false,
             })
         );
@@ -1111,7 +1111,7 @@ mod tests {
             parse_command(&argv("wait -t build --timeout 1h30m")).unwrap(),
             Command::Wait {
                 target: Some("build".into()),
-                timeout: Some(Duration::from_secs(5400)),
+                timeout: Some(Duration::from_mins(90)),
                 json: false
             }
         );

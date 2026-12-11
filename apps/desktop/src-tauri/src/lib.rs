@@ -19,6 +19,7 @@ pub mod agent;
 pub mod askpass;
 mod commands;
 mod confirm;
+mod control;
 mod error;
 mod fs_watch;
 mod git_watch;
@@ -161,6 +162,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             complete::term_assess_risk,
             complete::term_vitals,
             complete::term_integration_bootstrap,
+            complete::term_integration_send,
             containers::containers_discover,
             containers::containers_namespaces,
             containers::containers_pods,
@@ -303,6 +305,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             agent_cmd::agent_rotate_token,
             agent_cmd::agent_disconnect_all,
             agent_cmd::agent_editor_respond,
+            agent_cmd::agent_run_terminal_failed,
             launch_cmd::launch_take_pending,
             launch_cmd::default_terminal_status,
             launch_cmd::default_terminal_set,
@@ -317,6 +320,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         ])
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()
+        .typ::<agent::RunTerminalRequest>()
         .typ::<agent::tools::editor::AgentEditorRequest>()
         .typ::<runbooks::RunbookRunEvent>()
         .typ::<lsp::LspPrefs>()

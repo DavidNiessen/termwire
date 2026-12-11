@@ -91,6 +91,10 @@ pub struct OpenSessionRequest {
     pub target: SessionTarget,
     pub cols: u16,
     pub rows: u16,
+    /// The terminal is the one `tw run` or an agent's `run_in_terminal` asked for: the
+    /// request id of its `agent://run-terminal` event.
+    #[serde(default)]
+    pub control: Option<String>,
 }
 
 /// A keyboard-interactive / password prompt line.
