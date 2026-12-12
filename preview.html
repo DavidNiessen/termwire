@@ -1,0 +1,359 @@
+<!doctype html><meta charset="utf-8"><title>README preview</title><style>body{background:#888;margin:0}img{max-width:100%}</style><section style="background:#0d1117;color:#f0f6fc;padding:32px;border-radius:12px;max-width:896px;margin:24px auto;font:16px -apple-system,Segoe UI,sans-serif"><p style="text-align:center">
+<a href="http://termwire.niessen.dev/"><img alt="Termwire — Secure, serverless SSH for every device. Your keys stay yours." src="./hero-dark.svg" width="100%"></a>
+</p>
+
+<p style="text-align:center">
+<a href="https://github.com/DavidNiessen/termwire/actions/runs/48999956030"><img alt="fuzz: running" src="./shields-ci-dark.svg" height="28"></a>
+<a href="https://github.com/DavidNiessen/termwire/issues"><img alt="issues: 0 open" src="./shields-issues-dark.svg" height="28"></a>
+<a href="https://github.com/DavidNiessen/termwire/stargazers"><img alt="stars: 0" src="./shields-stars-dark.svg" height="28"></a>
+<a href="https://github.com/DavidNiessen/termwire/graphs/contributors"><img alt="contributors: 2" src="./shields-contributors-dark.svg" height="28"></a>
+<a href="https://github.com/DavidNiessen/termwire/pulls"><img alt="pull requests: 12 open" src="./shields-prs-dark.svg" height="28"></a>
+</p>
+
+**A secure, serverless SSH client, terminal and code editor for Windows, macOS, Linux, Android and iOS, with SFTP, Mosh, Telnet and serial.** Your hosts, keys and snippets live in an end-to-end encrypted vault on your devices and sync only through storage you control. There are no accounts, no telemetry and no servers run by this project.
+
+[Website & docs](https://termwire.niessen.dev/) · [Download](https://termwire.niessen.dev/download) · [llms.txt](https://termwire.niessen.dev/llms.txt) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+<p style="text-align:center">
+  <img src=".github/screenshots/editor.png" alt="A terminal with a file open in an editor pane beside it, and the project explorer showing the git changes" width="100%" />
+  <br />
+  <sub><b>Editor</b> · files open beside the terminal, with git and language servers</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src=".github/screenshots/terminal.png" alt="A terminal session with command blocks, a git-aware prompt and the snippets side panel open" />
+      <p style="text-align:center"><sub><b>Terminal</b> · command blocks, a git-aware prompt and snippets one click away</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src=".github/screenshots/hosts.png" alt="The hosts view with groups, tags and the omnibox" />
+      <p style="text-align:center"><sub><b>Vault</b> · hosts, groups and tags in an encrypted vault</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src=".github/screenshots/workspace.png" alt="A split tab with four terminals and broadcast input" />
+      <p style="text-align:center"><sub><b>Split panes</b> · terminals, file explorers and editors, with broadcast input</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src=".github/screenshots/agent-approval.png" alt="Approving a command an AI agent wants to run" />
+      <p style="text-align:center"><sub><b>AI agents</b> · every action waits for your approval</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center" valign="top">
+      <img src=".github/screenshots/phones.png" alt="The hosts list and a terminal on a phone" width="50%" />
+      <p style="text-align:center"><sub><b>Phones &amp; tablets</b> · the same vault, touch-first</sub></p>
+    </td>
+  </tr>
+</table>
+
+## Contents
+
+- [Highlights](#highlights)
+- [Features](#features)
+- [Security at a glance](#security-at-a-glance)
+- [Use with AI agents](#use-with-ai-agents)
+- [Building from source](#building-from-source)
+- [Repository layout](#repository-layout)
+- [Project status](#project-status)
+- [License](#license)
+
+## Highlights
+
+<p style="text-align:center">
+<a href="https://github.com/DavidNiessen/termwire"><img alt="why termwire: Every protocol, Encrypted vault, Files &amp; editor, Serverless sync, Hardware keys, Tunnels &amp; split panes, AI agents over MCP, Local AI, Desktop &amp; mobile" src="./features-dark.svg" width="100%"></a>
+</p>
+
+## Features
+
+| Area              | What you get                                                                                                                                                                                                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connections       | SSH with post-quantum key exchange (`mlkem768x25519-sha256`), jump-host chains, HTTP/SOCKS proxies, agent forwarding with confirmation, env vars, startup snippets, keep-alive and auto-reconnect. Native Mosh (no external binary), Telnet, serial, local shell. |
+| Terminal          | A full terminal app for SSH and local shells: tabs (Ctrl/⌘+T, W, reopen), autocomplete from the commands installed on the machine, git branches and scripts, inline suggestions, syntax highlighting, command blocks and prompt, command history at the prompt (↑ or Ctrl+R), rebindable shortcuts; WebGL, truecolor, themes, split panes with broadcast input. |
+| File explorer     | File explorer tabs for this device and any host over SFTP, as many as you like, split into two panes on demand: local↔remote and remote↔remote copies, transfer queue with resume, drag and drop, permissions, edit locally and re-upload.                        |
+| Editor & files    | A code editor (Monaco) that opens beside the terminal, for local and remote files: Ctrl/⌘+click a file name in the terminal or run `tw open file:line`. Language servers installed with one click from pinned, checked downloads; git with gutter marks, inline blame, staging, commits and branches; Markdown with live preview, and viewers for images, video, audio, PDF, tables, archives and binary. A project explorer beside the terminal that follows its folder, locally and over SSH, with search and replace, source control, problems and an outline. |
+| Keys & identities | Ed25519/ECDSA/RSA generation and import, OpenSSH certificates, FIDO2 `sk-` keys, non-exportable keys in the Secure Enclave, Windows Hello/TPM and Android Keystore, identities shared across hosts, "install on host".                                            |
+| Organisation      | Groups with per-setting inheritance, tags, snippets with `{{variables}}`, port-forwarding rules, known hosts with strict host-key checking, encrypted session logs with replay.                                                                                   |
+| Import            | `~/.ssh/config`, `known_hosts`, CSV, PuTTY, MobaXterm, SecureCRT; AWS, DigitalOcean and Azure inventories (credentials stay on the device).                                                                                                                       |
+| Sync              | End-to-end encrypted, conflict-free sync through a folder (iCloud Drive, Dropbox, Syncthing…), WebDAV, S3-compatible storage or a Git repository over SSH, encrypted `.termwire` backups, QR pairing.                                                                                        |
+| Local AI          | Optional command generation with a small model that runs fully on the device: Ctrl+\` or `# what you want` at the prompt, and "fix with AI" for failed commands; in the editor, Ask AI, Explain with AI and Fix with AI. Suggestions are inserted or shown as a change to accept, never executed.                                                       |
+| AI agents         | Built-in [MCP](https://modelcontextprotocol.io) server: Claude Code, Claude Desktop, Cursor, VS Code or Codex can list hosts, run commands, read and write files, read your open terminals and type into them, and manage tunnels — locally, without seeing credentials, with your approval in the app. |
+| Design            | Native-feeling custom title bar per OS, dark/light themes and colour presets, a quiet default theme of flat panes with animated and see-through themes to choose from, keyboard-first with a command palette, responsive from phone to desktop, English and German.                    |
+
+## Security at a glance
+
+- **Secrets never reach the web UI.** Keys and passwords live only in the Rust core and are
+  zeroised after use.
+- **Vault encryption:** XChaCha20-Poly1305 per record. The vault key is wrapped once per
+  unlock method: master password (Argon2id), Windows Hello / Touch ID, PIN, FIDO2 security
+  keys (hmac-secret), password + security key, or opt-in auto-unlock.
+- **Hardened app shell:** Tauri isolation pattern, strict CSP, least-privilege capabilities.
+- **Defaults that refuse weak crypto:** legacy algorithms are opt-in per host.
+- **Sync backends only ever see ciphertext.** Hash chains detect rollback and truncation.
+- **Supply chain:**
+  - every GitHub Action is pinned by SHA; checks with cargo-deny, CodeQL, OpenSSF Scorecard and nightly fuzzing;
+  - releases ship SHA-256 checksums signed with Sigstore, an SPDX SBOM and build provenance.
+
+Read the [security documentation](https://termwire.niessen.dev/security/) and the
+[threat model](https://termwire.niessen.dev/security/). Report vulnerabilities as
+described in [SECURITY.md](SECURITY.md).
+
+## Use with AI agents
+
+Turn on **Settings → AI agents**, then register Termwire as an MCP server. For example, with
+Claude Code:
+
+```bash
+claude mcp add --scope user termwire -- /path/to/termwire mcp
+```
+
+The app shows the exact command or JSON for each supported client. Agents connect through a
+local socket that only your user can open. Every action that changes something needs your
+approval, and so does every read unless you relax that. You can restrict agents to selected
+hosts or to read-only tools, and every call is listed in the activity log.
+
+<p style="text-align:center">
+<img alt="tech stack: Rust, React, TypeScript, Tailwind CSS, Vite, Linux, Apple, Android, GitHub Actions, Docker" src="./stack-dark.svg" width="100%">
+</p>
+
+## Building from source
+
+Prerequisites:
+
+- Rust: the version in `rust-toolchain.toml` (rustup installs it).
+- Node.js 22 and pnpm 10.
+- The [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
+
+```bash
+pnpm install
+```
+
+```bash
+pnpm dev
+```
+
+```bash
+pnpm build
+```
+
+Run the checks CI runs:
+
+```bash
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+```
+
+```bash
+pnpm lint && pnpm typecheck && pnpm test && pnpm format:check
+```
+
+The protocol integration tests use Docker test servers. See
+[docker/test-servers](docker/test-servers/README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+Mobile builds use `pnpm tauri android build` and `pnpm tauri ios build` from `apps/desktop`.
+
+## Repository layout
+
+```text
+apps/desktop/        Tauri app: React UI (src/) and Rust shell (src-tauri/)
+crates/              core libraries: vault, ssh-engine, sftp-engine, mosh-proto, telnet-proto,
+                     serial-io, hw-keys, sync, importers, cloud-inventory, session-log,
+                     term-intel, local-ai, mcp-server, core-model
+plugins/mobile/      native Android (Kotlin) and iOS (Swift) services
+docs/                website and documentation (VitePress), deployed to GitHub Pages
+fuzz/                cargo-fuzz targets for every parser and decoder
+docker/test-servers/ OpenSSH and friends for integration tests
+```
+
+<p style="text-align:center">
+<a href="https://github.com/DavidNiessen/termwire/commits/main"><img alt="1 551 commits to DavidNiessen/termwire in the last year" src="./commit-activity-dark.svg" width="100%"></a>
+</p>
+
+<p style="text-align:center">
+<a href="https://github.com/DavidNiessen/termwire/graphs/contributors"><img alt="2 contributors to DavidNiessen/termwire" src="./contributors-dark.svg" width="100%"></a>
+</p>
+
+## License
+
+Termwire is free software under the [GNU General Public License v3.0 or later](LICENSE).
+Third-party licenses are listed in [LICENSES](LICENSES) and in each release's SBOM.
+</section><section style="background:#ffffff;color:#1f2328;padding:32px;border-radius:12px;max-width:896px;margin:24px auto;font:16px -apple-system,Segoe UI,sans-serif"><p style="text-align:center">
+<a href="http://termwire.niessen.dev/"><img alt="Termwire — Secure, serverless SSH for every device. Your keys stay yours." src="./hero-light.svg" width="100%"></a>
+</p>
+
+<p style="text-align:center">
+<a href="https://github.com/DavidNiessen/termwire/actions/runs/48999956030"><img alt="fuzz: running" src="./shields-ci-light.svg" height="28"></a>
+<a href="https://github.com/DavidNiessen/termwire/issues"><img alt="issues: 0 open" src="./shields-issues-light.svg" height="28"></a>
+<a href="https://github.com/DavidNiessen/termwire/stargazers"><img alt="stars: 0" src="./shields-stars-light.svg" height="28"></a>
+<a href="https://github.com/DavidNiessen/termwire/graphs/contributors"><img alt="contributors: 2" src="./shields-contributors-light.svg" height="28"></a>
+<a href="https://github.com/DavidNiessen/termwire/pulls"><img alt="pull requests: 12 open" src="./shields-prs-light.svg" height="28"></a>
+</p>
+
+**A secure, serverless SSH client, terminal and code editor for Windows, macOS, Linux, Android and iOS, with SFTP, Mosh, Telnet and serial.** Your hosts, keys and snippets live in an end-to-end encrypted vault on your devices and sync only through storage you control. There are no accounts, no telemetry and no servers run by this project.
+
+[Website & docs](https://termwire.niessen.dev/) · [Download](https://termwire.niessen.dev/download) · [llms.txt](https://termwire.niessen.dev/llms.txt) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+<p style="text-align:center">
+  <img src=".github/screenshots/editor.png" alt="A terminal with a file open in an editor pane beside it, and the project explorer showing the git changes" width="100%" />
+  <br />
+  <sub><b>Editor</b> · files open beside the terminal, with git and language servers</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src=".github/screenshots/terminal.png" alt="A terminal session with command blocks, a git-aware prompt and the snippets side panel open" />
+      <p style="text-align:center"><sub><b>Terminal</b> · command blocks, a git-aware prompt and snippets one click away</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src=".github/screenshots/hosts.png" alt="The hosts view with groups, tags and the omnibox" />
+      <p style="text-align:center"><sub><b>Vault</b> · hosts, groups and tags in an encrypted vault</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src=".github/screenshots/workspace.png" alt="A split tab with four terminals and broadcast input" />
+      <p style="text-align:center"><sub><b>Split panes</b> · terminals, file explorers and editors, with broadcast input</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src=".github/screenshots/agent-approval.png" alt="Approving a command an AI agent wants to run" />
+      <p style="text-align:center"><sub><b>AI agents</b> · every action waits for your approval</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center" valign="top">
+      <img src=".github/screenshots/phones.png" alt="The hosts list and a terminal on a phone" width="50%" />
+      <p style="text-align:center"><sub><b>Phones &amp; tablets</b> · the same vault, touch-first</sub></p>
+    </td>
+  </tr>
+</table>
+
+## Contents
+
+- [Highlights](#highlights)
+- [Features](#features)
+- [Security at a glance](#security-at-a-glance)
+- [Use with AI agents](#use-with-ai-agents)
+- [Building from source](#building-from-source)
+- [Repository layout](#repository-layout)
+- [Project status](#project-status)
+- [License](#license)
+
+## Highlights
+
+<p style="text-align:center">
+<a href="https://github.com/DavidNiessen/termwire"><img alt="why termwire: Every protocol, Encrypted vault, Files &amp; editor, Serverless sync, Hardware keys, Tunnels &amp; split panes, AI agents over MCP, Local AI, Desktop &amp; mobile" src="./features-light.svg" width="100%"></a>
+</p>
+
+## Features
+
+| Area              | What you get                                                                                                                                                                                                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connections       | SSH with post-quantum key exchange (`mlkem768x25519-sha256`), jump-host chains, HTTP/SOCKS proxies, agent forwarding with confirmation, env vars, startup snippets, keep-alive and auto-reconnect. Native Mosh (no external binary), Telnet, serial, local shell. |
+| Terminal          | A full terminal app for SSH and local shells: tabs (Ctrl/⌘+T, W, reopen), autocomplete from the commands installed on the machine, git branches and scripts, inline suggestions, syntax highlighting, command blocks and prompt, command history at the prompt (↑ or Ctrl+R), rebindable shortcuts; WebGL, truecolor, themes, split panes with broadcast input. |
+| File explorer     | File explorer tabs for this device and any host over SFTP, as many as you like, split into two panes on demand: local↔remote and remote↔remote copies, transfer queue with resume, drag and drop, permissions, edit locally and re-upload.                        |
+| Editor & files    | A code editor (Monaco) that opens beside the terminal, for local and remote files: Ctrl/⌘+click a file name in the terminal or run `tw open file:line`. Language servers installed with one click from pinned, checked downloads; git with gutter marks, inline blame, staging, commits and branches; Markdown with live preview, and viewers for images, video, audio, PDF, tables, archives and binary. A project explorer beside the terminal that follows its folder, locally and over SSH, with search and replace, source control, problems and an outline. |
+| Keys & identities | Ed25519/ECDSA/RSA generation and import, OpenSSH certificates, FIDO2 `sk-` keys, non-exportable keys in the Secure Enclave, Windows Hello/TPM and Android Keystore, identities shared across hosts, "install on host".                                            |
+| Organisation      | Groups with per-setting inheritance, tags, snippets with `{{variables}}`, port-forwarding rules, known hosts with strict host-key checking, encrypted session logs with replay.                                                                                   |
+| Import            | `~/.ssh/config`, `known_hosts`, CSV, PuTTY, MobaXterm, SecureCRT; AWS, DigitalOcean and Azure inventories (credentials stay on the device).                                                                                                                       |
+| Sync              | End-to-end encrypted, conflict-free sync through a folder (iCloud Drive, Dropbox, Syncthing…), WebDAV, S3-compatible storage or a Git repository over SSH, encrypted `.termwire` backups, QR pairing.                                                                                        |
+| Local AI          | Optional command generation with a small model that runs fully on the device: Ctrl+\` or `# what you want` at the prompt, and "fix with AI" for failed commands; in the editor, Ask AI, Explain with AI and Fix with AI. Suggestions are inserted or shown as a change to accept, never executed.                                                       |
+| AI agents         | Built-in [MCP](https://modelcontextprotocol.io) server: Claude Code, Claude Desktop, Cursor, VS Code or Codex can list hosts, run commands, read and write files, read your open terminals and type into them, and manage tunnels — locally, without seeing credentials, with your approval in the app. |
+| Design            | Native-feeling custom title bar per OS, dark/light themes and colour presets, a quiet default theme of flat panes with animated and see-through themes to choose from, keyboard-first with a command palette, responsive from phone to desktop, English and German.                    |
+
+## Security at a glance
+
+- **Secrets never reach the web UI.** Keys and passwords live only in the Rust core and are
+  zeroised after use.
+- **Vault encryption:** XChaCha20-Poly1305 per record. The vault key is wrapped once per
+  unlock method: master password (Argon2id), Windows Hello / Touch ID, PIN, FIDO2 security
+  keys (hmac-secret), password + security key, or opt-in auto-unlock.
+- **Hardened app shell:** Tauri isolation pattern, strict CSP, least-privilege capabilities.
+- **Defaults that refuse weak crypto:** legacy algorithms are opt-in per host.
+- **Sync backends only ever see ciphertext.** Hash chains detect rollback and truncation.
+- **Supply chain:**
+  - every GitHub Action is pinned by SHA; checks with cargo-deny, CodeQL, OpenSSF Scorecard and nightly fuzzing;
+  - releases ship SHA-256 checksums signed with Sigstore, an SPDX SBOM and build provenance.
+
+Read the [security documentation](https://termwire.niessen.dev/security/) and the
+[threat model](https://termwire.niessen.dev/security/). Report vulnerabilities as
+described in [SECURITY.md](SECURITY.md).
+
+## Use with AI agents
+
+Turn on **Settings → AI agents**, then register Termwire as an MCP server. For example, with
+Claude Code:
+
+```bash
+claude mcp add --scope user termwire -- /path/to/termwire mcp
+```
+
+The app shows the exact command or JSON for each supported client. Agents connect through a
+local socket that only your user can open. Every action that changes something needs your
+approval, and so does every read unless you relax that. You can restrict agents to selected
+hosts or to read-only tools, and every call is listed in the activity log.
+
+<p style="text-align:center">
+<img alt="tech stack: Rust, React, TypeScript, Tailwind CSS, Vite, Linux, Apple, Android, GitHub Actions, Docker" src="./stack-light.svg" width="100%">
+</p>
+
+## Building from source
+
+Prerequisites:
+
+- Rust: the version in `rust-toolchain.toml` (rustup installs it).
+- Node.js 22 and pnpm 10.
+- The [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
+
+```bash
+pnpm install
+```
+
+```bash
+pnpm dev
+```
+
+```bash
+pnpm build
+```
+
+Run the checks CI runs:
+
+```bash
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+```
+
+```bash
+pnpm lint && pnpm typecheck && pnpm test && pnpm format:check
+```
+
+The protocol integration tests use Docker test servers. See
+[docker/test-servers](docker/test-servers/README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+Mobile builds use `pnpm tauri android build` and `pnpm tauri ios build` from `apps/desktop`.
+
+## Repository layout
+
+```text
+apps/desktop/        Tauri app: React UI (src/) and Rust shell (src-tauri/)
+crates/              core libraries: vault, ssh-engine, sftp-engine, mosh-proto, telnet-proto,
+                     serial-io, hw-keys, sync, importers, cloud-inventory, session-log,
+                     term-intel, local-ai, mcp-server, core-model
+plugins/mobile/      native Android (Kotlin) and iOS (Swift) services
+docs/                website and documentation (VitePress), deployed to GitHub Pages
+fuzz/                cargo-fuzz targets for every parser and decoder
+docker/test-servers/ OpenSSH and friends for integration tests
+```
+
+<p style="text-align:center">
+<a href="https://github.com/DavidNiessen/termwire/commits/main"><img alt="1 551 commits to DavidNiessen/termwire in the last year" src="./commit-activity-light.svg" width="100%"></a>
+</p>
+
+<p style="text-align:center">
+<a href="https://github.com/DavidNiessen/termwire/graphs/contributors"><img alt="2 contributors to DavidNiessen/termwire" src="./contributors-light.svg" width="100%"></a>
+</p>
+
+## License
+
+Termwire is free software under the [GNU General Public License v3.0 or later](LICENSE).
+Third-party licenses are listed in [LICENSES](LICENSES) and in each release's SBOM.
+</section>
