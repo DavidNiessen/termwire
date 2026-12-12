@@ -43,6 +43,7 @@ import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/
 import { NeedsYouButton, useStatusShown } from '../features/terminal/NeedsYou';
 import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
 import { statusOfTab, useProgramStatus } from '../features/terminal/programStatus';
+import { TabJobsMark } from '../features/terminal/JobsMark';
 import { StatusIndicator } from '../features/terminal/StatusIndicator';
 import { profileOf } from '../features/terminal/profiles';
 import { useTabTooltip } from '../features/terminal/tabTitle';
@@ -374,6 +375,7 @@ const SessionTab = memo(function SessionTab({
           ) : (
             <span className="min-w-0 flex-1 truncate @max-[5.5rem]:hidden">{tab.title}</span>
           )}
+          <TabJobsMark tab={tab} className="@max-[5.5rem]:hidden" />
           {status && statusShownOn(status, active) ? (
             <span className="contents @max-[5.5rem]:hidden">
               <StatusIndicator record={status} where={tab.title} />

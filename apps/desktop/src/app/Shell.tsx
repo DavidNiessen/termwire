@@ -102,6 +102,7 @@ import {
   useStatusShown,
 } from '../features/terminal/NeedsYou';
 import { statusOfTab, useNeedsYou, useProgramStatus } from '../features/terminal/programStatus';
+import { TabJobsMark } from '../features/terminal/JobsMark';
 import { StatusIndicator } from '../features/terminal/StatusIndicator';
 import {
   activeSplit,
@@ -941,6 +942,7 @@ function PhoneSessionBar({ onBack }: { onBack: () => void }) {
                 className="flex h-full max-w-40 min-w-0 items-center gap-1.5 pl-3"
               >
                 <span className="truncate">{tab.title}</span>
+                <TabJobsMark tab={tab} />
                 {!selected ? <TabStatus tab={tab} /> : null}
               </button>
               <button
@@ -1059,6 +1061,7 @@ function PhoneConnections() {
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate font-semibold">{tab.title}</span>
+                      <TabJobsMark tab={tab} />
                       <TabStatus tab={tab} />
                     </span>
                     <span className="text-subtle block text-xs">

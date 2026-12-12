@@ -1752,7 +1752,9 @@
       "noOutput": "No output yet",
       "interrupt": "Interrupt (Ctrl+C)",
       "forceQuit": "Force quit",
-      "stopping": "Stopping…"
+      "stopping": "Stopping…",
+      "count_one": "{{count}} background block running",
+      "count_other": "{{count}} background blocks running"
     },
     "blockMenu": {
       "copy": "Copy",

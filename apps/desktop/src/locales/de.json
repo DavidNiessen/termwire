@@ -1752,7 +1752,9 @@
       "noOutput": "Noch keine Ausgabe",
       "interrupt": "Unterbrechen (Strg+C)",
       "forceQuit": "Beenden erzwingen",
-      "stopping": "Wird beendet…"
+      "stopping": "Wird beendet…",
+      "count_one": "{{count}} Hintergrundblock läuft",
+      "count_other": "{{count}} Hintergrundblöcke laufen"
     },
     "blockMenu": {
       "copy": "Kopieren",

@@ -106,6 +106,7 @@ import {
   type Job,
   type Stop,
 } from './jobs';
+import { useRunningJobs } from './runningJobs';
 import {
   BlockList,
   HeldPrompt,
@@ -3113,11 +3114,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     });
   }, []);
 
-  // A closed terminal's background blocks end with it (the core ends them).
+  // Each terminal's tab and pane header show how many run in it; a closed one has none.
+  useEffect(() => {
+    useRunningJobs.getState().set(tab.id, jobs.length);
+  }, [tab.id, jobs.length]);
   useEffect(() => {
     const tracker = jobTrackerRef.current;
     return () => {
       for (const job of tracker.endAll()) job.screen.dispose();
+      useRunningJobs.getState().set(tab.id, 0);
     };
   }, [tab.id]);
   useEffect(() => {
