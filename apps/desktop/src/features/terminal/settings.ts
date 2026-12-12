@@ -202,7 +202,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   notifyAfterSeconds: 10,
   aiHashPrompt: true,
   contextBar: false,
-  restoreTabs: false,
+  restoreTabs: true,
   restoreOutput: true,
   resumePrograms: true,
   resumeAsk: false,
