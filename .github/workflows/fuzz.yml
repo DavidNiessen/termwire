@@ -45,7 +45,7 @@ jobs:
           - shard: importers
             targets: ssh_config known_hosts putty_reg csv_import container_listings container_files
           - shard: protocols
-            targets: telnet_decode mosh_datagram fido2_auth_data tpm_response
+            targets: telnet_decode mosh_datagram fido2_auth_data tpm_response session_host_frames session_host_screen
           - shard: terminal
             targets: shell_integration term_generators command_blocks session_log_reader terminal_text program_status proc_net_tcp tw_control open_link program_resume
           - shard: vault-sync

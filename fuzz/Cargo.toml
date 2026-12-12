@@ -18,6 +18,8 @@ telnet-proto = { path = "../crates/telnet-proto" }
 mosh-proto = { path = "../crates/mosh-proto" }
 vault = { path = "../crates/vault" }
 term-intel = { path = "../crates/term-intel" }
+# Without the host itself (pseudo terminals): the wire protocol and the screen only.
+session-host = { path = "../crates/session-host", default-features = false }
 session-log = { path = "../crates/session-log" }
 container-engine = { path = "../crates/container-engine" }
 sftp-engine = { path = "../crates/sftp-engine" }
@@ -195,6 +197,20 @@ bench = false
 [[bin]]
 name = "program_resume"
 path = "fuzz_targets/program_resume.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session_host_frames"
+path = "fuzz_targets/session_host_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session_host_screen"
+path = "fuzz_targets/session_host_screen.rs"
 test = false
 doc = false
 bench = false

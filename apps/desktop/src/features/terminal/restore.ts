@@ -8,8 +8,9 @@
  * editor pane has open — never credentials or file contents. A terminal's output is kept in a
  * document of its own, if "Keep their output" is on (see `savedLog.ts`). With "Resume
  * programs", a terminal is saved with the program running in it that registered how to restore
- * it, and runs it again once reopened (see `resume.ts`). Editor tabs on their own are restored by
- * the editor (see `features/editor/restore.ts`).
+ * it, and runs it again once reopened (see `resume.ts`). A local terminal that runs in the
+ * session host is saved with its id there, and a reopened tab attaches to it if it still runs.
+ * Editor tabs on their own are restored by the editor (see `features/editor/restore.ts`).
  */
 import { useEffect, useRef } from 'react';
 
@@ -58,6 +59,7 @@ type SavedTerminal = Pick<
   | 'customTitle'
   | 'log'
   | 'container'
+  | 'hosted'
 > & {
   /** The program to run again (see `resume.ts`), with "Resume programs" on. */
   resume?: ResumeProgram | undefined;
@@ -126,6 +128,8 @@ function saveTerminal(t: TerminalTab, options: SnapshotOptions): SavedTerminal {
     serial: t.serial,
     cwd: t.protocol === 'local' ? (terminalRegistry.get(t.id)?.cwd() ?? t.cwd) : undefined,
     profileId: t.protocol === 'local' ? t.profileId : undefined,
+    // A terminal that kept running in the session host: reopened, the tab attaches to it.
+    hosted: t.protocol === 'local' ? t.hosted : undefined,
     // A container is found again by name (Docker, Podman) or by its pod's workload.
     container: t.protocol === 'container' ? t.container : undefined,
     customTitle: t.customTitle,
@@ -220,11 +224,12 @@ function terminal(saved: SavedTerminal, workspace?: string): TerminalTab | null 
     if (!c || !action) return null;
     container = { ...c, action };
   }
-  const { resume, ...rest } = saved;
+  const { resume, hosted, ...rest } = saved;
   const pending = readResumeProgram(resume);
   return {
     ...rest,
     container,
+    hosted: saved.protocol === 'local' ? readHostedId(hosted) : undefined,
     ...(pending ? { resumePending: pending } : {}),
     id: newId(),
     kind: 'terminal',
@@ -233,6 +238,11 @@ function terminal(saved: SavedTerminal, workspace?: string): TerminalTab | null 
     unread: false,
     workspace,
   };
+}
+
+/** A session host terminal id (32 hex digits), if `v` is one (the document may be old). */
+export function readHostedId(v: unknown): string | undefined {
+  return typeof v === 'string' && /^[0-9a-f]{32}$/.test(v) ? v : undefined;
 }
 
 /** A file explorer for a saved one at `at` (`null` if the place is not understood). */
@@ -374,9 +384,15 @@ function pruneSoon(): void {
   }, PRUNE_DELAY_MS);
 }
 
-/** Which tabs are open (their ids), to tell opening and closing from other changes. */
+/**
+ * Which tabs are open (their ids), to tell opening and closing from other changes; with the
+ * session host terminals they show, which are saved at once too (locking right after must not
+ * lose them).
+ */
 function opened(tabs: Tab[]): string {
-  return tabs.map((t) => t.id).join(' ');
+  return tabs
+    .map((t) => (t.kind === 'terminal' && t.hosted ? `${t.id}:${t.hosted}` : t.id))
+    .join(' ');
 }
 
 /** Saves the open tabs while "Restore tabs" is on, and reopens them once after unlocking. */
@@ -457,8 +473,9 @@ export function useTabRestore(): void {
       timer = null;
       // Locking empties the tab list: those tabs are to come back.
       if (clearingTabs()) return;
-      // A tab opened or closed is saved at once, as the app may be quit right after (a tab
-      // closed just before would come back); titles and the active tab can wait a moment.
+      // A tab opened or closed (or attached to a terminal in the session host) is saved at
+      // once, as the app may be quit right after (a tab closed just before would come back);
+      // titles and the active tab can wait a moment.
       if (opened(s.tabs) !== opened(prev.tabs)) save();
       else timer = setTimeout(save, 1000);
     });

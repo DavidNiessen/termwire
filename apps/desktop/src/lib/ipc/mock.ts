@@ -50,6 +50,10 @@ import {
   mockScriptedShell,
   mockSessionClose,
   mockSessionStatusSeen,
+  mockHostedDetachAll,
+  mockHostedEnd,
+  mockHostedEndAll,
+  mockHostedList,
   mockSessionOpen,
   slowOpen,
   mockSessionResize,
@@ -857,6 +861,8 @@ const handlers: Record<string, Handler> = {
   },
   vault_lock: (a) => {
     if (a.reason === 'manual' && vault.active) lockedByHand.add(vault.active);
+    // As the core: terminals in the session host keep running, detached.
+    mockHostedDetachAll();
     return vaultState({ locked: true, needsNewPassword: false });
   },
   vault_delete: (a) => {
@@ -1166,6 +1172,16 @@ const handlers: Record<string, Handler> = {
         const groupMode = host?.group ? db.groups.get(host.group)?.config.ssh.resumePrograms : null;
         return host?.config.ssh.resumePrograms ?? groupMode;
       },
+      // As the core: local terminals run in the session host with "Reopen tabs on start" and
+      // "Keep local terminals running" on.
+      {
+        owner: () => vault.active ?? '',
+        keep: () => {
+          const t = db.settings.get('terminal') as
+            { restoreTabs?: boolean; keepRunning?: boolean } | undefined;
+          return t?.restoreTabs === true && t.keepRunning !== false;
+        },
+      },
     );
     mockControlOpened((a.request as { control?: string | null }).control, id);
     // `?slowOpen=1`: the id comes only after the shell started (see `slowOpen`).
@@ -1177,6 +1193,14 @@ const handlers: Record<string, Handler> = {
   session_resize: mockSessionResize,
   session_close: mockSessionClose,
   session_status_seen: mockSessionStatusSeen,
+  session_host_list: () => {
+    if (!vault.active || vault.locked) throw { code: 'locked', message: 'the vault is locked' };
+    return mockHostedList(vault.active);
+  },
+  session_host_end: (a) => {
+    if (!vault.active || vault.locked) throw { code: 'locked', message: 'the vault is locked' };
+    return mockHostedEnd(vault.active, a.id as string);
+  },
   session_respond: () => null,
   serial_list_ports: () => [{ path: '/dev/ttyUSB0', description: 'FTDI USB Serial' }],
   terminal_profiles_detect: () => mockProfiles(platform().kind),
@@ -1628,6 +1652,9 @@ export function installMockIpc(): void {
   (window as unknown as { __mockOnOutput: typeof mockOnOutput }).__mockOnOutput = mockOnOutput;
   (window as unknown as { __mockScriptedShell: typeof mockScriptedShell }).__mockScriptedShell =
     mockScriptedShell;
+  // The session host's terminals end (their shells exit, or the computer restarted).
+  (window as unknown as { __mockHostedEndAll: typeof mockHostedEndAll }).__mockHostedEndAll =
+    mockHostedEndAll;
   mockIPC(
     (cmd, payload) => {
       const args = (payload ?? {}) as Record<string, unknown>;

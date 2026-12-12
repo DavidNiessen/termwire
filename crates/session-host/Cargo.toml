@@ -1,0 +1,38 @@
+[package]
+name = "session-host"
+description = "Local terminal sessions that outlive the app: the session host, its wire protocol and its client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Pseudo terminals (ConPTY on Windows), as the app's local terminals use (the host only).
+portable-pty = { version = "0.9", optional = true }
+# The screen of each session as a terminal would show it, to draw it again on reattach
+# (MIT; vte and unicode-width are its only other dependencies).
+vt100 = "0.18"
+# Program resume records and the shell integration marks (running command, directory).
+term-intel = { path = "../term-intel" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+getrandom = "0.3"
+parking_lot = "0.12"
+log = "0.4"
+tokio = { version = "1", features = ["io-util", "rt", "sync", "time", "macros"] }
+
+[features]
+default = ["host"]
+# The host itself (`server`); without it, only the protocol, the client and the screen.
+host = ["dep:portable-pty"]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "net", "rt", "rt-multi-thread", "sync", "time", "macros"] }
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -267,6 +267,35 @@ describe('resuming programs', () => {
   });
 });
 
+describe('terminals in the session host', () => {
+  const id = '0123456789abcdef0123456789abcdef';
+
+  it('saves the id of local terminals that run in the session host', () => {
+    const tabs: Tab[] = [
+      term('a', { protocol: 'local', hostId: null, hosted: id }),
+      term('b', { protocol: 'local', hostId: null }),
+      // Only local terminals run there.
+      term('c', { hosted: id }),
+    ];
+    const saved = snapshot(tabs, 'a').tabs.map((t) => (t.kind === 'terminal' ? t.tab.hosted : 0));
+    expect(saved).toEqual([id, undefined, undefined]);
+  });
+
+  it('reopens them to attach again, and drops ids it does not understand', () => {
+    const local = { ...term('a'), protocol: 'local' as const, hostId: null };
+    const saved: SavedTabs = {
+      tabs: [
+        { kind: 'terminal', tab: { ...local, resume: undefined, hosted: id } },
+        { kind: 'terminal', tab: { ...local, resume: undefined, hosted: '../../etc' } },
+        { kind: 'terminal', tab: { ...term('c'), resume: undefined, hosted: id } },
+      ],
+      active: 0,
+    };
+    const tabs = restoreTabs(saved).tabs as TerminalTab[];
+    expect(tabs.map((t) => t.hosted)).toEqual([id, undefined, undefined]);
+  });
+});
+
 describe('restoring containers', () => {
   const web = {
     runtime: 'kubernetes' as const,

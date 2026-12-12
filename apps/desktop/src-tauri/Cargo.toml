@@ -89,6 +89,8 @@ regex = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 portable-pty = "0.9"
+# Local terminals that keep running when the app closes (session_host/).
+session-host = { path = "../../../crates/session-host" }
 tauri-plugin-window-state = "2"
 tauri-plugin-single-instance = "2"
 # The quick terminal's system-wide hotkey (quick/), registered from Rust only.

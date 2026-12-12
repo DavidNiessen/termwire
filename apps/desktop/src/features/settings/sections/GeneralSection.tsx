@@ -5,7 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { Select, Switch } from '@/components/ui/controls';
 import { NumberInput } from '@/components/ui/input';
 import { Card, Row } from '@/components/ui/misc';
+import { usePlatform } from '@/lib/platform';
 import { useSettings } from '@/lib/queries';
+import { BackgroundTerminals } from '@/features/terminal/BackgroundTerminals';
 import {
   DEFAULT_TERMINAL_SETTINGS,
   type TabTitleMode,
@@ -15,6 +17,9 @@ import {
 export function GeneralSection() {
   const { t, i18n } = useTranslation();
   const { settings, update } = useSettings<TerminalSettings>('terminal', DEFAULT_TERMINAL_SETTINGS);
+  // Local terminals run in the session host on desktops only.
+  const platform = usePlatform();
+  const hostTerminals = platform.localTerminal && !platform.mobile;
   return (
     <>
       <Card title={t('settings.general')}>
@@ -64,6 +69,15 @@ export function GeneralSection() {
                 />
               </Row>
             ) : null}
+            {hostTerminals ? (
+              <Row label={t('settings.keepRunning')} description={t('settings.keepRunningHint')}>
+                <Switch
+                  label={t('settings.keepRunning')}
+                  checked={settings.keepRunning}
+                  onCheckedChange={(keepRunning) => update({ keepRunning })}
+                />
+              </Row>
+            ) : null}
           </>
         ) : null}
         <Row label={t('settings.tabTitle')} description={t('settings.tabTitleHint')}>
@@ -87,6 +101,7 @@ export function GeneralSection() {
           />
         </Row>
       </Card>
+      {hostTerminals ? <BackgroundTerminals /> : null}
       <Card title={t('settings.notifications')}>
         <Row
           label={t('settings.programNotifications')}

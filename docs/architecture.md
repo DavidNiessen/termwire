@@ -22,6 +22,7 @@ crates/
 ├── serial-io            serial console sessions
 ├── container-engine     Docker, Podman and Kubernetes: discovery, exec, files over sh
 ├── term-intel           shell integration, history, autocomplete, risk rating
+├── session-host         background process that keeps local terminals running
 ├── session-log          encrypted asciicast recordings
 ├── sync                 serverless sync, export, pairing
 ├── importers            OpenSSH, known_hosts, PuTTY, MobaXterm, SecureCRT, CSV
@@ -92,6 +93,10 @@ Port enumeration with USB details, validated line settings, and sessions over na
 
 Deterministic terminal intelligence: shell-integration escape-sequence parsing (OSC 7, 133, 633, 1337) and password-prompt detection, program status reports (OSC 7501, OSC 9;4), command blocks recorded from the output stream (used by AI agents and the local AI), bash/zsh/fish integration scripts, history import with frecency ranking, the autocomplete engine with about 600 built-in command specs (300 hand-written, the rest imported from the MIT-licensed Fig autocomplete specs by `crates/term-intel/tools/import-fig.mjs`), fuzzy matching, commands found on the machine and environment variables, generators that turn small files (git refs, `package.json`, Makefiles, `/etc/passwd`, SSH config, systemd units, version manager and tmuxinator directories) into argument values, and command risk rating. The app reads those files over the local disk or an SFTP channel of the terminal's SSH connection.
 
+### `session-host`
+
+The process that keeps [background terminals](/guide/terminal#background-terminals) running when the app quits, and its client. A versioned, length-prefixed binary protocol over a local stream (a version handshake with a token first, then JSON control messages and raw terminal data, all with bounded sizes), a server that runs PTYs, keeps each terminal's screen and scrollback (`vt100`), answers terminal queries while no client is attached and applies backpressure to slow clients, and a client that multiplexes the terminals of one app over one connection. The transport (Unix socket or named pipe), the token and starting the process belong to the app; the crate only needs a stream. See [Session host](/security/#session-host).
+
 ### `session-log`
 
 Encrypted, chunked asciicast v2 recording with tamper detection, search, export, crash recovery and retention policies.
@@ -132,6 +137,7 @@ A small, dependency-light [Model Context Protocol](https://modelcontextprotocol.
 - The **unlock** module turns Windows Hello, Touch ID, PINs, security keys (hmac-secret) and the OS key store into vault key slots, and keeps the registry of vaults on the device; the **key store** module keeps PIN device secrets, auto-unlock keys and (Linux, mobile) device unlock keys in Keychain, Credential Manager or Secret Service, and on Android through the mobile plugin.
 - The **mobile plugin** (`plugins/mobile`, Kotlin and Swift) provides the Android Keystore secure store and hardware keys, the Android keep-alive foreground service and screen privacy. It exposes no commands to the web UI.
 - The **agent** module serves AI agents over the Model Context Protocol (see [AI agents](/guide/ai-agents)); `termwire mcp` is the stdio relay that MCP clients start.
+- The **session host** module runs `termwire session-host` (started on demand, detached, never at login; on Windows outside the app's job, from a copy that updates do not replace), finds and connects to hosts of this and earlier versions, and attaches local terminal sessions to the terminals in them.
 - **Recorders** write session logs and collect command history.
 
 ## The UI (`apps/desktop/src`)
