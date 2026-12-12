@@ -5108,7 +5108,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     <InlineRoom.Provider value={makeRoom}>
       <div ref={rootRef} className="relative flex h-full min-h-0 flex-col" style={{ background }}>
         {searchOpen ? (
-          <div className="glass-pop absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-[10px] border p-1 max-sm:left-3 max-sm:flex-wrap">
+          <div className="glass-pop rounded-menu absolute top-2 right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 border p-1 max-sm:left-3 max-sm:flex-wrap">
             {searchScope !== null ? (
               <button
                 type="button"
@@ -5119,7 +5119,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   setSearchScope(null);
                   runSearch('live');
                 }}
-                className="bg-text/[0.08] text-muted hover:text-text flex h-7 items-center gap-1 rounded-[var(--radius-tab)] px-2 text-[11px] font-medium whitespace-nowrap"
+                className="bg-text/[0.08] text-muted hover:text-text rounded-menu-item flex h-7 items-center gap-1 px-2 text-[11px] font-medium whitespace-nowrap"
               >
                 {t('terminal.blockMenu.inBlock')}
                 <X className="size-3" />
@@ -5129,7 +5129,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               autoFocus
               aria-label={t('terminal.search')}
               placeholder={t('terminal.search')}
-              className="h-7 w-48 min-w-0 font-mono max-sm:grow max-sm:basis-[calc(100%-5rem)]"
+              className="rounded-menu-item h-7 w-48 min-w-0 font-mono max-sm:grow max-sm:basis-[calc(100%-5rem)]"
               spellCheck={false}
               value={searchTerm}
               onChange={(e) => {
@@ -5175,7 +5175,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
                   runSearch('live', searchTerm, next);
                 }}
                 className={cn(
-                  'flex h-7 min-w-7 items-center justify-center rounded-[var(--radius-tab)] px-1 font-mono text-[12px] pointer-coarse:h-10 pointer-coarse:min-w-10',
+                  'rounded-menu-item flex h-7 min-w-7 items-center justify-center px-1 font-mono text-[12px] pointer-coarse:h-10 pointer-coarse:min-w-10',
                   searchOpts[key]
                     ? 'bg-text/[0.08] text-accent-text'
                     : 'text-muted hover:bg-text/[0.05] hover:text-text',
@@ -5188,6 +5188,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <Button
               size="icon-sm"
               variant="ghost"
+              className="rounded-menu-item"
               aria-label={t('terminal.previous')}
               onClick={() => runSearch('prev')}
             >
@@ -5196,6 +5197,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <Button
               size="icon-sm"
               variant="ghost"
+              className="rounded-menu-item"
               aria-label={t('terminal.next')}
               onClick={() => runSearch('next')}
             >
@@ -5204,6 +5206,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <Button
               size="icon-sm"
               variant="ghost"
+              className="rounded-menu-item"
               aria-label={t('common.close')}
               onClick={() => {
                 searchRef.current?.clearDecorations();
