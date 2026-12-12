@@ -808,7 +808,10 @@ mod tests {
             format!(
                 "export {ENABLE_VAR}={}\n{}",
                 crate::test_nonce(),
-                compact(&without_part(&without_part(BASH, "termwire-browser"), "termwire-bg"))
+                compact(&without_part(
+                    &without_part(BASH, "termwire-browser"),
+                    "termwire-bg"
+                ))
             )
         );
         assert!(script_with_nonce(Shell::Fish, crate::test_nonce()).starts_with("set -gx "));
@@ -838,7 +841,10 @@ mod tests {
             format!(
                 "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1 {EDITOR_VAR}=1 {PAINTS_VAR}=1
 {}",
-                compact(&without_part(&without_part(BASH, "termwire-browser"), "termwire-bg"))
+                compact(&without_part(
+                    &without_part(BASH, "termwire-browser"),
+                    "termwire-bg"
+                ))
             )
         );
         assert!(script_for(Shell::Fish, n, all).starts_with(&format!(
