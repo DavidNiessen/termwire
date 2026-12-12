@@ -208,8 +208,23 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     if [[ -n $ok ]]; then
       kill -s "$sig" -- "-$p" 2>/dev/null || kill -s "$sig" "$p" 2>/dev/null
       for i in 1 2 3 4 5; do kill -0 "$p" 2>/dev/null || break; sleep 0.1 2>/dev/null || break; done
+      kill -0 "$p" 2>/dev/null && __sshc_watch "$p"
     fi
     __sshc_jobs
+  }
+  # A job asked to stop that still runs (it cleans up first): reported once it ended, from a
+  # process of its own, as bash runs no trap while readline waits (the jobs that ran when it was
+  # asked to stop and still run then; at most two minutes on). Started from a subshell, it is no
+  # job of this shell's.
+  __sshc_watch() {
+    local p=$1 all= j
+    for j in $(jobs -p); do [[ $j != "$p" ]] && all+=" $j"; done
+    ( (
+      for ((i = 0; i < 600; i++)); do kill -0 "$p" 2>/dev/null || break; sleep 0.2 || break; done
+      q=
+      for j in $all $p; do kill -0 "$j" 2>/dev/null && q+=${q:+,}$j; done
+      printf '\e]633;P;Jobs=%s\a' "$q"
+    ) & ) 2>/dev/null
   }
   # Where another program paints the screen (TERMWIRE_PAINTS: Windows' ConPTY, for Git Bash and
   # WSL), the terminal cannot start the prompt on a line of its own after output that did not
