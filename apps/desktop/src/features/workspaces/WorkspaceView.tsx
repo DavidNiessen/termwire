@@ -178,7 +178,7 @@ function PaneHeader({
       <div
         data-pane-header={pane.id}
         style={look?.vars as CSSProperties | undefined}
-        className="group/header text-muted @container flex h-8 shrink-0 cursor-grab items-center gap-2 pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing pointer-coarse:h-11"
+        className="group/header text-muted pane-bar @container flex cursor-grab gap-2 pr-(--pane-inset) pl-2.5 text-[12px] select-none active:cursor-grabbing"
         onPointerDown={(e) =>
           startDrag(e, { kind: 'pane', id: pane.id, wsId: ws.id, title: pane.title })
         }
