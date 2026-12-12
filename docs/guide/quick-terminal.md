@@ -7,24 +7,20 @@ description: 'A terminal on a system-wide shortcut (a drop-down or hotkey termin
 
 On Windows, macOS and Linux, the quick terminal appears when you press a shortcut, over whatever app you are in, and hides again when you press it once more. Its shell keeps running while it is hidden, so you come back to the same prompt, output and working directory. It is the terminal for a quick `git status`, a calculation or a look at a log, without switching to Termwire's window and finding the right tab.
 
-It is off by default and has no shortcut until you record one.
+It is on from the start: press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on macOS) in any app. That is the key below <kbd>Esc</kbd>, whatever your keyboard layout. The quick terminal appears in the middle of the screen; press the same keys again to hide it.
 
-## Set it up
+To change the shortcut or turn the quick terminal off, open **Settings → Terminal → Quick terminal** (or search for "quick" in Settings). The **Quick terminal** chapter of the [guide](/basics/tips#open-the-guide-again) has the same switch and shortcut.
 
-1. Open **Settings → Terminal → Quick terminal** (or search for "quick" in Settings) and turn on **Quick terminal**. The [guide](/basics/tips#open-the-guide-again) has a chapter that does the same: **Settings → Guide → Quick terminal**.
-2. Press **Record shortcut**, then the keys you want, such as <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>.
-3. Press the shortcut in any app. The quick terminal appears in the middle of the screen; press it again to hide it.
-
-On a Wayland session, step 2 is done in your desktop's settings instead; see [Wayland and other launchers](#wayland-and-other-launchers).
+On a Wayland session, Termwire cannot register the shortcut itself: bind a key to `termwire --toggle-quick` in your desktop's settings; see [Wayland and other launchers](#wayland-and-other-launchers). If you turned the quick terminal off before it was on by default, it stays off until you turn it on.
 
 ## Choose a shortcut
 
-A shortcut that works in every app needs <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>⌘</kbd> / <kbd>Win</kbd> / <kbd>Super</kbd> with a key, such as <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>; a function key such as <kbd>F12</kbd> also works on its own.
+The default, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>, is not used by any system or common app. To pick another one, press **Change**, then the keys. A shortcut that works in every app needs <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>⌘</kbd> / <kbd>Win</kbd> / <kbd>Super</kbd> with a key, such as <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>; a function key such as <kbd>F12</kbd> also works on its own.
 
 - Keys every app needs (copy, paste, switching apps, quitting) are refused.
-- If another app or the system already has the shortcut, Termwire says so and keeps nothing registered: pick another one.
+- If another app or the system already has the shortcut (the default one too), Termwire says so and keeps nothing registered: pick another one.
 - If Termwire uses the same keys for one of its own actions, the setting tells you; while the quick terminal has them, they show and hide it instead.
-- **Change** records a new shortcut, and **×** removes it (the quick terminal then stays on, for [`termwire --toggle-quick`](#wayland-and-other-launchers)).
+- **×** removes the shortcut (the quick terminal then stays on, for [`termwire --toggle-quick`](#wayland-and-other-launchers)).
 
 The command palette's **Show quick terminal** opens it too, and the shortcut is listed under [Keyboard shortcuts](/guide/keyboard-shortcuts#app).
 
@@ -40,7 +36,7 @@ All of them are in **Settings → Terminal → Quick terminal**:
 
 | Setting                      | What it does                                                                                                                                                    |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Quick terminal**           | Turns it on or off.                                                                                                                                             |
+| **Quick terminal**           | Turns it on or off (on by default).                                                                                                                             |
 | **Shortcut**                 | The keys that show and hide it, in every app. See [Choose a shortcut](#choose-a-shortcut).                                                                      |
 | **Screen**                   | The one you last moved it to (the default), the one with the mouse pointer, or the main screen. On another screen it keeps its size and its spot on the screen. |
 | **Position and size**        | **Reset to centre** puts it back in the middle, at its first size.                                                                                              |

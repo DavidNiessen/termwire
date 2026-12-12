@@ -266,7 +266,7 @@ On desktop, other programs can open Termwire like any terminal: `termwire -e hto
 
 ## Quick terminal
 
-On desktop, the quick terminal appears over whatever app you are in when you press a shortcut of your choice, and hides again when you press it once more; its shell keeps running in between. Move it by the bar at its top and resize it from its edges. It is on from the start, on <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on macOS); change the shortcut or turn it off in **Settings → Terminal → Quick terminal**. See [Quick terminal](/guide/quick-terminal).
+On desktop, the quick terminal appears over whatever app you are in when you press a shortcut, and hides again when you press it once more; its shell keeps running in between. Move it by the bar at its top and resize it from its edges. It is on from the start, on <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on macOS); change the shortcut or turn it off in **Settings → Terminal → Quick terminal**. See [Quick terminal](/guide/quick-terminal).
 
 ## Learn more
 

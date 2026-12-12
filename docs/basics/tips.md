@@ -28,10 +28,10 @@ Press <kbd>Mod</kbd>+<kbd>K</kbd> and start typing. The **command palette** find
 
 Outside a Mac, keys like <kbd>Ctrl</kbd>+<kbd>T</kbd> or <kbd>Ctrl</kbd>+<kbd>W</kbd> also mean something to programs in the terminal, so they go to the terminal while it has focus; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> always work. Every shortcut can be changed in **Settings → Shortcuts**; see [Keyboard shortcuts](/guide/keyboard-shortcuts) for the full list.
 
-Two more that are off until you set them up:
+Two more worth knowing:
 
-- **Quick terminal**: a shortcut of your choice that shows a terminal over any app, and hides it again. [Quick terminal](/guide/quick-terminal)
-- **Leader key**: one key that starts short sequences, such as <kbd>Ctrl</kbd>+<kbd>A</kbd> then <kbd>C</kbd> for a new tab, if you are used to tmux. [Key sequences](/guide/keyboard-shortcuts#key-sequences-and-the-leader-key)
+- **Quick terminal**: on a computer, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on a Mac) shows a terminal over any app, and hides it again. [Quick terminal](/guide/quick-terminal)
+- **Leader key** (off until you set one): one key that starts short sequences, such as <kbd>Ctrl</kbd>+<kbd>A</kbd> then <kbd>C</kbd> for a new tab, if you are used to tmux. [Key sequences](/guide/keyboard-shortcuts#key-sequences-and-the-leader-key)
 
 ## Find a setting
 
