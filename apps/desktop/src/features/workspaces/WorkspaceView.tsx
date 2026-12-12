@@ -558,7 +558,10 @@ function PaneStatus({ id, title, focused }: { id: string; title: string; focused
   return status ? <StatusIndicator record={status} where={title} /> : null;
 }
 
-/** Phones: one pane at a time, chosen from a row of tabs. */
+/**
+ * Phones: one pane at a time, chosen from a row of tabs; the tab of the pane shown closes it
+ * (terminal panes have no header there).
+ */
 function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
   const { t } = useTranslation();
   const focusPane = useApp((s) => s.focusPane);
@@ -568,33 +571,60 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
       aria-label={t('panes.label')}
       className="border-border flex shrink-0 gap-1.5 border-b px-2 py-1.5"
     >
-      {panes.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          role="tab"
-          aria-selected={p.id === ws.focused}
-          onClick={() => focusPane(ws.id, p.id)}
-          className={cn(
-            'relative flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-tab)] px-2.5 text-[12px] font-medium pointer-coarse:h-9',
-            // Touch: a 44px tall hit area, into the strip's padding.
-            "pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1 pointer-coarse:before:content-['']",
-            p.id === ws.focused ? 'bg-text/[0.08] text-text' : 'text-muted hover:bg-text/[0.05]',
-          )}
-        >
-          {p.kind === 'terminal' ? (
-            <span className={cn('size-1.5 rounded-full', p.unread ? 'bg-info' : dot[p.status])} />
-          ) : p.kind === 'editor' ? (
-            <FileCode className="size-3.5" />
-          ) : (
-            <FolderOpen className="size-3.5" />
-          )}
-          {p.title}
-          {p.kind === 'terminal' ? (
-            <PaneStatus id={p.id} title={p.title} focused={p.id === ws.focused} />
-          ) : null}
-        </button>
-      ))}
+      {panes.map((p) => {
+        const selected = p.id === ws.focused;
+        // Touch: a 44px tall hit area, into the strip's padding.
+        const touch =
+          "relative pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1 pointer-coarse:before:content-['']";
+        return (
+          <div
+            key={p.id}
+            className={cn(
+              'flex h-7 shrink-0 items-center rounded-[var(--radius-tab)] text-[12px] font-medium pointer-coarse:h-9',
+              selected ? 'bg-text/[0.08] text-text' : 'text-muted hover:bg-text/[0.05]',
+            )}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => focusPane(ws.id, p.id)}
+              className={cn(
+                'flex h-full items-center gap-1.5 pl-2.5',
+                touch,
+                selected ? 'pr-1' : 'pr-2.5',
+              )}
+            >
+              {p.kind === 'terminal' ? (
+                <span
+                  className={cn('size-1.5 rounded-full', p.unread ? 'bg-info' : dot[p.status])}
+                />
+              ) : p.kind === 'editor' ? (
+                <FileCode className="size-3.5" />
+              ) : (
+                <FolderOpen className="size-3.5" />
+              )}
+              <span className="max-w-40 truncate">{p.title}</span>
+              {p.kind === 'terminal' ? (
+                <PaneStatus id={p.id} title={p.title} focused={selected} />
+              ) : null}
+            </button>
+            {selected ? (
+              <button
+                type="button"
+                aria-label={t('tabs.closePane', { title: p.title })}
+                onClick={() => requestClose(ws.id, p.id)}
+                className={cn(
+                  'text-subtle active:bg-text/[0.1] flex h-full w-7 items-center justify-center rounded-[var(--radius-tab)] pointer-coarse:w-9',
+                  touch,
+                )}
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
     </ScrollStrip>
   );
 }

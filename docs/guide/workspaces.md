@@ -54,7 +54,9 @@ Hover over another tab while dragging to switch to it, then drop into one of its
 
 ## Closing
 
-<kbd>Mod</kbd>+<kbd>W</kbd> or a pane's **×** closes the focused pane (in an editor, <kbd>Mod</kbd>+<kbd>W</kbd> closes its file, and the pane goes with its last file); when one pane is left, it becomes a normal tab again: a terminal, a file explorer or an editor. As with tabs, closing a pane in which a command is still running, or an editor with unsaved files, asks first, and **Reopen closed tab** brings a closed pane back as a tab (an editor with its files).
+<kbd>Mod</kbd>+<kbd>W</kbd> or a pane's **×** closes the focused pane (in an editor, <kbd>Mod</kbd>+<kbd>W</kbd> closes its file, and the pane goes with its last file); when one pane is left, it becomes a normal tab again: a terminal, a file explorer or an editor. As with tabs, closing a pane in which a command is still running, or an editor with unsaved files, asks first.
+
+Closed something by mistake? **Undo** on the message shown right after, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd> on macOS) or **Reopen closed** in the tab menu puts a pane back into its split, beside the pane it was split from and at the size it had, focused, as the same kind of pane: a terminal on the same host or with the same profile and folder, a file explorer at its folder, an editor with its files. Closing the last but one pane and undoing it turns the tab back into the split it was. A whole split tab you closed comes back with its layout, sizes, focused and maximized pane and names (broadcast stays off). See [Close and reopen tabs](/guide/terminal#close-and-reopen-tabs).
 
 ## Broadcast
 
@@ -76,7 +78,7 @@ Broadcast sends exactly what you type, including mistakes, to every host at once
 
 ## Phones
 
-Phones show one pane at a time: the chips above the pane switch between the panes of a tab, terminals, file explorers and editors alike. Dragging is not available there; a file explorer's **Split** menu splits it (with another file explorer or a terminal) and its **Close pane** closes it. Broadcast is in the command palette and the tab's menu there.
+Phones show one pane at a time: the chips above the pane switch between the panes of a tab, terminals, file explorers and editors alike, and the **×** on the chip of the pane shown closes it (**Undo** appears at the top of the screen, and the tab's **⋮** menu lists the last five things you closed under **Reopen closed**). Dragging is not available there; a file explorer's **Split** menu splits it (with another file explorer or a terminal) and its **Close pane** closes it too. Broadcast is in the command palette and the tab's menu there.
 
 ## Tips
 

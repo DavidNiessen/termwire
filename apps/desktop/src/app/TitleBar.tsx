@@ -60,6 +60,7 @@ import { arrowFocus } from '../features/focus/arrowFocus';
 import { toggleSettings } from '../features/focus/focusReturn';
 import { canBroadcast, setBroadcast } from '../features/workspaces/broadcast';
 import { endedDrag, startDrag, usePaneDrag } from '../features/workspaces/paneDrag';
+import { useReopenMenu } from '../features/workspaces/ReopenMenu';
 
 import { LinuxControls, WindowsControls, useWindowControls } from './WindowControls';
 
@@ -201,6 +202,7 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
     return k ? formatShortcut(platform, k) : undefined;
   };
   const s = useApp.getState;
+  const reopen = useReopenMenu(hint('reopenTab'));
   if (!tab) return [];
   return [
     {
@@ -255,12 +257,7 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
     },
     { label: t('tabs.closeOthers'), onSelect: () => closeOthers(tab.id) },
     { label: t('tabs.closeRight'), onSelect: () => closeToRight(tab.id) },
-    {
-      label: t('tabs.reopen'),
-      shortcut: hint('reopenTab'),
-      disabled: s().closedTabs.length === 0,
-      onSelect: () => s().reopenClosed(),
-    },
+    ...reopen,
   ];
 }
 

@@ -445,3 +445,131 @@ export function deserializeLayout(saved: unknown, ids: readonly string[]): PaneN
   if (rest.length === 0) return normalize(tree);
   return normalize({ type: 'split', direction: 'row', children: [tree, ...rest], sizes: [] });
 }
+
+/**
+ * Where a pane stood in its split, to put it back there once it has closed (see
+ * `reinsertLeaf`): next to its sibling, the part of the split beside it that took its room.
+ */
+export interface PaneSpot {
+  /** The panes of its sibling. */
+  sibling: string[];
+  /** Whether it came before (left of or above) its sibling. */
+  before: boolean;
+  direction: SplitDirection;
+  /** Its share of the room that it and its sibling had together. */
+  share: number;
+}
+
+/** Where pane `id` stands in `tree` (`null` if it is not in a split there). */
+export function spotOf(tree: PaneNode, id: string): PaneSpot | null {
+  const path = pathTo(tree, id);
+  if (!path || path.length === 0) return null;
+  const parent = nodeAt(tree, path.slice(0, -1));
+  if (parent?.type !== 'split') return null;
+  const i = path[path.length - 1] ?? 0;
+  // As `removeLeaf` hands its room on: to the child before it, else the one after it.
+  const j = i > 0 ? i - 1 : i + 1;
+  const sibling = parent.children[j];
+  if (!sibling) return null;
+  const sizes = fixSizes(parent.sizes, parent.children.length);
+  const own = sizes[i] ?? 0;
+  const total = own + (sizes[j] ?? 0);
+  return {
+    sibling: leaves(sibling),
+    before: j > i,
+    direction: parent.direction,
+    share: total > 0 ? own / total : 0.5,
+  };
+}
+
+/**
+ * Puts pane `id` back where it stood (`spot`, see `spotOf`): beside the part of the tree its
+ * sibling's panes make up, with the share of their room it had. Right after it closed this is
+ * the tree from before; when the split changed since, it goes next to the sibling panes still
+ * there, or beside the whole tree when none is.
+ */
+export function reinsertLeaf(tree: PaneNode, id: string, spot: PaneSpot): PaneNode {
+  const share = Math.min(0.95, Math.max(0.05, Number.isFinite(spot.share) ? spot.share : 0.5));
+  const wrap = (group: PaneNode): PaneNode => ({
+    type: 'split',
+    direction: spot.direction,
+    children: spot.before ? [leaf(id), group] : [group, leaf(id)],
+    sizes: spot.before ? [share, 1 - share] : [1 - share, share],
+  });
+  const all = leaves(tree);
+  const present = new Set(spot.sibling.filter((p) => p !== id && all.includes(p)));
+  if (present.size === 0) return normalize(wrap(tree));
+  const exactly = (ids: string[]) =>
+    ids.length === present.size && ids.every((p) => present.has(p));
+  const inside = (ids: string[]) => ids.every((p) => present.has(p));
+
+  // The sibling as a node of the tree, or as a run of a split's children (merged into a split
+  // of the same direction when the pane closed).
+  const state = { found: false };
+  const walk = (n: PaneNode): PaneNode => {
+    if (state.found) return n;
+    if (exactly(leaves(n))) {
+      state.found = true;
+      return wrap(n);
+    }
+    if (n.type === 'leaf') return n;
+    const sizes = fixSizes(n.sizes, n.children.length);
+    for (let start = 0; start < n.children.length; start++) {
+      const run: string[] = [];
+      for (let end = start; end < n.children.length; end++) {
+        const ids = leaves(n.children[end] ?? leaf(''));
+        if (!inside(ids)) break;
+        run.push(...ids);
+        if (end > start && exactly(run)) {
+          state.found = true;
+          const group: PaneNode = {
+            type: 'split',
+            direction: n.direction,
+            children: n.children.slice(start, end + 1),
+            sizes: sizes.slice(start, end + 1),
+          };
+          const groupShare = sizes.slice(start, end + 1).reduce((a, b) => a + b, 0);
+          return {
+            ...n,
+            children: [...n.children.slice(0, start), wrap(group), ...n.children.slice(end + 1)],
+            sizes: [...sizes.slice(0, start), groupShare, ...sizes.slice(end + 1)],
+          };
+        }
+      }
+    }
+    return { ...n, children: n.children.map(walk) };
+  };
+  const out = walk(tree);
+  if (state.found) return normalize(out);
+
+  // The sibling's panes are no longer together: next to the nearest of them.
+  const ordered = all.filter((p) => present.has(p));
+  const anchor = (spot.before ? ordered[0] : ordered[ordered.length - 1]) ?? '';
+  const near = (n: PaneNode): PaneNode =>
+    n.type === 'leaf' ? (n.id === anchor ? wrap(n) : n) : { ...n, children: n.children.map(near) };
+  return normalize(near(tree));
+}
+
+/** `tree` with its panes renamed by `ids` (panes it does not name are left out). */
+export function renameLeaves(tree: PaneNode, ids: ReadonlyMap<string, string>): PaneNode | null {
+  const walk = (n: PaneNode): PaneNode | null => {
+    if (n.type === 'leaf') {
+      const to = ids.get(n.id);
+      return to ? leaf(to) : null;
+    }
+    const children: PaneNode[] = [];
+    const sizes: number[] = [];
+    const own = fixSizes(n.sizes, n.children.length);
+    n.children.forEach((c, i) => {
+      const next = walk(c);
+      if (next) {
+        children.push(next);
+        sizes.push(own[i] ?? 0);
+      }
+    });
+    if (children.length === 0) return null;
+    return { ...n, children, sizes };
+  };
+  const out = walk(tree);
+  return out ? normalize(out) : null;
+}

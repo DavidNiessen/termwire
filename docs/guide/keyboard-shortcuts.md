@@ -68,7 +68,7 @@ On Windows and Linux the app and the shell both use <kbd>Ctrl</kbd>, so while a 
 | Connect to a host…       | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>                                    | <kbd>⌘</kbd>+<kbd>O</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>N</kbd>                |
 | New file explorer tab    | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>                                    | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>H</kbd>                                           |
 | Close tab                | <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>      | <kbd>⌘</kbd>+<kbd>W</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>W</kbd>                |
-| Reopen closed tab        | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                     | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
+| Reopen closed tab/pane   | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>                     | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>                                           |
 | Rename tab               | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>, or double-click it                | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>R</kbd>, or double-click it                       |
 | Next tab                 | <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgDn</kbd>                  | <kbd>⌃</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>]</kbd>              |
 | Previous tab             | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>PgUp</kbd> | <kbd>⌃</kbd>+<kbd>⇧</kbd>+<kbd>Tab</kbd>, <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>[</kbd> |
@@ -224,6 +224,8 @@ With the mouse: <kbd>Mod</kbd>+click adds or removes an entry, <kbd>Shift</kbd>+
 Panes can be terminals, [file explorers](/guide/sftp#splitting) or [editors](/guide/editor#editor-panes); splitting a pane adds another of the same kind, and the pane menus have **Split right/down with terminal** or **…with file explorer** for the other kind. The keyboard goes with the focused pane: into the terminal, the editor's text or the file list, and the pane is outlined for a moment (the small accent triangle in its corner stays). The pane keys only act in a tab with several panes and where there is a pane in that direction: elsewhere <kbd>Alt</kbd>+arrows still reach the shell (for example for word movement) or the file list (<kbd>Alt</kbd>+<kbd>↑</kbd>, the parent folder). In an editor <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> move lines on Windows and Linux, so there use <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> or the next / previous pane keys. The divider keys move the nearest divider of the focused pane in the arrow's direction, 5% at a time. On a focused divider (<kbd>Tab</kbd> to it), the arrow keys move it too. See [Split panes](/guide/workspaces) for the mouse.
 
 **Duplicate tab** has no shortcut by default; it is in the tab menu and the command palette.
+
+**Reopen closed tab/pane** brings back what you closed last, where it was: a pane into its split, a split tab with its layout, a tab at its place in the tab bar. Press it again for the one before (up to 20). In an editor it reopens the file closed last first. See [Close and reopen tabs](/guide/terminal#close-and-reopen-tabs).
 
 ## Keyboard navigation
 

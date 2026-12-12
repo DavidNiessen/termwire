@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** ⌘K / Ctrl+K command palette: hosts, open tabs, snippets and app actions. */
+/** ⌘K / Ctrl+K command palette: hosts, open and recently closed tabs, snippets and app actions. */
 import { Command } from 'cmdk';
 import {
   Archive,
@@ -78,7 +78,14 @@ import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
 import { useScheme } from '@/features/appearance/resolve';
 import { useAppearance, type ThemeMode } from '@/features/appearance/store';
-import { VAULT_TAB, isHiddenPane, useApp, type TerminalTab } from '@/stores/app';
+import {
+  VAULT_TAB,
+  closedKey,
+  closedTitle,
+  isHiddenPane,
+  useApp,
+  type TerminalTab,
+} from '@/stores/app';
 
 import { openContainersPicker } from '../containers/picker';
 import { editorOfPane } from '../editor/CodeEditor';
@@ -126,6 +133,8 @@ import { focusProjectExplorer } from '../focus/regions';
 import { LOCAL, openExplorer } from '../sftp/store';
 import { canBroadcast, setBroadcast } from '../workspaces/broadcast';
 import { focusedPane } from '../workspaces/paneFocus';
+import { ClosedIcon, useClosedDetail, useClosedItems } from '../workspaces/ReopenMenu';
+import { reopenClosed } from '../workspaces/reopen';
 import { equalize } from '../workspaces/paneTree';
 import { useAiShown } from '../editor/ai/availability';
 import { askAi, explainAi } from '../editor/ai/session';
@@ -205,9 +214,9 @@ function Palette({ onLock, onImport }: PaletteProps) {
     select,
     setNewTabOpen,
     setRenaming,
-    closedTabs,
-    reopenClosed,
   } = useApp();
+  const closed = useClosedItems();
+  const closedDetail = useClosedDetail();
   const scheme = useScheme();
   const setMode = (mode: ThemeMode) => useAppearance.getState().setPrefs({ mode });
   const hosts = useHosts().data ?? EMPTY;
@@ -1027,12 +1036,12 @@ function Palette({ onLock, onImport }: PaletteProps) {
                   'duplicateTab',
                 )
               : null}
-            {closedTabs.length > 0
+            {closed.length > 0
               ? action(
                   t('shortcuts.reopenTab'),
                   <Undo2 />,
                   () => reopenClosed(),
-                  ['restore', 'undo'],
+                  ['restore', 'undo', 'pane', 'split'],
                   'reopenTab',
                 )
               : null}
@@ -1127,6 +1136,29 @@ function Palette({ onLock, onImport }: PaletteProps) {
             )}
             {action(t('lock.lockNow'), <Lock />, onLock)}
           </Command.Group>
+          {closed.length > 0 ? (
+            <Command.Group heading={t('palette.closed')} className={groupCls}>
+              {closed.map((item) => {
+                const key = closedKey(item);
+                const detail = closedDetail(item);
+                return (
+                  <Command.Item
+                    key={key}
+                    value={`closed ${closedTitle(item)} ${key}`}
+                    keywords={['reopen', 'closed', 'restore', 'undo']}
+                    onSelect={run(() => void reopenClosed(key))}
+                    className={itemCls}
+                  >
+                    <ClosedIcon item={item} />
+                    <span className="truncate">{closedTitle(item)}</span>
+                    <span className={cn(secondaryCls, 'min-w-0 flex-1 truncate text-[12px]')}>
+                      {detail}
+                    </span>
+                  </Command.Item>
+                );
+              })}
+            </Command.Group>
+          ) : null}
           {/* After the actions: equal matches go to "Open file", "Open folder"… first. */}
           <Command.Group heading={t('explorerTab.label')} className={groupCls}>
             {hosts.map((h) => (

@@ -7,16 +7,26 @@ import {
   closePaneTabs,
   detachPaneTabs,
   dropTabs,
+  newWorkspace,
+  placeAtSpot,
   placeTab,
+  reopenPaneTabs,
   splitTabs,
+  tabSpotOf,
   withLayout,
+  type TabSpot,
 } from '@/features/workspaces/paneOps';
 import {
+  leaves,
   neighbour,
+  removeLeaf,
+  renameLeaves,
   resizePane,
+  spotOf,
   type Direction,
   type DropZone,
   type PaneNode,
+  type PaneSpot,
   type Side,
 } from '@/features/workspaces/paneTree';
 import type { PlacedContainer } from '@/features/containers/model';
@@ -192,11 +202,71 @@ export type ClosedEditor = EditorTab & {
   active?: number | undefined;
 };
 
-/** A closed tab or pane that "Reopen closed tab" can bring back. */
-export type ClosedTab = TerminalTab | ExplorerTab | ClosedEditor;
+/** A closed terminal, file explorer or editor, as it was when it closed. */
+export type ClosedPane = TerminalTab | ExplorerTab | ClosedEditor;
 
-/** Closed tabs and panes remembered for "Reopen closed tab". */
-const MAX_CLOSED = 20;
+/**
+ * Something closed that "Reopen closed" brings back where it was: a tab of its own, a pane of a
+ * split (into the split, beside its sibling) or a whole split tab (its panes and layout).
+ */
+export type ClosedItem =
+  | { kind: 'tab'; tab: ClosedPane; spot: TabSpot }
+  | {
+      kind: 'pane';
+      tab: ClosedPane;
+      /** The split it was a pane of. */
+      split: { id: string; title: string; customTitle?: boolean | undefined };
+      spot: PaneSpot;
+    }
+  | { kind: 'split'; split: WorkspaceTab; panes: ClosedPane[]; spot: TabSpot };
+
+/** Names a closed item in the list (the id of what closed). */
+export function closedKey(item: ClosedItem): string {
+  return item.kind === 'split' ? item.split.id : item.tab.id;
+}
+
+/** What a closed item was called. */
+export function closedTitle(item: ClosedItem): string {
+  return item.kind === 'split' ? item.split.title : item.tab.title;
+}
+
+/** Closed tabs, panes and splits remembered for "Reopen closed". */
+export const MAX_CLOSED = 20;
+
+/**
+ * The ids reopened panes, tabs and splits have now, by the ids they had when they closed, so
+ * that a pane closed beside one that was reopened since goes back next to it.
+ */
+const reopenedAs = new Map<string, string>();
+
+/** Ids remembered in `reopenedAs` (the oldest are forgotten). */
+const MAX_REOPENED = 500;
+
+function noteReopened(from: string, to: string): void {
+  reopenedAs.delete(from);
+  reopenedAs.set(from, to);
+  for (const old of reopenedAs.keys()) {
+    if (reopenedAs.size <= MAX_REOPENED) break;
+    reopenedAs.delete(old);
+  }
+}
+
+/** The id that what had id `id` has now (it may have been closed and reopened more than once). */
+function currentId(id: string): string {
+  let cur = id;
+  // (Bounded: each reopen adds one step.)
+  for (let i = 0; i < MAX_REOPENED; i++) {
+    const next = reopenedAs.get(cur);
+    if (next === undefined) break;
+    cur = next;
+  }
+  return cur;
+}
+
+/** `list` with `item` added as the newest, the oldest going past `MAX_CLOSED`. */
+function remember(list: ClosedItem[], item: ClosedItem | null): ClosedItem[] {
+  return item ? [...list, item].slice(-MAX_CLOSED) : list;
+}
 
 /** Whether `patch` changes any field of `tab`. */
 function changes(tab: Tab, patch: Partial<Tab>): boolean {
@@ -210,6 +280,44 @@ let reopenEditor: ((id: string, closed: ClosedEditor) => void) | null = null;
 /** Lets the editor open the files of editor tabs that "Reopen closed tab" brings back. */
 export function setEditorReopener(fn: (id: string, closed: ClosedEditor) => void): void {
   reopenEditor = fn;
+}
+
+/**
+ * What to remember of a pane or tab as it closes: set by the app (see `watchClosed`), which
+ * knows the folder a terminal or file explorer is in by then.
+ */
+let recordClosing: (tab: PaneTab) => PaneTab = (tab) => tab;
+
+/** Lets the app fill in what a closing pane shows now (a shell's working directory…). */
+export function setCloseRecorder(fn: (tab: PaneTab) => PaneTab): void {
+  recordClosing = fn;
+}
+
+/** What to remember of pane or tab `tab` as it closes, outside any split. */
+function recorded(tab: PaneTab): ClosedPane {
+  return { ...recordClosing(tab), workspace: undefined };
+}
+
+/**
+ * Remembers the files closed editor `id` showed (the editor fills them in as it lets go of
+ * them). An editor that showed none is not worth reopening: it is forgotten.
+ */
+export function rememberEditorFiles(id: string, files: FileRef[], active: number): void {
+  const list = useApp.getState().closedTabs;
+  if (!list.some((c) => (c.kind === 'split' ? c.panes.some((p) => p.id === id) : c.tab.id === id)))
+    return;
+  const keep = files.length > 0;
+  const fill = (p: ClosedPane): ClosedPane =>
+    p.id === id && p.kind === 'editor' ? { ...p, files, active } : p;
+  const next = list.flatMap((c): ClosedItem[] => {
+    if (c.kind !== 'split') return c.tab.id !== id ? [c] : keep ? [{ ...c, tab: fill(c.tab) }] : [];
+    if (!c.panes.some((p) => p.id === id)) return [c];
+    if (keep) return [{ ...c, panes: c.panes.map(fill) }];
+    const panes = c.panes.filter((p) => p.id !== id);
+    const layout = removeLeaf(c.split.layout, id);
+    return panes.length > 0 && layout ? [{ ...c, panes, split: withLayout(c.split, layout) }] : [];
+  });
+  useApp.setState({ closedTabs: next });
 }
 
 /**
@@ -248,8 +356,8 @@ interface AppState {
   /** The Vault tab's left navigation is collapsed to its icon rail (desktop). */
   navCollapsed: boolean;
   newTabOpen: boolean;
-  /** Recently closed terminal and file explorer tabs, newest last. */
-  closedTabs: ClosedTab[];
+  /** Recently closed tabs, panes and splits, newest last (see `ClosedItem`). */
+  closedTabs: ClosedItem[];
   /** Tab whose title is being edited in the tab bar. */
   renaming: string | null;
 
@@ -266,8 +374,11 @@ interface AppState {
   closeOthers: (id: string) => void;
   /** Closes the session tabs to the right of `id`. */
   closeToRight: (id: string) => void;
-  /** Reopens the most recently closed tab. Returns `false` if there is none. */
-  reopenClosed: () => boolean;
+  /**
+   * Reopens closed item `key` (default: the newest) where it was (see `ClosedItem`). Returns
+   * `false` if there is none.
+   */
+  reopenClosed: (key?: string) => boolean;
   /** Opens a new connection like terminal tab `id`, right next to it. */
   duplicateTab: (id: string, newId: string, cwd?: string) => void;
   /** Renames a tab (an empty title gives control back to the remote program). */
@@ -346,24 +457,21 @@ export const useApp = create<AppState>()(
           return { tabs: s.tabs.map((t) => (t === tab ? ({ ...t, ...patch } as Tab) : t)) };
         }),
       closeTab: (id) => {
-        const { tabs, activeTab } = get();
-        const idx = tabs.findIndex((t) => t.id === id);
-        const closing = tabs[idx];
+        const s = get();
+        const closing = s.tabs.find((t) => t.id === id);
         if (!closing) return;
-        // A workspace takes its panes with it.
-        const gone = new Set([id, ...(closing.kind === 'workspace' ? closing.panes : [])]);
-        const next = tabs.filter((t) => !gone.has(t.id));
-        let active = activeTab;
-        if (gone.has(activeTab)) {
-          const visible = next.filter((t) => !isHiddenPane(t));
-          const before = tabs.slice(0, idx).filter((t) => !isHiddenPane(t) && !gone.has(t.id));
-          active = before[before.length - 1]?.id ?? visible[0]?.id ?? VAULT_TAB;
+        const spot = tabSpotOf(s.tabs, id);
+        let item: ClosedItem | null = null;
+        if (closing.kind === 'workspace') {
+          const panes = closing.panes.flatMap((p) => {
+            const pane = s.tabs.find((t) => t.id === p);
+            return isPaneTab(pane) ? [recorded(pane)] : [];
+          });
+          if (panes.length > 0) item = { kind: 'split', split: closing, panes, spot };
+        } else if (isPaneTab(closing) && !closing.workspace) {
+          item = { kind: 'tab', tab: recorded(closing), spot };
         }
-        const remembered =
-          isPaneTab(closing) && !closing.workspace
-            ? [...get().closedTabs, closing].slice(-MAX_CLOSED)
-            : get().closedTabs;
-        set({ tabs: next, activeTab: active, closedTabs: remembered });
+        set({ ...withoutTab(s, id), closedTabs: remember(s.closedTabs, item) });
       },
       closeOthers: (id) => {
         for (const t of get().tabs) {
@@ -377,24 +485,69 @@ export const useApp = create<AppState>()(
         if (i < 0) return;
         for (const t of visible.slice(i + 1)) get().closeTab(t.id);
       },
-      reopenClosed: () => {
-        const closed = [...get().closedTabs];
-        const last = closed.pop();
-        if (!last) return false;
-        const id = crypto.randomUUID();
-        let tab: Tab;
-        if (last.kind === 'editor') {
-          const editor: Partial<ClosedEditor> = { ...last };
-          delete editor.files;
-          delete editor.active;
-          tab = { ...(editor as EditorTab), id, workspace: undefined };
-        } else if (last.kind === 'explorer') {
-          tab = { ...last, id, workspace: undefined };
+      reopenClosed: (key) => {
+        const s = get();
+        const at =
+          key === undefined
+            ? s.closedTabs.length - 1
+            : s.closedTabs.findIndex((c) => closedKey(c) === key);
+        const item = s.closedTabs[at];
+        if (!item) return false;
+        const closedTabs = s.closedTabs.filter((_, i) => i !== at);
+        // The editors among them open their files once they are back.
+        const editors: [string, ClosedEditor][] = [];
+        const revive = (closed: ClosedPane, workspace?: string): PaneTab => {
+          const pane = revived(closed, crypto.randomUUID(), workspace);
+          if (closed.kind === 'editor') editors.push([pane.id, closed]);
+          noteReopened(closed.id, pane.id);
+          return pane;
+        };
+        let next: { tabs: Tab[]; activeTab: string } | null = null;
+        if (item.kind === 'pane') {
+          const pane = revive(item.tab);
+          const spot = { ...item.spot, sibling: item.spot.sibling.map(currentId) };
+          const wsId = crypto.randomUUID();
+          next = reopenPaneTabs(s, pane, currentId(item.split.id), spot, wsId, item.split);
+          if (next?.activeTab === wsId) noteReopened(item.split.id, wsId);
+          // Its split is gone (or full): a tab of its own.
+          next ??= { tabs: [...s.tabs, pane], activeTab: pane.id };
+        } else if (item.kind === 'tab') {
+          const tab = revive(item.tab);
+          next = { tabs: placeAtSpot([...s.tabs, tab], tab.id, item.spot), activeTab: tab.id };
         } else {
-          tab = cloneTerminal(last, id);
+          const wsId = crypto.randomUUID();
+          noteReopened(item.split.id, wsId);
+          const panes = item.panes.map((p) => revive(p, wsId));
+          const ids = new Map(item.panes.map((p, i) => [p.id, panes[i]?.id ?? '']));
+          const layout = renameLeaves(item.split.layout, ids);
+          if (!layout) return false;
+          const shown = new Set(leaves(layout));
+          const kept = panes.filter((p) => shown.has(p.id));
+          const only = kept.length === 1 ? kept[0] : undefined;
+          if (only) {
+            const tab = { ...only, workspace: undefined };
+            next = { tabs: placeAtSpot([...s.tabs, tab], tab.id, item.spot), activeTab: tab.id };
+          } else {
+            const mapped = (id: string | null) => (id ? (ids.get(id) ?? null) : null);
+            const ws: WorkspaceTab = {
+              ...withLayout(
+                {
+                  ...newWorkspace(wsId, item.split.title, layout, mapped(item.split.focused)),
+                  zoomed: mapped(item.split.zoomed),
+                },
+                layout,
+              ),
+              ...(item.split.customTitle ? { customTitle: true } : {}),
+            };
+            next = {
+              tabs: placeAtSpot([...s.tabs, ws, ...kept], wsId, item.spot),
+              activeTab: wsId,
+            };
+          }
         }
-        set((s) => ({ closedTabs: closed, tabs: [...s.tabs, tab], activeTab: tab.id }));
-        if (last.kind === 'editor') reopenEditor?.(id, last);
+        set({ ...next, closedTabs });
+        const open = new Set(next.tabs.map((t) => t.id));
+        for (const [id, closed] of editors) if (open.has(id)) reopenEditor?.(id, closed);
         return true;
       },
       duplicateTab: (id, newId, cwd) => {
@@ -433,16 +586,25 @@ export const useApp = create<AppState>()(
         const ws = s.tabs.find((t) => t.id === wsId);
         if (ws?.kind !== 'workspace' || !ws.panes.includes(paneId)) return;
         const closing = s.tabs.find((t) => t.id === paneId);
-        const closedTabs = isPaneTab(closing)
-          ? [...s.closedTabs, { ...closing, workspace: undefined }].slice(-MAX_CLOSED)
-          : s.closedTabs;
+        const spot = spotOf(ws.layout, paneId);
         const next = closePaneTabs(s, wsId, paneId);
         if (next) {
-          set({ ...next, closedTabs });
+          const item: ClosedItem | null =
+            isPaneTab(closing) && spot
+              ? {
+                  kind: 'pane',
+                  tab: recorded(closing),
+                  split: { id: ws.id, title: ws.title, customTitle: ws.customTitle },
+                  spot,
+                }
+              : null;
+          set({ ...next, closedTabs: remember(s.closedTabs, item) });
         } else {
-          // The last pane: the tab goes with it.
-          set({ closedTabs });
-          get().closeTab(wsId);
+          // The last pane: the tab goes with it, and comes back as a tab of its own.
+          const item: ClosedItem | null = isPaneTab(closing)
+            ? { kind: 'tab', tab: recorded(closing), spot: tabSpotOf(s.tabs, wsId) }
+            : null;
+          set({ ...withoutTab(s, wsId), closedTabs: remember(s.closedTabs, item) });
         }
       },
       cyclePane: (wsId, delta) => {
@@ -558,6 +720,44 @@ export const useApp = create<AppState>()(
   ),
 );
 
+/** The tabs without tab `id` (a split with its panes), and the tab to show then. */
+function withoutTab(
+  s: { tabs: Tab[]; activeTab: string },
+  id: string,
+): { tabs: Tab[]; activeTab: string } {
+  const { tabs, activeTab } = s;
+  const idx = tabs.findIndex((t) => t.id === id);
+  const closing = tabs[idx];
+  if (!closing) return { tabs, activeTab };
+  // A workspace takes its panes with it.
+  const gone = new Set([id, ...(closing.kind === 'workspace' ? closing.panes : [])]);
+  const next = tabs.filter((t) => !gone.has(t.id));
+  let active = activeTab;
+  if (gone.has(activeTab)) {
+    const visible = next.filter((t) => !isHiddenPane(t));
+    const before = tabs.slice(0, idx).filter((t) => !isHiddenPane(t) && !gone.has(t.id));
+    active = before[before.length - 1]?.id ?? visible[0]?.id ?? VAULT_TAB;
+  }
+  return { tabs: next, activeTab: active };
+}
+
+/**
+ * A new pane or tab `id` (not connected) for closed `closed`, in split `workspace` if given:
+ * another connection like a closed terminal (which shows the output it had, see
+ * `closedOutput.ts`), a file explorer at the same folder, an editor (its files open once it is
+ * back, see `setEditorReopener`).
+ */
+function revived(closed: ClosedPane, id: string, workspace?: string): PaneTab {
+  if (closed.kind === 'editor') {
+    const editor: Partial<ClosedEditor> = { ...closed };
+    delete editor.files;
+    delete editor.active;
+    return { ...(editor as EditorTab), id, workspace };
+  }
+  if (closed.kind === 'explorer') return { ...closed, id, workspace };
+  return { ...cloneTerminal(closed, id), log: closed.id, workspace };
+}
+
 let clearing = false;
 /** The tabs the last `clearTabs` took away. */
 let cleared: ReadonlySet<string> = new Set();
@@ -571,6 +771,7 @@ export function clearTabs(): void {
   clearing = true;
   try {
     cleared = new Set(useApp.getState().tabs.map((t) => t.id));
+    reopenedAs.clear();
     useApp.setState({ tabs: [], activeTab: VAULT_TAB, selected: null, closedTabs: [] });
   } finally {
     clearing = false;

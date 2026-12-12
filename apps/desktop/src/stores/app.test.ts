@@ -2,13 +2,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { visibleTabs } from '@/features/terminal/tabActions';
-import { gridLayout, leaf } from '@/features/workspaces/paneTree';
+import { MAX_PANES, gridLayout, leaf, type PaneNode } from '@/features/workspaces/paneTree';
 
 import {
   VAULT_TAB,
   clearTabs,
   clearedTab,
   cloneTerminal,
+  closedKey,
+  closedTitle,
+  MAX_CLOSED,
+  rememberEditorFiles,
+  setCloseRecorder,
   setEditorReopener,
   useApp,
   type ExplorerTab,
@@ -22,6 +27,9 @@ function workspace(): WorkspaceTab {
   if (ws?.kind !== 'workspace') throw new Error('no split tab');
   return ws;
 }
+
+/** The title of tab `id`. */
+const title = (id: string) => useApp.getState().tabs.find((t) => t.id === id)?.title;
 
 /** Ids of the tabs in the tab bar. */
 const visible = () => visibleTabs(useApp.getState().tabs).map((t) => t.id);
@@ -116,8 +124,10 @@ describe('tab store', () => {
     });
     s.closeTab('w');
     expect(useApp.getState().tabs).toEqual([]);
-    // Workspace panes are not offered for reopening one by one.
-    expect(useApp.getState().closedTabs).toEqual([]);
+    // The split is remembered whole, not its panes one by one.
+    expect(useApp.getState().closedTabs.map((c) => [c.kind, closedKey(c)])).toEqual([
+      ['split', 'w'],
+    ]);
   });
 
   it('duplicates next to the original and renames', () => {
@@ -203,7 +213,10 @@ describe('tab store', () => {
     const back = st.tabs[0];
     expect(back?.kind === 'terminal' && back.workspace).toBeUndefined();
     expect(st.activeTab).toBe('a2');
-    expect(st.closedTabs.map((t) => t.title)).toEqual(['a', 'a']);
+    expect(st.closedTabs.map((c) => [c.kind, closedTitle(c)])).toEqual([
+      ['pane', 'a'],
+      ['pane', 'a'],
+    ]);
   });
 
   it('resizes and maximizes panes', () => {
@@ -314,16 +327,16 @@ describe('tab store', () => {
       workspace: undefined,
     });
     expect(st.activeTab).toBe('f');
-    expect(st.closedTabs.map((t) => t.id)).toEqual(['f2', 't', 'ft']);
+    expect(st.closedTabs.map(closedKey)).toEqual(['f2', 't', 'ft']);
+    // They come back into the split, which forms again around the file explorer left.
     expect(s.reopenClosed()).toBe(true);
+    expect(visible()).toHaveLength(1);
     expect(useApp.getState().tabs.at(-1)).toMatchObject({ kind: 'terminal', title: 'ft' });
     expect(s.reopenClosed()).toBe(true);
     expect(s.reopenClosed()).toBe(true);
-    expect(useApp.getState().tabs.at(-1)).toMatchObject({
-      kind: 'explorer',
-      title: 'f2',
-      workspace: undefined,
-    });
+    expect(useApp.getState().tabs.at(-1)).toMatchObject({ kind: 'explorer', title: 'f2' });
+    expect(workspace().panes.map(title)).toEqual(['f', 'ft', 'f2', 't']);
+    expect(visible()).toEqual([workspace().id]);
   });
 
   it('closes a split with its file explorer panes', () => {
@@ -333,8 +346,8 @@ describe('tab store', () => {
     s.openTab(term('t'));
     s.closeTab('w');
     expect(useApp.getState().tabs.map((t) => t.id)).toEqual(['t']);
-    // Panes of a split are not remembered as tabs of their own.
-    expect(useApp.getState().closedTabs).toEqual([]);
+    // Panes of a split are not remembered as tabs of their own, but with their split.
+    expect(useApp.getState().closedTabs.map((c) => c.kind)).toEqual(['split']);
   });
 
   it('splits editors like terminals and file explorers, and collapses back', () => {
@@ -366,11 +379,7 @@ describe('tab store', () => {
     s.openTab({ id: 'e', kind: 'editor', title: 'app.ts', root: null });
     s.closeTab('e');
     // The editor fills in the files as it lets go of them.
-    useApp.setState((st) => ({
-      closedTabs: st.closedTabs.map((c) =>
-        c.kind === 'editor' ? { ...c, files: [{ source: { type: 'local' }, path: '/a' }] } : c,
-      ),
-    }));
+    rememberEditorFiles('e', [{ source: { type: 'local' }, path: '/a' }], 0);
     expect(s.reopenClosed()).toBe(true);
     const tab = useApp.getState().tabs[0];
     expect(tab).toMatchObject({ kind: 'editor', title: 'app.ts' });
@@ -404,5 +413,220 @@ describe('clearing the tabs', () => {
     clearTabs();
     expect(clearedTab('a')).toBe(false);
     expect(clearedTab('c')).toBe(true);
+  });
+});
+
+describe('reopening closed tabs, panes and splits', () => {
+  beforeEach(() => {
+    // (Also forgets which ids reopened items took.)
+    clearTabs();
+    useApp.setState({ renaming: null });
+    setCloseRecorder((tab) => tab);
+    setEditorReopener(() => undefined);
+  });
+
+  /** The tab or pane with title `t`. */
+  const byTitle = (t: string) => {
+    const tab = useApp.getState().tabs.find((x) => x.title === t);
+    if (!tab) throw new Error(`no tab ${t}`);
+    return tab;
+  };
+  /** The split's layout with titles for ids and rounded sizes. */
+  function shape(node: PaneNode): unknown {
+    if (node.type === 'leaf') return title(node.id);
+    return {
+      [node.direction]: node.children.map(shape),
+      sizes: node.sizes.map((x) => Math.round(x * 100) / 100),
+    };
+  }
+
+  /** a | (b over c), with uneven sizes, in split `w` between tabs `x` and `y`. */
+  function threePanes() {
+    const s = useApp.getState();
+    s.openTab(term('x'));
+    s.openTab(term('a'));
+    s.openTab(term('y'));
+    s.splitPane('a', 'right', term('b'), 'w');
+    s.splitPane('b', 'bottom', term('c'), 'unused');
+    s.setLayout('w', {
+      type: 'split',
+      direction: 'row',
+      sizes: [0.3, 0.7],
+      children: [
+        leaf('a'),
+        { type: 'split', direction: 'column', sizes: [0.6, 0.4], children: [leaf('b'), leaf('c')] },
+      ],
+    });
+    s.renameTab('w', 'Deploy');
+    return shape(workspace().layout);
+  }
+
+  it('puts a closed pane back into its split, at its place and size, focused', () => {
+    const before = threePanes();
+    const s = useApp.getState();
+    s.focusPane('w', 'a');
+    s.closePane('w', 'b');
+    expect(shape(workspace().layout)).toEqual({ row: ['a', 'c'], sizes: [0.3, 0.7] });
+    s.activate('x');
+    expect(s.reopenClosed()).toBe(true);
+    const st = useApp.getState();
+    expect(shape(workspace().layout)).toEqual(before);
+    const back = byTitle('b');
+    expect(back).toMatchObject({ kind: 'terminal', workspace: 'w', sessionId: null });
+    expect(back.id).not.toBe('b');
+    expect(workspace().focused).toBe(back.id);
+    expect(st.activeTab).toBe('w');
+    expect(st.closedTabs).toEqual([]);
+  });
+
+  it('brings back a split that turned into a tab when its other pane closed', () => {
+    const s = useApp.getState();
+    s.openTab(term('x'));
+    s.openTab(term('a'));
+    s.openTab(term('y'));
+    s.splitPane('a', 'bottom', term('b'), 'w');
+    s.resizeFocused('w', 'up', 0.2);
+    s.renameTab('w', 'Logs');
+    s.closePane('w', 'a');
+    expect(visible()).toEqual(['x', 'b', 'y']);
+    expect(s.reopenClosed()).toBe(true);
+    const ws = workspace();
+    expect(visible()).toEqual(['x', ws.id, 'y']);
+    expect(ws).toMatchObject({ title: 'Logs', customTitle: true });
+    expect(shape(ws.layout)).toEqual({ column: ['a', 'b'], sizes: [0.3, 0.7] });
+    expect(ws.focused).toBe(byTitle('a').id);
+  });
+
+  it('brings back a whole split with its layout, focus, maximized pane and name', () => {
+    const before = threePanes();
+    const s = useApp.getState();
+    s.focusPane('w', 'c');
+    s.toggleZoom('w');
+    s.updateTab('w', { broadcast: true });
+    s.closeTab('w');
+    expect(visible()).toEqual(['x', 'y']);
+    expect(useApp.getState().closedTabs.map((c) => c.kind)).toEqual(['split']);
+    expect(s.reopenClosed()).toBe(true);
+    const ws = workspace();
+    expect(visible()).toEqual(['x', ws.id, 'y']);
+    expect(shape(ws.layout)).toEqual(before);
+    expect(ws).toMatchObject({ title: 'Deploy', customTitle: true, broadcast: false });
+    expect(ws.focused).toBe(byTitle('c').id);
+    expect(ws.zoomed).toBe(byTitle('c').id);
+    expect(useApp.getState().activeTab).toBe(ws.id);
+    // Its panes are new connections, inside it.
+    for (const t of ['a', 'b', 'c']) {
+      expect(byTitle(t)).toMatchObject({ workspace: ws.id, status: 'connecting' });
+    }
+  });
+
+  it('puts a closed tab back where it was in the tab bar', () => {
+    const s = useApp.getState();
+    for (const id of ['a', 'b', 'c', 'd']) s.openTab(term(id));
+    s.closeTab('b');
+    s.reopenClosed();
+    expect(visible().map(title)).toEqual(['a', 'b', 'c', 'd']);
+    // Closed to the right, then back newest first.
+    s.closeToRight('a');
+    expect(visible().map(title)).toEqual(['a']);
+    s.reopenClosed();
+    s.reopenClosed();
+    s.reopenClosed();
+    expect(visible().map(title)).toEqual(['a', 'b', 'c', 'd']);
+    // Its neighbours gone too: the same position.
+    const b = byTitle('b').id;
+    s.closeTab(b);
+    s.closeTab(byTitle('a').id);
+    s.closeTab(byTitle('c').id);
+    expect(s.reopenClosed(b)).toBe(true);
+    expect(visible().map(title)).toEqual(['d', 'b']);
+  });
+
+  it('reopens any remembered item, not only the newest', () => {
+    const s = useApp.getState();
+    for (const id of ['a', 'b', 'c']) s.openTab(term(id));
+    s.closeTab('a');
+    s.closeTab('b');
+    expect(s.reopenClosed('a')).toBe(true);
+    expect(useApp.getState().closedTabs.map(closedKey)).toEqual(['b']);
+    expect(visible().map(title)).toEqual(['a', 'c']);
+    expect(s.reopenClosed('missing')).toBe(false);
+  });
+
+  it('remembers the newest closed items only', () => {
+    const s = useApp.getState();
+    for (let i = 0; i < MAX_CLOSED + 5; i++) {
+      s.openTab(term(`t${String(i)}`));
+      s.closeTab(`t${String(i)}`);
+    }
+    const keys = useApp.getState().closedTabs.map(closedKey);
+    expect(keys).toHaveLength(MAX_CLOSED);
+    expect(keys[0]).toBe('t5');
+    expect(keys.at(-1)).toBe(`t${String(MAX_CLOSED + 4)}`);
+  });
+
+  it('opens a pane whose split is gone as a tab of its own', () => {
+    threePanes();
+    const s = useApp.getState();
+    s.closePane('w', 'b');
+    s.closeTab('w');
+    // The pane first (the newest is the split).
+    expect(s.reopenClosed('b')).toBe(true);
+    expect(byTitle('b')).toMatchObject({ workspace: undefined });
+    expect(useApp.getState().activeTab).toBe(byTitle('b').id);
+  });
+
+  it('remembers what a pane shows as it closes', () => {
+    setCloseRecorder((tab) => (tab.kind === 'terminal' ? { ...tab, cwd: `/live/${tab.id}` } : tab));
+    threePanes();
+    const s = useApp.getState();
+    s.closePane('w', 'c');
+    s.reopenClosed();
+    expect(byTitle('c')).toMatchObject({ cwd: '/live/c', log: 'c' });
+  });
+
+  it('forgets editors without files, also inside a closed split', () => {
+    const s = useApp.getState();
+    const editor = (id: string) => ({ id, kind: 'editor' as const, title: id, root: null });
+    s.openTab(term('t'));
+    s.splitPane('t', 'right', editor('e'), 'w');
+    s.splitPane('e', 'bottom', editor('f'), 'unused');
+    s.closeTab('w');
+    rememberEditorFiles('e', [], -1);
+    rememberEditorFiles('f', [{ source: { type: 'local' }, path: '/f' }], 0);
+    const [item] = useApp.getState().closedTabs;
+    expect(item?.kind === 'split' && item.panes.map((p) => p.id)).toEqual(['t', 'f']);
+    expect(item?.kind === 'split' && item.split.panes).toEqual(['t', 'f']);
+    const opened: string[] = [];
+    setEditorReopener((_, closed) => opened.push(...(closed.files ?? []).map((f) => f.path)));
+    s.reopenClosed();
+    expect(workspace().panes.map(title)).toEqual(['t', 'f']);
+    expect(opened).toEqual(['/f']);
+    // An editor tab without files is not offered at all.
+    s.openTab(editor('g'));
+    s.closeTab('g');
+    rememberEditorFiles('g', [], -1);
+    expect(useApp.getState().closedTabs).toEqual([]);
+  });
+
+  it('opens a pane as a tab of its own when its split is full', () => {
+    const s = useApp.getState();
+    s.openTab(term('p0'));
+    for (let i = 1; i < MAX_PANES; i++) {
+      s.splitPane(`p${String(i - 1)}`, 'right', term(`p${String(i)}`), 'w');
+    }
+    s.closePane('w', 'p3');
+    s.splitPane('p4', 'right', term('extra'), 'unused');
+    expect(workspace().panes).toHaveLength(MAX_PANES);
+    s.reopenClosed();
+    expect(byTitle('p3')).toMatchObject({ workspace: undefined });
+  });
+
+  it('forgets everything when the tabs are cleared', () => {
+    threePanes();
+    useApp.getState().closePane('w', 'b');
+    clearTabs();
+    expect(useApp.getState().closedTabs).toEqual([]);
+    expect(useApp.getState().reopenClosed()).toBe(false);
   });
 });

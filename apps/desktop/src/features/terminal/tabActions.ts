@@ -36,6 +36,7 @@ import {
 import { terminalCwd } from './cwdStore';
 import { currentProfiles, newTabProfile, rememberProfile, visibleProfiles } from './profiles';
 import { focusPaneSoon } from '../workspaces/paneFocus';
+import { closedKeys, offerUndo } from '../workspaces/reopen';
 import { MAX_PANES, type Side } from '../workspaces/paneTree';
 import { terminalRegistry } from './registry';
 
@@ -277,14 +278,16 @@ function confirmClose(message: string): Promise<boolean> {
 /**
  * Closes tab `id`, or only pane `paneId` of a workspace. Asks first when a command is
  * running there, so a stray Ctrl+W does not end a long job, and about unsaved files of
- * editors there.
+ * editors there. Offers to undo it for a moment.
  */
 export function requestClose(id: string, paneId?: string): void {
   const target = paneId ?? id;
   const close = () => {
     const s = useApp.getState();
+    const before = closedKeys();
     if (paneId) s.closePane(id, paneId);
     else s.closeTab(id);
+    offerUndo(before);
   };
   const unsaved = unsavedIn([target]).length > 0;
   if (!unsaved && !isBusy(target)) {
@@ -298,10 +301,15 @@ export function requestClose(id: string, paneId?: string): void {
     });
 }
 
-/** Closes the session tabs `ids`, asking once about unsaved files of editors among them. */
+/**
+ * Closes the session tabs `ids`, asking once about unsaved files of editors among them, and
+ * offers to undo it for a moment.
+ */
 async function closeMany(ids: string[]): Promise<void> {
   if (!(await confirmCloseEditors(ids))) return;
+  const before = closedKeys();
   for (const id of ids) useApp.getState().closeTab(id);
+  offerUndo(before);
 }
 
 /** Closes every session tab except `id`. */

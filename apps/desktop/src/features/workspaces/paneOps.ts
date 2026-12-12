@@ -7,7 +7,7 @@
  * explorers) stay in the tab list with `workspace` set to the split's id, hidden from the tab
  * bar. A split left with one pane turns back into that pane's own tab.
  */
-import { isPaneTab, type PaneTab, type Tab, type WorkspaceTab } from '@/stores/app';
+import { isHiddenPane, isPaneTab, type PaneTab, type Tab, type WorkspaceTab } from '@/stores/app';
 
 import {
   MAX_PANES,
@@ -17,10 +17,12 @@ import {
   leaf,
   leaves,
   moveLeaf,
+  reinsertLeaf,
   removeLeaf,
   replaceLeaf,
   type DropZone,
   type PaneNode,
+  type PaneSpot,
   type Side,
 } from './paneTree';
 
@@ -290,4 +292,100 @@ export function placeTab(tabs: Tab[], id: string, beforeId: string | null): Tab[
   const without = tabs.filter((t) => t.id !== id);
   const at = beforeId ? without.findIndex((t) => t.id === beforeId) : -1;
   return moveTo(tabs, id, at < 0 ? without.length : at);
+}
+
+/** Where a tab stood in the tab bar: between two tabs, at a position (see `placeAtSpot`). */
+export interface TabSpot {
+  /** The tab left of it, if any. */
+  after: string | null;
+  /** The tab right of it, if any. */
+  before: string | null;
+  /** Its position among the tabs of the tab bar. */
+  index: number;
+}
+
+/** Where tab `id` stands in the tab bar. */
+export function tabSpotOf(tabs: Tab[], id: string): TabSpot {
+  const visible = tabs.filter((t) => !isHiddenPane(t));
+  const index = visible.findIndex((t) => t.id === id);
+  return {
+    after: visible[index - 1]?.id ?? null,
+    before: visible[index + 1]?.id ?? null,
+    index: Math.max(0, index),
+  };
+}
+
+/**
+ * Moves tab `id` back to where it stood (`spot`): right of the tab that was left of it, else
+ * left of the one that was right of it, else at the same position.
+ */
+export function placeAtSpot(tabs: Tab[], id: string, spot: TabSpot): Tab[] {
+  const visible = tabs.filter((t) => !isHiddenPane(t) && t.id !== id);
+  const at = (other: string | null) => (other ? visible.findIndex((t) => t.id === other) : -1);
+  const after = at(spot.after);
+  const before = at(spot.before);
+  const next =
+    after >= 0
+      ? (visible[after + 1] ?? null)
+      : before >= 0
+        ? (visible[before] ?? null)
+        : (visible[spot.index] ?? null);
+  return placeTab(tabs, id, next?.id ?? null);
+}
+
+/**
+ * Puts closed pane `pane` (a new terminal, file explorer or editor) back into a split where it
+ * stood (`spot`): its split `wsId`, else the split its sibling panes are in now, else a new
+ * split `newWsId` (titled `title`) around the sibling that is a tab of its own again. `null`
+ * when there is none of these, or the split is full.
+ */
+export function reopenPaneTabs(
+  s: TabsState,
+  pane: PaneTab,
+  wsId: string,
+  spot: PaneSpot,
+  newWsId: string,
+  title?: { title: string; customTitle?: boolean | undefined },
+): TabsState | null {
+  const find = (id: string) => s.tabs.find((t) => t.id === id);
+  let ws = find(wsId);
+  if (ws?.kind !== 'workspace') {
+    ws = undefined;
+    for (const id of spot.sibling) {
+      const t = find(id);
+      const owner = isPaneTab(t) && t.workspace ? find(t.workspace) : undefined;
+      if (owner?.kind === 'workspace') {
+        ws = owner;
+        break;
+      }
+    }
+  }
+  if (ws?.kind === 'workspace') {
+    if (ws.panes.length >= MAX_PANES) return null;
+    const next = withLayout(
+      { ...ws, focused: pane.id, zoomed: null },
+      reinsertLeaf(ws.layout, pane.id, spot),
+    );
+    return {
+      tabs: [...replace(s.tabs, next), { ...pane, workspace: ws.id }],
+      activeTab: ws.id,
+    };
+  }
+  // The split turned back into a tab when the pane closed: it becomes a split again.
+  const host = spot.sibling.map(find).find((t) => isPaneTab(t) && !t.workspace);
+  if (!isPaneTab(host)) return null;
+  const created = newWorkspace(
+    newWsId,
+    title?.customTitle ? title.title : host.title,
+    reinsertLeaf(leaf(host.id), pane.id, spot),
+    pane.id,
+  );
+  const next: WorkspaceTab = title?.customTitle ? { ...created, customTitle: true } : created;
+  return {
+    tabs: [
+      ...s.tabs.flatMap((t) => (t.id === host.id ? [next, { ...host, workspace: newWsId }] : [t])),
+      { ...pane, workspace: newWsId },
+    ],
+    activeTab: newWsId,
+  };
 }
