@@ -738,6 +738,8 @@
     "screen": "Screen",
     "hideOnBlur": "Hide when it loses focus",
     "hideOnBlurHint": "Clicking another window hides it, as the shortcut does.",
+    "hideOnEscape": "Hide with Esc",
+    "hideOnEscapeHint": "Esc at an empty prompt hides it. Programs such as vim or less, and a command you are typing, still get Esc.",
     "profile": "Profile",
     "profileHint": "The shell it starts. A change applies the next time its shell starts.",
     "defaultProfile": "Default profile",

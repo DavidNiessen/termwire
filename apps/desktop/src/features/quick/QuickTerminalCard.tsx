@@ -96,6 +96,16 @@ export function QuickTerminalCard() {
               onCheckedChange={(hideOnBlur) => save({ hideOnBlur })}
             />
           </Row>
+          <Row
+            label={t('quickTerminal.hideOnEscape')}
+            description={t('quickTerminal.hideOnEscapeHint')}
+          >
+            <Switch
+              label={t('quickTerminal.hideOnEscape')}
+              checked={settings.hideOnEscape}
+              onCheckedChange={(hideOnEscape) => save({ hideOnEscape })}
+            />
+          </Row>
           <ProfileRow
             profileId={settings.profileId}
             onChange={(profileId) => save({ profileId })}

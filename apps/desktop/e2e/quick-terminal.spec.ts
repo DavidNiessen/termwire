@@ -50,6 +50,7 @@ interface Status {
     hotkey: HotkeyChoice;
     screen: string;
     hideOnBlur: boolean;
+    hideOnEscape: boolean;
     profileId: string | null;
   };
 }
@@ -195,6 +196,7 @@ test('sets up the quick terminal and its shortcut', async ({ page, isMobile }) =
       hotkey: { kind: 'default' },
       screen: 'primary',
       hideOnBlur: false,
+      hideOnEscape: true,
       profileId: second,
     });
   const status = (await invoke(page, 'quick_terminal_status')) as Status;
@@ -347,6 +349,58 @@ test('the quick terminal’s window: locked, a shell, and a new one after exit',
   await page.evaluate(() => (window as unknown as Win).__mockQuick.vaultLocked());
   await expect(page.getByText('Termwire is locked')).toBeVisible();
   await expect(page.locator('.xterm')).toHaveCount(0);
+});
+
+test('Esc at an empty prompt hides the quick terminal; programs and typed commands keep it', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'a desktop window');
+  await page.goto('/?window=quick&platform=linux');
+  await expect(page.getByText('Termwire is locked')).toBeVisible();
+  await invoke(page, 'vault_unlock', {
+    name: 'personal',
+    request: { method: 'password', password: 'password' },
+  });
+  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown());
+  await expect(page.locator('[data-quick-terminal] .xterm-helper-textarea')).toBeFocused();
+  await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+  const hides = async () =>
+    (await page.evaluate(() => (window as unknown as Win).__mockQuick.calls())).filter(
+      (c) => c === 'hide',
+    ).length;
+
+  // A command being typed keeps Esc.
+  await page.keyboard.type('echo typed');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  expect(await hides()).toBe(0);
+  await page.keyboard.press('Control+U');
+
+  // So does a full-screen program.
+  await page.keyboard.type('vim notes.txt');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => terminalText(page)).toContain('[mock vim]');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  expect(await hides()).toBe(0);
+  await page.keyboard.type(':q');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => terminalText(page)).not.toContain('[mock vim]');
+
+  // At the empty prompt, Esc hides it, as the shortcut does.
+  await expect.poll(() => terminalText(page)).toMatch(/\$\s*$/);
+  await page.keyboard.press('Escape');
+  await expect.poll(hides).toBe(1);
+
+  // Turned off in the settings: Esc goes to the shell.
+  await page.evaluate(() =>
+    (window as unknown as Win).__mockQuick.configure({ hideOnEscape: false }),
+  );
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  expect(await hides()).toBe(1);
 });
 
 test('a small quick terminal on a desktop has no touch key bar', async ({ page, isMobile }) => {

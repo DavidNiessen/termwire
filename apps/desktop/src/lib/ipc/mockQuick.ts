@@ -49,6 +49,7 @@ const DEFAULTS: QuickTerminalSettings = {
   hotkey: { kind: 'default' },
   screen: 'last',
   hideOnBlur: true,
+  hideOnEscape: true,
   profileId: null,
 };
 
