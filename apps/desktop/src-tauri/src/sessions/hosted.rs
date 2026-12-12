@@ -266,7 +266,10 @@ mod tests {
             label: "zsh".into(),
             ..Meta::default()
         };
-        let spec = spec_of(&cmd, 80, 24, "abc123", &meta);
+        // Random per run (not a hard-coded value).
+        let nonce = uuid::Uuid::now_v7().simple().to_string();
+        let spec = spec_of(&cmd, 80, 24, &nonce, &meta);
+        assert_eq!(spec.nonce, nonce);
         assert_eq!(spec.program, "/bin/zsh");
         assert_eq!(spec.args, ["-l"]);
         assert_eq!(spec.cwd.as_deref(), Some("/tmp"));

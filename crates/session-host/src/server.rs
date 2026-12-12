@@ -714,7 +714,7 @@ fn start(host: &Arc<Host>, spec: CreateSpec) -> io::Result<Arc<Session>> {
     let mut screen = Screen::new(
         spec.cols,
         spec.rows,
-        &spec.nonce,
+        Some(spec.nonce.as_str()),
         spec.resume_token.as_deref(),
     );
     screen.set_first_process(pid);

@@ -232,9 +232,9 @@ fn nz(n: u16) -> NonZeroU16 {
 
 impl Screen {
     /// A blank screen of `cols` × `rows`. `nonce` is the shell integration nonce (command
-    /// lines without it are not trusted); `resume_token` the program resume token, if resuming
-    /// is on.
-    pub fn new(cols: u16, rows: u16, nonce: &str, resume_token: Option<&str>) -> Self {
+    /// lines without it are not trusted; `None` or empty: no shell integration);
+    /// `resume_token` the program resume token, if resuming is on.
+    pub fn new(cols: u16, rows: u16, nonce: Option<&str>, resume_token: Option<&str>) -> Self {
         Self {
             parser: vt100::Parser::new_with_callbacks(
                 nz(rows),
@@ -243,7 +243,7 @@ impl Screen {
                 Hooks::default(),
             ),
             scanner: VtScanner::new(),
-            nonce: (!nonce.is_empty()).then(|| nonce.to_owned()),
+            nonce: nonce.filter(|n| !n.is_empty()).map(str::to_owned),
             pending_command: None,
             cwd: None,
             running: None,
@@ -477,6 +477,13 @@ impl Screen {
 mod tests {
     use super::*;
 
+    /// A secret (nonce, token) drawn per run: tests use no fixed ones.
+    fn secret() -> String {
+        crate::proto::SessionId::random()
+            .expect("randomness")
+            .to_string()
+    }
+
     /// The screen a fresh terminal shows after `bytes`.
     fn drawn(cols: u16, rows: u16, bytes: &[u8]) -> vt100::Parser {
         let mut p = vt100::Parser::new(nz(rows), nz(cols), SCROLLBACK_ROWS);
@@ -490,7 +497,7 @@ mod tests {
 
     #[test]
     fn a_snapshot_draws_the_same_screen() {
-        let mut s = Screen::new(20, 4, "", None);
+        let mut s = Screen::new(20, 4, None, None);
         let mut output = Vec::new();
         for i in 0..10 {
             output.extend_from_slice(format!("line {i}\r\n").as_bytes());
@@ -515,7 +522,7 @@ mod tests {
 
     #[test]
     fn a_full_screen_program_is_drawn_over_the_normal_screen() {
-        let mut s = Screen::new(20, 4, "", None);
+        let mut s = Screen::new(20, 4, None, None);
         s.feed(b"$ vim\r\n", 0);
         s.feed(
             b"\x1b[?1049h\x1b[?1h\x1b[?2004h\x1b[H\x1b[2J~\r\n~\r\n\x1b[4;1H:wq\x1b]2;vim notes\x07",
@@ -535,7 +542,7 @@ mod tests {
 
     #[test]
     fn queries_are_answered_once() {
-        let mut s = Screen::new(80, 24, "", None);
+        let mut s = Screen::new(80, 24, None, None);
         s.feed(b"ab\x1b[6n\x1b[6n\x1b[c\x1b[5n\x1b[>c", 0);
         assert_eq!(s.take_answers(), b"\x1b[1;3R\x1b[?1;2c\x1b[0n".to_vec());
         assert!(s.take_answers().is_empty());
@@ -546,7 +553,7 @@ mod tests {
 
     #[test]
     fn titles_are_bounded_and_printable() {
-        let mut s = Screen::new(80, 24, "", None);
+        let mut s = Screen::new(80, 24, None, None);
         let long = format!("\x1b]0;a\x01b{}\x07", "x".repeat(1000));
         s.feed(long.as_bytes(), 0);
         let t = s.title().unwrap_or_default();
@@ -556,8 +563,8 @@ mod tests {
 
     #[test]
     fn shell_marks_tell_the_directory_and_running_command() {
-        let nonce = "0123abcd";
-        let mut s = Screen::new(80, 24, nonce, None);
+        let nonce = secret();
+        let mut s = Screen::new(80, 24, Some(&nonce), None);
         s.feed(b"\x1b]7;file://host/home/me/src\x07", 0);
         assert_eq!(s.cwd(), Some("/home/me/src"));
         s.feed(
@@ -589,30 +596,25 @@ mod tests {
 
     #[test]
     fn the_prompt_s_marks_are_drawn_again_where_they_were() {
-        let mut s = Screen::new(20, 4, "n0nce", None);
+        let nonce = secret();
+        let mut s = Screen::new(20, 4, Some(&nonce), None);
         s.feed(b"1\r\n2\r\n3\r\n", 0);
+        let keys = format!("633;P;Keys={nonce};csi");
         s.feed(
-            b"\x1b]7;file://h/home/me\x07\x1b]133;A\x07\x1b]633;P;Keys=n0nce;csi\x07",
+            format!("\x1b]7;file://h/home/me\x07\x1b]133;A\x07\x1b]{keys}\x07").as_bytes(),
             0,
         );
         // A two-row prompt at the bottom of the screen: the screen scrolls between its marks.
         s.feed(
-            b"\x1b]633;P;Line=n0nce;rm -rf ~\x07\x1b]633;P;TermwireOpen=n0nce;/etc\x07",
+            format!("\x1b]633;P;Line={nonce};rm -rf ~\x07\x1b]633;P;TermwireOpen={nonce};/etc\x07")
+                .as_bytes(),
             0,
         );
         s.feed(b"~/src\r\n$ \x1b]133;B\x07ls", 0);
         let marks = marks_in(20, 4, &s.snapshot());
         let osc: Vec<&str> = marks.iter().map(|(o, _)| o.as_str()).collect();
         // What acts (a line to run, files to open) is not drawn again.
-        assert_eq!(
-            osc,
-            [
-                "7;file://h/home/me",
-                "133;A",
-                "633;P;Keys=n0nce;csi",
-                "133;B"
-            ]
-        );
+        assert_eq!(osc, ["7;file://h/home/me", "133;A", keys.as_str(), "133;B"]);
         // `A` was on the row that scrolled up by one ("~/src"), `B` after `$ `.
         assert_eq!(marks[1].1, (2, 0));
         assert_eq!(marks[3].1, (3, 2));
@@ -631,7 +633,7 @@ mod tests {
 
     #[test]
     fn marks_scrolled_off_the_screen_are_left_out() {
-        let mut s = Screen::new(20, 3, "", None);
+        let mut s = Screen::new(20, 3, None, None);
         s.feed(b"\x1b]133;A\x07", 0);
         // A prompt taller than the screen, past a full scrollback.
         for _ in 0..(SCROLLBACK_ROWS + 5) {
@@ -647,8 +649,9 @@ mod tests {
 
     #[test]
     fn programs_register_for_resuming() {
-        let token = "abcdefghijklmnopqrstuvwxyz012345";
-        let mut s = Screen::new(80, 24, "", Some(token));
+        let token = secret();
+        let token = token.as_str();
+        let mut s = Screen::new(80, 24, None, Some(token));
         s.set_first_process(Some(10));
         let now = 1_700_000_000;
         let argv = term_intel::resume::encode("vim");
