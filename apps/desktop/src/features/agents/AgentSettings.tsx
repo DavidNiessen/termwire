@@ -95,6 +95,13 @@ export function AgentSettingsCard() {
             onCheckedChange={(v) => void save({ enabled: v })}
           />
         </Row>
+        <Row label={t('agents.terminalControl')} description={t('agents.terminalControlHint')}>
+          <Switch
+            label={t('agents.terminalControl')}
+            checked={s.settings.terminalControl}
+            onCheckedChange={(v) => void save({ terminalControl: v })}
+          />
+        </Row>
         <Row label={t('agents.approval.policy')} description={t('agents.approval.policyHint')}>
           <Segmented
             ariaLabel={t('agents.approval.policy')}

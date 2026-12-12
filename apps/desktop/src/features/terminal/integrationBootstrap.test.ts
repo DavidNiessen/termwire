@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import {
-  loaderFor,
-  loaderLine,
-  scriptLines,
-  type IntegrationBootstrap,
-} from './integrationBootstrap';
+import { loaderFor, loaderLine, type IntegrationBootstrap } from './integrationBootstrap';
 
 const b: IntegrationBootstrap = {
   start: ' posix\r',
@@ -33,14 +28,5 @@ describe('integration bootstrap', () => {
     expect(loaderLine(b, 'powerShell')).toBe(' ps\r');
     expect(loaderFor('C:\\Users\\me>')).toBe('cmd');
     expect(loaderLine(b, 'cmd')).toBe(' cmd\r');
-  });
-
-  it('sends the script of the shell that answered', () => {
-    expect(scriptLines(b, 'bash')).toEqual(b.bash);
-    expect(scriptLines(b, 'zsh')).toEqual(b.zsh);
-    expect(scriptLines(b, 'fish')).toEqual(b.fish);
-    expect(scriptLines(b, 'powershell')).toEqual(b.powershell);
-    // sh, dash and ksh answer with an empty name.
-    expect(scriptLines(b, '')).toEqual([]);
   });
 });

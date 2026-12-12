@@ -1293,6 +1293,61 @@ pub fn term_integration_bootstrap(
     )
 }
 
+/// Sends the integration script for `shell` (as the loader reported it: `bash`, `zsh`, `fish`
+/// or `powershell`) into session `session_id`, after the loader typed from
+/// [`term_integration_bootstrap`] answered: base64 lines, then a lone `.`. Unlike the scripts
+/// in the bootstrap, this one carries the session's terminal control key (for `tw`), which so
+/// never passes through the UI. Returns `false` for a shell without a script (the lone `.` is
+/// sent all the same, so the loader stops reading).
+#[tauri::command]
+#[specta::specta]
+pub fn term_integration_send(
+    app: AppHandle,
+    sessions: State<'_, crate::sessions::SessionManager>,
+    session_id: String,
+    shell: String,
+) -> CmdResult<bool> {
+    use term_intel::scripts::{Shell, script_with_control};
+    let kind = match shell.as_str() {
+        "bash" => Some(Shell::Bash),
+        "zsh" => Some(Shell::Zsh),
+        "fish" => Some(Shell::Fish),
+        "powershell" => Some(Shell::PowerShell),
+        _ => None,
+    };
+    let session_kind = sessions.get(&session_id).map(|(info, _)| info.kind);
+    let ssh = session_kind.is_some_and(|k| matches!(k, "ssh" | "quick"));
+    // A local terminal on Windows runs through ConPTY, which paints the screen (WSL's shell is
+    // loaded this way).
+    let paints = cfg!(windows) && session_kind == Some("local");
+    let prefs: crate::prefs::TerminalPrefs = crate::prefs::load(&app, crate::prefs::TERMINAL);
+    let options = term_intel::scripts::ScriptOptions {
+        // PowerShell has no listings (its servers have SFTP or are this computer).
+        list: ssh && kind != Some(Shell::PowerShell),
+        prompt: prefs.prompt == crate::prefs::PromptStyle::Termwire,
+        editor: prefs.block_rendering,
+        paints,
+    };
+    let nonce = sessions.nonce(&session_id).unwrap_or_default();
+    let control = sessions.control(&session_id);
+    let mut text = String::new();
+    if let Some(kind) = kind {
+        let script = script_with_control(
+            kind,
+            &nonce,
+            options,
+            control.as_ref().and_then(|c| c.vars()),
+        );
+        for line in chunks(&script) {
+            text.push_str(&line);
+            text.push('\n');
+        }
+    }
+    text.push_str(".\n");
+    sessions.send(&session_id, crate::sessions::Input::Data(text.into_bytes()))?;
+    Ok(kind.is_some())
+}
+
 fn bootstrap(nonce: &str, options: term_intel::scripts::ScriptOptions) -> IntegrationBootstrap {
     use term_intel::scripts::{self, Shell, script_for};
     // PowerShell has no listings (its servers have SFTP or are this computer).

@@ -2,18 +2,20 @@
 //! The MCP tools offered to AI agents.
 
 pub mod editor;
+pub(crate) mod terminal;
 
 use core_model::{Group, Host, PortForwardRule, Snippet, SnippetId};
 use mcp_server::{CallContext, Tool, ToolAnnotations, ToolResult};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::{
-    AgentApprovalRequest, AgentState, ApprovalPolicy, AuditEntry, AuditOutcome,
+    AgentApprovalRequest, AgentState, ApprovalOrigin, ApprovalPolicy, AuditEntry, AuditOutcome,
     OPEN_TERMINAL_EVENT, now_ms,
 };
 use crate::commands::files::{FilesState, FsSource};
@@ -21,6 +23,8 @@ use crate::commands::forwarding;
 use crate::error::{CmdError, ErrorCode};
 use crate::state::AppState;
 use editor::EditorPlan;
+use term_intel::control;
+use terminal::RunPlan;
 
 /// Usage notes sent to the model in `initialize`.
 pub const INSTRUCTIONS: &str = "Termwire gives you access to the servers saved in the user's \
@@ -32,6 +36,9 @@ prompts (use flags like -y, --no-pager), and prefer read-only inspection before 
 anything. Use open_terminal when the user should take over interactively. list_terminals and \
 read_terminal show what happens in the terminals the user has open (e.g. to explain an error \
 they just got); type_in_terminal types into one of them where the user can watch. \
+run_in_terminal runs a command in a new terminal tab or split the user sees (wait_for_command \
+waits for it), send_keys types text and keys into a running program, close_terminal closes a \
+terminal. \
 list_editor_files, read_editor_file and get_diagnostics show the files open in Termwire's \
 built-in editor (including unsaved changes) and their problems; open_in_editor shows the user \
 a file, and propose_edit lets the user review a change and accept or reject it.";
@@ -257,10 +264,11 @@ const DEFS: &[Def] = &[
         name: "list_terminals",
         title: "List open terminals",
         description: "Lists the terminal tabs the user has open in Termwire (SSH, local shell, \
-                      serial) with their working directory, the last command and its exit \
-                      status, and the status programs in them report (an agent or build that is \
-                      working, blocked waiting for the user, done or failed). Use read_terminal \
-                      to see their output.",
+                      serial) with their working directory, status (running, idle, or unknown \
+                      without shell integration), the running command, the last command and its \
+                      exit status, and the status programs in them report (an agent or build \
+                      that is working, blocked waiting for the user, done or failed). Use \
+                      read_terminal to see their output.",
         changes: false,
         destructive: false,
         schema: || obj(json!({}), &[]),
@@ -279,7 +287,7 @@ const DEFS: &[Def] = &[
                 json!({
                     "terminal": { "type": "string", "description": TERMINAL },
                     "commands": { "type": "integer", "minimum": 1, "maximum": 20, "default": 5, "description": "How many recent commands to return." },
-                    "lines": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 120, "description": "Lines of plain output to return when commands are not tracked." }
+                    "lines": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 120, "description": "Lines of plain output to return when commands are not tracked. Given without commands, the last lines of plain output are returned instead of commands." }
                 }),
                 &["terminal"],
             )
@@ -304,6 +312,94 @@ const DEFS: &[Def] = &[
                     "wait_seconds": { "type": "integer", "minimum": 0, "maximum": MAX_TIMEOUT_SECS, "default": 30, "description": "With run: how long to wait for the command to finish." }
                 }),
                 &["terminal", "text"],
+            )
+        },
+    },
+    Def {
+        name: "run_in_terminal",
+        title: "Run in new terminal",
+        description: "Opens a new terminal for the user in Termwire, a tab or a split next to \
+                      an open terminal, and runs a command line in its shell, where the user \
+                      sees it. With terminal, the new one is like it (the same host, or a local \
+                      shell); else give host (or 'local'). Without keep_open the terminal \
+                      closes when the command succeeds (a failed one stays open), so use \
+                      wait_seconds to get its exit status and output, or keep_open to read it \
+                      later with read_terminal. Needs \
+                      shell integration in the new terminal. Returns the new terminal's id.",
+        changes: true,
+        destructive: true,
+        schema: || {
+            obj(
+                json!({
+                    "command": { "type": "string", "description": "One command line, as typed at the prompt." },
+                    "terminal": { "type": "string", "description": "Open it like this terminal (id or label), and next to it with split." },
+                    "host": { "type": "string", "description": "Without terminal: a host id or label, or 'local' for a shell on this computer." },
+                    "split": { "type": "string", "enum": ["right", "left", "up", "down"], "description": "Split the terminal's pane; omitted: a new tab." },
+                    "label": { "type": "string", "maxLength": control::MAX_LABEL_CHARS, "description": "Title of the new tab or pane." },
+                    "cwd": { "type": "string", "description": "Folder to run the command in." },
+                    "focus": { "type": "boolean", "default": true, "description": "Show the new terminal and give it the keyboard." },
+                    "keep_open": { "type": "boolean", "default": false, "description": "Keep the terminal (its shell) open after the command ends." },
+                    "wait_seconds": { "type": "integer", "minimum": 0, "maximum": MAX_TIMEOUT_SECS, "default": 0, "description": "Wait this long for the command to finish." }
+                }),
+                &["command"],
+            )
+        },
+    },
+    Def {
+        name: "send_keys",
+        title: "Send keys to terminal",
+        description: "Types text and presses keys in one of the user's open terminals, also \
+                      while a program runs there (a REPL, an editor, a pager, a prompt): first \
+                      the text (a line break presses Enter), then the keys in order. Keys are \
+                      names such as enter, tab, esc, space, backspace, up, down, left, right, \
+                      home, end, pgup, pgdn, f1-f12, ctrl+c, alt+x, shift+tab, or a single \
+                      character. Refused while the terminal asks for a password. For a command \
+                      at the shell prompt, prefer type_in_terminal.",
+        changes: true,
+        destructive: true,
+        schema: || {
+            obj(
+                json!({
+                    "terminal": { "type": "string", "description": TERMINAL },
+                    "text": { "type": "string", "maxLength": control::MAX_TEXT_BYTES, "description": "Text to type." },
+                    "keys": { "type": "array", "maxItems": control::MAX_KEYS, "items": { "type": "string" }, "description": "Keys to press after the text." }
+                }),
+                &["terminal"],
+            )
+        },
+    },
+    Def {
+        name: "wait_for_command",
+        title: "Wait for command",
+        description: "Waits until the command running in one of the user's terminals finishes \
+                      (needs shell integration) and returns its exit status, or, when none \
+                      runs, the last command's at once. A command started by run_in_terminal \
+                      that has not started yet is waited for too. Returns timed_out when it \
+                      runs longer than timeout_seconds.",
+        changes: false,
+        destructive: false,
+        schema: || {
+            obj(
+                json!({
+                    "terminal": { "type": "string", "description": TERMINAL },
+                    "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": MAX_TIMEOUT_SECS, "default": DEFAULT_TIMEOUT_SECS }
+                }),
+                &["terminal"],
+            )
+        },
+    },
+    Def {
+        name: "close_terminal",
+        title: "Close terminal",
+        description: "Closes one of the user's terminals (its tab or split pane) and ends what \
+                      runs in it. A terminal this connection opened with run_in_terminal is \
+                      closed without asking the user.",
+        changes: true,
+        destructive: true,
+        schema: || {
+            obj(
+                json!({ "terminal": { "type": "string", "description": TERMINAL } }),
+                &["terminal"],
             )
         },
     },
@@ -431,6 +527,54 @@ const DEFS: &[Def] = &[
     },
 ];
 
+/// Tools only `tw` calls (not offered to agents): following a terminal's events streams.
+const TW_DEFS: &[Def] = &[Def {
+    name: "watch_terminal",
+    title: "Follow terminal events",
+    description: "Follows the events of a terminal (commands starting and ending, the bell, \
+                  closing) for `tw events`.",
+    changes: false,
+    destructive: false,
+    schema: || {
+        obj(
+            json!({ "terminal": { "type": "string", "description": TERMINAL } }),
+            &["terminal"],
+        )
+    },
+}];
+
+/// The tools `tw` may call: those on terminals.
+pub(crate) const TW_TOOLS: &[&str] = &[
+    "list_terminals",
+    "read_terminal",
+    "run_in_terminal",
+    "send_keys",
+    "wait_for_command",
+    "close_terminal",
+    "watch_terminal",
+];
+
+/// Who calls a tool: an agent over MCP, or `tw` in a terminal.
+#[derive(Debug, Clone)]
+pub(crate) struct Caller {
+    /// Shown in the approval dialog and the activity log: what an agent calls itself, or `tw`.
+    pub client: String,
+    /// "Allow for this session" grants and the limit of waiting approvals belong to it.
+    pub connection: u64,
+    /// `tw` in this terminal.
+    pub terminal: Option<CallerTerminal>,
+}
+
+/// The terminal `tw` asks from.
+#[derive(Debug, Clone)]
+pub(crate) struct CallerTerminal {
+    /// Its session id.
+    pub id: String,
+    pub label: String,
+    /// The label of its saved host; `None` for this computer (or another place).
+    pub host: Option<String>,
+}
+
 /// The MCP handler for one agent connection.
 pub struct AgentHandler {
     app: AppHandle,
@@ -494,6 +638,8 @@ enum Plan {
         terminal: Terminal,
         commands: usize,
         lines: usize,
+        /// The last lines of plain output, not commands.
+        plain: bool,
     },
     TypeInTerminal {
         terminal: Terminal,
@@ -501,15 +647,31 @@ enum Plan {
         run: bool,
         wait: Duration,
     },
+    RunInTerminal(Box<RunPlan>),
+    SendKeys {
+        terminal: Terminal,
+        text: Option<String>,
+        keys: Vec<String>,
+    },
+    WaitForCommand {
+        terminal: Terminal,
+        timeout: Duration,
+    },
+    CloseTerminal {
+        terminal: Terminal,
+        /// Opened by this connection (with `run_in_terminal`): closed without asking.
+        own: bool,
+    },
+    Watch(Terminal),
     Editor(EditorPlan),
 }
 
 /// An open terminal session agents may see.
 #[derive(Clone)]
-struct Terminal {
-    id: String,
-    info: crate::sessions::SessionInfo,
-    blocks: crate::sessions::Blocks,
+pub(crate) struct Terminal {
+    pub id: String,
+    pub info: crate::sessions::SessionInfo,
+    pub blocks: crate::sessions::Blocks,
 }
 
 /// Event asking the UI to show the tab of a session (payload: the session id).
@@ -766,26 +928,37 @@ impl AgentHandler {
             .collect()
     }
 
-    fn terminal(&self, needle: &str) -> Result<Terminal, String> {
+    /// A terminal in scope by its id, the start of its id (4 characters or more) or its label.
+    pub(crate) fn terminal(&self, needle: &str) -> Result<Terminal, String> {
         let all = self.terminals_in_scope();
         let n = needle.trim();
         if let Some(t) = all.iter().find(|t| t.id == n) {
             return Ok(t.clone());
         }
         let lower = n.to_lowercase();
-        let found: Vec<&Terminal> = all
+        let pick = |found: Vec<&Terminal>| match found.as_slice() {
+            [t] => Some(Ok((*t).clone())),
+            [] => None,
+            _ => Some(Err(format!(
+                "'{n}' matches several terminals; use an id from list_terminals"
+            ))),
+        };
+        let labelled = all
             .iter()
             .filter(|t| t.info.label.to_lowercase() == lower)
             .collect();
-        match found.as_slice() {
-            [t] => Ok((*t).clone()),
-            [] => Err(format!(
-                "no open terminal '{n}' is available to agents (see list_terminals)"
-            )),
-            _ => Err(format!(
-                "'{n}' matches several terminals; use an id from list_terminals"
-            )),
+        if let Some(r) = pick(labelled) {
+            return r;
         }
+        if n.len() >= 4 {
+            let prefixed = all.iter().filter(|t| t.id.starts_with(&lower)).collect();
+            if let Some(r) = pick(prefixed) {
+                return r;
+            }
+        }
+        Err(format!(
+            "no open terminal '{n}' is available to agents (see list_terminals)"
+        ))
     }
 
     fn host(&self, needle: &str) -> Result<Host, String> {
@@ -839,7 +1012,7 @@ impl AgentHandler {
         Ok(rule)
     }
 
-    fn plan(&self, name: &str, a: Value) -> Result<Plan, String> {
+    fn plan(&self, name: &str, a: Value, caller: &Caller) -> Result<Plan, String> {
         #[derive(Deserialize)]
         struct Query {
             query: Option<String>,
@@ -1022,6 +1195,7 @@ impl AgentHandler {
                 let a: A = args(a)?;
                 Plan::ReadTerminal {
                     terminal: self.terminal(&a.terminal)?,
+                    plain: a.lines.is_some() && a.commands.is_none(),
                     commands: a.commands.unwrap_or(5).clamp(1, 20),
                     lines: a.lines.unwrap_or(120).clamp(1, 1000),
                 }
@@ -1060,6 +1234,77 @@ impl AgentHandler {
                 }
                 Plan::OpenTerminal(self.host(&args::<A>(a)?.host)?)
             }
+            "run_in_terminal" => Plan::RunInTerminal(Box::new(self.plan_run(a, caller)?)),
+            "send_keys" => {
+                #[derive(Deserialize)]
+                struct A {
+                    terminal: String,
+                    text: Option<String>,
+                    #[serde(default)]
+                    keys: Vec<String>,
+                }
+                let a: A = args(a)?;
+                let text = a.text.filter(|t| !t.is_empty());
+                if let Some(t) = &text {
+                    control::check_text(t)
+                        .map_err(|e| e.0.trim_start_matches("tw send: ").to_owned())?;
+                }
+                if a.keys.len() > control::MAX_KEYS {
+                    return Err(format!("at most {} keys at a time", control::MAX_KEYS));
+                }
+                if let Some(k) = a.keys.iter().find(|k| control::key_bytes(k).is_none()) {
+                    return Err(format!(
+                        "unknown key '{k}' (use names such as enter, tab, esc, up, ctrl+c, \
+                         alt+x, f5 or one character)"
+                    ));
+                }
+                if text.is_none() && a.keys.is_empty() {
+                    return Err("give text or keys to send".into());
+                }
+                Plan::SendKeys {
+                    terminal: self.terminal(&a.terminal)?,
+                    text,
+                    keys: a.keys,
+                }
+            }
+            "wait_for_command" => {
+                #[derive(Deserialize)]
+                struct A {
+                    terminal: String,
+                    timeout_seconds: Option<u64>,
+                    /// `tw wait --timeout` (milliseconds, up to a week; `tw` only).
+                    #[serde(default)]
+                    timeout_ms: Option<u64>,
+                }
+                let a: A = args(a)?;
+                let timeout = match a.timeout_ms.filter(|_| caller.terminal.is_some()) {
+                    Some(ms) => Duration::from_millis(ms).min(control::MAX_WAIT),
+                    None => timeout(a.timeout_seconds),
+                };
+                Plan::WaitForCommand {
+                    terminal: self.terminal(&a.terminal)?,
+                    timeout,
+                }
+            }
+            "close_terminal" => {
+                #[derive(Deserialize)]
+                struct A {
+                    terminal: String,
+                }
+                let terminal = self.terminal(&args::<A>(a)?.terminal)?;
+                let own = self
+                    .state
+                    .run(&terminal.id)
+                    .is_some_and(|r| r.opened_by == caller.connection);
+                Plan::CloseTerminal { terminal, own }
+            }
+            "watch_terminal" if caller.terminal.is_some() => {
+                #[derive(Deserialize)]
+                struct A {
+                    terminal: String,
+                }
+                Plan::Watch(self.terminal(&args::<A>(a)?.terminal)?)
+            }
             other => return Err(format!("unknown tool {other}")),
         })
     }
@@ -1069,9 +1314,14 @@ impl AgentHandler {
     fn session_scope(plan: &Plan) -> Option<String> {
         match plan {
             Plan::StartForward(r) | Plan::StopForward(r) => Some(format!("forward:{}", r.id)),
-            Plan::ReadTerminal { terminal, .. } | Plan::TypeInTerminal { terminal, .. } => {
-                Some(format!("terminal:{}", terminal.id))
-            }
+            Plan::ReadTerminal { terminal, .. }
+            | Plan::TypeInTerminal { terminal, .. }
+            | Plan::SendKeys { terminal, .. }
+            | Plan::WaitForCommand { terminal, .. }
+            | Plan::CloseTerminal { terminal, .. }
+            | Plan::Watch(terminal) => Some(format!("terminal:{}", terminal.id)),
+            // Any command, in new terminals at the same place.
+            Plan::RunInTerminal(r) => Some(format!("run:{}", r.place_key())),
             Plan::Editor(p) => p.session_scope(),
             // Variables are pasted into the script as they are, so they can make it any
             // command: a grant covers this snippet with these values only.
@@ -1167,6 +1417,55 @@ impl AgentHandler {
                 let (summary, details) = p.describe();
                 (None, summary, details)
             }
+            Plan::RunInTerminal(r) => (r.host.as_ref(), r.command.clone(), r.details()),
+            Plan::SendKeys {
+                terminal,
+                text,
+                keys,
+            } => {
+                let mut details = format!("Type in the terminal “{}”:", terminal.info.label);
+                let mut summary = format!("{}:", terminal.info.label);
+                if let Some(t) = text {
+                    details.push_str("\n\n");
+                    details.push_str(&reviewable(t));
+                    summary.push(' ');
+                    summary.push_str(t.lines().next().unwrap_or_default());
+                }
+                if !keys.is_empty() {
+                    let list = keys.join(" ");
+                    details.push_str("\n\nthen press: ");
+                    details.push_str(&list);
+                    summary.push_str(" [");
+                    summary.push_str(&list);
+                    summary.push(']');
+                }
+                (None, summary, details)
+            }
+            Plan::WaitForCommand { terminal, .. } => (
+                None,
+                terminal.info.label.clone(),
+                format!(
+                    "Wait for the command in the terminal “{}” to finish, and learn its exit status",
+                    terminal.info.label
+                ),
+            ),
+            Plan::CloseTerminal { terminal, .. } => {
+                let running = terminal.blocks.lock().running().map(|b| b.command);
+                let mut details = format!("Close the terminal “{}”", terminal.info.label);
+                if let Some(c) = running.filter(|c| !c.is_empty()) {
+                    let _ = write!(details, ", which runs:\n\n{}", reviewable(&c));
+                }
+                (None, terminal.info.label.clone(), details)
+            }
+            Plan::Watch(terminal) => (
+                None,
+                terminal.info.label.clone(),
+                format!(
+                    "Follow the terminal “{}”: commands starting and ending (with their command \
+                     lines), the bell, and when it closes",
+                    terminal.info.label
+                ),
+            ),
             Plan::TypeInTerminal {
                 terminal,
                 text,
@@ -1218,7 +1517,7 @@ impl AgentHandler {
         }
     }
 
-    async fn execute(&self, plan: Plan) -> Result<Value, String> {
+    async fn execute(&self, plan: Plan, caller: &Caller) -> Result<Value, String> {
         match plan {
             Plan::ListHosts(q) => {
                 let (hosts, groups) = self.hosts_in_scope()?;
@@ -1446,6 +1745,13 @@ impl AgentHandler {
                                 "exit_status": l.exit,
                             })
                         });
+                        let status = if !b.has_integration() {
+                            "unknown"
+                        } else if b.is_running() {
+                            "running"
+                        } else {
+                            "idle"
+                        };
                         json!({
                             "id": t.id,
                             "label": t.info.label,
@@ -1453,6 +1759,7 @@ impl AgentHandler {
                             "host_id": t.info.host_id,
                             "cwd": b.cwd(),
                             "commands_tracked": b.has_integration(),
+                            "status": status,
                             "running": b.running().map(|r| command_text(&r.command, redact)),
                             "last_command": last,
                             "program_status": status_json(b.status(), redact),
@@ -1465,10 +1772,12 @@ impl AgentHandler {
                 terminal,
                 commands,
                 lines,
+                plain,
             } => Ok(terminal_json(
                 &terminal,
                 commands,
                 lines,
+                plain,
                 self.state.settings().redact_secrets,
             )),
             Plan::TypeInTerminal {
@@ -1562,7 +1871,188 @@ impl AgentHandler {
                 }
                 Ok(json!({ "opened": label(&host) }))
             }
+            Plan::RunInTerminal(r) => self.run_in_terminal(*r, caller).await,
+            Plan::SendKeys {
+                terminal,
+                text,
+                keys,
+            } => self.send_keys(&terminal, text.as_deref(), &keys),
+            Plan::WaitForCommand { terminal, timeout } => {
+                Ok(self.wait_for_command(&terminal, timeout).await)
+            }
+            Plan::CloseTerminal { terminal, .. } => self.close_terminal(&terminal).await,
+            Plan::Watch(terminal) => Ok(json!({ "terminal": terminal.id })),
             Plan::Editor(_) => Err("editor tools run through execute_editor".into()),
+        }
+    }
+
+    /// Runs tool `name` for `caller`: checks the settings, plans the call, asks the user when
+    /// the rules say so, runs it and records it in the activity log. Agents over MCP and `tw`
+    /// in a terminal both come through here.
+    pub(crate) async fn invoke(
+        &self,
+        caller: &Caller,
+        name: &str,
+        arguments: Value,
+    ) -> Result<Value, String> {
+        let client = caller.client.clone();
+        let name = name.to_owned();
+        let settings = self.state.settings();
+        let tw = caller.terminal.is_some();
+        let def = DEFS
+            .iter()
+            .chain(TW_DEFS.iter().filter(|_| tw))
+            .find(|d| d.name == name)
+            .filter(|d| !tw || TW_TOOLS.contains(&d.name))
+            .ok_or_else(|| format!("unknown tool {name}"))?;
+        if tw && !settings.terminal_control {
+            return Err(
+                "terminal control with tw was turned off by the user (Settings → AI \
+                        agents)"
+                    .into(),
+            );
+        }
+        if !tw && !settings.enabled {
+            return Err("agent access was turned off by the user".into());
+        }
+        if settings.read_only && def.changes {
+            return Err(if tw {
+                "Termwire only allows tw to read terminals (read-only mode in Settings → AI agents)"
+                    .into()
+            } else {
+                "Termwire only allows read-only tools for agents".into()
+            });
+        }
+        let mut entry = AuditEntry {
+            id: uuid::Uuid::now_v7().to_string(),
+            at: now_ms(),
+            client: client.clone(),
+            tool: name.clone(),
+            host: None,
+            summary: String::new(),
+            outcome: AuditOutcome::Error,
+            message: None,
+        };
+        // Do not ask the user to approve something that cannot run.
+        if let Err(e) = self.app.state::<AppState>().with_vault(|_| Ok(())) {
+            let msg = cmd_err(&e);
+            entry.message = Some(msg.clone());
+            self.state.record(&self.app, entry);
+            return Err(msg);
+        }
+        let planned = if editor::is_editor_tool(&name) {
+            self.plan_editor(&name, arguments, caller.connection, &client)
+                .await
+        } else {
+            self.plan(&name, arguments, caller)
+        };
+        let plan = match planned {
+            Ok(p) => p,
+            Err(e) => {
+                entry.message = Some(e.clone());
+                self.state.record(&self.app, entry);
+                return Err(e);
+            }
+        };
+        let (host, summary, details) = Self::describe(&plan);
+        // Arguments come from the agent: show hidden characters in the dialog and the log.
+        let (summary, details) = (visible(&summary), visible(&details));
+        let terminal = match &plan {
+            Plan::ReadTerminal { terminal, .. }
+            | Plan::TypeInTerminal { terminal, .. }
+            | Plan::SendKeys { terminal, .. }
+            | Plan::WaitForCommand { terminal, .. }
+            | Plan::CloseTerminal { terminal, .. }
+            | Plan::Watch(terminal) => Some(terminal.clone()),
+            Plan::RunInTerminal(r) => r.anchor.clone(),
+            _ => None,
+        };
+        let editor_plan = match &plan {
+            Plan::Editor(p) => Some(p),
+            _ => None,
+        };
+        entry.host = host
+            .map(label)
+            .or_else(|| terminal.as_ref().map(|t| t.info.label.clone()))
+            .or_else(|| editor_plan.and_then(EditorPlan::host_label))
+            .map(|h| visible(&h));
+        entry.summary.clone_from(&summary);
+        // Local shells, ad-hoc connections and serial consoles are not saved hosts the user
+        // scoped agents to, so reading or typing into them always asks.
+        let unscoped_terminal = terminal.as_ref().is_some_and(|t| t.info.host_id.is_none())
+            || matches!(&plan, Plan::RunInTerminal(r) if r.host.is_none());
+        // Closing a terminal this caller opened itself.
+        let own = matches!(&plan, Plan::CloseTerminal { own: true, .. });
+        // The same for files in the editor that are not on a saved host.
+        let unscoped_file = editor_plan.is_some_and(EditorPlan::unscoped);
+        // A proposed edit is reviewed in the editor, where the user accepts or rejects it:
+        // nothing changes without that click, so it needs no approval dialog first.
+        let reviewed = editor_plan.is_some_and(EditorPlan::reviewed);
+        let needs_approval = !reviewed
+            && !own
+            && (def.changes
+                || settings.approval == ApprovalPolicy::Always
+                || unscoped_terminal
+                || unscoped_file);
+        if needs_approval {
+            let request = AgentApprovalRequest {
+                id: String::new(),
+                client: client.clone(),
+                tool: name.clone(),
+                title: def.title.into(),
+                host: entry.host.clone(),
+                details,
+                destructive: def.destructive,
+                origin: caller.terminal.as_ref().map(|t| ApprovalOrigin {
+                    session_id: t.id.clone(),
+                    terminal: t.label.clone(),
+                    host: t.host.clone(),
+                }),
+            };
+            let host_id = Self::session_scope(&plan);
+            match self
+                .state
+                .approve(&self.app, caller.connection, request, host_id.as_deref())
+                .await
+            {
+                Ok(true) => {}
+                Ok(false) => {
+                    entry.outcome = AuditOutcome::Denied;
+                    self.state.record(&self.app, entry);
+                    return Err(if tw {
+                        "The user denied this in Termwire.".into()
+                    } else {
+                        "The user denied this action in Termwire. Do not retry it unchanged.".into()
+                    });
+                }
+                Err(e) => {
+                    entry.outcome = AuditOutcome::Denied;
+                    entry.message = Some(e.to_owned());
+                    self.state.record(&self.app, entry);
+                    return Err(e.into());
+                }
+            }
+        }
+        let result = match plan {
+            Plan::Editor(p) => Box::pin(self.execute_editor(p, caller.connection, &client)).await,
+            plan => Box::pin(self.execute(plan, caller)).await,
+        };
+        match result {
+            Ok(v) => {
+                // A rejected proposal is the user saying no.
+                entry.outcome = if reviewed && v["result"] == "rejected" {
+                    AuditOutcome::Denied
+                } else {
+                    AuditOutcome::Ok
+                };
+                self.state.record(&self.app, entry);
+                Ok(v)
+            }
+            Err(e) => {
+                entry.message = Some(e.clone());
+                self.state.record(&self.app, entry);
+                Err(e)
+            }
         }
     }
 
@@ -1615,131 +2105,14 @@ impl mcp_server::Handler for AgentHandler {
         // Self-reported by the agent (and capped in length): display only, never trusted.
         let client = visible(&ctx.client.display_name());
         self.state.connected_name(ctx.connection_id, &client);
-        let settings = self.state.settings();
-        let Some(def) = DEFS.iter().find(|d| d.name == name) else {
-            return ToolResult::error(format!("unknown tool {name}"));
+        let caller = Caller {
+            client,
+            connection: ctx.connection_id,
+            terminal: None,
         };
-        if !settings.enabled {
-            return ToolResult::error("agent access was turned off by the user");
-        }
-        if settings.read_only && def.changes {
-            return ToolResult::error("Termwire only allows read-only tools for agents");
-        }
-        let mut entry = AuditEntry {
-            id: uuid::Uuid::now_v7().to_string(),
-            at: now_ms(),
-            client: client.clone(),
-            tool: name.clone(),
-            host: None,
-            summary: String::new(),
-            outcome: AuditOutcome::Error,
-            message: None,
-        };
-        // Do not ask the user to approve something that cannot run.
-        if let Err(e) = self.app.state::<AppState>().with_vault(|_| Ok(())) {
-            let msg = cmd_err(&e);
-            entry.message = Some(msg.clone());
-            self.state.record(&self.app, entry);
-            return ToolResult::error(msg);
-        }
-        let planned = if editor::is_editor_tool(&name) {
-            self.plan_editor(&name, arguments, ctx.connection_id, &client)
-                .await
-        } else {
-            self.plan(&name, arguments)
-        };
-        let plan = match planned {
-            Ok(p) => p,
-            Err(e) => {
-                entry.message = Some(e.clone());
-                self.state.record(&self.app, entry);
-                return ToolResult::error(e);
-            }
-        };
-        let (host, summary, details) = Self::describe(&plan);
-        // Arguments come from the agent: show hidden characters in the dialog and the log.
-        let (summary, details) = (visible(&summary), visible(&details));
-        let terminal = match &plan {
-            Plan::ReadTerminal { terminal, .. } | Plan::TypeInTerminal { terminal, .. } => {
-                Some(terminal.clone())
-            }
-            _ => None,
-        };
-        let editor_plan = match &plan {
-            Plan::Editor(p) => Some(p),
-            _ => None,
-        };
-        entry.host = host
-            .map(label)
-            .or_else(|| terminal.as_ref().map(|t| t.info.label.clone()))
-            .or_else(|| editor_plan.and_then(EditorPlan::host_label))
-            .map(|h| visible(&h));
-        entry.summary.clone_from(&summary);
-        // Local shells, ad-hoc connections and serial consoles are not saved hosts the user
-        // scoped agents to, so reading or typing into them always asks.
-        let unscoped_terminal = terminal.as_ref().is_some_and(|t| t.info.host_id.is_none());
-        // The same for files in the editor that are not on a saved host.
-        let unscoped_file = editor_plan.is_some_and(EditorPlan::unscoped);
-        // A proposed edit is reviewed in the editor, where the user accepts or rejects it:
-        // nothing changes without that click, so it needs no approval dialog first.
-        let reviewed = editor_plan.is_some_and(EditorPlan::reviewed);
-        let needs_approval = !reviewed
-            && (def.changes
-                || settings.approval == ApprovalPolicy::Always
-                || unscoped_terminal
-                || unscoped_file);
-        if needs_approval {
-            let request = AgentApprovalRequest {
-                id: String::new(),
-                client: client.clone(),
-                tool: name.clone(),
-                title: def.title.into(),
-                host: entry.host.clone(),
-                details,
-                destructive: def.destructive,
-            };
-            let host_id = Self::session_scope(&plan);
-            match self
-                .state
-                .approve(&self.app, ctx.connection_id, request, host_id.as_deref())
-                .await
-            {
-                Ok(true) => {}
-                Ok(false) => {
-                    entry.outcome = AuditOutcome::Denied;
-                    self.state.record(&self.app, entry);
-                    return ToolResult::error(
-                        "The user denied this action in Termwire. Do not retry it unchanged.",
-                    );
-                }
-                Err(e) => {
-                    entry.outcome = AuditOutcome::Denied;
-                    entry.message = Some(e.to_owned());
-                    self.state.record(&self.app, entry);
-                    return ToolResult::error(e);
-                }
-            }
-        }
-        let result = match plan {
-            Plan::Editor(p) => Box::pin(self.execute_editor(p, ctx.connection_id, &client)).await,
-            plan => Box::pin(self.execute(plan)).await,
-        };
-        match result {
-            Ok(v) => {
-                // A rejected proposal is the user saying no.
-                entry.outcome = if reviewed && v["result"] == "rejected" {
-                    AuditOutcome::Denied
-                } else {
-                    AuditOutcome::Ok
-                };
-                self.state.record(&self.app, entry);
-                ToolResult::json(v)
-            }
-            Err(e) => {
-                entry.message = Some(e.clone());
-                self.state.record(&self.app, entry);
-                ToolResult::error(e)
-            }
+        match self.invoke(&caller, &name, arguments).await {
+            Ok(v) => ToolResult::json(v),
+            Err(e) => ToolResult::error(e),
         }
     }
 
@@ -1749,12 +2122,17 @@ impl mcp_server::Handler for AgentHandler {
 }
 
 /// The recent commands (or lines) of a terminal for read_terminal.
-fn terminal_json(t: &Terminal, commands: usize, lines: usize, redact: bool) -> Value {
+fn terminal_json(t: &Terminal, commands: usize, lines: usize, plain: bool, redact: bool) -> Value {
     let b = t.blocks.lock();
     let mut budget = MAX_TERMINAL_OUTPUT;
     let mut list: Vec<Value> = Vec::new();
     // Newest first while spending the budget, then back to chronological order.
-    for block in b.recent(commands).iter().rev() {
+    let recent = if plain {
+        Vec::new()
+    } else {
+        b.recent(commands)
+    };
+    for block in recent.iter().rev() {
         let (output, cut) = screen(&block.output, budget.max(200), redact);
         budget = budget.saturating_sub(output.len());
         list.push(json!({
@@ -1767,7 +2145,7 @@ fn terminal_json(t: &Terminal, commands: usize, lines: usize, redact: bool) -> V
         }));
     }
     list.reverse();
-    let tail = if b.has_integration() {
+    let tail = if b.has_integration() && !plain {
         None
     } else {
         Some(screen(&b.tail(lines).join("\n"), MAX_TERMINAL_OUTPUT, redact).0)

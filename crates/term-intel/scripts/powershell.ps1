@@ -4,7 +4,9 @@
 # TERMWIRE_SHELL_INTEGRATION) and P (Cwd, Shell, Jobs and, once, the aliases and
 # functions the session knows). Safe to load twice. With TERMWIRE_EDITOR=1 (with PSReadLine)
 # Termwire edits the command line itself: PowerShell runs what it is sent, and each drawing of
-# the prompt is marked where it starts (OSC 133;P;k=i).
+# the prompt is marked where it starts (OSC 133;P;k=i). `tw run|send|key|capture|wait|events|
+# ls|close` ask Termwire to control terminals, with the key from TERMWIRE_CTL_KEY (moved out of
+# the environment, never printed).
 if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq 'ConsoleHost') {
   $Global:__VpSi = $true
   $Global:__VpHist = -1
@@ -517,6 +519,49 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     [Console]::Write("$([char]27)]633;P;TermwireOpen=$n;$($p -join ';')$([char]7)")
     if ($m) { while (Test-Path -LiteralPath $m) { Start-Sleep -Milliseconds 200 } }
   }
+  # The key for `tw` control requests: in this session only, not handed to the programs it runs.
+  $Global:__VpCk = $env:TERMWIRE_CTL_KEY
+  $env:TERMWIRE_CTL_KEY = $null
+  # `tw run|send|key|capture|wait|events|ls|close|help …` (see the bash script): the request in a
+  # private folder with the key, only the folder named to Termwire, which answers into it
+  # (o.1, o.2, … to print, last x: the exit status, then a message). Text piped to `tw send`
+  # is sent. The exit status is in $LASTEXITCODE.
+  function Global:termwire-ctl {
+    $piped = @($input)
+    $global:LASTEXITCODE = 2
+    if (-not $Global:__VpCk) { [Console]::Error.WriteLine('tw: this terminal cannot be controlled'); return }
+    $d = Join-Path ([IO.Path]::GetTempPath()) ('termwire-ctl-' + [guid]::NewGuid().ToString('N').Substring(0, 16))
+    $null = New-Item -ItemType Directory -Path $d
+    try {
+      if ($IsLinux -or $IsMacOS) { & chmod 700 $d }
+      $q = @('tw1', $Global:__VpCk) + @($args | ForEach-Object { ([string]$_).Replace('\', '\\').Replace("`r", '\x0d').Replace("`n", '\x0a') })
+      [IO.File]::WriteAllText((Join-Path $d 'q'), (($q -join "`n") + "`n"))
+      if ($piped.Count) { [IO.File]::WriteAllText((Join-Path $d 'i'), (($piped | ForEach-Object { [string]$_ }) -join "`n")) }
+      $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+      [Console]::Write("$([char]27)]633;P;TermwireCtl=$n;$(__VpEsc $d)$([char]7)")
+      $i = 1; $tries = 0; $idle = 0
+      while ($true) {
+        $o = Join-Path $d "o.$i"
+        if (Test-Path -LiteralPath $o) {
+          [IO.File]::ReadAllLines($o, [Text.Encoding]::UTF8)
+          Remove-Item -LiteralPath $o; $i++; $idle = 0
+        } elseif (Test-Path -LiteralPath (Join-Path $d 'x')) {
+          if (Test-Path -LiteralPath $o) { continue }
+          $x = @([IO.File]::ReadAllLines((Join-Path $d 'x'), [Text.Encoding]::UTF8))
+          if ($x.Count -gt 1) { [Console]::Error.WriteLine(($x[1..($x.Count - 1)] -join "`n")) }
+          $global:LASTEXITCODE = [int]$x[0]
+          return
+        } elseif ((Test-Path -LiteralPath (Join-Path $d 'q')) -and ++$tries -gt 50) {
+          [Console]::Error.WriteLine('tw: Termwire did not answer'); $global:LASTEXITCODE = 1; return
+        } else { Start-Sleep -Milliseconds $(if (++$idle -gt 30) { 500 } else { 100 }) }
+      }
+    } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction Ignore }
+  }
+  function Global:termwire-tw {
+    if (-not $args.Count -or @('run', 'send', 'key', 'keys', 'capture', 'wait', 'events', 'ls', 'list', 'close', 'help', '--help', '-h') -contains $args[0]) {
+      $input | termwire-ctl @args
+    } else { termwire-open @args }
+  }
   # `tw`, unless another command has that name. The Linux packages' /usr/bin/tw is a link to
   # termwire, which knows none of the subcommands: it makes way.
   & {
@@ -524,6 +569,6 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $t = @(Get-Command termwire -CommandType Application -ErrorAction SilentlyContinue)
     $r = { param($p) $l = $null; try { $l = [IO.File]::ResolveLinkTarget($p, $true) } catch {}; if ($l) { $l.FullName } else { $p } }
     $own = $t.Count -and -not @($w | Where-Object { $_.CommandType -ne 'Application' }).Count -and (& $r $w[0].Source) -eq (& $r $t[0].Source)
-    if (-not $w.Count -or $own) { Set-Alias -Scope Global tw termwire-open }
+    if (-not $w.Count -or $own) { Set-Alias -Scope Global tw termwire-tw }
   }
 }

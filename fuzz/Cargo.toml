@@ -177,3 +177,10 @@ path = "fuzz_targets/program_status.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "tw_control"
+path = "fuzz_targets/tw_control.rs"
+test = false
+doc = false
+bench = false

@@ -9,6 +9,7 @@ import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 
 import type {
   AgentApprovalRequest,
+  AgentDecision,
   AuditEntry,
   Group,
   Host,
@@ -64,6 +65,7 @@ import {
   mockRepoCode,
 } from './mockFs';
 import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
+import { installMockControl, mockControlOpened } from './mockControl';
 import { containerHandlers } from './mockContainers';
 import { mockPortsHandlers } from './mockPorts';
 import { logHandlers } from './mockLogs';
@@ -1146,6 +1148,7 @@ const handlers: Record<string, Handler> = {
         (db.settings.get('terminal') as { prompt?: string } | undefined)?.prompt !== 'shell',
       () => platform().kind === 'windows',
     );
+    mockControlOpened((a.request as { control?: string | null }).control, id);
     // `?slowOpen=1`: the id comes only after the shell started (see `slowOpen`).
     return slowOpen() ? new Promise<string>((done) => setTimeout(() => done(id), 1200)) : id;
   },
@@ -1273,6 +1276,14 @@ const handlers: Record<string, Handler> = {
     };
     return { git };
   },
+  // The core sends the script (with the session's key for `tw`): the mock shell reads it.
+  term_integration_send: (a) => {
+    mockSessionWrite({
+      id: a.sessionId,
+      data: `${btoa('# Termwire shell integration (mock)\n')}\n.\n`,
+    });
+    return ['bash', 'zsh', 'fish', 'powershell'].includes(a.shell as string);
+  },
   term_integration_bootstrap: () => ({
     start: ' true\r',
     powershellStart: ' $null\r',
@@ -1350,6 +1361,8 @@ const handlers: Record<string, Handler> = {
     const pending = agent.pending.get(id);
     if (!pending) throw { code: 'notFound', message: 'the request is no longer pending' };
     agent.pending.delete(id);
+    agent.waiters.get(id)?.(a.decision as AgentDecision);
+    agent.waiters.delete(id);
     agent.audit.unshift({
       id: crypto.randomUUID(),
       at: Date.now(),
@@ -1367,6 +1380,7 @@ const handlers: Record<string, Handler> = {
   agent_rotate_token: () => agentStatus(),
   agent_disconnect_all: () => null,
   agent_editor_respond: respondMockEditor,
+  agent_run_terminal_failed: () => null,
   launch_take_pending: () => (vault.locked ? [] : launchQueue.splice(0)),
   default_terminal_status: () => defaultTerminalStatus(),
   default_terminal_set: (a) => {
@@ -1412,10 +1426,13 @@ const agent = {
     approval: 'always' as 'always' | 'changesOnly',
     readOnly: false,
     redactSecrets: true,
+    terminalControl: true,
     allHosts: true,
     hosts: [] as string[],
   },
   pending: new Map<string, AgentApprovalRequest>(),
+  /** Requests whose answer something waits for (`tw` in a mock shell), by id. */
+  waiters: new Map<string, (decision: AgentDecision) => void>(),
   audit: [] as AuditEntry[],
 };
 
@@ -1514,6 +1531,7 @@ function mockAgentRequest(details = 'systemctl restart nginx'): string {
     host: 'web-01',
     details,
     destructive: true,
+    origin: null,
   };
   agent.pending.set(req.id, req);
   void tauriEmit('agent://approval', req);
@@ -1535,6 +1553,15 @@ export function installMockIpc(): void {
   // The quick terminal's page (`?window=quick`) is its own window, as in the app.
   mockWindows(isQuickUrl(window.location.search) ? 'quick' : 'main');
   installMockFs();
+  installMockControl({
+    ask: (req) =>
+      new Promise((done) => {
+        agent.pending.set(req.id, req);
+        agent.waiters.set(req.id, done);
+        void tauriEmit('agent://approval', req);
+      }),
+    settings: () => agent.settings,
+  });
   (window as unknown as { __mockAgentRequest: typeof mockAgentRequest }).__mockAgentRequest =
     mockAgentRequest;
   (window as unknown as { __mockEditorTool: typeof mockEditorTool }).__mockEditorTool =

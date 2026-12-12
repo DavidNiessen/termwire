@@ -77,6 +77,8 @@ Shell integration (bash, zsh, fish and PowerShell, locally and over SSH) adds a 
 | `tw diff A B`                | Compares two files side by side                                                                                         |
 | `tw log FILE…`               | Opens files in the [log viewer](/guide/viewers), following them as they grow                                            |
 
+`tw` also runs commands in new tabs and splits, types into terminals and reads them (`tw run`, `tw send`, `tw capture`, …): see [Scripting terminals with tw](/guide/scripting-terminals).
+
 ### Edit files on a server
 
 `tw` works the same over SSH: run `tw /etc/nginx/nginx.conf` in an SSH session and the file opens in the editor on your screen, but it is read from and saved to the server, over the session's SFTP channel. There is nothing to install on the server, and no copy to upload afterwards.

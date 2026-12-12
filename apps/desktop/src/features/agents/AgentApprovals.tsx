@@ -9,7 +9,7 @@
  * the request has been on screen for a moment (again for each queued request).
  */
 import { listen } from '@tauri-apps/api/event';
-import { Bot, TriangleAlert } from 'lucide-react';
+import { Bot, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -18,16 +18,29 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/controls';
 import { Dialog } from '@/components/ui/overlay';
 import { useApp } from '@/stores/app';
-import { commands, errorMessage, type AgentApprovalRequest, type AgentDecision } from '@/lib/ipc';
+import {
+  commands,
+  errorMessage,
+  newId,
+  type AgentApprovalRequest,
+  type AgentDecision,
+  type RunTerminalRequest,
+  type TypeAtPrompt,
+} from '@/lib/ipc';
 
 import { installAgentEditorBridge } from '../editor/agentBridge';
-import { useSessions } from '../terminal/sessions';
+import { typeText } from '../terminal/registry';
+import { protocolFor, useSessions } from '../terminal/sessions';
 import {
   APPROVAL_DONE_EVENT,
   APPROVAL_EVENT,
+  CLOSE_TERMINAL_EVENT,
   OPEN_TERMINAL_EVENT,
+  RUN_TERMINAL_EVENT,
   SHOW_SESSION_EVENT,
+  TYPE_AT_PROMPT_EVENT,
 } from './events';
+import { closeRunTerminal, openRunTerminal, runTerminalTab, terminalOf } from './runTerminal';
 
 /** How long a request is on screen before it can be allowed. */
 const ARM_DELAY_MS = 1000;
@@ -59,6 +72,40 @@ export function AgentApprovals() {
         })
         .catch((err: unknown) => toast.error(errorMessage(err)));
     }).then(keep);
+    void listen<RunTerminalRequest>(RUN_TERMINAL_EVENT, (e) => {
+      const req = e.payload;
+      const fail = (message: string) =>
+        void commands.agentRunTerminalFailed(req.requestId, message).catch(() => undefined);
+      const open = (hosts: Awaited<ReturnType<typeof commands.listHosts>>) => {
+        const tab = runTerminalTab(req, useApp.getState().tabs, (hostId) => {
+          const h = hosts.find((x) => x.id === hostId);
+          return h
+            ? {
+                id: newId(),
+                kind: 'terminal',
+                title: h.label || h.address,
+                hostId: h.id,
+                protocol: protocolFor(h),
+                sessionId: null,
+                status: 'connecting',
+                unread: false,
+              }
+            : null;
+        });
+        if (tab) openRunTerminal(req, tab);
+        else fail(req.anchor ? 'the terminal is no longer open' : 'the host was not found');
+      };
+      if (req.anchor || !req.hostId) open([]);
+      else commands.listHosts().then(open, (err: unknown) => fail(errorMessage(err)));
+    }).then(keep);
+    void listen<TypeAtPrompt>(TYPE_AT_PROMPT_EVENT, (e) => {
+      // As typed: the command edited at the prompt takes it.
+      const tab = terminalOf(useApp.getState().tabs, e.payload.sessionId);
+      if (tab) typeText([tab.id], e.payload.text, e.payload.run);
+    }).then(keep);
+    void listen<string>(CLOSE_TERMINAL_EVENT, (e) => {
+      closeRunTerminal(e.payload);
+    }).then(keep);
     void listen<string>(SHOW_SESSION_EVENT, (e) => {
       const s = useApp.getState();
       const tab = s.tabs.find((x) => x.kind === 'terminal' && x.sessionId === e.payload);
@@ -88,6 +135,10 @@ export function AgentApprovals() {
 
   if (!current) return null;
   const armed = armedId === current.id;
+  const origin = current.origin;
+  // `tw` names the terminal it was typed in: its tab, as the user sees it.
+  const originTab = origin ? terminalOf(useApp.getState().tabs, origin.sessionId) : null;
+  const originName = (originTab?.title.trim() ? originTab.title : origin?.terminal) ?? '';
 
   const answer = (decision: AgentDecision) => {
     setQueue((q) => q.filter((r) => r.id !== current.id));
@@ -100,9 +151,15 @@ export function AgentApprovals() {
     <Dialog
       open
       onOpenChange={(o) => !o && answer('deny')}
-      title={t('agents.approval.title')}
+      title={t(origin ? 'agents.approval.twTitle' : 'agents.approval.title')}
       // The client name is whatever the agent reports; it is shown as such, not as the title.
-      description={t('agents.approval.description', { client: current.client })}
+      description={
+        origin
+          ? origin.host
+            ? t('agents.approval.twDescriptionHost', { terminal: originName, host: origin.host })
+            : t('agents.approval.twDescription', { terminal: originName })
+          : t('agents.approval.description', { client: current.client })
+      }
       footer={
         <>
           <Button ref={denyRef} variant="ghost" onClick={() => answer('deny')} autoFocus>
@@ -124,7 +181,11 @@ export function AgentApprovals() {
       <div className="grid gap-3" data-testid="agent-approval">
         <div className="flex items-center gap-3">
           <div className="bg-accent-soft text-accent-text flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)]">
-            <Bot className="size-[18px]" />
+            {origin ? (
+              <SquareTerminal className="size-[18px]" aria-hidden />
+            ) : (
+              <Bot className="size-[18px]" aria-hidden />
+            )}
           </div>
           <div className="min-w-0">
             <div className="text-[13px] font-semibold">{current.title}</div>
@@ -146,7 +207,9 @@ export function AgentApprovals() {
             {current.details}
           </pre>
         ) : null}
-        <p className="text-subtle text-xs">{t('agents.approval.sessionHint')}</p>
+        <p className="text-subtle text-xs">
+          {t(origin ? 'agents.approval.twSessionHint' : 'agents.approval.sessionHint')}
+        </p>
         {queue.length > 1 ? (
           <p className="text-subtle text-xs">
             {t('agents.approval.more', { count: queue.length - 1 })}

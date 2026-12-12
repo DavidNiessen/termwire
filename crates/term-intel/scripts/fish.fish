@@ -2,7 +2,9 @@
 # Termwire shell integration for fish >= 3.1 (opt-in).
 # OSC 7, OSC 633 (nonce-tagged) and, on fish 3, OSC 133 A/B/C/D. Safe to source twice. With
 # TERMWIRE_EDITOR=1 Termwire edits the command line itself: fish runs what it is sent, and each
-# drawing of the prompt is marked where it starts (OSC 133;P;k=i).
+# drawing of the prompt is marked where it starts (OSC 133;P;k=i). `tw run|send|key|capture|
+# wait|events|ls|close` ask Termwire to control terminals, with the key from TERMWIRE_CTL_KEY
+# (moved out of the environment, never printed).
 if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q __sshc_si
     set -g __sshc_si 1
     # fish 3 (fish 4 marks its prompts itself).
@@ -264,13 +266,60 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         printf '\e]633;P;TermwireOpen=%s;%s\a' "$__sshc_n" (string join ';' $o)
         while test -n "$m" -a -e "$m"; sleep 0.2 2>/dev/null; or sleep 1; end
     end
+    # The key for `tw` control requests: in this shell only, not handed to the programs it runs.
+    set -g __sshc_ck "$TERMWIRE_CTL_KEY"
+    set -e TERMWIRE_CTL_KEY
+    # `tw run|send|key|capture|wait|events|ls|close|help …`, as in the bash script.
+    function termwire-ctl
+        if test -z "$__sshc_ck"
+            echo 'tw: this terminal cannot be controlled' >&2
+            return 2
+        end
+        set -l t /tmp
+        set -q TMPDIR; and set t (string replace -r '/$' '' -- $TMPDIR)
+        set -l d (mktemp -d $t/termwire-ctl-XXXXXXXXXX); or return 2
+        begin
+            printf 'tw1\n%s\n' $__sshc_ck
+            for a in $argv
+                printf '%s\n' (__sshc_esc $a)
+            end
+        end >$d/q
+        if test "$argv[1]" = send; and not isatty stdin
+            set -l s 1
+            set -l p
+            set -l rest $argv
+            set -e rest[1]
+            for a in $rest
+                if test -n "$p"
+                    set p
+                else if contains -- $a -t --target
+                    set p 1
+                else if not string match -q -- '-*' $a
+                    set s
+                end
+            end
+            test -n "$s"; and head -c 65537 >$d/i
+        end
+        if not printf '\e]633;P;TermwireCtl=%s;%s\a' $__sshc_n (__sshc_e $d) 2>/dev/null >/dev/tty
+            rm -rf -- $d
+            echo 'tw: no terminal to reach Termwire through' >&2
+            return 2
+        end
+        sh -c 'd=$1 i=1 n=0 w=0; q() { rm -rf -- "$d"; exit "$1"; }; trap "q 130" INT TERM HUP; while :; do if [ -e "$d/o.$i" ]; then cat -- "$d/o.$i"; rm -f -- "$d/o.$i"; i=$((i + 1)) w=0; elif [ -e "$d/x" ]; then [ -e "$d/o.$i" ] && continue; { read -r n; cat >&2; } <"$d/x"; q "${n:-1}"; elif [ -e "$d/q" ] && [ $((n += 1)) -gt 50 ]; then echo "tw: Termwire did not answer" >&2; q 1; elif [ $((w += 1)) -gt 30 ]; then sleep 0.5 2>/dev/null || sleep 1; else sleep 0.1 2>/dev/null || sleep 1; fi; done' sh $d
+    end
     # `tw`, unless another command has that name. The Linux packages' /usr/bin/tw is a link to
     # termwire, which knows none of the subcommands: it makes way.
     if not functions -q tw
         set -l w (command -s tw)
         set -l t (command -s termwire)
         if test -z "$w"; or begin; test -n "$t"; and test (realpath $w) = (realpath $t); end
-            function tw; termwire-open $argv; end
+            function tw
+                if contains -- "$argv[1]" '' run send key keys capture wait events ls list close help --help -h
+                    termwire-ctl $argv
+                else
+                    termwire-open $argv
+                end
+            end
         end
     end
 end

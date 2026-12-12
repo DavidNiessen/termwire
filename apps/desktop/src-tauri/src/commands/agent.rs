@@ -80,3 +80,16 @@ pub fn agent_editor_respond(
         Err(CmdError::not_found("the request is no longer pending"))
     }
 }
+
+/// The UI could not open the terminal `tw run` or an agent asked for (see
+/// `agent://run-terminal`): `message` says why, for the caller.
+#[tauri::command]
+#[specta::specta]
+pub fn agent_run_terminal_failed(
+    state: State<'_, Arc<AgentState>>,
+    request_id: String,
+    message: String,
+) {
+    let message: String = message.chars().take(200).collect();
+    state.terminal_opened(&request_id, Err(message));
+}

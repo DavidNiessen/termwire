@@ -70,14 +70,54 @@ pub struct ScriptOptions {
     pub paints: bool,
 }
 
+/// A session's terminal control (`tw run`, `tw send`, …, see [`crate::control`]): the key the
+/// shell signs its requests with, and the id of its terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Control<'a> {
+    pub key: &'a str,
+    pub terminal: &'a str,
+}
+
+impl Control<'_> {
+    /// The variables to set, if the key and the terminal id can be used (see
+    /// [`crate::control::valid_key`]; an id is 1 to 64 letters, digits and `-`).
+    fn vars(&self) -> Option<[(&'static str, &str); 2]> {
+        let id_ok = (1..=64).contains(&self.terminal.len())
+            && self
+                .terminal
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        (crate::control::valid_key(self.key) && id_ok).then_some([
+            (crate::control::KEY_VAR, self.key),
+            (crate::control::TERMINAL_VAR, self.terminal),
+        ])
+    }
+}
+
 /// [`script_with_nonce`], with `options` set as variables before the script.
 #[must_use]
 pub fn script_for(shell: Shell, nonce: &str, options: ScriptOptions) -> String {
+    script_with_control(shell, nonce, options, None)
+}
+
+/// [`script_for`], with the variables for terminal control (`tw run`, …) when `control` is
+/// given. The script takes the key out of the environment, so the programs the shell runs do
+/// not see it; this text holds it, so it is only ever sent to the shell (never shown).
+#[must_use]
+pub fn script_with_control(
+    shell: Shell,
+    nonce: &str,
+    options: ScriptOptions,
+    control: Option<Control<'_>>,
+) -> String {
     let script = shell.script();
     if !valid_nonce(nonce) || script.is_empty() {
         return script.to_owned();
     }
     let mut vars = vec![(ENABLE_VAR, nonce)];
+    if let Some(c) = control.as_ref().and_then(Control::vars) {
+        vars.extend(c);
+    }
     if options.list {
         vars.push((LIST_VAR, "1"));
     }
@@ -365,10 +405,27 @@ pub fn local_launch(
     user_zdotdir: Option<&str>,
     nonce: &str,
 ) -> LocalLaunch {
+    local_launch_with(shell, dir, user_zdotdir, nonce, None)
+}
+
+/// [`local_launch`], with the environment for terminal control (`tw run`, …) when `control`
+/// is given (and the nonce is valid: without one, no request is trusted).
+#[must_use]
+pub fn local_launch_with(
+    shell: Shell,
+    dir: &Path,
+    user_zdotdir: Option<&str>,
+    nonce: &str,
+    control: Option<Control<'_>>,
+) -> LocalLaunch {
     let path = |name: &str| dir.join(name);
     let script = |name: &str| path(name).to_string_lossy().into_owned();
-    let nonce = if valid_nonce(nonce) { nonce } else { "1" };
+    let valid = valid_nonce(nonce);
+    let nonce = if valid { nonce } else { "1" };
     let mut env = vec![(ENABLE_VAR.to_owned(), nonce.to_owned())];
+    if let Some(vars) = control.as_ref().and_then(Control::vars).filter(|_| valid) {
+        env.extend(vars.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
+    }
     let mut files = Vec::new();
     let args = match shell {
         Shell::Bash => {
@@ -441,6 +498,11 @@ pub fn local_launch(
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    /// A control key for a test (64 letters and digits, random per run).
+    fn test_key() -> String {
+        format!("{}{}", crate::test_nonce(), crate::test_nonce())
+    }
 
     /// Base64 (standard alphabet, padded), as the loader reads it.
     fn base64(data: &[u8]) -> String {
@@ -545,7 +607,7 @@ mod tests {
             assert!(s.contains("]133;A"));
             // Typed into the shell (base64) when loaded over SSH: kept small (each byte is about
             // 1.3 keys typed before the prompt shows).
-            let typed = script_for(
+            let typed = script_with_control(
                 sh,
                 crate::test_nonce(),
                 ScriptOptions {
@@ -554,9 +616,14 @@ mod tests {
                     editor: true,
                     paints: true,
                 },
+                Some(Control {
+                    key: &test_key(),
+                    terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
+                }),
             );
+            assert!(typed.contains(crate::control::KEY_VAR));
             assert!(
-                typed.len() < 7400,
+                typed.len() < 9000,
                 "keep scripts small: {sh:?} is {}",
                 typed.len()
             );
@@ -1171,6 +1238,142 @@ mod tests {
             }
             // bash runs the lines one after the other (each reported), zsh as one command.
             assert_eq!(commands, expected, "{bin}");
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// `tw` control requests from each installed shell, in a real terminal (`script`): the
+    /// request carries the key, which never shows in the output; the answer is printed in order,
+    /// its message goes to standard error and `tw` exits with its status; text piped to
+    /// `tw send` comes along; the folder is gone afterwards.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn tw_control_requests_round_trip() {
+        use crate::control::{self, parse_request};
+        use std::io::{Read, Write};
+        use std::process::{Command, Stdio};
+        let has_script = Command::new("script")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !has_script {
+            return;
+        }
+        let key = test_key();
+        let nonce = crate::test_nonce();
+        let tmp = std::env::temp_dir().join(format!("sshc-twctl-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        for (bin, sh) in [
+            ("bash", Shell::Bash),
+            ("zsh", Shell::Zsh),
+            ("fish", Shell::Fish),
+        ] {
+            if !usable(bin) || (bin == "bash" && bash_version().is_none_or(|v| v < (4, 4))) {
+                continue;
+            }
+            let path = tmp.join(format!("script.{bin}"));
+            let control = Control {
+                key: &key,
+                terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
+            };
+            let text = script_with_control(sh, nonce, ScriptOptions::default(), Some(control));
+            std::fs::write(&path, text).unwrap();
+            let quoted = sh_quote(&path.to_string_lossy());
+            let shell = match sh {
+                Shell::Bash => {
+                    let rc = tmp.join("bashrc");
+                    std::fs::write(&rc, format!(". {quoted}\n")).unwrap();
+                    format!("bash --rcfile {} -i", sh_quote(&rc.to_string_lossy()))
+                }
+                Shell::Zsh => {
+                    let zdot = tmp.join("zdot");
+                    std::fs::create_dir_all(&zdot).unwrap();
+                    std::fs::write(zdot.join(".zshrc"), format!("source {quoted}\n")).unwrap();
+                    format!("env ZDOTDIR={} zsh -i", sh_quote(&zdot.to_string_lossy()))
+                }
+                _ => format!(
+                    "fish --no-config -i --init-command {}",
+                    sh_quote(&format!("source {quoted}"))
+                ),
+            };
+            let mut child = Command::new("script")
+                .args(["-qec", &shell, "/dev/null"])
+                .env("HOME", &tmp)
+                .env("XDG_CONFIG_HOME", tmp.join(".config"))
+                .env("TMPDIR", &tmp)
+                .env("HISTFILE", tmp.join("history"))
+                .env("TERM", "xterm")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut stdin = child.stdin.take().unwrap();
+            let mut stdout = child.stdout.take().unwrap();
+            // Plays the app: answers each request it sees in the output.
+            let app_key = key.clone();
+            let app = std::thread::spawn(move || {
+                let mut rec = crate::BlockRecorder::with_nonce(nonce);
+                let mut all = Vec::new();
+                let mut requests = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = match stdout.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => n,
+                    };
+                    all.extend_from_slice(&buf[..n]);
+                    rec.feed(&buf[..n], 0);
+                    for notice in rec.take_notices() {
+                        let crate::Notice::Control(dir) = notice else {
+                            continue;
+                        };
+                        let dir = std::path::PathBuf::from(dir);
+                        let q = std::fs::read(dir.join(control::REQUEST_FILE)).unwrap();
+                        std::fs::remove_file(dir.join(control::REQUEST_FILE)).unwrap();
+                        let args = parse_request(&q, &app_key).unwrap();
+                        let stdin = std::fs::read_to_string(dir.join(control::STDIN_FILE)).ok();
+                        let put = |name: &str, text: &str| {
+                            let tmp = dir.join(format!(".{name}"));
+                            std::fs::write(&tmp, text).unwrap();
+                            std::fs::rename(&tmp, dir.join(name)).unwrap();
+                        };
+                        if args.first().map(String::as_str) == Some("ls") {
+                            put("o.1", "first chunk\n");
+                            put("o.2", "second chunk\n");
+                            put(control::EXIT_FILE, "3\nsomething went wrong\n");
+                        } else {
+                            put(control::EXIT_FILE, "0\n");
+                        }
+                        requests.push((args, stdin, dir));
+                    }
+                }
+                (String::from_utf8_lossy(&all).into_owned(), requests)
+            });
+            let status = if sh == Shell::Fish { "$status" } else { "$?" };
+            let lines = format!(
+                "tw ls --json 'a;b'; echo rc={status}\nprintf 'piped text' | tw send -t web\nexit\n"
+            );
+            stdin.write_all(lines.as_bytes()).unwrap();
+            drop(stdin);
+            let _ = child.wait();
+            let (out, requests) = app.join().unwrap();
+            assert!(!out.contains(&key), "{bin}: the key showed: {out:?}");
+            assert!(
+                out.contains("first chunk\r\nsecond chunk\r\nsomething went wrong"),
+                "{bin}: {out:?}"
+            );
+            assert!(out.contains("rc=3"), "{bin}: {out:?}");
+            assert_eq!(requests.len(), 2, "{bin}: {out:?}");
+            assert_eq!(requests[0].0, ["ls", "--json", "a;b"], "{bin}");
+            assert_eq!(requests[0].1, None, "{bin}");
+            assert_eq!(requests[1].0, ["send", "-t", "web"], "{bin}");
+            assert_eq!(requests[1].1.as_deref(), Some("piped text"), "{bin}");
+            for (_, _, dir) in &requests {
+                assert!(!dir.exists(), "{bin}: {} is left", dir.display());
+            }
         }
         let _ = std::fs::remove_dir_all(&tmp);
     }
