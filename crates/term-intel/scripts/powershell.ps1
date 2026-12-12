@@ -269,23 +269,50 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   # Without hidden shells, a 5.1 line that ends in `&` runs as `Start-Job` (history keeps the
   # line as typed).
   function Global:__VpBackground([string]$line) {
-    if ($PSVersionTable.PSVersion.Major -ge 6) { return $line }
-    $tokens = $null
-    $errors = $null
-    $null = [Management.Automation.Language.Parser]::ParseInput($line, [ref]$tokens, [ref]$errors)
+    if ($PSVersionTable.PSVersion.Major -ge 6 -or -not $line.Contains('&')) { return $line }
+    $amps = __VpAmps $line
     $cmd = $line.TrimEnd()
-    if ($errors.Count -ne 1 -or $errors[0].ErrorId -ne 'AmpersandNotAllowed' -or
-        $errors[0].Extent.StartOffset -ne $cmd.Length - 1) { return $line }
+    if ($null -eq $amps -or $amps.Count -ne 1 -or $amps[0] -ne $cmd.Length - 1) { return $line }
     __VpJob $cmd.Substring(0, $cmd.Length - 1)
+  }
+  # Windows PowerShell 5.1 has no `&` operator. Its parser reports each as an error, which
+  # depends on what comes before it: AmpersandNotAllowed after a command (`npm start &`), an
+  # unexpected token and a missing expression after an expression (`'text' &`). The offsets of
+  # the `&`s that stand for it: the line's first error must be at an `&` token or right after
+  # one (only blanks between); that `&` is read as `;`, and so on until the line parses. $null
+  # when an error is anywhere else (the line is not valid for another reason), or there is none.
+  function Global:__VpAmps([string]$line) {
+    $c = $line.ToCharArray()
+    $amps = [Collections.Generic.List[int]]::new()
+    while ($true) {
+      $s = -join $c
+      $t = $null
+      $e = $null
+      $null = [Management.Automation.Language.Parser]::ParseInput($s, [ref]$t, [ref]$e)
+      if (-not $e.Count) { break }
+      $at = @($e | ForEach-Object { $_.Extent.StartOffset } | Sort-Object)[0]
+      $amp = @($t | Where-Object {
+          $_.Kind -eq 'Ampersand' -and $_.Extent.EndOffset -le $at + 1 -and
+          ($_.Extent.StartOffset -eq $at -or -not $s.Substring($_.Extent.EndOffset, $at - $_.Extent.EndOffset).Trim())
+        } | ForEach-Object { $_.Extent.StartOffset })
+      if (-not $amp.Count) { return $null }
+      $o = $amp[-1]
+      if ($amps.Contains($o)) { return $null }
+      $amps.Add($o)
+      $c[$o] = ';'
+    }
+    if (-not $amps.Count) { return $null }
+    $amps.Sort()
+    return , $amps.ToArray()
   }
   # Background commands (TERMWIRE_BG=1, with the control key, with PSReadLine): the statements of
   # a line that end in `&` run in hidden shells Termwire starts next to this one (see
   # background.rs), not as jobs. Those of the line itself, by PowerShell's parser: not one in a
   # script block, a loop or a function (`& { … }` calls one); `a && b &` is one, as PowerShell
   # 7 has it. Windows PowerShell 5.1 has no `&` operator and reports each as an error: read
-  # again with `;` for them, each must end a statement of the line (or nothing goes). The line
-  # to run instead has a call of __VpBg for each (with the statement in __VpBgCmds), where it
-  # stood: what comes before it ran by then (`cd web; npm start &`).
+  # again with `;` for them (__VpAmps), each must end a statement of the line (or nothing
+  # goes). The line to run instead has a call of __VpBg for each (with the statement in
+  # __VpBgCmds), where it stood: what comes before it ran by then (`cd web; npm start &`).
   function Global:__VpRoute([string]$line) {
     $t = $null
     $e = $null
@@ -293,10 +320,10 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $old = $PSVersionTable.PSVersion.Major -lt 6
     $amps = @()
     if ($old) {
-      if (-not $e.Count -or @($e | Where-Object { $_.ErrorId -ne 'AmpersandNotAllowed' }).Count) { return }
-      $amps = @($e | ForEach-Object { $_.Extent.StartOffset } | Sort-Object -Unique)
+      $amps = __VpAmps $line
+      if ($null -eq $amps) { return }
       $c = $line.ToCharArray()
-      foreach ($o in $amps) { if ($c[$o] -ne '&') { return }; $c[$o] = ';' }
+      foreach ($o in $amps) { $c[$o] = ';' }
       $ast = [Management.Automation.Language.Parser]::ParseInput((-join $c), [ref]$t, [ref]$e)
     }
     if ($e.Count -or $ast.ParamBlock -or $ast.BeginBlock -or $ast.ProcessBlock -or $ast.DynamicParamBlock -or -not $ast.EndBlock) { return }
