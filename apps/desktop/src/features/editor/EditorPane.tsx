@@ -58,6 +58,7 @@ import { actionFor, editorKeeps, useKeymap, type ShortcutId } from '../palette/s
 import { parentDir } from '../sftp/paths';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
 import { splitPane } from '../terminal/tabActions';
+import type { PaneLook } from '../terminal/terminalTheme';
 import { PaneActions, splitItems, useShortcutLabel } from '../workspaces/PaneActions';
 import { endedDrag, startDrag } from '../workspaces/paneDrag';
 
@@ -147,6 +148,18 @@ export function useEditorTheme(): string {
   }, [input]);
   return editorBackdrop(input);
 }
+
+/**
+ * What the pane around an editor is drawn as (`terminalPane`): clear where the code is drawn on
+ * a transparent backdrop, as a terminal's text can be; otherwise a panel. `on`: whether the
+ * pane is an editor's (hooks run either way).
+ */
+export function useEditorPaneLook(on: boolean): PaneLook | null {
+  const input = useThemeInput();
+  return on && editorBackdrop(input) === 'transparent' ? CLEAR_PANE : null;
+}
+
+const CLEAR_PANE: PaneLook = { kind: 'clear' };
 
 /**
  * For each document whose name another one shares, the shortest trailing part of its folder
