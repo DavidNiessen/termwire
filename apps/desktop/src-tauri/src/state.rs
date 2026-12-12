@@ -16,6 +16,14 @@ pub struct OpenVault {
     pub vault: Vault,
 }
 
+impl std::fmt::Debug for OpenVault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenVault")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Global state managed by Tauri.
 pub struct AppState {
     pub data_dir: PathBuf,

@@ -4,7 +4,7 @@
     "description": "Erlaube KI-Werkzeugen wie Claude Code, Claude Desktop, Cursor oder VS Code, über Termwire mit deinen Servern zu arbeiten – per Model Context Protocol (MCP). Alles bleibt auf diesem Gerät: Agenten verbinden sich lokal, sehen nie deine Passwörter oder Schlüssel, und du bestätigst, was sie tun.",
     "desktopOnly": "KI-Agenten verbinden sich mit Termwire auf deinem Computer. Aktiviere dies in der Desktop-App.",
     "enable": "KI-Agenten erlauben",
-    "enableHint": "Aus: kein Agent kann sich verbinden",
+    "enableHint": "Für diesen Tresor auf diesem Gerät. Aus: kein Agent kann sich verbinden, solange er geöffnet ist",
     "terminalControl": "tw in Terminals erlauben",
     "terminalControlHint": "Lässt tw Terminals über die Kommandozeile starten, lesen und steuern, mit denselben Bestätigungen, demselben Nur-lesen-Modus und demselben Aktivitätsprotokoll wie Agenten. Aus: tw öffnet nur Dateien.",
     "listening": "An: Agenten auf diesem Computer können sich verbinden",

@@ -522,6 +522,7 @@ pub fn list_settings(state: State<'_, AppState>, prefix: String) -> CmdResult<Ve
 /// where secrets go, so the UI's settings commands cannot touch them.
 fn core_owned_settings(name: &str) -> bool {
     name == crate::password_routes::SETTINGS
+        || name == crate::agent::SETTINGS_DOC
         || name == crate::commands::sync::TARGETS
         || name.starts_with(sync::STATE_SETTINGS_PREFIX)
 }

@@ -8,7 +8,6 @@ use super::AgentClientConfig;
 
 /// The app identifier from `tauri.conf.json` (the app data directory name).
 pub const IDENTIFIER: &str = "dev.niessen.termwire";
-pub const SETTINGS_FILE: &str = "agent.json";
 pub const TOKEN_FILE: &str = "agent-token";
 #[cfg(unix)]
 const SOCKET_FILE: &str = "agent.sock";

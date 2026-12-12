@@ -3,14 +3,16 @@
 //!
 //! It relays stdin/stdout to the running app's agent socket after presenting the access
 //! token. If the app is not running it is started (agent access must have been enabled in
-//! it); if agent access is off, a placeholder server explains how to turn it on.
+//! one of its vaults); if no vault on this device allows agents, a placeholder server explains
+//! how to turn it on. Which vaults allow agents is all it can know before one is unlocked
+//! (see [`super::access`]).
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
-use super::{AgentSettings, endpoint};
+use super::{access, endpoint};
 
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -37,18 +39,11 @@ pub fn run() -> i32 {
     code
 }
 
-fn enabled(data_dir: &Path) -> bool {
-    std::fs::read(data_dir.join(endpoint::SETTINGS_FILE))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<AgentSettings>(&b).ok())
-        .is_some_and(|s| s.enabled)
-}
-
 async fn relay() -> std::io::Result<()> {
     let Some(data_dir) = endpoint::default_data_dir() else {
         return placeholder("Termwire could not find its data directory.").await;
     };
-    if !enabled(&data_dir) {
+    if !access::allowed_anywhere(&data_dir) {
         return placeholder(
             "Agent access is turned off. Ask the user to open Termwire → Settings → AI agents \
              and turn on \"Allow AI agents\", then reconnect this MCP server.",
@@ -71,8 +66,10 @@ async fn relay() -> std::io::Result<()> {
                 }
                 if tokio::time::Instant::now() > deadline {
                     return placeholder(
-                        "Termwire is not running and could not be started. Ask the user to \
-                         open Termwire, then reconnect this MCP server.",
+                        "Termwire did not answer: it could not be started, or the vault that \
+                         is open does not allow AI agents. Ask the user to open Termwire and \
+                         turn on \"Allow AI agents\" in Settings → AI agents of the vault \
+                         they want to use, then reconnect this MCP server.",
                     )
                     .await;
                 }

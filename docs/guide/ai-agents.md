@@ -193,13 +193,15 @@ The **Activity** list records every agent call: time, agent, tool, host, a one-l
 
 Agents cannot do anything while the vault is locked: every call returns "The Termwire vault is locked. Ask the user to unlock Termwire, then try again." without asking you first. Locking the vault also revokes all "allow for this session" grants.
 
+While no vault is unlocked, Termwire accepts agent connections (so they can tell you that it is locked) only if a vault on this computer allows agents. Once you unlock a vault, its own settings apply: if it does not allow agents, every agent is disconnected.
+
 ## Security model
 
 - **Local only.** There is no network listener. The app listens on a Unix socket with mode `0600` in your runtime or app data directory (macOS, Linux), or on a per-user named pipe that rejects remote clients and that only your user account can open (Windows). `termwire mcp` sends its token only to a Termwire running as your user.
 - **Token.** `termwire mcp` must present a random 256-bit token from the file `agent-token` in the app data directory, readable only by you (`0600`). Tokens are compared in constant time; **Reset access** replaces it.
 - **Same user.** On macOS and Linux the app additionally checks the connecting process's user id and drops connections from anyone else.
 - **No secrets.** Tools never return passwords, private keys, passphrases or vault contents; credentials are used inside Termwire only.
-- **Per device.** Agent settings live in a local file and are not synced; enabling access on one computer does not enable it anywhere else.
+- **Per vault and device.** Agent settings belong to the vault, in a settings document that stays on this computer and is never synced: allowing agents in one vault allows nothing in another vault on the same computer, and nothing on your other devices. Before a vault is unlocked, the app data directory only records which vaults (by id) allow agents, in `agent-access.json`. Versions up to 0.15 kept these settings for the whole computer in `agent.json`; the first vault you unlock that the hosts named there belong to takes them over, and the file is deleted.
 - **Off means off.** When you turn access off, the listener stops and all connections are dropped; `termwire mcp` then serves only the status tool.
 
 ### Prompt injection
