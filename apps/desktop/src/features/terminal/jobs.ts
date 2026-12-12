@@ -141,6 +141,8 @@ const squashed = (s: string) => s.trim().replace(/\s+/g, ' ');
 /** Reserved words that start and end a command of its own (a loop, an `if`, a `case`). */
 const OPENS = ['for', 'while', 'until', 'select', 'if', 'case'];
 const CLOSES = ['done', 'fi', 'esac'];
+/** Reserved words a command follows, as it follows `;`. */
+const LEADS = ['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', 'time'];
 
 /**
  * The commands `line` sends to the background, each without its `&`: those of the line itself
@@ -153,6 +155,8 @@ export function backgroundCommands(line: string): string[] {
   let part = '';
   let quote: string | null = null;
   let depth = 0;
+  // Where a command starts (a reserved word counts only there).
+  let atCommand = true;
   for (let i = 0; i < line.length; i++) {
     const c = line.charAt(i);
     const next = line.charAt(i + 1);
@@ -168,20 +172,25 @@ export function backgroundCommands(line: string): string[] {
     if (c === '\\') {
       part += c + next;
       i++;
+      atCommand = false;
       continue;
     }
-    // A reserved word that opens or closes a loop, an `if` or a `case`.
-    if (/[a-z]/.test(c) && (i === 0 || /[\s;&|(]/.test(line.charAt(i - 1)))) {
-      const word = /^[a-z]+/.exec(line.slice(i))?.[0] ?? '';
-      const end = line.charAt(i + word.length);
-      if (end === '' || /[\s;&|)]/.test(end)) {
+    // A word: a reserved word where a command starts opens or closes a loop, an `if` or a
+    // `case`.
+    if (/[\w./$~-]/.test(c)) {
+      const word = /^[\w./$~-]+/.exec(line.slice(i))?.[0] ?? c;
+      if (atCommand && /^[\s;&|)]?$/.test(line.charAt(i + word.length))) {
         if (OPENS.includes(word)) depth++;
         else if (CLOSES.includes(word)) depth = Math.max(0, depth - 1);
       }
+      // A command follows `do`, `then`, `if`…, not another word.
+      atCommand = atCommand && LEADS.includes(word);
       part += word;
       i += word.length - 1;
       continue;
     }
+    if (/[;&|(){}\n]/.test(c)) atCommand = true;
+    else if (!/\s/.test(c)) atCommand = false;
     if (c === "'" || c === '"') quote = c;
     else if (c === '(' || c === '{') depth++;
     else if (c === ')' || c === '}') depth = Math.max(0, depth - 1);

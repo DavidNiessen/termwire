@@ -69,6 +69,11 @@ describe('background commands of a line', () => {
       'for f in *.c; do cc $f & done',
     ]);
     expect(backgroundCommands('if make; then ./run & fi')).toEqual([]);
+    // Reserved words only where a command starts.
+    expect(backgroundCommands('echo if & echo done &')).toEqual(['echo if', 'echo done']);
+    expect(backgroundCommands('while true; do if x; then y & fi; done &')).toEqual([
+      'while true; do if x; then y & fi; done',
+    ]);
   });
 
   it('tells a block by what its line sends, spaces aside', () => {
