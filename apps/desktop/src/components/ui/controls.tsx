@@ -130,7 +130,7 @@ export function Segmented<T extends string>({
           onKeyDown={keys.onKeyDown}
           onClick={() => onChange(o.value)}
           className={cn(
-            'flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors duration-150 pointer-coarse:h-10 [&>svg]:size-3.5',
+            'rounded-segment flex h-7 shrink-0 items-center justify-center gap-1.5 px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors duration-150 pointer-coarse:h-10 [&>svg]:size-3.5',
             value === o.value ? 'bg-accent text-accent-fg' : 'text-muted hover:text-text',
           )}
         >
@@ -180,7 +180,7 @@ export function IconSegmented<T extends string>({
             onKeyDown={keys.onKeyDown}
             onClick={() => onChange(o.value)}
             className={cn(
-              'flex h-6 w-7 items-center justify-center rounded-[6px] transition-colors duration-150 pointer-coarse:h-10 pointer-coarse:w-11 [&>svg]:size-3.5',
+              'rounded-segment flex h-6 w-7 items-center justify-center transition-colors duration-150 pointer-coarse:h-10 pointer-coarse:w-11 [&>svg]:size-3.5',
               value === o.value ? 'bg-accent text-accent-fg' : 'text-muted hover:text-text',
             )}
           >

@@ -297,7 +297,8 @@ export function HostsView({ onImport }: { onImport: () => void }) {
             icon: <List />,
           },
         ]}
-        className="h-8 [&_button]:h-6 [&_button]:px-2"
+        // Icons only: narrower options. 2px around its 28px options, it is as tall as the buttons beside it.
+        className="[&_button]:px-2"
       />
     </div>
   );
