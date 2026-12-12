@@ -6,7 +6,8 @@
 # the command line itself: PowerShell runs what it is sent, and each drawing of the prompt is
 # marked where it starts (OSC 133;P;k=i). `tw run|send|key|capture|wait|events|ls|close` ask
 # Termwire to control terminals, with the key from TERMWIRE_CTL_KEY (moved out of the
-# environment, never printed).
+# environment, never printed). With TERMWIRE_BG=1 (with PSReadLine), a line's statements that
+# end in `&` run in hidden shells Termwire starts (see background.rs).
 if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq 'ConsoleHost') {
   $Global:__VpSi = $true
   $Global:__VpHist = -1
@@ -254,8 +255,19 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     } catch {}
     ''
   }
-  # `command &` runs it as a job in PowerShell 7. Windows PowerShell 5.1 does not know it: there
-  # it runs as `Start-Job` in the current folder (history keeps the line as typed).
+  # `s` in single quotes (also the quotes PowerShell takes for them: ‘ ’ ‚ ‛).
+  function Global:__VpQ([string]$s) {
+    "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($s) + "'"
+  }
+  # What starts `cmd` as `Start-Job`, in the current folder: Windows PowerShell 5.1 does not
+  # know `cmd &` (PowerShell 7 runs it as a job).
+  function Global:__VpJob([string]$cmd) {
+    $loc = $executionContext.SessionState.Path.CurrentLocation
+    if ($loc.Provider.Name -eq 'FileSystem') { $cmd = "Set-Location -LiteralPath $(__VpQ $loc.ProviderPath); $cmd" }
+    "Start-Job -ScriptBlock ([scriptblock]::Create($(__VpQ $cmd)))"
+  }
+  # Without hidden shells, a 5.1 line that ends in `&` runs as `Start-Job` (history keeps the
+  # line as typed).
   function Global:__VpBackground([string]$line) {
     if ($PSVersionTable.PSVersion.Major -ge 6) { return $line }
     $tokens = $null
@@ -264,14 +276,148 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     $cmd = $line.TrimEnd()
     if ($errors.Count -ne 1 -or $errors[0].ErrorId -ne 'AmpersandNotAllowed' -or
         $errors[0].Extent.StartOffset -ne $cmd.Length - 1) { return $line }
-    $cmd = $cmd.Substring(0, $cmd.Length - 1)
-    $loc = $executionContext.SessionState.Path.CurrentLocation
-    if ($loc.Provider.Name -eq 'FileSystem') {
-      $dir = $loc.ProviderPath.Replace("'", "''")
-      $cmd = "Set-Location -LiteralPath '$dir'; $cmd"
+    __VpJob $cmd.Substring(0, $cmd.Length - 1)
+  }
+  # Background commands (TERMWIRE_BG=1, with the control key, with PSReadLine): the statements of
+  # a line that end in `&` run in hidden shells Termwire starts next to this one (see
+  # background.rs), not as jobs. Those of the line itself, by PowerShell's parser: not one in a
+  # script block, a loop or a function (`& { … }` calls one); `a && b &` is one, as PowerShell
+  # 7 has it. Windows PowerShell 5.1 has no `&` operator and reports each as an error: read
+  # again with `;` for them, each must end a statement of the line (or nothing goes). The line
+  # to run instead has a call of __VpBg for each (with the statement in __VpBgCmds), where it
+  # stood: what comes before it ran by then (`cd web; npm start &`).
+  function Global:__VpRoute([string]$line) {
+    $t = $null
+    $e = $null
+    $ast = [Management.Automation.Language.Parser]::ParseInput($line, [ref]$t, [ref]$e)
+    $old = $PSVersionTable.PSVersion.Major -lt 6
+    $amps = @()
+    if ($old) {
+      if (-not $e.Count -or @($e | Where-Object { $_.ErrorId -ne 'AmpersandNotAllowed' }).Count) { return }
+      $amps = @($e | ForEach-Object { $_.Extent.StartOffset } | Sort-Object -Unique)
+      $c = $line.ToCharArray()
+      foreach ($o in $amps) { if ($c[$o] -ne '&') { return }; $c[$o] = ';' }
+      $ast = [Management.Automation.Language.Parser]::ParseInput((-join $c), [ref]$t, [ref]$e)
     }
-    $cmd = $cmd.Replace("'", "''")
-    "Start-Job -ScriptBlock ([scriptblock]::Create('$cmd'))"
+    if ($e.Count -or $ast.ParamBlock -or $ast.BeginBlock -or $ast.ProcessBlock -or $ast.DynamicParamBlock -or -not $ast.EndBlock) { return }
+    $parts = @()
+    foreach ($s in $ast.EndBlock.Statements) {
+      $end = $s.Extent.EndOffset
+      $o = $null
+      if ($old) {
+        $o = @($amps | Where-Object { $_ -ge $end })[0]
+        if ($null -ne $o -and $line.Substring($end, $o - $end).Trim()) { $o = $null }
+      } elseif ($s.PSObject.Properties['Background'] -and $s.Background) {
+        $o = @($t | Where-Object { $_.Kind -eq 'Ampersand' -and $_.Extent.StartOffset -ge $end })[0].Extent.StartOffset
+      }
+      if ($null -ne $o) { $parts += , @($s.Extent.StartOffset, $o) }
+    }
+    if (-not $parts.Count -or ($old -and $parts.Count -ne $amps.Count)) { return }
+    $cmds = @()
+    $out = ''
+    $p = 0
+    foreach ($x in $parts) {
+      $cmds += $line.Substring($x[0], $x[1] - $x[0]).Trim()
+      $out += $line.Substring($p, $x[0] - $p) + "__VpBg $($cmds.Count - 1);"
+      $p = $x[1] + 1
+    }
+    $Global:__VpBgCmds = $cmds
+    $out + $line.Substring($p)
+  }
+  # A statement sent to the background (the line's $i-th): Termwire runs it in a hidden shell,
+  # with this session's context in its runner (__VpSnap); when that cannot be, it runs as a job
+  # after all. The folder and the request go as tw's do; the exit code stays the line's.
+  function Global:__VpBg([int]$i) {
+    $c = $Global:__VpBgCmds[$i]
+    $code = $global:LASTEXITCODE
+    $why = 'no folder for it'
+    $d = Join-Path ([IO.Path]::GetTempPath()) ('termwire-bg-' + [guid]::NewGuid().ToString('N').Substring(0, 16))
+    try {
+      # Private from the start: the runner holds the environment.
+      if ($IsLinux -or $IsMacOS) {
+        try { $null = [IO.Directory]::CreateDirectory($d, [IO.UnixFileMode]448) }
+        catch { & /bin/mkdir -m 700 -- $d; if ($LASTEXITCODE) { throw } }
+      } else { $null = New-Item -ItemType Directory -Path $d -ErrorAction Stop }
+      $r = Join-Path $d 'r.ps1'
+      # With a BOM: Windows PowerShell reads a file without one in the ANSI code page.
+      [IO.File]::WriteAllText($r, (__VpSnap $d $c), [Text.UTF8Encoding]::new($true))
+      $sh = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
+      $Global:__VpQuiet = [Collections.Generic.List[string]]::new()
+      $null = termwire-ctl bg $sh ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) $r $executionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath $c
+      if ($global:LASTEXITCODE -eq 0) { $global:LASTEXITCODE = $code; return }
+      $why = (@($Global:__VpQuiet) -replace '^tw: ', '') -join '; '
+      if (-not $why) { $why = 'refused' }
+    } catch {} finally { $Global:__VpQuiet = $null }
+    Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction Ignore
+    $global:LASTEXITCODE = $code
+    [Console]::Error.WriteLine("termwire: could not start a hidden shell ($why); running it as a job")
+    $job = if ($PSVersionTable.PSVersion.Major -ge 6) { "$c &" } else { __VpJob $c }
+    . ([scriptblock]::Create($job))
+  }
+  # The runner of a hidden shell (`-File r.ps1`): output in UTF-8; the environment exactly (what
+  # this session does not have goes; TERM, COLUMNS and LINES are the hidden terminal's); the
+  # modules (by path), variables (with PSSerializer; preferences too, not automatic or read-only
+  # ones), default parameter values, functions and aliases the user has (not modules' or this
+  # script's); the location. Each item on its own: one that does not take stops nothing. Then it
+  # deletes its folder, reports that the command starts, runs it and exits with its status (a
+  # program's exit code, or 1 when it failed).
+  function Global:__VpSnap([string]$d, [string]$c) {
+    $o = [Collections.Generic.List[string]]::new()
+    $val = {
+      param($v)
+      if ($v -is [scriptblock]) { "[scriptblock]::Create($(__VpQ $v))" }
+      else {
+        $x = "[Management.Automation.PSSerializer]::Deserialize($(__VpQ ([Management.Automation.PSSerializer]::Serialize($v, 2))))"
+        if ($v -is [array]) { "[object[]]$x" } else { $x }
+      }
+    }
+    $o.Add('try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $OutputEncoding = [Console]::OutputEncoding } catch {}')
+    $cmp = if ($IsLinux -or $IsMacOS) { 'Ordinal' } else { 'OrdinalIgnoreCase' }
+    $o.Add("`$__VpE = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::$cmp)")
+    foreach ($v in Get-ChildItem Env:) {
+      if ($v.Name -notin 'TERM', 'COLUMNS', 'LINES') { $o.Add("`$__VpE[$(__VpQ $v.Name)] = $(__VpQ $v.Value)") }
+    }
+    $o.Add('foreach ($k in @([Environment]::GetEnvironmentVariables().Keys)) { if (-not $__VpE.ContainsKey($k) -and $k -notin ''TERM'', ''COLUMNS'', ''LINES'') { try { [Environment]::SetEnvironmentVariable($k, $null) } catch {} } }')
+    $o.Add('foreach ($k in $__VpE.Keys) { try { [Environment]::SetEnvironmentVariable($k, $__VpE[$k]) } catch {} }')
+    foreach ($m in Get-Module) {
+      if ($m.Name -eq 'PSReadLine' -or -not $m.Path) { continue }
+      $p = Join-Path $m.ModuleBase "$($m.Name).psd1"
+      if (-not (Test-Path -LiteralPath $p)) { $p = $m.Path }
+      $o.Add("try { Import-Module -Name $(__VpQ $p) -Global -DisableNameChecking -ErrorAction Ignore -WarningAction Ignore } catch {}")
+    }
+    $skip = '^(\$|\^|_|args|input|this|foreach|switch|PSItem|Matches|LASTEXITCODE|StackTrace|MyInvocation|PROFILE|PWD|NestedPromptLevel|' +
+      'OutputEncoding|PSApplicationOutputEncoding|PSBoundParameters|PSCommandPath|PSScriptRoot|PSCmdlet|PSDebugContext|PSSenderInfo|' +
+      'PSSessionOption|PSDefaultParameterValues|ConsoleFileName|Event|EventArgs|EventSubscriber|Sender|SourceArgs|SourceEventArgs|__Vp.*)$'
+    foreach ($v in Get-Variable -Scope Global) {
+      if ($v.GetType() -ne [Management.Automation.PSVariable] -or $v.Name -match $skip -or
+          ($v.Options -band [Management.Automation.ScopedItemOptions]'Constant, ReadOnly, AllScope')) { continue }
+      try { $o.Add("try { Set-Variable -Scope Global -Name $(__VpQ $v.Name) -Value ($(& $val $v.Value)) -Force -ErrorAction Ignore } catch {}") } catch {}
+    }
+    foreach ($k in @($PSDefaultParameterValues.Keys)) {
+      try { $o.Add("try { `$PSDefaultParameterValues[$(__VpQ $k)] = $(& $val $PSDefaultParameterValues[$k]) } catch {}") } catch {}
+    }
+    foreach ($f in Get-ChildItem Function:) {
+      if ($f.ModuleName -or $f.Name -match '^(__Vp.*|prompt|PSConsoleHostReadLine|TabExpansion2|termwire-.*)$') { continue }
+      $body = $f.ScriptBlock.ToString()
+      if ($f.CommandType -eq 'Filter') { $body = "process {$body}" }
+      $o.Add("try { Set-Item -LiteralPath $(__VpQ "Function:global:$($f.Name)") -Value ([scriptblock]::Create($(__VpQ $body))) -Force -ErrorAction Ignore } catch {}")
+    }
+    foreach ($a in Get-Alias) {
+      if ($a.ModuleName -or $a.Definition -like 'termwire-*' -or
+          ($a.Options -band [Management.Automation.ScopedItemOptions]'Constant, ReadOnly, AllScope')) { continue }
+      $o.Add("Set-Alias -Name $(__VpQ $a.Name) -Value $(__VpQ $a.Definition) -Scope Global -Force -ErrorAction Ignore")
+    }
+    # The file system location (where programs start), then any other the user is in.
+    $loc = $executionContext.SessionState.Path.CurrentLocation
+    $o.Add("Set-Location -LiteralPath $(__VpQ $executionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath) -ErrorAction Ignore")
+    if ($loc.Provider.Name -ne 'FileSystem') { $o.Add("Set-Location -LiteralPath $(__VpQ $loc.Path) -ErrorAction Ignore") }
+    $o.Add("Remove-Item -LiteralPath $(__VpQ $d) -Recurse -Force -ErrorAction Ignore")
+    $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
+    $o.Add("[Console]::Write(""`$([char]27)]633;P;BgReady=$n;`$PID`$([char]7)"")")
+    $o.Add('$global:LASTEXITCODE = $null')
+    $o.Add($c)
+    $o.Add('if ($?) { exit 0 } elseif ($global:LASTEXITCODE -is [int] -and $global:LASTEXITCODE) { exit $global:LASTEXITCODE } else { exit 1 }')
+    ($o -join "`n") + "`n"
   }
   function Global:prompt {
     $ok = $global:?
@@ -291,6 +437,16 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     # hold it up).
     if ($env:TERMWIRE_PROMPT -eq '1' -and -not $Global:__VpReadLine) { $out += __VpCtx }
     $last = Get-History -Count 1
+    # A line that ran with calls of __VpBg in it (__VpRoute): the history has it as typed.
+    if ($Global:__VpRan -and $last -and $last.CommandLine -ceq $Global:__VpRan) {
+      try {
+        Clear-History -Id $last.Id
+        [pscustomobject]@{ CommandLine = $Global:__VpTyped; ExecutionStatus = $last.ExecutionStatus
+          StartExecutionTime = $last.StartExecutionTime; EndExecutionTime = $last.EndExecutionTime } | Add-History
+        $last = Get-History -Count 1
+      } catch {}
+    }
+    $Global:__VpRan = $null
     if ($Global:__VpFirst) {
       $Global:__VpFirst = $false
       $names = @(Get-Alias | ForEach-Object Name) + @(Get-ChildItem Function: | ForEach-Object Name)
@@ -345,6 +501,10 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $Global:__VpExit = $global:LASTEXITCODE
       $n = $env:TERMWIRE_SHELL_INTEGRATION -replace '[^A-Za-z0-9]', ''
       [Console]::Write("$([char]27)]633;E;$(__VpEsc $line);$n$([char]7)$([char]27)]633;C$([char]7)")
+      if ($Global:__VpBgOk -and $line.Contains('&')) {
+        $r = try { __VpRoute $line } catch { $null }
+        if ($r) { $Global:__VpTyped = $line; $Global:__VpRan = $r; return $r }
+      }
       __VpBackground $line
     }
   }
@@ -374,16 +534,23 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
   # The key for `tw` control requests: in this session only, not handed to the programs it runs.
   $Global:__VpCk = $env:TERMWIRE_CTL_KEY
   $env:TERMWIRE_CTL_KEY = $null
+  # Hidden shells for statements sent to the background (__VpRoute), where Termwire starts them.
+  $Global:__VpBgOk = $env:TERMWIRE_BG -eq '1' -and [bool]$Global:__VpCk
+  $env:TERMWIRE_BG = $null
   # No $BROWSER here (bash, zsh and fish only): `tw open URL` opens links.
   $env:TERMWIRE_LINK_KEY = $null; $env:TERMWIRE_BROWSER = $null
   # `tw run|send|key|capture|wait|events|ls|close|help|open …` (see the bash script): the request in a
   # private folder with the key, only the folder named to Termwire, which answers into it
   # (o.1, o.2, … to print, last x: the exit status, then a message). Text piped to `tw send`
   # is sent. The exit status is in $LASTEXITCODE.
+  # A message for standard error, or for __VpBg (which says why it could not start a hidden shell).
+  function Global:__VpErr([string]$m) {
+    if ($null -ne $Global:__VpQuiet) { $Global:__VpQuiet.Add($m) } else { [Console]::Error.WriteLine($m) }
+  }
   function Global:termwire-ctl {
     $piped = @($input)
     $global:LASTEXITCODE = 2
-    if (-not $Global:__VpCk) { [Console]::Error.WriteLine('tw: this terminal cannot be controlled'); return }
+    if (-not $Global:__VpCk) { __VpErr 'tw: this terminal cannot be controlled'; return }
     $d = Join-Path ([IO.Path]::GetTempPath()) ('termwire-ctl-' + [guid]::NewGuid().ToString('N').Substring(0, 16))
     $null = New-Item -ItemType Directory -Path $d
     try {
@@ -402,11 +569,11 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
         } elseif (Test-Path -LiteralPath (Join-Path $d 'x')) {
           if (Test-Path -LiteralPath $o) { continue }
           $x = @([IO.File]::ReadAllLines((Join-Path $d 'x'), [Text.Encoding]::UTF8))
-          if ($x.Count -gt 1) { [Console]::Error.WriteLine(($x[1..($x.Count - 1)] -join "`n")) }
+          if ($x.Count -gt 1) { __VpErr ($x[1..($x.Count - 1)] -join "`n") }
           $global:LASTEXITCODE = [int]$x[0]
           return
         } elseif ((Test-Path -LiteralPath (Join-Path $d 'q')) -and ++$tries -gt 50) {
-          [Console]::Error.WriteLine('tw: Termwire did not answer'); $global:LASTEXITCODE = 1; return
+          __VpErr 'tw: Termwire did not answer'; $global:LASTEXITCODE = 1; return
         } else { Start-Sleep -Milliseconds $(if (++$idle -gt 30) { 500 } else { 100 }) }
       }
     } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction Ignore }
