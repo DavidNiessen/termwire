@@ -1,6 +1,6 @@
 ---
 title: Working in the terminal
-description: 'The terminal features that help most and are easy to miss: command blocks, your command history, editing files with tw, running things in the background with &, split screens and saved commands.'
+description: 'The terminal features that help most and are easy to miss: command blocks, your command history, editing files with tw, running things in the background with &, split screens, getting closed tabs back, a terminal on a shortcut and saved commands.'
 ---
 
 # Working in the terminal
@@ -66,6 +66,17 @@ Some commands take a while: a backup, a build, a download. Put `&` at the end, a
 - **Tabs**: <kbd>Mod</kbd>+<kbd>T</kbd> opens a new one. A spinner, check or cross on a tab tells you a command is running, finished or failed while you were elsewhere.
 - **Split panes**: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> (<kbd>⌘</kbd>+<kbd>D</kbd> on a Mac), or right-click a block and choose a **Split** entry, to see two or more terminals side by side. **Broadcast** types into all of them at once. [Split panes](/guide/workspaces)
 - **Long commands**: when a command that took 10 seconds or more finishes while you're in another tab or app, Termwire lets you know.
+- **Coding agents and builds** can show on their tab whether they're working, waiting for you or done, and the title bar lists the tabs that need you. [Program status](/guide/program-status)
+
+## Pick up where you left off
+
+- **Closed a tab by mistake?** Click **Undo** in the message that appears, or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd> on a Mac). It comes back where it was, even inside a split. [Close and reopen tabs](/guide/terminal#close-and-reopen-tabs)
+- **Quit Termwire with a build still running?** On a computer, terminals keep running while Termwire is closed, and come back as they are when you start it again. [Background terminals](/guide/background-terminals)
+- **Your editor or coding agent comes back too**: programs that support it start again in a reopened terminal. [Resume programs](/guide/resume-programs)
+
+## A terminal from anywhere
+
+On a computer, the **quick terminal** appears over whatever app you are in when you press a shortcut, and hides when you press it again, with its shell still running. Turn it on and pick the keys in **Settings → Terminal → Quick terminal**, or in the **Quick terminal** chapter of the [guide](/basics/tips#open-the-guide-again). [Quick terminal](/guide/quick-terminal)
 
 ## Save commands you use often
 
