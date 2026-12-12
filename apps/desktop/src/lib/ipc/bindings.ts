@@ -5031,8 +5031,9 @@ export type QuickTerminalSettings = QuickTerminalSettings_Serialize | QuickTermi
 
 /**  Device-local quick terminal settings. */
 export type QuickTerminalSettings_Deserialize = {
+	/**  On for new installs; a saved choice is kept. */
 	enabled?: boolean,
-	/**  The hotkey (see [`hotkey`]); none until the user picks one. */
+	/**  The hotkey (see [`hotkey`]); [`DEFAULT_HOTKEY`] until the user picks another or none. */
 	hotkey?: string | null,
 	/**
 	 *  Where it shows. Its place and size on that screen are the user's: they move and resize
@@ -5047,8 +5048,9 @@ export type QuickTerminalSettings_Deserialize = {
 
 /**  Device-local quick terminal settings. */
 export type QuickTerminalSettings_Serialize = {
+	/**  On for new installs; a saved choice is kept. */
 	enabled: boolean,
-	/**  The hotkey (see [`hotkey`]); none until the user picks one. */
+	/**  The hotkey (see [`hotkey`]); [`DEFAULT_HOTKEY`] until the user picks another or none. */
 	hotkey: string | null,
 	/**
 	 *  Where it shows. Its place and size on that screen are the user's: they move and resize
