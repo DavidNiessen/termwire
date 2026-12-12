@@ -36,7 +36,7 @@ Some belong to one device and never leave it:
 - the **language** of the app;
 - **unlock methods** (master password, Windows Hello / Touch ID, PIN, security keys);
 - **terminal profiles** (the shells installed on this computer) and installed **language servers**;
-- the **quick terminal**: whether it is on, its shortcut, edge, size and profile (kept outside the vault, so the shortcut works while Termwire is locked);
+- the **quick terminal**: whether it is on, its shortcut, screen and profile, and where you moved it and how you sized it (kept outside the vault, so the shortcut works while Termwire is locked);
 - the **tabs to reopen** with their saved output and the programs to resume in them;
 - the credentials of this device's **sync targets**.
 
