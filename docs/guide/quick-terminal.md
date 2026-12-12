@@ -1,0 +1,77 @@
+---
+title: Quick terminal
+description: 'A terminal on a system-wide shortcut (a drop-down or hotkey terminal): press the keys in any app and it appears, press them again and it hides, with its shell still running. Set it up, move and resize it, and use it on Wayland.'
+---
+
+# Quick terminal
+
+On Windows, macOS and Linux, the quick terminal appears when you press a shortcut, over whatever app you are in, and hides again when you press it once more. Its shell keeps running while it is hidden, so you come back to the same prompt, output and working directory. It is the terminal for a quick `git status`, a calculation or a look at a log, without switching to Termwire's window and finding the right tab.
+
+It is off by default and has no shortcut until you record one.
+
+## Set it up
+
+1. Open **Settings → Terminal → Quick terminal** (or search for "quick" in Settings) and turn on **Quick terminal**. The [guide](/basics/tips#open-the-guide-again) has a chapter that does the same: **Settings → Guide → Quick terminal**.
+2. Press **Record shortcut**, then the keys you want, such as <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>.
+3. Press the shortcut in any app. The quick terminal appears in the middle of the screen; press it again to hide it.
+
+On a Wayland session, step 2 is done in your desktop's settings instead; see [Wayland and other launchers](#wayland-and-other-launchers).
+
+## Choose a shortcut
+
+A shortcut that works in every app needs <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>⌘</kbd> / <kbd>Win</kbd> / <kbd>Super</kbd> with a key, such as <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>; a function key such as <kbd>F12</kbd> also works on its own.
+
+- Keys every app needs (copy, paste, switching apps, quitting) are refused.
+- If another app or the system already has the shortcut, Termwire says so and keeps nothing registered: pick another one.
+- If Termwire uses the same keys for one of its own actions, the setting tells you; while the quick terminal has them, they show and hide it instead.
+- **Change** records a new shortcut, and **×** removes it (the quick terminal then stays on, for [`termwire --toggle-quick`](#wayland-and-other-launchers)).
+
+The command palette's **Show quick terminal** opens it too, and the shortcut is listed under [Keyboard shortcuts](/guide/keyboard-shortcuts#app).
+
+## Move and resize it
+
+It first appears centred on the screen. Drag the bar along its top to move it, and its edges or corners to resize it; it comes back there the next time, also after a restart. **Reset to centre** (**Settings → Terminal → Quick terminal → Position and size**) forgets where you moved it and how you sized it.
+
+It always stays wholly on a screen: it cannot be dragged or resized past the edge of the screen, the taskbar, the dock or the menu bar, and when a screen is unplugged or changes its resolution or scaling, it moves back onto one (at the same size, unless the screen is too small for it), so its bar is always within reach.
+
+## Settings
+
+All of them are in **Settings → Terminal → Quick terminal**:
+
+| Setting                      | What it does                                                                                                                                                    |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Quick terminal**           | Turns it on or off.                                                                                                                                             |
+| **Shortcut**                 | The keys that show and hide it, in every app. See [Choose a shortcut](#choose-a-shortcut).                                                                      |
+| **Screen**                   | The one you last moved it to (the default), the one with the mouse pointer, or the main screen. On another screen it keeps its size and its spot on the screen. |
+| **Position and size**        | **Reset to centre** puts it back in the middle, at its first size.                                                                                              |
+| **Hide when it loses focus** | Clicking another window hides it, as the shortcut does.                                                                                                         |
+| **Profile**                  | The [terminal profile](/guide/terminal#terminal-profiles) it starts. A change applies the next time its shell starts.                                           |
+
+These settings belong to this device and are kept outside the vault, so they are not synced, and the shortcut works while Termwire is locked.
+
+## Its shell
+
+- When the shell exits (`exit` or <kbd>Ctrl</kbd>+<kbd>D</kbd>), the quick terminal hides; the next time it opens, a new shell starts.
+- When it hides, the app you were in gets the focus back. On macOS it also appears over apps in full screen.
+- While Termwire is locked, the quick terminal shows **Unlock**, which opens the main window to unlock, and the shell starts once the vault is open. Locking the vault, by hand or with auto-lock, ends the quick terminal's shell like every other session. Typing in the quick terminal counts as activity for auto-lock.
+- Unlike other local terminals, it does not keep running as a [background terminal](/guide/background-terminals) when you quit Termwire: it starts a new shell each time Termwire starts.
+
+## Wayland and other launchers
+
+Wayland does not let an app listen for keys in other apps, so on a Wayland session Termwire cannot register the shortcut itself. Instead, add a custom shortcut in your desktop's settings that runs:
+
+```sh
+termwire --toggle-quick
+```
+
+In GNOME this is **Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts**; in KDE Plasma **System Settings → Shortcuts → Add New → Command or Script**. The settings card shows this command with a copy button.
+
+The same command works everywhere else too, for example from a launcher or a window manager's key bindings (on macOS: `open -n -a Termwire --args --toggle-quick`). It shows or hides the quick terminal in the running app, and starts Termwire if it is not running; the quick terminal must be turned on.
+
+Wayland also does not let apps choose where their windows go: your desktop places the quick terminal, and keeps it on screen. You still move it by its bar and resize it from its edges, and it keeps its size.
+
+## Related
+
+- [Keyboard shortcuts](/guide/keyboard-shortcuts): Termwire's own shortcuts, key sequences and the leader key.
+- [Default terminal](/guide/default-terminal): open Termwire from other programs and the file manager.
+- [App isolation](/security/app-isolation): why the quick terminal's window cannot register keys or move itself.

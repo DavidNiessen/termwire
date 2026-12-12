@@ -30,7 +30,7 @@ import {
   type QuickTerminalStatus,
 } from './status';
 
-const GUIDE_URL = 'https://termwire.niessen.dev/guide/terminal#quick-terminal';
+const GUIDE_URL = 'https://termwire.niessen.dev/guide/quick-terminal';
 const SCREENS: QuickTerminalScreen[] = ['last', 'cursor', 'primary'];
 
 type DesktopKind = 'macos' | 'windows' | 'linux';

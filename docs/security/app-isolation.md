@@ -48,7 +48,7 @@ The quick terminal's window (desktop) gets less: events, opening URLs and clipbo
 
 Some features exist precisely to act on your behalf on this device, and the UI drives them. A compromised UI can therefore **act as you** through them:
 
-- **run local commands**, by opening a local terminal (desktop) and typing into it, or by attaching to one of the open vault's [background terminals](/guide/terminal#background-terminals) (or ending one),
+- **run local commands**, by opening a local terminal (desktop) and typing into it, or by attaching to one of the open vault's [background terminals](/guide/background-terminals) (or ending one),
 - **use the local file browser**: list, read, write, rename and delete your local files with your permissions,
 - **open URLs** in your browser and use the clipboard,
 - start connections and transfers to hosts saved in your vault, and type into those sessions.

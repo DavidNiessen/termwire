@@ -36,6 +36,9 @@ export const sections: DocSection[] = [
       { text: 'Command blocks', link: '/guide/command-blocks' },
       { text: 'Background jobs', link: '/guide/background-jobs' },
       { text: 'Program status', link: '/guide/program-status' },
+      { text: 'Background terminals', link: '/guide/background-terminals' },
+      { text: 'Resume programs', link: '/guide/resume-programs' },
+      { text: 'Quick terminal', link: '/guide/quick-terminal' },
       { text: 'Prompt, history & context', link: '/guide/prompt-and-history' },
       { text: 'Autocomplete & command line', link: '/guide/autocomplete' },
       { text: 'Shell integration', link: '/guide/shell-integration' },
@@ -65,7 +68,7 @@ export const sections: DocSection[] = [
       { text: 'Identities & keychain', link: '/concepts/identities-and-keychain' },
       { text: 'Known hosts', link: '/guide/known-hosts' },
       { text: 'Jump hosts & proxies', link: '/guide/jump-hosts-and-proxies' },
-      { text: 'Port forwarding', link: '/guide/port-forwarding' },
+      { text: 'Port forwarding & detected ports', link: '/guide/port-forwarding' },
       { text: 'Mosh', link: '/guide/mosh' },
       { text: 'Telnet', link: '/guide/telnet' },
       { text: 'Serial consoles', link: '/guide/serial' },
@@ -86,7 +89,7 @@ export const sections: DocSection[] = [
     items: [
       { text: 'Settings', link: '/guide/settings' },
       { text: 'Themes & appearance', link: '/guide/appearance' },
-      { text: 'Keyboard shortcuts', link: '/guide/keyboard-shortcuts' },
+      { text: 'Keyboard shortcuts & key sequences', link: '/guide/keyboard-shortcuts' },
     ],
   },
   {
