@@ -83,7 +83,7 @@ function CloneDialog({ req, close }: { req: CloneRequest; close: () => void }) {
   const [url, setUrl] = useState('');
   const [picked, setPicked] = useState<PickedRepo | null>(null);
   const github = useGitHubStatus(from === 'github');
-  const [parent, setParent] = useState(req.parent ?? lastCloneParent(source) ?? '');
+  const [parent, setParent] = useState(req.parent ?? '');
   const [name, setName] = useState('');
   // The name follows the URL until it is edited.
   const [nameEdited, setNameEdited] = useState(false);
@@ -94,14 +94,14 @@ function CloneDialog({ req, close }: { req: CloneRequest; close: () => void }) {
   const op = useRef<string | null>(null);
   const trustId = useId();
 
-  // No folder given or remembered: the home folder there.
+  // No folder given: the one the last clone went to, else the home folder there.
   useEffect(() => {
     if (parent) return;
     let live = true;
-    void commands
-      .fsList(source, null)
-      .then((l) => {
-        if (live) setParent((p) => p || l.path);
+    void lastCloneParent(source)
+      .then(async (last) => last ?? (await commands.fsList(source, null)).path)
+      .then((folder) => {
+        if (live) setParent((p) => p || folder);
       })
       .catch(() => undefined);
     return () => {
@@ -180,7 +180,7 @@ function CloneDialog({ req, close }: { req: CloneRequest; close: () => void }) {
         setError(t('git.stopped', { action: t('git.clone.cloning') }));
         return;
       }
-      rememberCloneParent(source, at);
+      void rememberCloneParent(source, at);
       const result = ran.value;
       if (result.checkedOut) finish(result, true);
       else setStage({ kind: 'filtered', result });
