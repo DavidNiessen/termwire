@@ -6,12 +6,15 @@
 //! Each installed shell runs with its integration script in a pseudo-terminal (ConPTY on Windows:
 //! Git Bash, PowerShell 7 and Windows PowerShell). A job is started at the prompt and stopped
 //! with the keys, and then it is gone from the shell's report of its jobs, and so are its
-//! processes, all of them (a program it started too). A job that does not stop on the interrupt
-//! is still reported (at once: the shell does not wait for it), and the kill ends it.
+//! processes, all of them (a program it started too). A job that takes a few seconds to stop is
+//! still reported at first (at once: the shell does not wait for it), and gone once it stopped,
+//! without another key: the shell reports it while its prompt waits. A job that does not stop on
+//! the interrupt is still reported, and the kill ends it.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 
+use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -25,6 +28,18 @@ const KILL: u8 = 2;
 /// How long a shell may take to answer the key: it must not wait for the job to stop.
 const ANSWER: Duration = Duration::from_secs(8);
 
+/// How a job takes the interrupt.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Takes {
+    /// It stops.
+    Stops,
+    /// It stops after a few seconds (cleaning up): reported running at first, and gone once it
+    /// stopped, without another key (the shell reports it while the prompt waits).
+    Slowly,
+    /// It goes on: only the kill stops it.
+    Not,
+}
+
 /// A job to stop.
 struct Job {
     name: &'static str,
@@ -32,12 +47,21 @@ struct Job {
     command: String,
     /// Numbers in the command lines of its processes (the processes are found by them).
     marks: Vec<u32>,
-    /// It does not stop on the interrupt, only on the kill.
-    stubborn: bool,
+    takes: Takes,
 }
 
-/// The jobs to try in `case`: `base` makes the numbers in their processes' command lines unique.
-fn jobs(case: &Case, base: u32) -> Vec<Job> {
+/// A script for `sh` in `dir`, run as a job: how it is started.
+fn sh_job(dir: &Path, name: &str, body: &str) -> String {
+    let path = dir.join(format!("{name}.sh"));
+    std::fs::write(&path, body).unwrap();
+    // Git Bash takes Windows' paths with forward slashes.
+    let path = path.to_string_lossy().replace('\\', "/");
+    format!("sh '{path}' &")
+}
+
+/// The jobs to try in `case`: `base` makes the numbers in their processes' command lines unique;
+/// their scripts go to `dir`.
+fn jobs(case: &Case, base: u32, dir: &Path) -> Vec<Job> {
     let m = |n: u32| base + n;
     let mut out = Vec::new();
     if case.shell == Shell::PowerShell {
@@ -52,12 +76,29 @@ fn jobs(case: &Case, base: u32) -> Vec<Job> {
             name: "program",
             command,
             marks: vec![m(1)],
-            stubborn: false,
+            takes: Takes::Stops,
+        });
+        // Cleaning up when it stops takes it a few seconds.
+        let program = if cfg!(windows) {
+            format!("ping -n {} ::1", m(4))
+        } else {
+            format!("sleep {}", m(4))
+        };
+        out.push(Job {
+            name: "slow to stop",
+            command: format!(
+                "$null = Start-Job {{ try {{ {program} }} finally {{ [Threading.Thread]::Sleep(3000) }} }}"
+            ),
+            marks: vec![m(4)],
+            takes: Takes::Slowly,
         });
         // A job in a call that PowerShell cannot stop (it waits for it to return), with a program
         // it started: the kill ends both.
         let program = if cfg!(windows) {
-            format!("Start-Process ping -ArgumentList '-n','{}','::1' -WindowStyle Hidden", m(3))
+            format!(
+                "Start-Process ping -ArgumentList '-n','{}','::1' -WindowStyle Hidden",
+                m(3)
+            )
         } else {
             format!("Start-Process sleep -ArgumentList '{}'", m(3))
         };
@@ -67,30 +108,49 @@ fn jobs(case: &Case, base: u32) -> Vec<Job> {
                 "$null = Start-Job {{ {program}; [Threading.Thread]::Sleep(600000) }}"
             ),
             marks: vec![m(3)],
-            stubborn: true,
+            takes: Takes::Not,
         });
         return out;
     }
     // A pipeline: both of its programs get the signal.
     out.push(Job {
         name: "pipeline",
-        command: format!("sh -c 'sleep {} | sleep {}' &", m(1), m(2)),
+        command: sh_job(
+            dir,
+            "pipeline",
+            &format!("sleep {} | sleep {}\n", m(1), m(2)),
+        ),
         marks: vec![m(1), m(2)],
-        stubborn: false,
+        takes: Takes::Stops,
+    });
+    // It cleans up for a few seconds (a program it started in the background, which the
+    // interrupt does not reach, ended last).
+    out.push(Job {
+        name: "slow to stop",
+        command: sh_job(
+            dir,
+            "slow",
+            &format!(
+                "trap 'sleep 3; kill $!; exit' INT\nsleep {} &\nwait\n",
+                m(4)
+            ),
+        ),
+        marks: vec![m(4)],
+        takes: Takes::Slowly,
     });
     out.push(Job {
         name: "ignores the interrupt",
-        command: format!("sh -c 'trap \"\" INT; sleep {}' &", m(3)),
+        command: sh_job(dir, "stubborn", &format!("trap '' INT\nsleep {}\n", m(3))),
         marks: vec![m(3)],
-        stubborn: true,
+        takes: Takes::Not,
     });
     if cfg!(windows) {
         // A Windows program, not one of Git Bash's.
         out.push(Job {
             name: "windows program",
-            command: format!("ping -n {} ::1 > /dev/null &", m(4)),
-            marks: vec![m(4)],
-            stubborn: false,
+            command: format!("ping -n {} ::1 > /dev/null &", m(5)),
+            marks: vec![m(5)],
+            takes: Takes::Stops,
         });
     }
     out
@@ -193,9 +253,16 @@ fn a_background_job_is_stopped_with_its_processes() {
     let base = 30_000 + std::process::id() % 300 * 100;
     for (i, case) in all.iter().enumerate() {
         let base = base + u32::try_from(i).unwrap() * 10;
-        for job in jobs(case, base) {
+        let dir = std::env::temp_dir().join(format!(
+            "termwire-stop-{}-{}",
+            std::process::id(),
+            case.name.replace(' ', "-")
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        for job in jobs(case, base, &dir) {
             check(case, &job);
         }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -234,7 +301,10 @@ fn check(case: &Case, job: &Job) {
     for &mark in &job.marks {
         let end = Instant::now() + Duration::from_secs(15);
         while !alive(mark) {
-            assert!(Instant::now() < end, "{what}: the job's process {mark} did not start");
+            assert!(
+                Instant::now() < end,
+                "{what}: the job's process {mark} did not start"
+            );
             std::thread::sleep(Duration::from_millis(200));
         }
     }
@@ -243,35 +313,46 @@ fn check(case: &Case, job: &Job) {
     // The interrupt: the shell answers with its jobs at once.
     let from = t.len();
     t.send(&stop_keys(keys, &id, INT));
-    if job.stubborn {
-        t.wait_up_to(ANSWER, &format!("{what}: report after the interrupt"), from, |t| {
-            !reports(t).is_empty()
-        });
-        assert!(
-            reports(&t.text()[from..])[0].contains(&id),
-            "{what}: the job is not reported running after the interrupt it ignores: {:?}",
-            t.text()
-        );
-        assert!(
-            job.marks.iter().all(|&m| alive(m)),
-            "{what}: the job's processes ended on the interrupt"
-        );
+    t.wait_up_to(
+        ANSWER,
+        &format!("{what}: report after the interrupt"),
+        from,
+        |t| !reports(t).is_empty(),
+    );
+    let first = reports(&t.text()[from..]).remove(0);
+    match job.takes {
+        Takes::Stops => {}
+        Takes::Slowly | Takes::Not => {
+            assert!(
+                first.contains(&id),
+                "{what}: the job is not reported running after the interrupt: {:?}",
+                t.text()
+            );
+            assert!(
+                job.marks.iter().all(|&m| alive(m)) || job.takes == Takes::Slowly,
+                "{what}: the job's processes ended on the interrupt"
+            );
+        }
+    }
+    if job.takes == Takes::Not {
         // Then the kill.
         let from = t.len();
         t.send(&stop_keys(keys, &id, KILL));
-        t.wait_up_to(ANSWER, &format!("{what}: report after the kill"), from, |t| {
-            !reports(t).is_empty()
-        });
+        t.wait_up_to(
+            ANSWER,
+            &format!("{what}: report after the kill"),
+            from,
+            |t| !reports(t).is_empty(),
+        );
         t.wait(&format!("{what}: job gone after the kill"), from, |t| {
             reports(t).last().is_some_and(|ids| !ids.contains(&id))
         });
     } else {
-        t.wait_up_to(ANSWER, &format!("{what}: report after the interrupt"), from, |t| {
-            !reports(t).is_empty()
-        });
-        t.wait(&format!("{what}: job gone after the interrupt"), from, |t| {
-            reports(t).last().is_some_and(|ids| !ids.contains(&id))
-        });
+        t.wait(
+            &format!("{what}: job gone after the interrupt"),
+            from,
+            |t| reports(t).last().is_some_and(|ids| !ids.contains(&id)),
+        );
     }
     gone(&what, &job.marks);
 }
