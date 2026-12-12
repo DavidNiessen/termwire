@@ -10,10 +10,14 @@ import {
   isWsl,
   joinArgs,
   mergeDetected,
+  moveProfile,
   newTabProfile,
   normalizeProfiles,
+  removeProfile,
+  setDefault,
   splitArgs,
   tabProfile,
+  toggleHidden,
   visibleProfiles,
   type ProfilesDoc,
 } from './profiles';
@@ -132,5 +136,39 @@ describe('terminal profiles', () => {
     expect(isWsl(profile('u', { program: 'C:\\WINDOWS\\System32\\WSL.EXE' }))).toBe(true);
     expect(isWsl(profile('bash'))).toBe(false);
     expect(isWsl(undefined)).toBe(false);
+  });
+
+  it('makes a visible profile the default, never a hidden one', () => {
+    const profiles = [profile('a'), profile('b'), profile('c', { hidden: true })];
+    const d = doc({ profiles, defaultProfile: 'a' });
+    expect(defaultProfile(setDefault(d, 'b'))?.id).toBe('b');
+    expect(setDefault(d, 'c')).toBe(d);
+    expect(setDefault(d, 'missing')).toBe(d);
+  });
+
+  it('keeps the chosen default while it is hidden and restores it when shown', () => {
+    const profiles = [profile('a'), profile('b')];
+    const hidden = toggleHidden(doc({ profiles, defaultProfile: 'b' }), 'b');
+    expect(hidden.defaultProfile).toBe('b');
+    expect(defaultProfile(hidden)?.id).toBe('a');
+    expect(defaultProfile(toggleHidden(hidden, 'b'))?.id).toBe('b');
+  });
+
+  it('moves profiles within the list', () => {
+    const d = doc({ profiles: [profile('a'), profile('b'), profile('c')] });
+    const ids = (x: ProfilesDoc) => x.profiles.map((p) => p.id);
+    expect(ids(moveProfile(d, 'b', -1))).toEqual(['b', 'a', 'c']);
+    expect(ids(moveProfile(d, 'b', 1))).toEqual(['a', 'c', 'b']);
+    expect(moveProfile(d, 'a', -1)).toBe(d);
+    expect(moveProfile(d, 'c', 1)).toBe(d);
+  });
+
+  it('forgets a removed profile as the default and the last used one', () => {
+    const d = doc({ profiles: [profile('a'), profile('b')], defaultProfile: 'b', lastUsed: 'b' });
+    const after = removeProfile(d, 'b');
+    expect(after.profiles.map((p) => p.id)).toEqual(['a']);
+    expect(after.defaultProfile).toBeNull();
+    expect(after.lastUsed).toBeNull();
+    expect(removeProfile(d, 'a').defaultProfile).toBe('b');
   });
 });

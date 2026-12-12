@@ -146,6 +146,8 @@ pub fn status(app: &AppHandle) -> QuickTerminalStatus {
             supported: false,
             hotkeys: HotkeySupport::Unsupported,
             settings: QuickTerminalSettings::default(),
+            hotkey: None,
+            default_hotkey: super::default_hotkey().to_owned(),
             registered: false,
             problem: None,
             rejected: None,
@@ -159,6 +161,8 @@ pub fn status(app: &AppHandle) -> QuickTerminalStatus {
         supported: true,
         hotkeys: q.support,
         settings: s.settings.clone(),
+        hotkey: s.settings.hotkey.keys().map(str::to_owned),
+        default_hotkey: super::default_hotkey().to_owned(),
         registered: s.registered.is_some(),
         problem: s.problem,
         rejected: None,
@@ -178,7 +182,9 @@ pub fn save(app: &AppHandle, settings: QuickTerminalSettings) -> CmdResult<Quick
         // The previous hotkey stays.
         clean.hotkey = q.settings().hotkey;
     }
-    let bytes = serde_json::to_vec_pretty(&clean).map_err(|e| CmdError::internal(e.to_string()))?;
+    let bytes = clean
+        .to_json()
+        .map_err(|e| CmdError::internal(e.to_string()))?;
     crate::agent::endpoint::write_private(&q.file, &bytes)
         .map_err(|e| CmdError::internal(format!("could not save the settings: {e}")))?;
     let enabled = clean.enabled;
@@ -204,7 +210,12 @@ fn apply_hotkey(app: &AppHandle) {
     };
     let (previous, wanted) = {
         let mut s = q.state.lock();
-        let wanted = s.settings.hotkey.clone().filter(|_| s.settings.enabled);
+        let wanted = s
+            .settings
+            .hotkey
+            .keys()
+            .filter(|_| s.settings.enabled)
+            .map(str::to_owned);
         s.problem = None;
         (s.registered.take(), wanted)
     };

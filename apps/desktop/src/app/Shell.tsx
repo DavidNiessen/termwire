@@ -35,7 +35,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
-import { FRAME_GAP, PANE } from '@/components/ui/frame';
+import { FRAME_GAP, PANE, PANE_SHAPE } from '@/components/ui/frame';
 import { EmptyState } from '@/components/ui/misc';
 import { DropdownMenu, Sheet, type MenuItemDef } from '@/components/ui/overlay';
 import { ResizablePanel } from '@/components/ui/ResizablePanel';
@@ -118,10 +118,12 @@ import {
   splitPane,
 } from '../features/terminal/tabActions';
 import { useProfileSetup } from '../features/terminal/profiles';
+import { terminalPane, usePaneLook } from '../features/terminal/terminalTheme';
 import { useTabRestore } from '../features/terminal/restore';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../features/terminal/settings';
 import { useTerminalSettingsMigration } from '../features/terminal/settingsMigration';
 import { useAppearanceSync } from '../features/appearance/sync';
+import { useActiveTheme } from '../features/appearance/resolve';
 import { ContainersDialog } from '../features/containers/ContainersDialog';
 import { useTabTitles } from '../features/terminal/tabTitle';
 import { toggleSettings, useFocusReturn } from '../features/focus/focusReturn';
@@ -132,7 +134,7 @@ import { focusedPane, terminalOfTab } from '../features/workspaces/paneFocus';
 import type { Direction } from '../features/workspaces/paneTree';
 import { reopenClosed, watchClosed } from '../features/workspaces/reopen';
 import { WorkspaceView } from '../features/workspaces/WorkspaceView';
-import { EditorPane } from '../features/editor/EditorPane';
+import { EditorPane, useEditorPaneLook } from '../features/editor/EditorPane';
 import { EditorMenuHost } from '../features/editor/editorMenu';
 import { NavigationPopupHost } from '../features/editor/navigation/NavigationPopup';
 import { QuickOpen } from '../features/editor/QuickOpen';
@@ -611,6 +613,11 @@ const SessionTabView = memo(function SessionTabView({
   sidePanelTab: string | null;
   bp: Breakpoint;
 }) {
+  // A terminal's or an editor's pane is drawn as its content asks (clear where its text is drawn
+  // on a transparent backdrop); anything else is a panel.
+  const terminalLook = usePaneLook(tab.kind === 'terminal' ? tab : null);
+  const editorLook = useEditorPaneLook(tab.kind === 'editor');
+  const own = terminalPane(terminalLook ?? editorLook);
   return (
     <div
       className={cn('absolute inset-0 flex min-h-0', FRAME_GAP, !active && 'invisible')}
@@ -626,9 +633,10 @@ const SessionTabView = memo(function SessionTabView({
         // A split's panes are panes of the frame themselves; anything else is drawn in one.
         className={cn(
           'min-w-[min(20rem,50%)] flex-1',
-          tab.kind !== 'workspace' && PANE,
+          tab.kind !== 'workspace' && own.className,
           bp === 'phone' && 'rounded-none',
         )}
+        style={tab.kind === 'workspace' ? undefined : own.style}
         data-region="main"
         data-region-tab={tab.id}
       >
@@ -1106,6 +1114,10 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
   const [selectedPhoneTab, setPhoneTab] = useState<PhoneTab>('vault');
   const inSession = useApp(sessionActive);
   const sessionCount = useApp((s) => visibleSessionTabs(s).length);
+  // Terminals on a transparent backdrop show the window's background through their pane: the
+  // session's own panes (SessionTabView, WorkspaceView) are drawn in this one, which must not
+  // cover it with a panel of its own then.
+  const clearTerminals = useActiveTheme().terminal.backdrop === 'transparent';
   const statusShown = useStatusShown();
   const needsYou = useNeedsYou().length;
   const waiting = statusShown ? needsYou : 0;
@@ -1159,7 +1171,7 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
       <main
         className={cn(
           'relative mx-[var(--frame-gap)] min-h-0 flex-1',
-          PANE,
+          inSession && clearTerminals ? PANE_SHAPE : PANE,
           inSession && 'mb-[max(env(safe-area-inset-bottom),var(--frame-gap))]',
         )}
       >

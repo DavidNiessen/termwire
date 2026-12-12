@@ -88,7 +88,7 @@ Yes, on desktop, if you allow it. Turn on **Settings → AI agents** and add Ter
 
 ## Is there a drop-down terminal on a hotkey?
 
-Yes, on Windows, macOS and Linux: the [quick terminal](/guide/quick-terminal) appears over any app when you press a shortcut and hides when you press it again, with its shell still running. It is on by default, on <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on macOS); change the shortcut or turn it off in **Settings → Terminal → Quick terminal**. On Wayland, bind `termwire --toggle-quick` to a key in your desktop's settings.
+Yes, on Windows, macOS and Linux: the [quick terminal](/guide/quick-terminal) appears over any app when you press a shortcut and hides when you press it again, with its shell still running. It is on by default, on <kbd>Ctrl</kbd>+<kbd>Space</kbd> on Windows, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> on Linux and <kbd>⌃</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd> on macOS; change the shortcut in **Settings → Shortcuts** and turn it off in **Settings → Terminal → Quick terminal**. On Wayland, bind `termwire --toggle-quick` to a key in your desktop's settings.
 
 ## Do my terminals keep running when I close Termwire?
 

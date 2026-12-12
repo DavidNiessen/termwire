@@ -10,7 +10,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 import { DEFAULT_DARK, DEFAULT_LIGHT } from './builtins';
-import type { ThemeDef } from './model';
+import { usesImage, type ThemeDef } from './model';
 import {
   DEFAULT_PREFS,
   EMPTY_LIBRARY,
@@ -72,6 +72,10 @@ interface AppearanceState {
   deleteTheme: (id: string) => void;
   /** Adds or replaces the listing of an imported asset. */
   addAsset: (meta: AssetMeta) => void;
+  /**
+   * Removes the listing of an imported asset. Themes whose background is that image lose it
+   * (they show their background colour); themes naming a font fall back to their next font.
+   */
   removeAsset: (id: string) => void;
   /** Takes the vault's documents (no write back). */
   hydrate: (prefs: AppearancePrefs | null, library: ThemeLibrary | null) => void;
@@ -119,7 +123,13 @@ export const useAppearance = create<AppearanceState>()(
         },
         removeAsset: (id) => {
           const { library } = get();
-          setLibrary({ ...library, assets: library.assets.filter((a) => a.id !== id) });
+          setLibrary({
+            ...library,
+            assets: library.assets.filter((a) => a.id !== id),
+            themes: library.themes.map((t) =>
+              usesImage(t, id) ? { ...t, background: { ...t.background, asset: '' } } : t,
+            ),
+          });
         },
         // While a change waits to be saved, the vault's (older) library doesn't replace it.
         hydrate: (prefs, library) =>

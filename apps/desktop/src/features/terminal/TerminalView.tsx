@@ -61,13 +61,13 @@ import {
   type SessionEvent,
 } from '@/lib/ipc';
 import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
-import { formatShortcut, isApple, useBreakpoint, usePlatform } from '@/lib/platform';
+import { formatShortcut, isApple, useBreakpoint, useCoarsePointer, usePlatform } from '@/lib/platform';
 import { useFontsLoaded, useTerminalFont } from '@/features/appearance/fonts';
 import { useActiveTheme } from '@/features/appearance/resolve';
 import { useGroups, useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
 import { clearedTab, useApp, type TerminalTab } from '@/stores/app';
 
-import { AccessoryBar } from './AccessoryBar';
+import { AccessoryBar, showsAccessoryBar } from './AccessoryBar';
 import { InlineAi, type AiRequest, type InlineKeys } from './InlineAi';
 import { IntegrationPrompt, type ScriptShell } from './IntegrationPrompt';
 import { PromptChips } from './PromptChips';
@@ -758,6 +758,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const appTheme = useActiveTheme();
   const fontStack = useTerminalFont();
   const bp = useBreakpoint();
+  const coarsePointer = useCoarsePointer();
   const hosts = useHosts().data ?? EMPTY;
   const groups = useGroups().data ?? EMPTY;
   const snippets = useSnippets().data ?? EMPTY;
@@ -5904,7 +5905,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           </div>
         )}
 
-        {bp === 'phone' || (bp === 'tablet' && !isTauri()) ? (
+        {showsAccessoryBar(bp, { mobile: platform.mobile, tauri: isTauri(), coarsePointer }) ? (
           <AccessoryBar
             onKey={(seq) => {
               writeSession(seq);

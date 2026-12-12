@@ -335,7 +335,8 @@ function useQuickCaps(): string[] {
   const platform = usePlatform();
   const quick = useQuickTerminal(useQuickAvailable());
   const kind = platform.kind === 'macos' || platform.kind === 'windows' ? platform.kind : 'linux';
-  return hotkeyCaps(quick.data?.settings.hotkey ?? 'Ctrl+Alt+Backquote', kind);
+  const fallback = kind === 'windows' ? 'Ctrl+Space' : 'Ctrl+Shift+Space';
+  return hotkeyCaps(quick.data?.hotkey ?? quick.data?.defaultHotkey ?? fallback, kind);
 }
 
 /** Another app's window, and the quick terminal over it with its grab bar, on a shortcut. */

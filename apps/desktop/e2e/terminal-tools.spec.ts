@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -2703,6 +2703,173 @@ test('draws Termwire’s prompt with context chips', async ({ page, isMobile }) 
   await expect(live.locator('[data-chip]')).toHaveText(['~', 'main', 'deploy']);
   await expect(card.locator('header .vp-card-line').first()).toHaveText('echo hi');
   await page.screenshot({ path: 'test-results/termwire-prompt.png' });
+});
+
+/** Opens the prompt editor in the settings. */
+async function openPromptEditor(page: Page) {
+  await page.goto('/?platform=linux&prompt=termwire');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search settings' }).fill('prompt');
+  await page.getByRole('radio', { name: 'Shell prompt (PS1)' }).click();
+  await page.getByRole('radio', { name: 'Termwire prompt' }).click();
+  const editor = page.getByTestId('prompt-editor');
+  await expect(editor).toBeVisible();
+  return {
+    editor,
+    items: page.getByTestId('prompt-chosen').locator('[data-chip-item]'),
+    palette: page.getByTestId('prompt-available'),
+  };
+}
+
+/** The middle of an element. */
+async function middle(locator: Locator) {
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('not on screen');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+test('drags prompt chips in from below, within the prompt and back out', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'mouse; the touch test below covers phones');
+  const { editor, items, palette } = await openPromptEditor(page);
+  await expect(items).toHaveText([/projects\/api/, /main/, /± 3/]);
+  const drag = async (from: Locator, to: { x: number; y: number }) => {
+    const a = await middle(from);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+  };
+
+  // Dragging the user chip in, onto the left half of the branch: it goes before the branch,
+  // shown there while dragged (and followed by a copy of it), saved on release.
+  const branch = await items.nth(1).locator('[data-chip-handle]').boundingBox();
+  if (!branch) throw new Error('no branch chip');
+  await drag(palette.getByRole('button', { name: 'Add User', exact: true }), {
+    x: branch.x + 4,
+    y: branch.y + branch.height / 2,
+  });
+  await expect(page.getByTestId('prompt-chip-ghost')).toBeVisible();
+  await expect(items).toHaveText([/projects\/api/, /alice/, /main/, /± 3/]);
+  await expect(items.nth(1)).toHaveAttribute('data-dragging', '');
+  await page.mouse.up();
+  await expect(page.getByTestId('prompt-chip-ghost')).toBeHidden();
+  await expect(items).toHaveText([/projects\/api/, /alice/, /main/, /± 3/]);
+  await expect(items.nth(1)).not.toHaveAttribute('data-dragging', '');
+  // Not also added a second time by the click that ends the drag.
+  await expect(palette.getByRole('button', { name: 'Add User', exact: true })).toHaveCount(0);
+  await expect(editor.getByRole('status')).toHaveText('User added, position 2 of 4');
+
+  // Dropped outside the prompt, a chip from below isn't added.
+  await drag(palette.getByRole('button', { name: 'Add Host', exact: true }), { x: 5, y: 5 });
+  await page.mouse.up();
+  await expect(items).toHaveCount(4);
+
+  // Escape puts a dragged chip back.
+  await drag(
+    palette.getByRole('button', { name: 'Add Shell', exact: true }),
+    await middle(items.nth(0)),
+  );
+  await expect(items).toHaveCount(5);
+  await page.keyboard.press('Escape');
+  await expect(items).toHaveCount(4);
+  await page.mouse.up();
+  await expect(items).toHaveCount(4);
+  await expect(editor).toBeVisible();
+
+  // A chip of the prompt dragged down onto the chips below is removed.
+  await drag(items.nth(2).locator('[data-chip-handle]'), await middle(palette));
+  await expect(palette).toHaveAttribute('data-drop-target', '');
+  await expect(editor.getByText('Drop here to remove')).toBeVisible();
+  await page.mouse.up();
+  await expect(items).toHaveText([/projects\/api/, /alice/, /± 3/]);
+  await expect(palette.getByRole('button', { name: 'Add Git branch' })).toBeVisible();
+
+  // With the keyboard: a chip added with Enter goes to the end and takes the focus, so that
+  // Alt+← moves it on; × hands the focus to the next chip.
+  await palette.getByRole('button', { name: 'Add Time', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(items).toHaveText([/projects\/api/, /alice/, /± 3/, /\d:\d\d/]);
+  await expect(items.nth(3).locator('[data-chip-handle]')).toBeFocused();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(items).toHaveText([/projects\/api/, /alice/, /\d:\d\d/, /± 3/]);
+  await expect(editor.getByRole('status')).toHaveText('Time moved to position 3 of 4');
+  await editor.getByRole('button', { name: 'Remove User' }).click();
+  await expect(items.nth(1).locator('[data-chip-handle]')).toBeFocused();
+});
+
+test('drags prompt chips with a finger once held', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'touch');
+  const { items, palette } = await openPromptEditor(page);
+  await expect(items).toHaveCount(3);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: { x: number; y: number }) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
+  const swipe = async (
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    hold: number,
+  ) => {
+    await touch('touchStart', from);
+    await page.waitForTimeout(hold);
+    for (let i = 1; i <= 8; i++) {
+      await touch('touchMove', {
+        x: from.x + ((to.x - from.x) * i) / 8,
+        y: from.y + ((to.y - from.y) * i) / 8,
+      });
+    }
+    return () => touch('touchEnd');
+  };
+  const user = palette.getByRole('button', { name: 'Add User', exact: true });
+  /** How far the settings are scrolled (in the nearest scrolling box around the editor). */
+  const scroll = () =>
+    page.getByTestId('prompt-editor').evaluate((el) => {
+      for (let e: Element | null = el; e; e = e.parentElement) {
+        if (e.scrollHeight > e.clientHeight && getComputedStyle(e).overflowY !== 'visible')
+          return e.scrollTop;
+      }
+      return document.scrollingElement?.scrollTop ?? 0;
+    });
+
+  // A quick swipe over a chip below isn't a drag (it scrolls the settings, if they can).
+  let release = await swipe(await middle(user), await middle(items.nth(0)), 0);
+  await expect(page.getByTestId('prompt-chip-ghost')).toHaveCount(0);
+  await release();
+  await expect(items).toHaveCount(3);
+  await expect(user).toBeVisible();
+
+  // Held, the chip is picked up and follows the finger (above it) into the prompt.
+  const from = await middle(user);
+  const first = await items.nth(0).locator('[data-chip-handle]').boundingBox();
+  if (!first) throw new Error('no chip');
+  const before = await scroll();
+  release = await swipe(from, { x: first.x + 2, y: first.y + first.height / 2 }, 450);
+  const ghost = page.getByTestId('prompt-chip-ghost');
+  await expect(ghost).toBeVisible();
+  const g = await ghost.boundingBox();
+  expect((g?.y ?? 0) + (g?.height ?? 0)).toBeLessThan(first.y + first.height / 2);
+  await expect(items).toHaveText([/alice/, /projects\/api/, /main/, /± 3/]);
+  // Dragging didn't scroll the page.
+  expect(await scroll()).toBe(before);
+  await release();
+  await expect(ghost).toHaveCount(0);
+  await expect(items).toHaveText([/alice/, /projects\/api/, /main/, /± 3/]);
+  await expect(user).toHaveCount(0);
+
+  // And held again, dragged back down: removed.
+  // (Measured last to first: measuring scrolls the one measured into view.)
+  const target = await middle(palette);
+  const handle = await middle(items.nth(0).locator('[data-chip-handle]'));
+  const still = await scroll();
+  release = await swipe(handle, target, 450);
+  await expect(palette).toHaveAttribute('data-drop-target', '');
+  expect(await scroll()).toBe(still);
+  await release();
+  await expect(items).toHaveText([/projects\/api/, /main/, /± 3/]);
 });
 
 test('Ctrl+F finds with the text editor shortcuts, and block shortcuts follow the settings', async ({

@@ -180,8 +180,13 @@ test('the setting sits with reopening tabs, on desktops only', async ({ page, is
   const keep = page.getByRole('switch', {
     name: 'Keep local terminals running when Termwire closes',
   });
+  // Tabs reopen by default, and local terminals keep running for them.
+  const reopen = page.getByRole('switch', { name: 'Reopen tabs on start' });
+  await expect(reopen).toBeChecked();
+  await expect(keep).toBeChecked();
+  await reopen.click();
   await expect(keep).toHaveCount(0);
-  await page.getByRole('switch', { name: 'Reopen tabs on start' }).click();
+  await reopen.click();
   await expect(keep).toBeChecked();
   await expect(page.getByText('No terminals are running in the background.')).toBeVisible();
 });
@@ -196,7 +201,8 @@ test('phones and tablets running mobile systems show none of it', async ({ page 
     .first()
     .click();
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('reopen');
-  await page.getByRole('switch', { name: 'Reopen tabs on start' }).click();
+  // On by default.
+  await expect(page.getByRole('switch', { name: 'Reopen tabs on start' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'Resume programs' })).toBeVisible();
   await expect(
     page.getByRole('switch', { name: 'Keep local terminals running when Termwire closes' }),

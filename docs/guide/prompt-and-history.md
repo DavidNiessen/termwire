@@ -26,9 +26,10 @@ A change applies to sessions started after it.
 
 With the Termwire prompt:
 
-- click a chip under **Add a chip** to add it;
+- drag a chip from **Add a chip** into the preview to add it at that place, or click it to add it at the end;
 - drag chips to reorder them (or focus one and press <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>);
-- click a chip's × to remove it;
+- drag a chip back down to **Add a chip**, or click its ×, to remove it;
+- on a touch screen, hold a chip for a moment to pick it up (a quick swipe still scrolls); while dragging, <kbd>Esc</kbd> puts it back;
 - **Restore default** goes back to the working directory, git branch and git changes.
 
 The chips are:

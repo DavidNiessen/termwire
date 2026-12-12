@@ -29,6 +29,8 @@ pub fn quick_terminal_status(app: AppHandle) -> QuickTerminalStatus {
             supported: false,
             hotkeys: crate::quick::HotkeySupport::Unsupported,
             settings: QuickTerminalSettings::default(),
+            hotkey: None,
+            default_hotkey: crate::quick::default_hotkey().to_owned(),
             registered: false,
             problem: None,
             rejected: None,

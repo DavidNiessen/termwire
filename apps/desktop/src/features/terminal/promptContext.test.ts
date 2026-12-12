@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { moveChip } from './PromptSettings';
+import { moveChip } from './promptChipDrag';
 import {
   applyProperty,
   chipText,

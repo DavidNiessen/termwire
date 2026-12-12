@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Settings → Shortcuts: the leader key, and every key binding, with recording (single keys and
- * sequences) and conflicts.
+ * Settings → Shortcuts: the quick terminal's system-wide shortcut, the leader key, and every key
+ * binding, with recording (single keys and sequences) and conflicts.
  */
 import { Plus, RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -40,6 +40,7 @@ import {
   type ShortcutOverrides,
 } from '@/features/palette/shortcuts';
 import { useEditorSettings } from '@/features/editor/settings';
+import { QuickHotkeyCard } from '@/features/quick/QuickHotkey';
 import { bindingIsShellKey } from '@/features/terminal/shellKeys';
 
 /** How long recording waits for the next key of a sequence before it keeps what it has. */
@@ -278,6 +279,7 @@ export function ShortcutsSection() {
       {intellij ? (
         <p className="text-muted -mt-2 mb-4 text-[13px]">{t('settings.shortcutsIntelliJHint')}</p>
       ) : null}
+      <QuickHotkeyCard />
       <LeaderCard />
       {SHORTCUT_GROUPS.map((group) => (
         <Card key={group} title={t(`settings.shortcutGroup.${group}`)}>

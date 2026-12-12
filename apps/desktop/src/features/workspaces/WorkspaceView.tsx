@@ -28,7 +28,6 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { Tooltip } from '@/components/ui/controls';
-import { PANE } from '@/components/ui/frame';
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { useAppearance } from '@/features/appearance/store';
@@ -44,7 +43,7 @@ import {
   type WorkspaceTab,
 } from '@/stores/app';
 
-import { EditorPane } from '../editor/EditorPane';
+import { EditorPane, useEditorPaneLook } from '../editor/EditorPane';
 import type { ShortcutId } from '../palette/shortcuts';
 import { ExplorerPane } from '../sftp/ExplorerView';
 import { shortenHome } from '../terminal/ContextBar';
@@ -56,7 +55,7 @@ import { StatusIndicator } from '../terminal/StatusIndicator';
 import { useTabTooltip } from '../terminal/tabTitle';
 import { MIN_PANE, requestClose, splitPane } from '../terminal/tabActions';
 import { OverTerminals, TerminalSlot } from '../terminal/TerminalLayer';
-import { usePaneLook, type PaneLook } from '../terminal/terminalTheme';
+import { terminalPane, usePaneLook, type PaneLook } from '../terminal/terminalTheme';
 import { canBroadcast, setBroadcast, terminalPanes } from './broadcast';
 import { PaneActions, refocus, splitItems, useHint, useShortcutLabel } from './PaneActions';
 import { startDrag } from './paneDrag';
@@ -161,7 +160,7 @@ function PaneHeader({
 }: {
   ws: WorkspaceTab;
   pane: TerminalTab | ExplorerTab;
-  /** The colours of the terminal's own scheme, where it paints the pane. */
+  /** The colours of the terminal's own scheme where it paints the pane, or a clear pane. */
   look: PaneLook | null;
 }) {
   const { t } = useTranslation();
@@ -177,8 +176,12 @@ function PaneHeader({
     <ContextMenu items={items}>
       <div
         data-pane-header={pane.id}
-        style={look?.vars as CSSProperties | undefined}
-        className="group/header text-muted pane-bar @container flex cursor-grab gap-2 pr-(--pane-inset) pl-2.5 text-[12px] select-none active:cursor-grabbing"
+        style={look?.kind === 'own' ? (look.vars as CSSProperties) : undefined}
+        className={cn(
+          'group/header text-muted pane-bar @container flex cursor-grab gap-2 pr-(--pane-inset) pl-2.5 text-[12px] select-none active:cursor-grabbing',
+          // Straight on the window's background, like the page titles.
+          look?.kind === 'clear' && 'on-backdrop',
+        )}
         onPointerDown={(e) =>
           startDrag(e, { kind: 'pane', id: pane.id, wsId: ws.id, title: pane.title })
         }
@@ -271,8 +274,12 @@ function Pane({
   const zoomed = ws.zoomed === pane.id;
   const shown = !ws.zoomed || zoomed;
   const many = ws.panes.length > 1 && !ws.zoomed;
-  // A terminal in a colour scheme of its own (a host's or its group's) paints the whole pane.
+  // A terminal in a colour scheme of its own (a host's or its group's) paints the whole pane;
+  // one whose text is drawn on a transparent backdrop leaves it clear.
   const look = usePaneLook(pane.kind === 'terminal' ? pane : null);
+  // An editor whose code is drawn on a transparent backdrop leaves it clear too.
+  const editorLook = useEditorPaneLook(pane.kind === 'editor');
+  const surface = terminalPane(look ?? editorLook);
   // The pane's element, which its marks are drawn over (see OverTerminals).
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const dimmed = dim && many && !focused;
@@ -282,13 +289,13 @@ function Pane({
     <div
       ref={setEl}
       data-drop-tab={ws.id}
-      style={look ? { background: look.background } : undefined}
+      style={surface.style}
       data-drop-pane={pane.id}
       data-focused={focused || undefined}
       className={cn(
         'flex min-h-0 min-w-0 flex-col',
         // Each pane is a pane of the window's frame (phones show one, edge to edge).
-        PANE,
+        surface.className,
         phone && 'rounded-none',
         // A maximized pane shows over its hidden split, but only while its tab is shown: a
         // `visible` pane would show through any other tab (Home, Settings) too.
