@@ -184,3 +184,10 @@ path = "fuzz_targets/tw_control.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "open_link"
+path = "fuzz_targets/open_link.rs"
+test = false
+doc = false
+bench = false

@@ -32,7 +32,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{oneshot, watch};
 
@@ -58,6 +58,10 @@ const APPROVAL_TIMEOUT: Duration = Duration::from_mins(5);
 const AUDIT_CAPACITY: usize = 500;
 /// Approval requests one connection may have open at once.
 const MAX_PENDING_PER_CONNECTION: usize = 4;
+/// Links a host (or terminal) may open in a row without asking, though allowed to.
+const LINK_BURST: f64 = 4.0;
+/// Links a second it may open without asking after that (one every 5 seconds).
+const LINK_RATE: f64 = 0.2;
 
 /// When the user is asked before an agent acts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -86,6 +90,12 @@ pub struct AgentSettings {
     /// `tw run`, `tw send`, … in terminals may ask to control terminals (under the same
     /// approval, read-only and host rules as agents), also while agent access is off.
     pub terminal_control: bool,
+    /// `tw open URL` (and `$BROWSER` on servers) may ask to open links in the browser.
+    pub open_links: bool,
+    /// SSH shells get `$BROWSER` (`termwire-browser`) unless they set it themselves.
+    pub set_browser: bool,
+    /// Saved hosts whose links open without asking (ids).
+    pub link_hosts: Vec<String>,
 }
 
 impl Default for AgentSettings {
@@ -98,6 +108,9 @@ impl Default for AgentSettings {
             hosts: Vec::new(),
             redact_secrets: true,
             terminal_control: true,
+            open_links: true,
+            set_browser: true,
+            link_hosts: Vec::new(),
         }
     }
 }
@@ -152,6 +165,36 @@ pub struct AgentApprovalRequest {
     pub destructive: bool,
     /// Asked by `tw` in a terminal (not by an agent): that terminal.
     pub origin: Option<ApprovalOrigin>,
+    /// Links to open in the browser (`tw open URL`, `$BROWSER`): the dialog shows them.
+    pub link: Option<LinkApproval>,
+}
+
+/// Links a terminal asks to open (see [`AgentApprovalRequest::link`]).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkApproval {
+    pub links: Vec<LinkView>,
+    /// The terminal runs elsewhere (a server): `localhost` there is not this device.
+    pub remote: bool,
+    /// They come from a saved host, whose links may open without asking from now on
+    /// ([`AgentDecision::AllowAlways`]).
+    pub can_always: bool,
+}
+
+/// One link, as checked by [`term_intel::link::parse_link`].
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkView {
+    /// What the browser opens (ASCII; international host names in punycode).
+    pub url: String,
+    /// The host (with its port) or a mail link's recipients.
+    pub site: String,
+    /// `http`, `https` or `mailto`.
+    pub scheme: String,
+    /// The host name has international characters (shown in punycode).
+    pub idn: bool,
+    /// The host is `localhost` or a loopback address.
+    pub loopback: bool,
 }
 
 /// The terminal a `tw` request came from.
@@ -207,6 +250,9 @@ pub enum AgentDecision {
     AllowOnce,
     /// Allow this tool on this host until the agent disconnects.
     AllowSession,
+    /// Links only: open links of this saved host without asking from now on (kept in the
+    /// settings). Taken as [`AgentDecision::AllowOnce`] for anything else.
+    AllowAlways,
 }
 
 /// How a call ended.
@@ -239,8 +285,11 @@ pub struct AgentState {
     audit: Mutex<VecDeque<AuditEntry>>,
     /// Open approval requests by id, with the connection that asked.
     pending: Mutex<HashMap<String, (u64, oneshot::Sender<AgentDecision>)>>,
-    /// `(connection, tool, host id)` allowed for the rest of a connection.
+    /// `(connection, tool, host id)` allowed for the rest of a connection (connection 0:
+    /// every terminal, until the vault locks; links of a host).
     grants: Mutex<HashSet<(u64, String, String)>>,
+    /// Links opened without asking, by host or terminal: tokens left and when last counted.
+    link_tokens: Mutex<HashMap<String, (f64, Instant)>>,
     /// Requests to the editor waiting for its answer (see `tools::editor`).
     editor: tools::editor::OpenRequests,
     /// `(connection, file)` an agent read from the editor (it may then propose edits to it).
@@ -302,6 +351,7 @@ impl AgentState {
             audit: Mutex::default(),
             pending: Mutex::default(),
             grants: Mutex::default(),
+            link_tokens: Mutex::default(),
             editor: Mutex::default(),
             editor_reads: Mutex::default(),
             clients: Mutex::default(),
@@ -333,6 +383,7 @@ impl AgentState {
     /// was asked before the lock must not run after the next unlock.
     pub fn on_vault_locked(&self) {
         self.grants.lock().clear();
+        self.link_tokens.lock().clear();
         self.deny_pending();
         // Terminals being opened for commands: their sessions close with the lock.
         self.opening.lock().clear();
@@ -401,7 +452,7 @@ impl AgentState {
         &self,
         app: &AppHandle,
         connection: u64,
-        mut request: AgentApprovalRequest,
+        request: AgentApprovalRequest,
         host_id: Option<&str>,
     ) -> Result<bool, &'static str> {
         let grant = (
@@ -409,9 +460,68 @@ impl AgentState {
             request.tool.clone(),
             host_id.unwrap_or_default().to_owned(),
         );
-        if self.grants.lock().contains(&grant) {
+        if self.granted(&grant) {
             return Ok(true);
         }
+        Ok(match self.ask(app, connection, request).await? {
+            AgentDecision::AllowOnce | AgentDecision::AllowAlways => true,
+            AgentDecision::AllowSession => {
+                self.grants.lock().insert(grant);
+                true
+            }
+            AgentDecision::Deny => false,
+        })
+    }
+
+    /// Whether `grant` (`(connection, tool, scope)`) was given ("Allow for this session").
+    pub(crate) fn granted(&self, grant: &(u64, String, String)) -> bool {
+        self.grants.lock().contains(grant)
+    }
+
+    pub(crate) fn grant(&self, grant: (u64, String, String)) {
+        self.grants.lock().insert(grant);
+    }
+
+    /// Takes `n` links from what scope `scope` may open without asking; `false` (nothing
+    /// taken) when it opened too many lately (see [`LINK_BURST`], [`LINK_RATE`]).
+    pub(crate) fn take_links(&self, scope: &str, n: usize) -> bool {
+        let mut tokens = self.link_tokens.lock();
+        let now = Instant::now();
+        // Scopes that are full again need no entry.
+        tokens.retain(|_, (t, at)| {
+            *t + now.duration_since(*at).as_secs_f64() * LINK_RATE < LINK_BURST
+        });
+        let (t, at) = tokens.entry(scope.to_owned()).or_insert((LINK_BURST, now));
+        *t = (*t + now.duration_since(*at).as_secs_f64() * LINK_RATE).min(LINK_BURST);
+        *at = now;
+        let n = n as f64;
+        if *t < n {
+            return false;
+        }
+        *t -= n;
+        true
+    }
+
+    /// Links of saved host `host_id` open without asking from now on.
+    pub(crate) fn allow_links_always(&self, host_id: &str) -> CmdResult<()> {
+        let mut settings = self.settings();
+        if settings.link_hosts.iter().any(|h| h == host_id) {
+            return Ok(());
+        }
+        settings.link_hosts.push(host_id.to_owned());
+        self.save_settings(&settings)?;
+        self.settings.lock().link_hosts = settings.link_hosts;
+        Ok(())
+    }
+
+    /// Shows `request` and waits for the answer: [`AgentDecision::Deny`] when timed out or
+    /// cancelled, an error when the connection already waits for too many answers.
+    pub(crate) async fn ask(
+        &self,
+        app: &AppHandle,
+        connection: u64,
+        mut request: AgentApprovalRequest,
+    ) -> Result<AgentDecision, &'static str> {
         let Some((id, rx)) = self.add_pending(connection) else {
             return Err(
                 "Too many actions are waiting for the user's approval. Wait for an answer \
@@ -435,12 +545,8 @@ impl AgentState {
         }
         let decision = tokio::time::timeout(APPROVAL_TIMEOUT, rx).await;
         Ok(match decision {
-            Ok(Ok(AgentDecision::AllowOnce)) => true,
-            Ok(Ok(AgentDecision::AllowSession)) => {
-                self.grants.lock().insert(grant);
-                true
-            }
-            _ => false,
+            Ok(Ok(d)) => d,
+            _ => AgentDecision::Deny,
         })
     }
 
@@ -642,5 +748,39 @@ mod tests {
             assert_eq!(rx.try_recv().ok(), Some(AgentDecision::Deny));
         }
         assert!(state.add_pending(1).is_some());
+    }
+
+    #[test]
+    fn links_open_without_asking_at_a_bounded_rate() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let state = AgentState::new(dir.path());
+        assert!(state.take_links("h", 3));
+        assert!(state.take_links("h", 1));
+        // The burst is used up: the next asks first.
+        assert!(!state.take_links("h", 1));
+        // Others have their own.
+        assert!(state.take_links("other", 4));
+        assert!(!state.take_links("x", 5));
+        state.on_vault_locked();
+        assert!(state.take_links("h", 4));
+    }
+
+    #[test]
+    fn hosts_allowed_to_open_links_are_kept() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let state = AgentState::new(dir.path());
+        assert!(state.settings().open_links && state.settings().set_browser);
+        state
+            .allow_links_always("host-1")
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        state
+            .allow_links_always("host-1")
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(state.settings().link_hosts, ["host-1"]);
+        // Saved: read again after a restart.
+        assert_eq!(
+            AgentState::new(dir.path()).settings().link_hosts,
+            ["host-1"]
+        );
     }
 }

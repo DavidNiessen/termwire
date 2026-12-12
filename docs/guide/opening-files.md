@@ -68,14 +68,17 @@ A command line is read as a listing for `ls` and its relatives (`ll`, `la`, `dir
 
 Shell integration (bash, zsh, fish and PowerShell, locally and over SSH) adds a small command, `termwire-open`, and `tw` as a short name for it unless a `tw` command already exists:
 
-| Command                      | What it does                                                                                                            |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `tw FILE…` / `tw open FILE…` | Opens files in the editor; `FILE:LINE` and `FILE:LINE:COL` jump to the place                                            |
-| `tw --wait FILE…` (or `-w`)  | Opens files and returns once you close them (see [Waiting for the file](#waiting-for-the-file-termwire-as-your-editor)) |
-| `tw folder [DIR]`            | Shows a folder (default: the current one) in the [project explorer](/guide/files), until the terminal changes directory |
-| `tw files [DIR]`             | The same; given a file, shows the folder it is in                                                                       |
-| `tw diff A B`                | Compares two files side by side                                                                                         |
-| `tw log FILE…`               | Opens files in the [log viewer](/guide/viewers), following them as they grow                                            |
+| Command                      | What it does                                                                                                                       |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `tw FILE…` / `tw open FILE…` | Opens files in the editor; `FILE:LINE` and `FILE:LINE:COL` jump to the place                                                       |
+| `tw --wait FILE…` (or `-w`)  | Opens files and returns once you close them (see [Waiting for the file](#waiting-for-the-file-termwire-as-your-editor))            |
+| `tw folder [DIR]`            | Shows a folder (default: the current one) in the [project explorer](/guide/files), until the terminal changes directory            |
+| `tw files [DIR]`             | The same; given a file, shows the folder it is in                                                                                  |
+| `tw diff A B`                | Compares two files side by side                                                                                                    |
+| `tw log FILE…`               | Opens files in the [log viewer](/guide/viewers), following them as they grow                                                       |
+| `tw open URL…` / `tw URL`    | Opens `http`, `https` and `mailto` links in your browser (see [Open links](/guide/scripting-terminals#open-links-in-your-browser)) |
+
+An argument with a scheme and `://` (such as `https://…`), or a `mailto:` link, is a link, not a file: `tw open notes.md https://example.com` opens the file in the editor and the link in your browser.
 
 `tw` also runs commands in new tabs and splits, types into terminals and reads them (`tw run`, `tw send`, `tw capture`, …): see [Scripting terminals with tw](/guide/scripting-terminals).
 

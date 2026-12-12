@@ -361,6 +361,7 @@ impl SessionManager {
             app.clone(),
             id.clone(),
             new_key(),
+            new_key(),
         ));
         let blocks: Blocks = Arc::new(Mutex::new(term_intel::BlockRecorder::with_nonce(&nonce)));
         // First, so the UI knows it before any output.

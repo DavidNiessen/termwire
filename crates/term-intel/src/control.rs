@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Terminal control requests from `tw` (shell integration): `tw run`, `send`, `key`, `capture`,
-//! `wait`, `events`, `ls`, `close`.
+//! `wait`, `events`, `ls`, `close`, and `tw open URL` (see [`crate::link`]).
 //!
 //! Anything a terminal shows can contain escape sequences (`cat evil.txt`), so a request is
 //! never taken from the output alone. The integration scripts:
@@ -20,6 +20,10 @@
 //! prints and deletes in order, and last `x`, the exit status and an optional message for
 //! standard error.
 //!
+//! Programs the shell starts (such as one that runs `$BROWSER`) do not have that key. A
+//! session has a second key for them, [`LINK_KEY_VAR`], that only opens links: a request with
+//! it is taken only for `open` ([`KeyScope::Links`]).
+//!
 //! Everything here is pure and bounded: requests of at most [`MAX_REQUEST_BYTES`] and
 //! [`MAX_ARGS`] arguments, linear parsers that never panic on untrusted input.
 
@@ -27,6 +31,12 @@ use std::time::Duration;
 
 /// Environment variable with the session's control key (see [`valid_key`]). Never printed.
 pub const KEY_VAR: &str = "TERMWIRE_CTL_KEY";
+/// Environment variable with the session's second key, which only opens links (see
+/// [`KeyScope::Links`]): kept in the environment for `termwire-browser`, the `$BROWSER` of SSH
+/// sessions.
+pub const LINK_KEY_VAR: &str = "TERMWIRE_LINK_KEY";
+/// Set to `1` for the scripts to set `$BROWSER` to `termwire-browser` (unless it is set).
+pub const BROWSER_VAR: &str = "TERMWIRE_BROWSER";
 /// Environment variable with the id of the terminal a shell runs in (`tw ls` lists it).
 pub const TERMINAL_VAR: &str = "TERMWIRE_TERMINAL";
 /// The `OSC 633 ; P` report a request is announced with: `TermwireCtl=<nonce>;<folder>`.
@@ -190,6 +200,15 @@ impl std::fmt::Display for RequestError {
 
 impl std::error::Error for RequestError {}
 
+/// What the key a request carries allows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyScope {
+    /// The session's control key: any command.
+    Full,
+    /// The key for links ([`LINK_KEY_VAR`]): `open` only.
+    Links,
+}
+
 /// Compares in time that depends on the lengths only.
 fn same(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
@@ -206,6 +225,20 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 /// When the file is too large, not UTF-8, of another version, has another key (or `key` is
 /// not [valid](valid_key)) or too many arguments.
 pub fn parse_request(data: &[u8], key: &str) -> Result<Vec<String>, RequestError> {
+    parse_request_scoped(data, key, "").map(|(args, _)| args)
+}
+
+/// [`parse_request`] for a session with a control key and a key for links (empty: none):
+/// also says which of them the request carries.
+///
+/// # Errors
+///
+/// As [`parse_request`]; [`RequestError::Key`] when it carries neither key.
+pub fn parse_request_scoped(
+    data: &[u8],
+    key: &str,
+    link_key: &str,
+) -> Result<(Vec<String>, KeyScope), RequestError> {
     if data.len() > MAX_REQUEST_BYTES {
         return Err(RequestError::TooLarge);
     }
@@ -220,11 +253,14 @@ pub fn parse_request(data: &[u8], key: &str) -> Result<Vec<String>, RequestError
         return Err(RequestError::Version);
     }
     let given = lines.next().unwrap_or_default();
-    // Both checked, so that a wrong key and an invalid one take the same time.
-    let matches = same(given.as_bytes(), key.as_bytes());
-    if !(valid_key(key) & matches) {
-        return Err(RequestError::Key);
-    }
+    // All checked, so that a wrong key and an invalid one take the same time.
+    let full = valid_key(key) & same(given.as_bytes(), key.as_bytes());
+    let links = valid_key(link_key) & same(given.as_bytes(), link_key.as_bytes());
+    let scope = match (full, links) {
+        (true, _) => KeyScope::Full,
+        (false, true) => KeyScope::Links,
+        (false, false) => return Err(RequestError::Key),
+    };
     let mut args = Vec::new();
     for line in lines {
         if args.len() == MAX_ARGS {
@@ -232,7 +268,7 @@ pub fn parse_request(data: &[u8], key: &str) -> Result<Vec<String>, RequestError
         }
         args.push(crate::shell::vscode_unescape(line.as_bytes()));
     }
-    Ok(args)
+    Ok((args, scope))
 }
 
 /// Where `tw run` opens its terminal.
@@ -322,6 +358,11 @@ pub enum Command {
         target: String,
         json: bool,
     },
+    /// `tw open URL…`: links for the browser of Termwire's device.
+    Open {
+        links: Vec<crate::link::Link>,
+        json: bool,
+    },
 }
 
 impl Command {
@@ -337,7 +378,8 @@ impl Command {
             | Self::Wait { json, .. }
             | Self::Events { json, .. }
             | Self::Ls { json }
-            | Self::Close { json, .. } => *json,
+            | Self::Close { json, .. }
+            | Self::Open { json, .. } => *json,
         }
     }
 
@@ -349,18 +391,21 @@ impl Command {
     }
 }
 
-/// The subcommands [`parse_command`] knows (the others open files, see `tw open`).
+/// The subcommands [`parse_command`] knows (the others open files, see `tw open`; the shell
+/// sends `open` with links only).
 pub const SUBCOMMANDS: &[&str] = &[
-    "run", "send", "key", "capture", "wait", "events", "ls", "close", "help",
+    "run", "send", "key", "capture", "wait", "events", "ls", "close", "help", "open",
 ];
 
 /// What `tw help` prints.
 pub const USAGE: &str = "\
 Usage: tw COMMAND [OPTIONS]
 
-Open and edit files:
+Open and edit files, open links:
   tw FILE[:LINE[:COL]]...      open files in Termwire's editor (--wait: until closed)
   tw folder|files|diff|log     see Termwire's documentation (Opening files)
+  tw open URL...               open http, https or mailto links in the browser of
+                               the device Termwire runs on (it asks you first)
 
 Control terminals (Termwire asks you first, as for AI agents):
   tw run [--split right|left|up|down] [--label L] [--cwd DIR] [--no-focus]
@@ -760,6 +805,33 @@ pub fn parse_command(argv: &[String]) -> Result<Command, UsageError> {
             let target = target.ok_or_else(|| usage("tw close: name the terminal with -t"))?;
             Ok(Command::Close { target, json })
         }
+        "open" => {
+            let mut links = Vec::new();
+            while let Some(opt) = o.next()? {
+                match opt {
+                    Opt::Word(w) => {
+                        if links.len() == crate::link::MAX_LINKS {
+                            return Err(usage(format!(
+                                "tw open: at most {} links at a time",
+                                crate::link::MAX_LINKS
+                            )));
+                        }
+                        links.push(
+                            crate::link::parse_link(w)
+                                .map_err(|e| usage(format!("tw open: {e}")))?,
+                        );
+                    }
+                    Opt::Flag("--json") => json = true,
+                    Opt::Flag(f) | Opt::Value(f, _) => return Err(unknown(f)),
+                }
+            }
+            if links.is_empty() {
+                return Err(usage(
+                    "tw open: name a link to open (http, https or mailto)",
+                ));
+            }
+            Ok(Command::Open { links, json })
+        }
         other => Err(usage(format!("unknown command '{other}' (see tw help)"))),
     }
 }
@@ -964,6 +1036,60 @@ mod tests {
         );
         assert!(valid_key(&k));
         assert!(!valid_key(&format!("{k};")));
+    }
+
+    #[test]
+    fn the_link_key_only_opens_links() {
+        let (k, l) = (key(), format!("L{}", &key()[1..]));
+        let req = |with: &str| format!("tw1\n{with}\nopen\nhttps://a.b/\n");
+        assert_eq!(
+            parse_request_scoped(req(&k).as_bytes(), &k, &l).unwrap().1,
+            KeyScope::Full
+        );
+        assert_eq!(
+            parse_request_scoped(req(&l).as_bytes(), &k, &l).unwrap(),
+            (vec!["open".into(), "https://a.b/".into()], KeyScope::Links)
+        );
+        // Without a key for links, it is not one; an empty key never matches.
+        assert_eq!(
+            parse_request_scoped(req(&l).as_bytes(), &k, ""),
+            Err(RequestError::Key)
+        );
+        assert_eq!(
+            parse_request_scoped(b"tw1\n\nls\n", &k, ""),
+            Err(RequestError::Key)
+        );
+        assert_eq!(
+            parse_request(req(&l).as_bytes(), &k),
+            Err(RequestError::Key)
+        );
+    }
+
+    #[test]
+    fn open_takes_links() {
+        let Command::Open { links, json } = parse_command(&argv(
+            "open https://github.com/login/device mailto:a@b.c --json",
+        ))
+        .unwrap() else {
+            panic!()
+        };
+        assert!(json);
+        assert_eq!(links[0].url, "https://github.com/login/device");
+        assert_eq!(links[1].scheme, "mailto");
+        assert_eq!(
+            parse_command(&argv("open file:///etc/passwd"))
+                .unwrap_err()
+                .0,
+            "tw open: only http, https and mailto links open in the browser, not file: links"
+        );
+        assert!(parse_command(&argv("open")).is_err());
+        assert!(parse_command(&argv("open --frob https://a.b")).is_err());
+        let many: Vec<String> = std::iter::once("open".to_owned())
+            .chain((0..=crate::link::MAX_LINKS).map(|i| format!("https://a.b/{i}")))
+            .collect();
+        assert!(parse_command(&many).is_err());
+        // `--` ends the options: a link may start with a dash only after it (none does).
+        assert!(parse_command(&argv("open -- https://a.b")).is_ok());
     }
 
     #[test]

@@ -921,6 +921,8 @@ export type AgentApprovalRequest_Deserialize = {
 	destructive: boolean,
 	/**  Asked by `tw` in a terminal (not by an agent): that terminal. */
 	origin?: ApprovalOrigin_Deserialize | null,
+	/**  Links to open in the browser (`tw open URL`, `$BROWSER`): the dialog shows them. */
+	link?: LinkApproval | null,
 };
 
 /**  An action waiting for the user's decision. */
@@ -935,6 +937,8 @@ export type AgentApprovalRequest_Serialize = {
 	destructive: boolean,
 	/**  Asked by `tw` in a terminal (not by an agent): that terminal. */
 	origin: ApprovalOrigin_Serialize | null,
+	/**  Links to open in the browser (`tw open URL`, `$BROWSER`): the dialog shows them. */
+	link: LinkApproval | null,
 };
 
 /**  An agent connected right now. */
@@ -972,7 +976,12 @@ export type AgentClientConfig_Serialize = {
 /**  The user's answer. */
 export type AgentDecision = "deny" | "allowOnce" | 
 /**  Allow this tool on this host until the agent disconnects. */
-"allowSession";
+"allowSession" | 
+/**
+ *  Links only: open links of this saved host without asking from now on (kept in the
+ *  settings). Taken as [`AgentDecision::AllowOnce`] for anything else.
+ */
+"allowAlways";
 
 /**  A request to the editor. */
 export type AgentEditorRequest = AgentEditorRequest_Serialize | AgentEditorRequest_Deserialize;
@@ -1021,6 +1030,12 @@ export type AgentSettings_Deserialize = {
 	 *  approval, read-only and host rules as agents), also while agent access is off.
 	 */
 	terminalControl?: boolean,
+	/**  `tw open URL` (and `$BROWSER` on servers) may ask to open links in the browser. */
+	openLinks?: boolean,
+	/**  SSH shells get `$BROWSER` (`termwire-browser`) unless they set it themselves. */
+	setBrowser?: boolean,
+	/**  Saved hosts whose links open without asking (ids). */
+	linkHosts?: string[],
 };
 
 /**  Device-local agent settings (never synced: granting an agent access is a per-device choice). */
@@ -1039,6 +1054,12 @@ export type AgentSettings_Serialize = {
 	 *  approval, read-only and host rules as agents), also while agent access is off.
 	 */
 	terminalControl: boolean,
+	/**  `tw open URL` (and `$BROWSER` on servers) may ask to open links in the browser. */
+	openLinks: boolean,
+	/**  SSH shells get `$BROWSER` (`termwire-browser`) unless they set it themselves. */
+	setBrowser: boolean,
+	/**  Saved hosts whose links open without asking (ids). */
+	linkHosts: string[],
 };
 
 /**  Agent settings and live state for the UI. */
@@ -3488,6 +3509,32 @@ export type LinesRequest = {
 	path: string,
 	/**  0-based line numbers. */
 	lines: number[],
+};
+
+/**  Links a terminal asks to open (see [`AgentApprovalRequest::link`]). */
+export type LinkApproval = {
+	links: LinkView[],
+	/**  The terminal runs elsewhere (a server): `localhost` there is not this device. */
+	remote: boolean,
+	/**
+	 *  They come from a saved host, whose links may open without asking from now on
+	 *  ([`AgentDecision::AllowAlways`]).
+	 */
+	canAlways: boolean,
+};
+
+/**  One link, as checked by [`term_intel::link::parse_link`]. */
+export type LinkView = {
+	/**  What the browser opens (ASCII; international host names in punycode). */
+	url: string,
+	/**  The host (with its port) or a mail link's recipients. */
+	site: string,
+	/**  `http`, `https` or `mailto`. */
+	scheme: string,
+	/**  The host name has international characters (shown in punycode). */
+	idn: boolean,
+	/**  The host is `localhost` or a loopback address. */
+	loopback: boolean,
 };
 
 /**  A port a machine listens on (on its loopback interface or on every interface). */

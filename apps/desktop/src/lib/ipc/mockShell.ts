@@ -27,6 +27,8 @@ interface FakeSession {
   channel: MockChannel;
   line: string;
   host: string;
+  /** The saved host it is connected to (`null`: a local shell or another place). */
+  hostId: string | null;
   user: string;
   cwd: string;
   /** The mock file system the shell's commands see. */
@@ -175,6 +177,8 @@ export interface MockControlCall {
   session: string;
   /** The shell's host (`localhost` for a local one). */
   host: string;
+  /** Its saved host's id, if it is one. */
+  hostId: string | null;
   /** The arguments after `tw`. */
   argv: string[];
   /** Prints to the terminal (`\n` becomes CR LF). */
@@ -643,15 +647,31 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
   }
   const c = cmd.trim();
   const [name, ...args] = c.split(/\s+/);
-  if (name === 'tw' && controlHook && CONTROL_COMMANDS.includes(args[0] ?? '')) {
-    const session = [...sessions].find(([, v]) => v === s)?.[0] ?? '';
+  // As the shell integration's `tw`: links (`scheme://…`, `mailto:…`) of `tw [open]` go to
+  // Termwire as `tw open`, files to the editor.
+  const isLink = (a: string) => /^[A-Za-z][-A-Za-z0-9+.]*:\/\//.test(a) || /^mailto:/i.test(a);
+  if (name === 'tw' && controlHook) {
     // The real `tw` takes the line as words: quotes are enough for the mock.
     const argv = (c.slice(2).match(/'[^']*'|"[^"]*"|\S+/g) ?? []).map((a) =>
       a.replace(/^(['"])(.*)\1$/, '$2'),
     );
-    const write = (text: string) => out(s, text.replace(/\n/g, '\r\n'));
-    s.waiting = controlHook({ session, host: s.host, argv, write });
-    return { alive: true, exit: 0 };
+    const words = argv[0] === 'open' ? argv.slice(1) : argv;
+    const opens = argv[0] === 'open' || !['files', 'folder', 'diff', 'log'].includes(argv[0] ?? '');
+    const links = opens && !CONTROL_COMMANDS.includes(argv[0] ?? '') ? words.filter(isLink) : [];
+    if (links.length > 0 || CONTROL_COMMANDS.includes(argv[0] ?? '')) {
+      const session = [...sessions].find(([, v]) => v === s)?.[0] ?? '';
+      const files = words.filter((w) => !isLink(w));
+      if (links.length > 0 && files.length > 0) run(s, `tw open ${files.join(' ')}`, user);
+      const write = (text: string) => out(s, text.replace(/\n/g, '\r\n'));
+      s.waiting = controlHook({
+        session,
+        host: s.host,
+        hostId: s.hostId,
+        argv: links.length > 0 ? ['open', ...links] : argv,
+        write,
+      });
+      return { alive: true, exit: 0 };
+    }
   }
   let exit = 0;
   switch (name) {
@@ -921,6 +941,7 @@ export function mockSessionOpen(
     channel,
     line: '',
     host,
+    hostId: req.target.type === 'host' ? (req.target.hostId ?? null) : null,
     // This device's mock home is /home/you; hosts' is /home/deploy (see mockFs).
     // Containers' (see mockFs): root at `/`.
     user: box ? 'root' : (req.target.username ?? (local ? 'you' : 'deploy')),

@@ -11,6 +11,8 @@
 //! * [`blocks`]: the output stream split into commands with their output and exit status.
 //! * [`control`]: `tw` requests to control terminals (`tw run`, `send`, `capture`, …), checked
 //!   against the session's key.
+//! * [`link`]: links `tw open URL` and `$BROWSER` ask to open in the browser, checked and
+//!   normalised (`http`, `https` and `mailto` only, international host names in punycode).
 //! * [`complete`]: the [`Completer`] (history, snippets, command specs, commands found on
 //!   the machine, environment variables and paths).
 //! * [`generators`]: argument values (git branches, npm scripts, make targets, users, SSH
@@ -44,6 +46,7 @@ pub mod complete;
 pub mod control;
 pub mod generators;
 pub mod history;
+pub mod link;
 pub mod listing;
 pub mod password_prompt;
 pub mod ports;

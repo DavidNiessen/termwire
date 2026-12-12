@@ -3,7 +3,9 @@
 # Emits OSC 7 (cwd), OSC 133 A/B/C/D (prompt / command marks) and OSC 633;E (command line,
 # with the nonce from TERMWIRE_SHELL_INTEGRATION so other output cannot forge it).
 # Safe to source twice. `tw run|send|key|capture|wait|events|ls|close` ask Termwire to control
-# terminals, with the key from TERMWIRE_CTL_KEY (moved out of the environment, never printed).
+# terminals, with the key from TERMWIRE_CTL_KEY (moved out of the environment, never printed);
+# `tw open URL` opens links in the browser of Termwire's device. With TERMWIRE_BROWSER=1,
+# $BROWSER (unless set) is termwire-browser, which opens links with TERMWIRE_LINK_KEY.
 # With TERMWIRE_EDITOR=1 Termwire edits the command line itself: the
 # shell runs what it is sent, and each drawing of the prompt is marked where it starts
 # (OSC 133;P;k=i), so that output of a process in the background is told from it.
@@ -261,10 +263,21 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   done 2>/dev/null
   unset __sshc_km __sshc_i
   # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder|diff|log …`: opened in Termwire.
-  # With --wait, returns once the files are closed there (Termwire deletes the marker).
+  # With --wait, returns once the files are closed there (Termwire deletes the marker). Links
+  # (scheme://…, mailto:…) among the files go to `tw open` for the browser.
   termwire-open() {
-    local c=open f o m= t REPLY
+    local c=open f o m= t REPLY r=0
+    local -a u=() a=()
     case ${1-} in open | files | folder | diff | log) c=$1; shift ;; esac
+    if [[ $c == open ]]; then
+      for f; do
+        if [[ $f =~ ^[A-Za-z][-A-Za-z0-9+.]*:// || $f =~ ^[Mm][Aa][Ii][Ll][Tt][Oo]: ]]; then u+=("$f"); else a+=("$f"); fi
+      done
+      if ((${#u[@]})); then
+        set -- "${a[@]}"
+        [[ $# == 0 || ( $# == 1 && ( ${1-} == --wait || ${1-} == -w ) ) ]] && { termwire-ctl open "${u[@]}"; return; }
+      fi
+    fi
     if [[ $c == open && ( ${1-} == --wait || ${1-} == -w ) ]]; then
       shift
       t=${TMPDIR:-/tmp}
@@ -274,13 +287,49 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_esc "$PWD"; o="$c;$REPLY"
     for f in ${m:+"$m"} "$@"; do __sshc_esc "$f"; o+=";$REPLY"; done
     printf '\e]633;P;TermwireOpen=%s;%s\a' "$__sshc_n" "$o"
-    [[ -z $m ]] && return 0
+    ((${#u[@]})) && { termwire-ctl open "${u[@]}"; r=$?; }
+    [[ -z $m ]] && return $r
     while [[ -e $m ]]; do sleep 0.2 2>/dev/null || sleep 1; done
+    return $r
   }
   # The key for `tw` control requests: in this shell only, not handed to the programs it runs.
   __sshc_ck=${TERMWIRE_CTL_KEY-}
   unset TERMWIRE_CTL_KEY
-  # `tw run|send|key|capture|wait|events|ls|close|help …` (see control.rs in term-intel): the
+  # Waits for Termwire's answer in folder $1 (a POSIX sh script, also termwire-browser's end):
+  # prints o.1, o.2, … in order, last exits with x's status and its message on standard error.
+  # Ctrl+C removes the folder.
+  __sshc_w='d=$1 i=1 n=0 w=0; q() { rm -rf -- "$d"; exit "$1"; }; trap "q 130" INT TERM HUP; while :; do if [ -e "$d/o.$i" ]; then cat -- "$d/o.$i"; rm -f -- "$d/o.$i"; i=$((i + 1)) w=0; elif [ -e "$d/x" ]; then [ -e "$d/o.$i" ] && continue; { read -r n; cat >&2; } <"$d/x"; q "${n:-1}"; elif [ -e "$d/q" ] && [ $((n += 1)) -gt 50 ]; then echo "tw: Termwire did not answer" >&2; q 1; elif [ $((w += 1)) -gt 30 ]; then sleep 0.5 2>/dev/null || sleep 1; else sleep 0.1 2>/dev/null || sleep 1; fi; done'
+  # termwire-browser { (left out of the script without TERMWIRE_BROWSER)
+  # termwire-browser (in REPLY), the $BROWSER of SSH sessions: a POSIX sh script that asks to
+  # open its links as `tw open` does, with the key for links (it cannot do anything else). The
+  # same in a folder of this user's for all shells (not readable by others), written when it
+  # is missing or another.
+  __sshc_browser() {
+    local d=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}} t x=
+    d=${d%/}/termwire-browser-$UID
+    mkdir -m 700 -- "$d" 2>/dev/null || [[ -d $d && ! -L $d && -O $d ]] || return 1
+    printf -v t '%s\n' '#!/bin/sh' \
+      '# Termwire: tw open for programs (the $BROWSER of SSH sessions).' \
+      'k=${TERMWIRE_LINK_KEY-} n=$(printf %s "${TERMWIRE_SHELL_INTEGRATION-}" | tr -cd A-Za-z0-9) b=$(printf "\134") t=${TMPDIR:-/tmp}' \
+      '[ -n "$k" ] && [ -n "$n" ] && [ $# -gt 0 ] || { echo "usage: termwire-browser URL... (in Termwire)" >&2; exit 2; }' \
+      'e() { printf "%s\n" "$1" | sed -e "s/[$b$b]/&&/g" -e "s/;/$b${b}x3b/g"; }' \
+      'd=$(mktemp -d "${t%/}/termwire-ctl-XXXXXXXXXX") || exit 2' \
+      '{ printf "tw1\n%s\nopen\n" "$k"; for a; do e "$a"; done; } >"$d/q"' \
+      'printf "\033]633;P;TermwireCtl=%s;%s\007" "$n" "$(e "$d")" 2>/dev/null >/dev/tty || { rm -rf -- "$d"; echo "tw: no terminal to reach Termwire through" >&2; exit 2; }' \
+      'set -- "$d"' "$__sshc_w"
+    REPLY=$d/termwire-browser
+    [[ ! -L $REPLY && -O $REPLY ]] && IFS= read -r -d '' x <"$REPLY"
+    [[ $x == "$t" ]] && return 0
+    printf '%s' "$t" >|"$d/.b$$" && chmod 700 "$d/.b$$" && mv -f -- "$d/.b$$" "$REPLY"
+  }
+  if [[ ${TERMWIRE_BROWSER-} == 1 && -z ${BROWSER-} && -n ${TERMWIRE_LINK_KEY-} ]] && __sshc_browser 2>/dev/null; then
+    export BROWSER=$REPLY
+  else
+    unset TERMWIRE_LINK_KEY
+  fi
+  unset TERMWIRE_BROWSER
+  # termwire-browser }
+  # `tw run|send|key|capture|wait|events|ls|close|help|open …` (see control.rs in term-intel): the
   # request goes into a private folder (mktemp -d) with the key, and only the folder is named
   # to Termwire. Termwire takes the request from there and answers into it: o.1, o.2, … to
   # print, last x (the exit status, then a message). `tw send` without text sends standard
@@ -299,7 +348,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_esc "$d"
     printf '\e]633;P;TermwireCtl=%s;%s\a' "$__sshc_n" "$REPLY" 2>/dev/null >/dev/tty ||
       { rm -rf -- "$d"; echo 'tw: no terminal to reach Termwire through' >&2; return 2; }
-    sh -c 'd=$1 i=1 n=0 w=0; q() { rm -rf -- "$d"; exit "$1"; }; trap "q 130" INT TERM HUP; while :; do if [ -e "$d/o.$i" ]; then cat -- "$d/o.$i"; rm -f -- "$d/o.$i"; i=$((i + 1)) w=0; elif [ -e "$d/x" ]; then [ -e "$d/o.$i" ] && continue; { read -r n; cat >&2; } <"$d/x"; q "${n:-1}"; elif [ -e "$d/q" ] && [ $((n += 1)) -gt 50 ]; then echo "tw: Termwire did not answer" >&2; q 1; elif [ $((w += 1)) -gt 30 ]; then sleep 0.5 2>/dev/null || sleep 1; else sleep 0.1 2>/dev/null || sleep 1; fi; done' sh "$d"
+    sh -c "$__sshc_w" sh "$d"
   }
   # `tw`, unless another command has that name. The Linux packages' /usr/bin/tw is a link to
   # termwire, which knows none of the subcommands: it makes way.
