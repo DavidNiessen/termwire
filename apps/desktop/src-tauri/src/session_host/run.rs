@@ -5,7 +5,7 @@
 
 use super::endpoint;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 /// Without terminals and without the app connected, the host exits after this long…
@@ -102,7 +102,7 @@ async fn serve(data_dir: &Path, tag: &str) -> std::io::Result<()> {
 struct SocketListener {
     listener: tokio::net::UnixListener,
     uid: u32,
-    path: PathBuf,
+    path: std::path::PathBuf,
 }
 
 #[cfg(unix)]
