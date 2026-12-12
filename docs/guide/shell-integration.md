@@ -120,6 +120,7 @@ What the scripts do:
 - In PowerShell they turn PSReadLine's own predictions off for the session (Termwire shows its own inline suggestion), bind <kbd>Alt</kbd>+<kbd>Enter</kbd> to `AddLine` unless you bound it yourself, and run a trailing `&` as `Start-Job` in Windows PowerShell 5.1.
 - They define `termwire-open`, and `tw` as a short name for it unless a `tw` command exists already, for [opening files](/guide/opening-files) and [links](/guide/scripting-terminals#open-links-in-your-browser) in Termwire.
 - Over SSH, bash, zsh and fish set `$BROWSER` to `termwire-browser` unless it is set already (`TERMWIRE_BROWSER`), so programs on the server open links in your browser; see [Programs that open a browser](/guide/scripting-terminals#programs-that-open-a-browser-browser).
+- With [Resume programs](/guide/terminal#resume-programs) on, the script Termwire loads into a running shell (over SSH and in WSL) first sets `OSC7577_TOKEN` to the terminal's random token, with which programs register how to resume them. Termwire sends that script itself, so the token is not part of what **Show what runs** shows; it never leaves the terminal's session.
 - They are safe to load twice, and do nothing unless `TERMWIRE_SHELL_INTEGRATION` is set.
 
 The [local AI](/guide/local-ai) is told which shell a tab's profile runs.

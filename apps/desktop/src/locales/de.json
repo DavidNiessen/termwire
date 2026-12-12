@@ -391,6 +391,12 @@
     "shellIntegrationAsk": "Beim Verbinden fragen",
     "shellIntegrationOn": "An",
     "shellIntegrationOff": "Aus",
+    "resumePrograms": "Programme fortsetzen",
+    "resumeProgramsHint": "Ob die wieder geöffneten Terminals dieses Hosts (beim Start oder nach dem Schließen) das Programm, das in ihnen lief, wieder starten. Braucht die Shell-Integration.",
+    "resumeProgramsDefault": "Standard (aus den Einstellungen)",
+    "resumeProgramsOn": "Fortsetzen",
+    "resumeProgramsAsk": "Vorher fragen",
+    "resumeProgramsOff": "Nicht fortsetzen",
     "integration": "Integration"
   },
   "import": {
@@ -916,6 +922,10 @@
     "restoreTabsHint": "Öffnet die zuletzt offenen Terminal-Tabs und Teilungen nach dem Entsperren wieder. Gespeichert werden Host-Verweise und Verzeichnisse, verschlüsselt im Tresor dieses Geräts.",
     "restoreOutput": "Ihre Ausgabe behalten",
     "restoreOutputHint": "Wieder geöffnete Terminals zeigen die Blöcke ihrer letzten Sitzung über der neuen (die neuesten 5000 Zeilen, verschlüsselt im Tresor dieses Geräts).",
+    "resumePrograms": "Programme fortsetzen",
+    "resumeProgramsHint": "Wieder geöffnete Terminals starten das Programm, das in ihnen lief (einen Editor, eine REPL, einen Coding-Agenten), wieder, wenn das Programm es unterstützt. Gilt für Terminals, die nach dem Einschalten geöffnet werden.",
+    "resumeAsk": "Vor dem Fortsetzen fragen",
+    "resumeAskHint": "Zeigt den Befehl im Terminal und führt ihn erst aus, wenn du zustimmst. Hosts und Gruppen können es anders festlegen.",
     "tabTitle": "Tab-Titel",
     "tabTitleHint": "Wie ein Terminal-Tab heißt. Umbenannte Tabs behalten ihren Namen; der volle Titel und das Verzeichnis erscheinen, wenn du auf einen Tab zeigst.",
     "tabTitleName": "Host- oder Profilname",
@@ -1549,6 +1559,14 @@
     "search": "Ausgabe durchsuchen",
     "sessionClosed": "Sitzung beendet",
     "restoredLog": "Wiederhergestellt aus der Sitzung vom {{when}}",
+    "resume": {
+      "ask": "Programm fortsetzen?",
+      "resumed": "Fortgesetzt:",
+      "failed": "Fortsetzen fehlgeschlagen:",
+      "run": "Fortsetzen",
+      "decline": "Nicht fortsetzen",
+      "settings": "Einstellungen"
+    },
     "sidePanel": "Seitenleiste",
     "themeQuickOnly": "Speichere diese Verbindung als Host, um ihr Farbschema anzupassen.",
     "themeForProfile": "Farbschema für Tabs mit {{name}}.",

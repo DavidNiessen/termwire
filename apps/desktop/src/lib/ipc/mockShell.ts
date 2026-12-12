@@ -49,6 +49,13 @@ interface FakeSession {
   tmux: MockTmux | null;
   /** `tail -f` printing a line now and then until Ctrl+C. */
   follow: ReturnType<typeof setInterval> | null;
+  /**
+   * The session offers programs to register how to resume them (`OSC 7577`; the core gives the
+   * shell a token when the settings say so).
+   */
+  resumes: boolean;
+  /** A (stand-in) editor runs, full screen, until `:q`: it registered itself for resuming. */
+  editor: boolean;
   /** Background jobs still running, by process group id (their timer). */
   jobs: Map<number, ReturnType<typeof setTimeout>>;
   /**
@@ -645,6 +652,16 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
     );
     return { alive: true, exit: 0 };
   }
+  // `a && b`: b only if a succeeded.
+  const chain = cmd.split(/\s+&&\s+/);
+  if (chain.length > 1) {
+    let result = { alive: true, exit: 0 };
+    for (const part of chain) {
+      result = run(s, part, user);
+      if (!result.alive || result.exit !== 0 || s.follow) break;
+    }
+    return result;
+  }
   const c = cmd.trim();
   const [name, ...args] = c.split(/\s+/);
   // As the shell integration's `tw`: links (`scheme://…`, `mailto:…`) of `tw [open]` go to
@@ -675,6 +692,31 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
   }
   let exit = 0;
   switch (name) {
+    case 'env':
+      // `env -- program …`: the program itself (no functions or aliases in the mock).
+      if (args[0] === '--') args.shift();
+      if (args.length > 0) return run(s, args.join(' '), user);
+      out(s, `HOME=/home/${s.user}\r\nUSER=${s.user}\r\n`);
+      break;
+    case 'vim':
+    case 'nvim': {
+      // Full screen until `:q`. Like a program that supports resuming, it registers the
+      // command that restores it (which the core reports to the terminal).
+      const file = args.join(' ');
+      out(
+        s,
+        `\x1b[?1049h\x1b[H\x1b[2J${'~\r\n'.repeat(4)}"${file || '[No Name]'}" [mock ${name}]  type :q and Enter to quit\r\n`,
+      );
+      s.editor = true;
+      s.follow = setInterval(() => undefined, 60_000);
+      if (s.resumes) {
+        s.channel.onmessage({
+          type: 'programResume',
+          program: { argv: [name, ...args], cwd: absolute(s, '.'), first: false },
+        });
+      }
+      break;
+    }
     case '':
       break;
     case 'help':
@@ -823,6 +865,7 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
       out(s, `${absolute(s, '.')}\r\n`);
       break;
     case 'cd': {
+      if (args[0] === '--') args.shift();
       const dir = absolute(s, args[0] ?? '~');
       if (!mockIsDir(s.files, dir)) {
         out(s, `cd: ${args[0] ?? ''}: No such file or directory\r\n`);
@@ -912,6 +955,13 @@ export function mockSessionOpen(
   termwirePrompt: () => boolean = () => false,
   /** The mock runs on Windows: a local shell there runs through ConPTY. */
   windows: () => boolean = () => false,
+  /**
+   * Whether the session's programs may register for resuming (`hostId`: the saved host of an
+   * SSH session, `null` for a local terminal).
+   */
+  resumes: (hostId: string | null) => boolean = () => false,
+  /** The saved host's "Resume programs" setting (unset: the app's). */
+  resumeMode: (hostId: string) => 'on' | 'ask' | 'off' | null | undefined = () => undefined,
 ): string {
   const id = crypto.randomUUID();
   const channel = args.events as MockChannel;
@@ -965,6 +1015,8 @@ export function mockSessionOpen(
     sudo: null,
     tmux: null,
     follow: null,
+    resumes: resumes(req.target.type === 'local' ? null : (req.target.hostId ?? '')),
+    editor: false,
     jobs: new Map(),
     pending: null,
     jobText: new Map(),
@@ -1002,6 +1054,7 @@ export function mockSessionOpen(
     if (req.target.type !== 'local') {
       const mode = integration(req.target.hostId ?? '') ?? 'ask';
       channel.onmessage({ type: 'shellIntegration', mode });
+      channel.onmessage({ type: 'resumeMode', mode: resumeMode(req.target.hostId ?? '') ?? null });
     }
     // `?slowOpen=1`: as some login files do, the shell asks the terminal where its cursor is
     // first, and reads the answer (any keys meanwhile with it) before it prints anything else.
@@ -1151,6 +1204,18 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
       if (!ok) out(s, 'Sorry, try again.\r\nsudo: 1 incorrect password attempt\r\n');
       out(s, mark(s, `D;${String(exit)}`));
       prompt(s);
+    } else if (ch === '\r' && s.follow && s.editor) {
+      // `:q` quits the editor, which clears its resume record as it exits on purpose.
+      const quit = s.line.trim() === ':q';
+      s.line = '';
+      if (quit) {
+        clearInterval(s.follow);
+        s.follow = null;
+        s.editor = false;
+        if (s.resumes) s.channel.onmessage({ type: 'programResume', program: null });
+        out(s, `\x1b[?1049l${mark(s, 'D;0')}`);
+        prompt(s);
+      }
     } else if (ch === '\r' && s.follow) {
       // Typed while `tail -f` runs: it reads nothing.
       out(s, '\r\n');
@@ -1293,6 +1358,8 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         s.cursor = s.line.length;
       } else if (s.cursor > 0) remove(s, s.cursor - 1);
       else out(s, '\x07'); // Nothing to delete: readline rings the bell.
+    } else if (ch === '\x03' && s.editor) {
+      // The editor takes Ctrl+C itself.
     } else if (ch === '\x03' && s.follow) {
       clearInterval(s.follow);
       s.follow = null;

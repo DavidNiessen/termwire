@@ -391,6 +391,12 @@
     "shellIntegrationAsk": "Ask when connecting",
     "shellIntegrationOn": "On",
     "shellIntegrationOff": "Off",
+    "resumePrograms": "Resume programs",
+    "resumeProgramsHint": "Whether this host's terminals, when reopened (on start or after closing them), run the program that was running in them again. Needs shell integration.",
+    "resumeProgramsDefault": "Default (from Settings)",
+    "resumeProgramsOn": "Resume",
+    "resumeProgramsAsk": "Ask first",
+    "resumeProgramsOff": "Don't resume",
     "integration": "Integration"
   },
   "import": {
@@ -916,6 +922,10 @@
     "restoreTabsHint": "Reopens the terminal tabs and splits that were open, after you unlock. Host references and directories are kept, encrypted in this device's vault.",
     "restoreOutput": "Keep their output",
     "restoreOutputHint": "Reopened terminals show the blocks of their last session above the new one (the newest 5000 lines, encrypted in this device's vault).",
+    "resumePrograms": "Resume programs",
+    "resumeProgramsHint": "Reopened terminals run the program that was running in them again (an editor, a REPL, a coding agent), if the program supports it. Applies to terminals opened after turning it on.",
+    "resumeAsk": "Ask before resuming",
+    "resumeAskHint": "Shows the command in the terminal and runs it only when you agree. Hosts and groups can say otherwise.",
     "tabTitle": "Tab title",
     "tabTitleHint": "What a terminal tab is called. Renamed tabs keep their name; the full title and directory show when you point at a tab.",
     "tabTitleName": "Host or profile name",
@@ -1549,6 +1559,14 @@
     "search": "Search output",
     "sessionClosed": "Session closed",
     "restoredLog": "Restored from the session of {{when}}",
+    "resume": {
+      "ask": "Resume program?",
+      "resumed": "Resumed:",
+      "failed": "Couldn't resume:",
+      "run": "Resume",
+      "decline": "Don't resume",
+      "settings": "Settings"
+    },
     "sidePanel": "Side panel",
     "themeQuickOnly": "Save this connection as a host to customize its theme.",
     "themeForProfile": "Theme for {{name}} tabs.",

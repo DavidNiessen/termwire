@@ -370,9 +370,10 @@ export const commands = {
 	 *  Sends the integration script for `shell` (as the loader reported it: `bash`, `zsh`, `fish`
 	 *  or `powershell`) into session `session_id`, after the loader typed from
 	 *  [`term_integration_bootstrap`] answered: base64 lines, then a lone `.`. Unlike the scripts
-	 *  in the bootstrap, this one carries the session's terminal control key (for `tw`), which so
-	 *  never passes through the UI. Returns `false` for a shell without a script (the lone `.` is
-	 *  sent all the same, so the loader stops reading).
+	 *  in the bootstrap, this one carries the session's terminal control key (for `tw`) and, where
+	 *  program resume is on, starts with its resume token: neither passes through the UI. Returns
+	 *  `false` for a shell without a script (the lone `.` is sent all the same, so the loader
+	 *  stops reading).
 	 */
 	termIntegrationSend: (sessionId: string, shell: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("term_integration_send", { sessionId, shell }, options),
 	/**
@@ -4443,6 +4444,19 @@ export type ProfileKind_Serialize =
 /**  Another POSIX shell (sh, dash, ksh, …). */
 "sh" | "custom";
 
+/**
+ *  Whether terminals reopened on start run the programs that were running in them again
+ *  (programs that register how to restore them with `OSC 7577`), for a host's SSH sessions.
+ *  Without a value (the default), the app's setting applies.
+ */
+export type ProgramResumeMode = 
+/**  Run them again. */
+"on" | 
+/**  Ask in the terminal first. */
+"ask" | 
+/**  Never: the shell starts as usual, and programs are not offered to register. */
+"off";
+
 /**  What a program reports it is doing (see `term_intel::status`). */
 export type ProgramState = "idle" | "working" | 
 /**  Waiting for the user. */
@@ -5012,6 +5026,35 @@ export type ResolvedConfig_Serialize = {
 	ancestry: GroupId[],
 };
 
+/**  A program to run again in a reopened terminal: the command it registered (`OSC 7577`). */
+export type ResumeProgram = ResumeProgram_Serialize | ResumeProgram_Deserialize;
+
+/**  A program to run again in a reopened terminal: the command it registered (`OSC 7577`). */
+export type ResumeProgram_Deserialize = {
+	/**  A bare program name or an absolute path, then its arguments (one literal each). */
+	argv: string[],
+	/**  The absolute directory to run it in, if the program named one. */
+	cwd?: string | null,
+	/**
+	 *  It was the terminal's first process (a profile that runs it in place of a shell), so
+	 *  it is started as the first process again rather than typed at the shell's prompt.
+	 */
+	first: boolean,
+};
+
+/**  A program to run again in a reopened terminal: the command it registered (`OSC 7577`). */
+export type ResumeProgram_Serialize = {
+	/**  A bare program name or an absolute path, then its arguments (one literal each). */
+	argv: string[],
+	/**  The absolute directory to run it in, if the program named one. */
+	cwd: string | null,
+	/**
+	 *  It was the terminal's first process (a profile that runs it in place of a shell), so
+	 *  it is started as the first process again rather than typed at the shell's prompt.
+	 */
+	first: boolean,
+};
+
 /**  What the reviews decided, as branch protection sees it. */
 export type ReviewDecision = "approved" | "changesRequested" | "reviewRequired";
 
@@ -5414,7 +5457,14 @@ export type SessionEvent_Deserialize =
  *  Sent once connected (SSH and Mosh): whether to ask about, load or leave out shell
  *  integration in this session's shell (the host's setting).
  */
-{ type: "shellIntegration"; mode: ShellIntegrationMode } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
+{ type: "shellIntegration"; mode: ShellIntegrationMode } | 
+/**
+ *  The program to run again when this terminal is reopened (a program registered with
+ *  `OSC 7577`, see [`term_intel::resume`]); `None` once there is none. Sent when it changes.
+ */
+{ type: "programResume"; program?: ResumeProgram_Deserialize | null } | 
+/**  Sent once connected (SSH): the host's "Resume programs" setting, `None` for the app's. */
+{ type: "resumeMode"; mode?: ProgramResumeMode | null } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart?: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**
  *  The status records programs in the session reported (`OSC 7501`, `OSC 9;4`), all of
  *  them, each time they change (at most every 100 ms). `version` grows with each change
@@ -5437,7 +5487,14 @@ export type SessionEvent_Serialize =
  *  Sent once connected (SSH and Mosh): whether to ask about, load or leave out shell
  *  integration in this session's shell (the host's setting).
  */
-{ type: "shellIntegration"; mode: ShellIntegrationMode } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
+{ type: "shellIntegration"; mode: ShellIntegrationMode } | 
+/**
+ *  The program to run again when this terminal is reopened (a program registered with
+ *  `OSC 7577`, see [`term_intel::resume`]); `None` once there is none. Sent when it changes.
+ */
+{ type: "programResume"; program: ResumeProgram_Serialize | null } | 
+/**  Sent once connected (SSH): the host's "Resume programs" setting, `None` for the app's. */
+{ type: "resumeMode"; mode: ProgramResumeMode | null } | { type: "hostKey"; promptId: string; host: string; port: number; keyType: string; fingerprint: string; randomart: string | null; status: HostKeyStatus; previousFingerprints: string[] } | { type: "auth"; promptId: string; target: string; origin: PromptOrigin; name: string; instructions: string; prompts: PromptLine[] } | 
 /**
  *  The status records programs in the session reported (`OSC 7501`, `OSC 9;4`), all of
  *  them, each time they change (at most every 100 ms). `version` grows with each change
@@ -5625,6 +5682,11 @@ export type SshConfig_Deserialize = {
 	connectTimeoutSecs?: number | null,
 	/**  Shell integration in this host's SSH sessions. */
 	shellIntegration?: ShellIntegrationMode | null,
+	/**
+	 *  Resuming programs in this host's terminals reopened on start (none: the app's
+	 *  setting).
+	 */
+	resumePrograms?: ProgramResumeMode | null,
 };
 
 /**  SSH protocol settings. */
@@ -5652,6 +5714,11 @@ export type SshConfig_Serialize = {
 	connectTimeoutSecs: number | null,
 	/**  Shell integration in this host's SSH sessions. */
 	shellIntegration: ShellIntegrationMode | null,
+	/**
+	 *  Resuming programs in this host's terminals reopened on start (none: the app's
+	 *  setting).
+	 */
+	resumePrograms: ProgramResumeMode | null,
 };
 
 /**  Result of one step on one host. */

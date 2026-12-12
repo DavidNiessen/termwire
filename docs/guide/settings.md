@@ -37,13 +37,13 @@ Some belong to one device and never leave it:
 - **unlock methods** (master password, Windows Hello / Touch ID, PIN, security keys);
 - **terminal profiles** (the shells installed on this computer) and installed **language servers**;
 - the **quick terminal**: whether it is on, its shortcut, edge, size and profile (kept outside the vault, so the shortcut works while Termwire is locked);
-- the **tabs to reopen** and their saved output;
+- the **tabs to reopen** with their saved output and the programs to resume in them;
 - the credentials of this device's **sync targets**.
 
 ## General
 
 - **Language**: English or German. By default Termwire follows your system's language.
-- **Reopen tabs on start**: after you unlock, the terminal tabs and splits that were open come back. With **Keep their output**, each reopened terminal also shows the blocks of its last session (the newest 5000 lines) above the new one, under a "Restored from the session of …" line. Both are kept encrypted in this device's vault.
+- **Reopen tabs on start**: after you unlock, the terminal tabs and splits that were open come back. With **Keep their output**, each reopened terminal also shows the blocks of its last session (the newest 5000 lines) above the new one, under a "Restored from the session of …" line. With **Resume programs** (on by default), a reopened terminal also starts the program that was running in it again, if the program supports it, and **Ask before resuming** asks first (see [Resume programs](/guide/terminal#resume-programs)). All of it is kept encrypted in this device's vault.
 - **Tab title**: what a terminal tab is called: the host or profile name, the working directory, the title the shell sets, or the running program. A tab you renamed keeps its name.
 - **Program status on tabs**: shows what programs such as coding agents and builds report with `OSC 7501` or `OSC 9;4` (working, needs you, done, failed) on tabs and pane headers, and the terminals that need you. See [Program status](/guide/program-status).
 - **Notifications from programs**: lets programs raise a notification with `OSC 9` or `OSC 777`, such as `printf '\e]9;Build done\a'`.

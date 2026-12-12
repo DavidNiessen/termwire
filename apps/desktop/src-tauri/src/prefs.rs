@@ -40,6 +40,31 @@ pub struct TerminalPrefs {
     pub prompt: PromptStyle,
     /// Commands show as blocks: Termwire edits the command line itself (bash and zsh).
     pub block_rendering: bool,
+    /// Reopen the terminal tabs that were open, after unlocking.
+    pub restore_tabs: bool,
+    /// Reopened terminals run the programs that registered how to restore them (`OSC 7577`).
+    pub resume_programs: bool,
+}
+
+impl TerminalPrefs {
+    /// Whether new terminals offer their programs to register for resuming: tabs are reopened
+    /// on start with "Resume programs", and Termwire does not run as root (a program resumed
+    /// there would run with every right).
+    pub fn offers_resume(&self) -> bool {
+        self.restore_tabs && self.resume_programs && !running_as_root()
+    }
+}
+
+/// Whether this process runs as root (Unix).
+fn running_as_root() -> bool {
+    #[cfg(unix)]
+    {
+        rustix::process::geteuid().is_root()
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
 }
 
 /// Who draws the prompt (`features/terminal/settings.ts`).
@@ -62,6 +87,8 @@ impl Default for TerminalPrefs {
             autocomplete: true,
             prompt: PromptStyle::Termwire,
             block_rendering: true,
+            restore_tabs: false,
+            resume_programs: true,
         }
     }
 }

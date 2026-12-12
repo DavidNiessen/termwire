@@ -6,8 +6,10 @@
  * synced) and reopened, as new connections, after the next unlock. Only references are saved —
  * host ids, titles, working directories, the folders a file explorer shows and the files an
  * editor pane has open — never credentials or file contents. A terminal's output is kept in a
- * document of its own, if "Keep their output" is on (see `savedLog.ts`). Editor tabs on their
- * own are restored by the editor (see `features/editor/restore.ts`).
+ * document of its own, if "Keep their output" is on (see `savedLog.ts`). With "Resume
+ * programs", a terminal is saved with the program running in it that registered how to restore
+ * it, and runs it again once reopened (see `resume.ts`). Editor tabs on their own are restored by
+ * the editor (see `features/editor/restore.ts`).
  */
 import { useEffect, useRef } from 'react';
 
@@ -38,6 +40,7 @@ import {
   type SavedLayout,
 } from '../workspaces/paneTree';
 import { terminalRegistry } from './registry';
+import { readResumeProgram, type ResumeProgram } from './resume';
 import { LOG_DOC_PREFIX, logDoc } from './savedLog';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 
@@ -55,7 +58,10 @@ type SavedTerminal = Pick<
   | 'customTitle'
   | 'log'
   | 'container'
->;
+> & {
+  /** The program to run again (see `resume.ts`), with "Resume programs" on. */
+  resume?: ResumeProgram | undefined;
+};
 
 /** A file explorer: a tab, or a pane of a split. */
 export interface SavedExplorer {
@@ -101,8 +107,18 @@ export interface SavedTabs {
   active: number | null;
 }
 
-function saveTerminal(t: TerminalTab): SavedTerminal {
+/** What is saved besides the tabs themselves. */
+export interface SnapshotOptions {
+  /** Save the program each terminal is to run again ("Resume programs"). */
+  resume: boolean;
+}
+
+function saveTerminal(t: TerminalTab, options: SnapshotOptions): SavedTerminal {
+  // The program running now, or the one a reopened tab has not run yet (asking, or waiting for
+  // its prompt): quitting again before then keeps it for next time.
+  const resume = options.resume ? (t.resume ?? t.resumePending ?? undefined) : undefined;
   return {
+    ...(resume ? { resume } : {}),
     title: t.title,
     hostId: t.hostId,
     protocol: t.protocol,
@@ -153,13 +169,14 @@ export function snapshot(
   tabs: Tab[],
   activeTab: string,
   editor: (tab: EditorTab) => SavedEditor | null = saveEditor,
+  options: SnapshotOptions = { resume: false },
 ): SavedTabs {
   const out: SavedTab[] = [];
   let active: number | null = null;
   for (const t of tabs) {
     if (t.kind === 'terminal' && !t.workspace) {
       if (t.id === activeTab) active = out.length;
-      out.push({ kind: 'terminal', tab: saveTerminal(t) });
+      out.push({ kind: 'terminal', tab: saveTerminal(t, options) });
     } else if (t.kind === 'explorer' && !t.workspace) {
       if (t.id === activeTab) active = out.length;
       out.push(saveExplorer(t));
@@ -167,7 +184,7 @@ export function snapshot(
       const saved: { id: string; pane: SavedPane }[] = [];
       for (const id of t.panes) {
         const p = tabs.find((x) => x.id === id);
-        if (p?.kind === 'terminal') saved.push({ id, pane: saveTerminal(p) });
+        if (p?.kind === 'terminal') saved.push({ id, pane: saveTerminal(p, options) });
         else if (p?.kind === 'explorer') saved.push({ id, pane: saveExplorer(p) });
         else if (p?.kind === 'editor') {
           // An editor without files worth keeping is left out.
@@ -203,9 +220,12 @@ function terminal(saved: SavedTerminal, workspace?: string): TerminalTab | null 
     if (!c || !action) return null;
     container = { ...c, action };
   }
+  const { resume, ...rest } = saved;
+  const pending = readResumeProgram(resume);
   return {
-    ...saved,
+    ...rest,
     container,
+    ...(pending ? { resumePending: pending } : {}),
     id: newId(),
     kind: 'terminal',
     sessionId: null,
@@ -366,13 +386,26 @@ export function useTabRestore(): void {
     DEFAULT_TERMINAL_SETTINGS,
   );
   const restored = useRef(false);
+  /** The saved tabs were reopened (or there was nothing to reopen). */
+  const reopened = useRef(false);
   const enabled = settings.restoreTabs;
+  // Read when saving: turning it off saves the tabs again without their programs.
+  const resumeRef = useRef(settings.resumePrograms);
+  const saveRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (resumeRef.current === settings.resumePrograms) return;
+    resumeRef.current = settings.resumePrograms;
+    saveRef.current?.();
+  }, [settings.resumePrograms]);
 
   // Reopen once, after the settings are known.
   useEffect(() => {
     if (loading || restored.current) return;
     restored.current = true;
-    if (!enabled || useApp.getState().tabs.length > 0) return;
+    if (!enabled || useApp.getState().tabs.length > 0) {
+      reopened.current = true;
+      return;
+    }
     void commands
       .getSettings(OPEN_TABS_DOC)
       .then((v) => {
@@ -387,7 +420,10 @@ export function useTabRestore(): void {
       })
       .catch(() => undefined)
       // Once the reopened tabs have started.
-      .finally(() => pruneSoon());
+      .finally(() => {
+        reopened.current = true;
+        pruneSoon();
+      });
   }, [loading, enabled]);
 
   // Save on changes (debounced), and clear the document when the option is turned off.
@@ -405,11 +441,15 @@ export function useTabRestore(): void {
     let last = '';
     const save = () => {
       const { tabs, activeTab } = useApp.getState();
-      const snap = snapshot(tabs, activeTab);
+      const snap = snapshot(tabs, activeTab, saveEditor, { resume: resumeRef.current });
       const json = JSON.stringify(snap);
       if (json === last) return;
       last = json;
       void commands.saveSettings(OPEN_TABS_DOC, snap, true).catch(() => undefined);
+    };
+    // Only once the reopened tabs are in (saving before would replace them with none).
+    saveRef.current = () => {
+      if (reopened.current && !clearingTabs()) save();
     };
     const unsubscribe = useApp.subscribe((s, prev) => {
       if (s.tabs === prev.tabs && s.activeTab === prev.activeTab) return;
@@ -430,6 +470,7 @@ export function useTabRestore(): void {
     };
     window.addEventListener('pagehide', flush);
     return () => {
+      saveRef.current = null;
       unsubscribe();
       clearInterval(interval);
       window.removeEventListener('pagehide', flush);

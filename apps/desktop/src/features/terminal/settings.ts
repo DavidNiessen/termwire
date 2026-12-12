@@ -73,6 +73,14 @@ export interface TerminalSettings {
   restoreTabs: boolean;
   /** Reopened terminals show the blocks of their last session (see `savedLog.ts`). */
   restoreOutput: boolean;
+  /**
+   * Reopened terminals run the program that was running in them again, if it registered how
+   * (`OSC 7577`, see `resume.ts`). Read by the core when a session starts: it offers the
+   * session's programs to register only while this and `restoreTabs` are on.
+   */
+  resumePrograms: boolean;
+  /** Ask in the terminal before running a program again (hosts can say otherwise). */
+  resumeAsk: boolean;
   /** Working directory, git branch and last exit status under the terminal. */
   contextBar: boolean;
   /** Extra output highlighting rules. */
@@ -190,6 +198,8 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   contextBar: false,
   restoreTabs: false,
   restoreOutput: true,
+  resumePrograms: true,
+  resumeAsk: false,
   highlightRules: [],
   pasteGuard: true,
   programNotifications: true,

@@ -31,6 +31,7 @@ import {
 } from '@/features/workspaces/paneTree';
 import type { PlacedContainer } from '@/features/containers/model';
 import type { PaneSource } from '@/features/sftp/store';
+import { readResumeProgram, type ResumeProgram } from '@/features/terminal/resume';
 import type { ContainerAction, FsSource } from '@/lib/ipc';
 import type { SortBy } from '@/features/logs/filter';
 import { uiStorage } from '@/lib/windowKind';
@@ -97,6 +98,16 @@ export interface TerminalTab {
   container?: (PlacedContainer & { action: ContainerAction }) | undefined;
   /** Program a local terminal runs instead of the shell (`termwire -e …`). */
   command?: { program: string; args: string[] } | undefined;
+  /**
+   * The program running in the terminal that registered how to restore it (`OSC 7577`, told
+   * by the core): saved with the open tabs, to run again when the tab is reopened.
+   */
+  resume?: ResumeProgram | null | undefined;
+  /**
+   * A reopened terminal: the program to run again once its shell is ready (see
+   * `features/terminal/resume.ts`). Taken (and never tried again) when it is run or declined.
+   */
+  resumePending?: ResumeProgram | undefined;
   /** The user renamed the tab: it keeps its name whatever the "Tab title" setting says. */
   customTitle?: boolean | undefined;
   /** The title the shell or program set last (OSC 0/2), shown with the "Shell title" setting. */
@@ -330,7 +341,8 @@ export function rememberEditorFiles(id: string, files: FileRef[], active: number
 
 /**
  * A fresh, unconnected copy of a terminal tab (for duplicate, split and reopen): the same
- * session configuration (host, protocol, profile…), none of the live state.
+ * session configuration (host, protocol, profile…), none of the live state, and no program to
+ * resume (only a reopened terminal runs its program again, see `revived`).
  */
 export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): TerminalTab {
   const config: Partial<TerminalTab> = { ...tab };
@@ -340,6 +352,8 @@ export function cloneTerminal(tab: TerminalTab, id: string, cwd?: string): Termi
   delete config.workspace;
   delete config.shellTitle;
   delete config.running;
+  delete config.resume;
+  delete config.resumePending;
   return {
     ...(config as TerminalTab),
     id,
@@ -772,7 +786,15 @@ function revived(closed: ClosedPane, id: string, workspace?: string): PaneTab {
     return { ...(editor as EditorTab), id, workspace };
   }
   if (closed.kind === 'explorer') return { ...closed, id, workspace };
-  return { ...cloneTerminal(closed, id), log: closed.id, workspace };
+  // The program that registered how to restore it runs again, as when the tabs are reopened at
+  // start (or the one still waiting, if the terminal closed before it ran).
+  const pending = readResumeProgram(closed.resume ?? closed.resumePending);
+  return {
+    ...cloneTerminal(closed, id),
+    ...(pending ? { resumePending: pending } : {}),
+    log: closed.id,
+    workspace,
+  };
 }
 
 let clearing = false;

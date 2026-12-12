@@ -622,6 +622,39 @@ describe('reopening closed tabs, panes and splits', () => {
     expect(byTitle('p3')).toMatchObject({ workspace: undefined });
   });
 
+  it('resumes the program a closed tab or pane registered, and only there', () => {
+    const vim = { argv: ['vim', 'notes.md'], cwd: '/home/me', first: false };
+    const s = useApp.getState();
+    s.openTab(term('x'));
+    s.openTab(term('a', { resume: vim }));
+    s.splitPane('a', 'right', term('b', { resume: { ...vim, argv: ['htop'] } }), 'w');
+    // A split or a duplicate is a new shell: it does not run the program again.
+    expect(clone('a', 'a2').resumePending).toBeUndefined();
+    expect(clone('a', 'a2').resume).toBeUndefined();
+    s.closePane('w', 'b');
+    expect(s.reopenClosed()).toBe(true);
+    expect(byTitle('b')).toMatchObject({
+      workspace: workspace().id,
+      resumePending: { argv: ['htop'], cwd: '/home/me', first: false },
+    });
+    expect(byTitle('b')).not.toHaveProperty('resume');
+    s.closeTab(workspace().id);
+    expect(s.reopenClosed()).toBe(true);
+    expect(byTitle('a')).toMatchObject({ resumePending: vim });
+    expect(byTitle('b')).toMatchObject({ resumePending: { argv: ['htop'] } });
+    // A terminal that closed before its program ran again still runs it once it is back.
+    s.closeTab('x');
+    s.openTab(term('p', { resumePending: vim }));
+    s.closeTab('p');
+    expect(s.reopenClosed()).toBe(true);
+    expect(byTitle('p')).toMatchObject({ resumePending: vim });
+    // Nothing (or something that is not a program) registered: nothing to resume.
+    s.openTab(term('q', { resume: { argv: ['-c', 'rm'] } as never }));
+    s.closeTab('q');
+    expect(s.reopenClosed()).toBe(true);
+    expect(byTitle('q')).not.toHaveProperty('resumePending');
+  });
+
   it('forgets everything when the tabs are cleared', () => {
     threePanes();
     useApp.getState().closePane('w', 'b');

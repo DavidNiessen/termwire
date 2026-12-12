@@ -395,6 +395,24 @@ pub fn powershell_loader() -> String {
     )
 }
 
+/// The line that puts a terminal's program resume token (see [`crate::resume`]) into the
+/// environment of `shell`, for programs to read, put before the integration script that is
+/// loaded into a running shell. `None` for cmd (no script) and for a token that is not valid
+/// (only valid tokens are safe to put in a script unquoted).
+#[must_use]
+pub fn resume_token_line(shell: Shell, token: &str) -> Option<String> {
+    if !crate::resume::is_valid_token(token) {
+        return None;
+    }
+    let name = crate::resume::TOKEN_ENV;
+    match shell {
+        Shell::Bash | Shell::Zsh => Some(format!("export {name}={token}\n")),
+        Shell::Fish => Some(format!("set -gx {name} {token}\n")),
+        Shell::PowerShell => Some(format!("$env:{name} = '{token}'\n")),
+        Shell::Cmd => None,
+    }
+}
+
 /// The line that adds shell integration marks to the prompt of a running cmd.exe (see
 /// [`cmd_prompt`]), keeping its `PROMPT`.
 #[must_use]
@@ -543,6 +561,38 @@ mod tests {
     /// A control key for a test (64 letters and digits, random per run).
     fn test_key() -> String {
         format!("{}{}", crate::test_nonce(), crate::test_nonce())
+    }
+
+    #[test]
+    fn the_resume_token_goes_into_the_environment() {
+        let hex = "0123456789abcdef".repeat(2);
+        let token = hex.as_str();
+        assert_eq!(
+            resume_token_line(Shell::Bash, token).unwrap(),
+            format!("export OSC7577_TOKEN={token}\n")
+        );
+        assert_eq!(
+            resume_token_line(Shell::Fish, token).unwrap(),
+            format!("set -gx OSC7577_TOKEN {token}\n")
+        );
+        assert_eq!(
+            resume_token_line(Shell::PowerShell, token).unwrap(),
+            format!("$env:OSC7577_TOKEN = '{token}'\n")
+        );
+        assert!(resume_token_line(Shell::Cmd, token).is_none());
+        // Only tokens that need no quoting.
+        assert!(resume_token_line(Shell::Bash, "x'; rm -rf ~; '0123456789abcdef").is_none());
+        // A program the shell starts sees it.
+        if let Ok(out) = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                "{}sh -c 'printf %s \"$OSC7577_TOKEN\"'",
+                resume_token_line(Shell::Bash, token).unwrap()
+            ))
+            .output()
+        {
+            assert_eq!(String::from_utf8_lossy(&out.stdout), token);
+        }
     }
 
     /// Base64 (standard alphabet, padded), as the loader reads it.

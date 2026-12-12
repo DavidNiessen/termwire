@@ -12,6 +12,7 @@ mod container;
 #[cfg(desktop)]
 pub(crate) mod local;
 mod probe;
+mod process_tree;
 // Only detection is used on mobile (it finds nothing there).
 #[cfg_attr(mobile, allow(dead_code))]
 pub mod profiles;
@@ -53,6 +54,7 @@ struct Handle {
     /// Label of the window that opened it.
     window: String,
     control: Arc<crate::control::SessionControl>,
+    resume: ResumeSlot,
 }
 
 /// A random nonce for a new session (32 hex digits). The shell integration scripts append it
@@ -88,6 +90,49 @@ fn new_key() -> String {
 
 /// Command blocks of a session, recorded from its output (see [`term_intel::BlockRecorder`]).
 pub type Blocks = Arc<Mutex<term_intel::BlockRecorder>>;
+
+/// A random token for program resume reports (48 hex digits, see [`term_intel::resume`]), or
+/// `None` without randomness.
+fn new_resume_token() -> Option<String> {
+    let mut b = [0u8; 24];
+    getrandom::fill(&mut b).ok()?;
+    Some(b.iter().fold(String::with_capacity(48), |mut s, x| {
+        use std::fmt::Write as _;
+        let _ = write!(s, "{x:02x}");
+        s
+    }))
+}
+
+/// Program resume (`OSC 7577`) in a session: the token its programs got and the programs that
+/// registered. The token stays in the core: it goes to the shell's environment (or, over SSH,
+/// into the shell integration script the core sends), never to the UI.
+struct Resume {
+    tracker: term_intel::resume::ResumeTracker,
+    /// A local terminal: its processes are on this computer.
+    local: bool,
+    /// The local terminal's first process: a record of it is started in its place.
+    first_pid: Option<u32>,
+    /// What the UI was told last.
+    told: Option<ResumeProgram>,
+}
+
+impl Resume {
+    /// The program to resume the terminal with now.
+    fn chosen(&self) -> Option<ResumeProgram> {
+        let local = self.local;
+        let record = self
+            .tracker
+            .choose(|a, b| local && process_tree::is_ancestor(a, b))?;
+        Some(ResumeProgram {
+            argv: record.argv.clone(),
+            cwd: record.cwd.clone(),
+            first: local && self.first_pid == Some(record.pid),
+        })
+    }
+}
+
+/// A session's program resume state; `None` while resuming is off for it.
+type ResumeSlot = Arc<Mutex<Option<Resume>>>;
 
 /// What a session is connected to, for AI agents and the local AI.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -258,6 +303,7 @@ pub struct EventSink {
     nonce: Arc<str>,
     status: StatusSignal,
     control: Arc<crate::control::SessionControl>,
+    resume: ResumeSlot,
 }
 
 impl EventSink {
@@ -268,6 +314,7 @@ impl EventSink {
         nonce: Arc<str>,
         status: StatusSignal,
         control: Arc<crate::control::SessionControl>,
+        resume: ResumeSlot,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let out_channel = channel.clone();
@@ -283,6 +330,7 @@ impl EventSink {
             nonce,
             status,
             control,
+            resume,
         }
     }
 
@@ -300,21 +348,86 @@ impl EventSink {
 
     /// Queues terminal output.
     pub fn output(&self, data: &[u8]) {
-        if !data.is_empty() {
-            let (status_changed, notices) = {
-                let mut blocks = self.blocks.lock();
-                let before = blocks.status().version();
-                blocks.feed(data, now_ms());
-                (blocks.status().version() != before, blocks.take_notices())
-            };
-            if !notices.is_empty() {
-                self.control.notices(notices);
-            }
-            let _ = self.output.send(data.to_vec());
-            if status_changed {
-                self.status.changed();
-            }
+        if data.is_empty() {
+            return;
         }
+        let now = now_ms();
+        let mut changed = false;
+        let (status_changed, notices) = {
+            let mut resume = self.resume.lock();
+            let mut blocks = self.blocks.lock();
+            let before = blocks.status().version();
+            match resume.as_mut() {
+                // Program resume reports (and the shell's command marks) from the same scan.
+                Some(r) => blocks.feed_with_osc(data, now, |payload| {
+                    changed |= r.tracker.feed_osc(payload, unix_secs(now));
+                }),
+                None => blocks.feed(data, now),
+            }
+            (blocks.status().version() != before, blocks.take_notices())
+        };
+        if !notices.is_empty() {
+            self.control.notices(notices);
+        }
+        if changed {
+            self.tell_resume();
+        }
+        let _ = self.output.send(data.to_vec());
+        if status_changed {
+            self.status.changed();
+        }
+    }
+
+    /// Turns program resume on for this session (`local`: a terminal on this computer) and
+    /// returns the token to give its shell (`OSC7577_TOKEN`); `None` without randomness.
+    pub fn enable_resume(&self, local: bool) -> Option<String> {
+        let token = new_resume_token()?;
+        let tracker = term_intel::resume::ResumeTracker::new(&token)?;
+        *self.resume.lock() = Some(Resume {
+            tracker,
+            local,
+            first_pid: None,
+            told: None,
+        });
+        Some(token)
+    }
+
+    /// The local terminal's first process (see [`ResumeProgram::first`]).
+    pub fn set_first_process(&self, pid: Option<u32>) {
+        if let Some(r) = self.resume.lock().as_mut() {
+            r.first_pid = pid;
+        }
+    }
+
+    /// Whether program resume is on for this session.
+    pub fn resumes(&self) -> bool {
+        self.resume.lock().is_some()
+    }
+
+    /// Forgets the records of programs that are no longer running (local terminals).
+    pub fn prune_resume(&self) {
+        let changed =
+            self.resume.lock().as_mut().is_some_and(|r| {
+                r.local && r.tracker.retain(|rec| process_tree::is_running(rec.pid))
+            });
+        if changed {
+            self.tell_resume();
+        }
+    }
+
+    /// Tells the UI the program to resume with, if it changed.
+    fn tell_resume(&self) {
+        let program = {
+            let mut guard = self.resume.lock();
+            let Some(r) = guard.as_mut() else { return };
+            let chosen = r.chosen();
+            if chosen == r.told {
+                return;
+            }
+            r.told.clone_from(&chosen);
+            chosen
+        };
+        self.event(SessionEvent::ProgramResume { program });
     }
 
     /// Sends a non-output event.
@@ -364,6 +477,7 @@ impl SessionManager {
             new_key(),
         ));
         let blocks: Blocks = Arc::new(Mutex::new(term_intel::BlockRecorder::with_nonce(&nonce)));
+        let resume: ResumeSlot = Arc::default();
         // First, so the UI knows it before any output.
         let _ = channel.send(SessionEvent::ShellNonce {
             nonce: nonce.clone(),
@@ -376,6 +490,7 @@ impl SessionManager {
             Arc::from(nonce.as_str()),
             status.clone(),
             control.clone(),
+            resume.clone(),
         );
         self.sessions.lock().insert(
             id.clone(),
@@ -388,6 +503,7 @@ impl SessionManager {
                 status,
                 window: window.to_owned(),
                 control,
+                resume,
             },
         );
         (id, rx, sink)
@@ -441,6 +557,14 @@ impl SessionManager {
     /// The terminal control of session `id`.
     pub fn control(&self, id: &str) -> Option<Arc<crate::control::SessionControl>> {
         self.sessions.lock().get(id).map(|h| h.control.clone())
+    }
+
+    /// The program resume token of session `id`, if resuming is on for it. For the core only
+    /// (the shell integration script it sends): never returned to the UI.
+    pub fn resume_token(&self, id: &str) -> Option<String> {
+        let resume = self.sessions.lock().get(id)?.resume.clone();
+        let token = resume.lock().as_ref()?.tracker.token().to_owned();
+        Some(token)
     }
 
     pub fn remove(&self, id: &str) {
@@ -557,6 +681,11 @@ fn launch(
         }
         resolve::Plan::Ssh(s) => ssh::spawn(app, id, *s, cols, rows, input, sink),
     }
+}
+
+/// Unix seconds of Unix milliseconds `ms` (0 before 1970).
+fn unix_secs(ms: i64) -> u64 {
+    u64::try_from(ms / 1000).unwrap_or(0)
 }
 
 fn now_ms() -> i64 {
