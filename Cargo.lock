@@ -7288,6 +7288,7 @@ dependencies = [
  "log",
  "parking_lot 0.12.5",
  "portable-pty",
+ "proc-tree",
  "serde",
  "serde_json",
  "tempfile",

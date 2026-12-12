@@ -12,6 +12,8 @@ publish.workspace = true
 [dependencies]
 # Pseudo terminals (ConPTY on Windows), as the app's local terminals use (the host only).
 portable-pty = { version = "0.9", optional = true }
+# Ending a session with every process it started (Kill: a background block's force quit).
+proc-tree = { path = "../proc-tree", optional = true }
 # The screen of each session as a terminal would show it, to draw it again on reattach
 # (MIT; vte and unicode-width are its only other dependencies).
 vt100 = "0.18"
@@ -28,7 +30,7 @@ tokio = { version = "1", features = ["io-util", "rt", "sync", "time", "macros"] 
 [features]
 default = ["host"]
 # The host itself (`server`); without it, only the protocol, the client and the screen.
-host = ["dep:portable-pty"]
+host = ["dep:portable-pty", "dep:proc-tree"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util", "net", "rt", "rt-multi-thread", "sync", "time", "macros"] }
