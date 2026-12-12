@@ -51,6 +51,7 @@ import { useProfiles } from '../terminal/profiles';
 import { terminalRegistry } from '../terminal/registry';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
 import { TerminalLayer, TerminalSlot } from '../terminal/TerminalLayer';
+import { terminalPane, usePaneLook } from '../terminal/terminalTheme';
 import {
   QUICK_ACTIVITY_EVENT,
   QUICK_HIDDEN_EVENT,
@@ -421,8 +422,14 @@ function QuickTerminal({ visible, onEnded }: { visible: boolean; onEnded: () => 
     return () => cancelAnimationFrame(frame);
   }, [visible, tabId]);
 
+  // Drawn like a terminal's pane in the main window (clear on a transparent backdrop).
+  const surface = terminalPane(usePaneLook(tab ?? null));
   return (
-    <div className={cn('relative h-full', PANE)} data-quick-terminal>
+    <div
+      className={cn('relative h-full', surface.className)}
+      style={surface.style}
+      data-quick-terminal
+    >
       {tab ? <TerminalSlot id={tab.id} visible className="h-full" /> : null}
       <TerminalLayer />
     </div>

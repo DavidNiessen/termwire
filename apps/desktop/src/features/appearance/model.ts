@@ -166,7 +166,9 @@ export interface ThemeTerminal {
   palette: string | TerminalPalette;
   /**
    * `solid`: the palette's background. `tinted`: a darker shade of it, see-through by
-   * `opacity`, over the app background. `transparent`: the app background only.
+   * `opacity`, over the terminal's pane (a panel of the frame, which glass surfaces let the
+   * background show through). `transparent`: the app background only, as it is: the pane is
+   * left clear too (no panel colour, no frost), so only the picture's own blur and dim apply.
    */
   backdrop: TerminalBackdrop;
   /** Opacity of a tinted backdrop, 0–1. */

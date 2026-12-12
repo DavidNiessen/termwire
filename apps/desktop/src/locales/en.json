@@ -3700,7 +3700,7 @@
       "themes": "Themes"
     },
     "termBackdrop": "Behind the text",
-    "termBackdropHint": "See-through, tinted with the background colour, or solid.",
+    "termBackdropHint": "Transparent shows the window's background as it is, tinted darkens the pane, solid covers it.",
     "termBackground": "Background",
     "termBackgroundHint": "Fully transparent (#00000000) shows the backdrop.",
     "termColors": "Colour scheme",

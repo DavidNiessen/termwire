@@ -3700,7 +3700,7 @@
       "themes": "Designs"
     },
     "termBackdrop": "Hinter dem Text",
-    "termBackdropHint": "Durchsichtig, in der Hintergrundfarbe getönt oder deckend.",
+    "termBackdropHint": "Durchsichtig zeigt den Fensterhintergrund unverändert, getönt dunkelt die Fläche ab, deckend verdeckt sie.",
     "termBackground": "Hintergrund",
     "termBackgroundHint": "Ganz durchsichtig (#00000000) zeigt, was dahinter liegt.",
     "termColors": "Farbschema",
