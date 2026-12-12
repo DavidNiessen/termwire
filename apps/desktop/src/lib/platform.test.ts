@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest';
 
-import { guessKind } from './platform';
+import type { PlatformInfo } from './ipc';
+import { formatShortcut, guessKind } from './platform';
 
 describe('guessKind', () => {
   it('tells the system from the web view’s user agent', () => {
@@ -25,5 +26,25 @@ describe('guessKind', () => {
     expect(guessKind('Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36')).toBe(
       'android',
     );
+  });
+});
+
+describe('formatShortcut', () => {
+  const on = (kind: PlatformInfo['kind']): PlatformInfo => ({
+    kind,
+    mobile: false,
+    arch: 'x86_64',
+    version: '1',
+    decorationLayout: null,
+    nativeDecorations: false,
+    localTerminal: true,
+    windowsBuild: null,
+  });
+
+  it('writes each chord of a key sequence', () => {
+    expect(formatShortcut(on('linux'), 'Mod+K Mod+S')).toBe('Ctrl+K Ctrl+S');
+    expect(formatShortcut(on('macos'), 'Mod+K Mod+S')).toBe('⌘K ⌘S');
+    expect(formatShortcut(on('macos'), 'Ctrl+A %')).toBe('⌃A %');
+    expect(formatShortcut(on('windows'), 'Mod+Shift+T')).toBe('Ctrl+Shift+T');
   });
 });

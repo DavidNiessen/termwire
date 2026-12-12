@@ -54,6 +54,14 @@ export function isApple(p: PlatformInfo): boolean {
 /** Formats a shortcut like `Mod+K` for display on the current platform. */
 export function formatShortcut(p: PlatformInfo, shortcut: string): string {
   const apple = isApple(p);
+  // A key sequence (`Mod+K Mod+S`): its chords one after the other.
+  if (shortcut.includes(' ')) {
+    return shortcut
+      .split(' ')
+      .filter(Boolean)
+      .map((chord) => formatShortcut(p, chord))
+      .join(' ');
+  }
   return shortcut
     .split('+')
     .map((k) => {

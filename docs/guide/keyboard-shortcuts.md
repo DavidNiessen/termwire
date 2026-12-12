@@ -1,6 +1,6 @@
 ---
 title: Keyboard shortcuts
-description: Default keyboard shortcuts for tabs, the command palette, the terminal (search, history, AI, command blocks, zoom), split panes and broadcast, how to change them, and how to use the whole app from the keyboard.
+description: Default keyboard shortcuts for tabs, the command palette, the terminal (search, history, AI, command blocks, zoom), split panes and broadcast, how to change them, key sequences and the leader key, and how to use the whole app from the keyboard.
 ---
 
 # Keyboard shortcuts
@@ -11,7 +11,43 @@ description: Default keyboard shortcuts for tabs, the command palette, the termi
 
 **Settings → Shortcuts** lists every action with its shortcuts. Click **+** and press a key combination to add one, hover a shortcut and click **×** to remove it, or reset an action (or all of them) to the defaults. Shortcuts used by two actions are marked. Your shortcuts are stored in the vault and sync with it.
 
+A shortcut can also be a **key sequence** of up to three key combinations pressed one after the other, such as <kbd>Ctrl</kbd>+<kbd>K</kbd> <kbd>Ctrl</kbd>+<kbd>S</kbd>: after **+**, press the keys in turn; the shortcut is kept once you pause (for the [time set for the next key](#the-leader-key)), after the third key, or when you click elsewhere. <kbd>Esc</kbd> cancels. A sequence that starts like another shortcut is marked, with the reason under the action: the shorter one never runs on its own, because Termwire waits for the next key instead (adding <kbd>Mod</kbd>+<kbd>K</kbd> <kbd>Mod</kbd>+<kbd>L</kbd> means <kbd>Mod</kbd>+<kbd>K</kbd> no longer opens the command palette until you remove one of them).
+
 Terminal shortcuts (search, the command history, suggestions…) take the key away from the shell where they apply. If you need one in the shell (say <kbd>Ctrl</kbd>+<kbd>R</kbd> for its own history search, or fzf's), remove that shortcut.
+
+## Key sequences and the leader key
+
+### The leader key
+
+The leader key is a prefix, as in tmux: press it, then another key. It is off until you set one under **Settings → Shortcuts → Leader key** (click **Set…** and press it, for example <kbd>Ctrl</kbd>+<kbd>A</kbd>, <kbd>Ctrl</kbd>+<kbd>B</kbd> or <kbd>Ctrl</kbd>+<kbd>Space</kbd>). It needs <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>⌘</kbd>, or it can be a function key, so it never takes a key you type text with. Once it is set, these shortcuts work after it (as in tmux):
+
+| Key after the leader                                | Action                                          |
+| --------------------------------------------------- | ----------------------------------------------- |
+| <kbd>%</kbd> / <kbd>"</kbd>                         | Split right / split down                        |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Focus the pane left, right, above, below        |
+| <kbd>O</kbd>                                        | Next pane                                       |
+| <kbd>Z</kbd>                                        | Maximize / restore the pane                     |
+| <kbd>X</kbd>                                        | Close the pane (in a split) or the tab          |
+| <kbd>C</kbd>                                        | New terminal tab                                |
+| <kbd>N</kbd> / <kbd>P</kbd>                         | Next / previous tab                             |
+| <kbd>,</kbd>                                        | Rename the tab                                  |
+| the leader again                                    | The leader key itself, to the terminal or field |
+
+They are listed (as **Leader** › key) and can be changed or removed like any other shortcut, and you can add your own: press the leader first while recording. Without a leader they are dimmed and do nothing. An action whose shortcuts you changed before keeps your own list, so add the leader key there if you want it.
+
+**Time for the next key** (1500 ms by default) is how long a sequence, after the leader or the first key of any key sequence, waits for its next key.
+
+### While a sequence waits
+
+After the leader (or the first key of a sequence) a small panel shows what you pressed and the keys that can follow, with their actions, and a bar for the time left. It sits at the bottom of the window on a computer, and at the top on phones and tablets, clear of the on-screen keyboard and the terminal's key bar. Until the sequence ends, no key reaches the terminal, the editor or a text field:
+
+- A key that completes a sequence runs its action.
+- A key that continues none ends the sequence and is dropped, so a mistyped key never lands in the shell.
+- <kbd>Esc</kbd>, the timeout, a click or switching to another window cancel it.
+- The leader pressed twice goes through as the key itself, as if no leader were set: <kbd>Ctrl</kbd>+<kbd>A</kbd> twice moves to the start of the line in the shell (not the text-editor shortcut that selects it), or reaches tmux or another program running in the terminal. In a text field it does what the key does there.
+- <kbd>Shift</kbd> and other modifiers on their own, and a key held down, change nothing.
+
+The leader key works everywhere, also where the shell, a full-screen program or the code editor would otherwise get it, so choose one you can spare (its own meaning stays one press away, pressed twice). Other key sequences follow the rules of single shortcuts: their first key stays with the shell or the code editor where those keep it (see below), and terminal and editor sequences only start in a terminal or an editor. A sequence starting with <kbd>Mod</kbd>+<kbd>K</kbd>, or a leader on it, also keeps the editor's own <kbd>Mod</kbd>+<kbd>K</kbd> chords off, as the command palette does. Hint mode, copy mode, broadcast input and accented characters typed with dead keys work as before; a key pressed while an input method composes text (Chinese, Japanese…) never starts a sequence.
 
 ## Keys that stay with the shell
 

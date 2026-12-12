@@ -12,7 +12,7 @@
  */
 import type { IDisposable } from 'monaco-editor';
 
-import { actionFor, useKeymap } from '../../palette/shortcuts';
+import { SHORTCUTS, actionFor, bindingChords, matches, useKeymap } from '../../palette/shortcuts';
 import { installEditorKeymaps } from './editorKeymaps';
 import type { MonacoApi } from './loader';
 
@@ -53,17 +53,32 @@ function modKChords(m: MonacoApi): [command: string, second: number][] {
   ];
 }
 
-/** Whether Mod+K runs an app shortcut (so it never reaches Monaco). */
+/**
+ * Whether Mod+K runs an app shortcut, is the leader key or starts a key sequence in the editor
+ * (so it never reaches Monaco).
+ */
 function appHasModK(): boolean {
-  const { keymap, apple } = useKeymap.getState();
+  const { keymap, apple, leader } = useKeymap.getState();
   const e = new KeyboardEvent('keydown', {
     key: 'k',
     code: 'KeyK',
     ctrlKey: !apple,
     metaKey: apple,
   });
-  return (
-    actionFor(e, keymap, apple, 'global') !== null || actionFor(e, keymap, apple, 'editor') !== null
+  if (
+    actionFor(e, keymap, apple, 'global') !== null ||
+    actionFor(e, keymap, apple, 'editor') !== null
+  ) {
+    return true;
+  }
+  if (leader.key && matches(e, leader.key, apple)) return true;
+  return SHORTCUTS.some(
+    (s) =>
+      s.scope !== 'terminal' &&
+      keymap[s.id].some((k) => {
+        const chords = bindingChords(k);
+        return chords.length > 1 && matches(e, chords[0] ?? '', apple);
+      }),
   );
 }
 

@@ -765,7 +765,7 @@
     "keepLogsHint": "The most recent logs are kept; older ones are deleted when a session ends. Bookmarked logs are always kept and do not count.",
     "logsMaxSize": "Space for logs (MiB)",
     "logsMaxSizeHint": "When all logs together take up more, the oldest that are not bookmarked are deleted when a session ends.",
-    "shortcutsHint": "Click + and press a key combination to add a shortcut; hover a shortcut to remove it. Terminal shortcuts take the key away from the shell, so remove any you need there (for example Ctrl+R for the shell's own history search).",
+    "shortcutsHint": "Click + and press a key combination to add a shortcut; hover a shortcut to remove it. Terminal shortcuts take the key away from the shell, so remove any you need there (for example Ctrl+R for the shell's own history search). Press several keys one after the other for a key sequence.",
     "shortcutsShellHint": "In a terminal, keys the shell edits with (Ctrl+W, Ctrl+K, Ctrl+T, Ctrl+J… in bash, zsh and fish) and every Ctrl and Alt key in full-screen programs such as vim or tmux go to the terminal, not to the app; the dimmed keys work everywhere else, and every action also has a Ctrl+Shift key.",
     "shortcutShellKey": "In a terminal this key goes to the shell or program running there",
     "shortcutsIntelliJHint": "With the IntelliJ key bindings (Settings → Editor), the keys IntelliJ uses go to the code editor while it has the keyboard; the dimmed keys work everywhere else, and every action stays in the command palette.",
@@ -993,7 +993,23 @@
       "minimapScale": "Minimap size"
     },
     "dimInactivePanes": "Dim inactive panes",
-    "dimInactivePanesHint": "In a split, the panes that do not have the keyboard are drawn slightly dimmed."
+    "dimInactivePanesHint": "In a split, the panes that do not have the keyboard are drawn slightly dimmed.",
+    "shortcutPressSequence": "Press a key, or up to three one after the other",
+    "leaderTitle": "Leader key",
+    "leaderKey": "Leader key",
+    "leaderKeyHint": "A key that starts a sequence, like tmux's prefix: press it, then the next key (for example %, to split the pane). Pressed twice, it goes to the terminal as the key itself. Off until you set one.",
+    "leaderPress": "Press the leader key…",
+    "leaderInvalid": "Use Ctrl, Alt or ⌘ with a key, or a function key.",
+    "leaderOff": "Turn off the leader key",
+    "leaderNone": "Off",
+    "leaderSet": "Set…",
+    "leaderChange": "Change…",
+    "sequenceTimeout": "Time for the next key",
+    "sequenceTimeoutHint": "How long a started key sequence waits for its next key before it is cancelled.",
+    "milliseconds": "ms",
+    "shortcutPrefixConflict": "Starts like a shortcut of {{actions}}: the shorter one waits for the next key and never runs on its own.",
+    "shortcutLeaderConflict": "This is the leader key, which starts a sequence instead.",
+    "shortcutNeedsLeader": "Works once a leader key is set (above)."
   },
   "sftp": {
     "actions": "Actions",
@@ -1148,7 +1164,21 @@
     "runTask": "Run task",
     "askAi": "Ask AI",
     "fileExplorer": "Toggle project explorer",
-    "newExplorer": "New file explorer tab"
+    "newExplorer": "New file explorer tab",
+    "leaderKey": "Leader",
+    "then": "then"
+  },
+  "sequence": {
+    "cancel": "cancel",
+    "status_one": "{{keys}}: one key can follow. Esc cancels.",
+    "status_other": "{{keys}}: {{count}} keys can follow. Esc cancels.",
+    "nextKeys": "Keys that can follow",
+    "more_one": "{{count}} more sequence",
+    "more_other": "{{count}} more sequences",
+    "sendLeader": "Send this key itself",
+    "none": "Nothing is bound to a key after this one",
+    "hidden_one": "and {{count}} more",
+    "hidden_other": "and {{count}} more"
   },
   "snippets": {
     "all": "All",
