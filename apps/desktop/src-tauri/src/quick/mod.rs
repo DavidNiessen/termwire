@@ -43,6 +43,11 @@ pub const TOGGLE_FLAG: &str = "--toggle-quick";
 pub const SETTINGS_FILE: &str = "quick-terminal.json";
 /// File where the user left the window is kept, in the app data folder.
 pub const PLACEMENT_FILE: &str = "quick-terminal-window.json";
+/// The hotkey a new install starts with: Ctrl+Alt+` (⌃⌥` on a Mac), the key below Escape.
+/// No OS, desktop or common app uses it (unlike Ctrl+` in editors, Win+` in Windows Terminal,
+/// Alt+` in GNOME, Ctrl+Alt+T on Linux or F12 in browsers), and it is the same physical key on
+/// every layout. If another app has it anyway, the settings say so and offer to change it.
+pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Backquote";
 /// Longest terminal profile id kept.
 const MAX_PROFILE_ID: usize = 128;
 
@@ -63,8 +68,9 @@ pub enum QuickTerminalScreen {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct QuickTerminalSettings {
+    /// On for new installs; a saved choice is kept.
     pub enabled: bool,
-    /// The hotkey (see [`hotkey`]); none until the user picks one.
+    /// The hotkey (see [`hotkey`]); [`DEFAULT_HOTKEY`] until the user picks another or none.
     pub hotkey: Option<String>,
     /// Where it shows. Its place and size on that screen are the user's: they move and resize
     /// the window itself (older files' `edge` and `size` are ignored).
@@ -78,8 +84,8 @@ pub struct QuickTerminalSettings {
 impl Default for QuickTerminalSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
-            hotkey: None,
+            enabled: true,
+            hotkey: Some(DEFAULT_HOTKEY.to_owned()),
             screen: QuickTerminalScreen::Last,
             hide_on_blur: true,
             profile_id: None,
@@ -245,16 +251,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_are_off_without_a_hotkey() {
+    fn new_installs_have_it_on_with_the_default_hotkey() {
         let s = QuickTerminalSettings::from_json(None, false);
-        assert!(!s.enabled);
-        assert_eq!(s.hotkey, None);
+        assert!(s.enabled);
+        assert_eq!(s.hotkey.as_deref(), Some(DEFAULT_HOTKEY));
+        // The default is a usable hotkey everywhere, in its canonical spelling.
+        for apple in [false, true] {
+            assert_eq!(
+                hotkey::Hotkey::parse(DEFAULT_HOTKEY, apple).map(|h| h.to_string()),
+                Ok(DEFAULT_HOTKEY.to_owned())
+            );
+        }
         assert_eq!(s.screen, QuickTerminalScreen::Last);
         assert!(s.hide_on_blur);
         assert_eq!(
             QuickTerminalSettings::from_json(Some(b"not json"), false),
             QuickTerminalSettings::default()
         );
+    }
+
+    #[test]
+    fn a_saved_choice_to_turn_it_off_is_kept() {
+        // Files are only written by saving the settings, which writes every field.
+        let s =
+            QuickTerminalSettings::from_json(Some(br#"{"enabled":false,"hotkey":null}"#), false);
+        assert!(!s.enabled);
+        assert_eq!(s.hotkey, None);
+        let s = QuickTerminalSettings::from_json(Some(br#"{"enabled":true,"hotkey":null}"#), false);
+        assert!(s.enabled);
+        assert_eq!(s.hotkey, None);
     }
 
     #[test]
@@ -267,7 +292,8 @@ mod tests {
         assert_eq!(s.hotkey.as_deref(), Some("Alt+Backquote"));
         assert_eq!(s.screen, QuickTerminalScreen::Primary);
         assert!(s.hide_on_blur);
-        let s = QuickTerminalSettings::from_json(Some(br#"{"hotkey":"KeyT"}"#), false);
+        let s =
+            QuickTerminalSettings::from_json(Some(br#"{"enabled":false,"hotkey":"KeyT"}"#), false);
         assert_eq!(s.hotkey, None);
         // An unknown screen makes the file unreadable: defaults.
         let s = QuickTerminalSettings::from_json(Some(br#"{"screen":"middle"}"#), false);

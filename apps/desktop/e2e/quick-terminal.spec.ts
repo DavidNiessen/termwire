@@ -78,17 +78,22 @@ test('sets up the quick terminal and its hotkey', async ({ page, isMobile }) => 
   await unlock(page, 'platform=linux');
   const card = await openCard(page);
 
+  // On from the start, with Ctrl+Alt+` registered.
   const enable = card.getByRole('switch', { name: 'Quick terminal', exact: true });
+  await expect(enable).toBeChecked();
+  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
+  expect(((await invoke(page, 'quick_terminal_status')) as Status).registered).toBe(true);
+  // Turned off: no shortcut; on again: the same one.
+  await enable.click();
   await expect(enable).not.toBeChecked();
   await expect(card.getByText('Shortcut', { exact: true })).toHaveCount(0);
   await enable.click();
-  await expect(enable).toBeChecked();
-  await expect(card.getByText('Not set')).toBeVisible();
+  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
 
   // A letter with Shift alone would be taken from typing: refused before saving.
   await record(page, card, 'Shift+KeyQ');
   await expect(card.getByRole('alert')).toContainText('would take the key away from typing');
-  await expect(card.getByText('Not set')).toBeVisible();
+  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
 
   // Copy is everyone's.
   await record(page, card, 'Control+KeyC');
@@ -161,8 +166,9 @@ test('names the keys as macOS does', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones have no quick terminal');
   await unlock(page, 'platform=macos');
   const card = await openCard(page);
-  await card.getByRole('switch', { name: 'Quick terminal', exact: true }).click();
   await expect(card.getByText(/Use Ctrl, Alt or ⌘ with a key/)).toBeVisible();
+  // The default reads as a Mac names it.
+  await expect(card.getByLabel('Shortcut: ⌃ ⌥ `')).toBeVisible();
   await record(page, card, 'Meta+KeyQ');
   await expect(card.getByRole('alert')).toContainText('⌘Q is needed by every app');
   await record(page, card, 'Meta+Shift+KeyT');
@@ -173,7 +179,7 @@ test('explains the fallback on Wayland', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones have no quick terminal');
   await unlock(page, 'platform=linux&wayland=1');
   const card = await openCard(page);
-  await card.getByRole('switch', { name: 'Quick terminal', exact: true }).click();
+  await expect(card.getByRole('switch', { name: 'Quick terminal', exact: true })).toBeChecked();
   await expect(card.getByText('Set the shortcut in your desktop’s settings')).toBeVisible();
   await expect(card.getByText('/usr/bin/termwire --toggle-quick')).toBeVisible();
   await expect(card.getByRole('button', { name: /^(Record shortcut|Change)$/ })).toHaveCount(0);

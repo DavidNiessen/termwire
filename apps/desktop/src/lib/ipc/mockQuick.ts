@@ -22,8 +22,8 @@ type Handler = (args: Record<string, unknown>) => unknown;
 export const MOCK_TAKEN_HOTKEY = 'Ctrl+Alt+KeyT';
 
 const DEFAULTS: QuickTerminalSettings = {
-  enabled: false,
-  hotkey: null,
+  enabled: true,
+  hotkey: 'Ctrl+Alt+Backquote',
   screen: 'last',
   hideOnBlur: true,
   profileId: null,
@@ -44,13 +44,17 @@ function wayland(): boolean {
 
 function status(mobile: boolean, rejected: HotkeyRejection | null): QuickTerminalStatus {
   const { settings } = state;
-  const registered = settings.enabled && settings.hotkey !== null && state.problem === null;
+  // Wayland: no hotkey can be registered (also the default one, before any save).
+  const problem =
+    state.problem ??
+    (wayland() && settings.enabled && settings.hotkey !== null ? 'unavailable' : null);
+  const registered = settings.enabled && settings.hotkey !== null && problem === null;
   return {
     supported: !mobile,
     hotkeys: mobile ? 'unsupported' : wayland() ? 'wayland' : 'available',
     settings: { ...settings },
     registered,
-    problem: state.problem,
+    problem,
     rejected,
     toggleCommand: '/usr/bin/termwire --toggle-quick',
     placed: state.placed,
