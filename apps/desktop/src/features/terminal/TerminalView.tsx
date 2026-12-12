@@ -196,6 +196,7 @@ import {
   visibleControls,
 } from './sanitize';
 import { parseOsc777, parseOsc9, rateLimiter, type ProgramNotification } from './notify';
+import { STATUS_QUERY_REPLY, useProgramStatus } from './programStatus';
 import { isPasswordPrompt } from './passwordPrompt';
 import { reviewPaste } from './pasteGuard';
 import { DEFAULT_TERMINAL_SETTINGS, type InputPosition, type TerminalSettings } from './settings';
@@ -958,6 +959,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // Other handlers (the working directory in ConEmu's `OSC 9 ; 9`) still see the sequence.
     term.parser.registerOscHandler(9, (data) => notify(parseOsc9(data)));
     term.parser.registerOscHandler(777, (data) => notify(parseOsc777(data)));
+
+    // Program status (OSC 7501): the core keeps the records (see `programStatus.ts`); the
+    // terminal answers whether it supports them (`OSC 7501 ; ?`) as it answers other questions,
+    // to this session only. Only a bare `?` asks (a reply echoed back must not loop), and at
+    // most a few answers a second go out.
+    const allowStatusReply = rateLimiter(4, 1000);
+    term.parser.registerOscHandler(7501, (data) => {
+      if (data === '?' && allowStatusReply(Date.now())) writeNow(STATUS_QUERY_REPLY);
+      return true;
+    });
 
     // The browser's paste event (Ctrl+Shift+V, ⌘V, middle click) goes through safePaste:
     // caught on the way down, before xterm's own handlers on its textarea and element.
@@ -3947,9 +3958,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       requestAnimationFrame(() => term.focus());
     };
     const events = new Channel<SessionEvent>();
+    /** Names this session's status records (see `programStatus.ts`). */
+    const statusSession = crypto.randomUUID();
     events.onmessage = (ev) => {
       if (disposed) return;
       switch (ev.type) {
+        case 'programStatus':
+          useProgramStatus.getState().apply(tab.id, statusSession, ev.version, ev.records);
+          break;
         case 'output': {
           const bytes = decodeBase64(ev.data);
           const splitter = splitterRef.current;
@@ -4014,6 +4030,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           setPrompt({ kind: 'auth', event: ev });
           break;
         case 'closed':
+          // Its programs ended with it; what they finished stays until it is seen.
+          useProgramStatus.getState().ended(tab.id);
           setIntegrationAsk(false);
           if (splitterRef.current.active) endTmux();
           sessionRef.current = null;
@@ -4120,6 +4138,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     }, 0);
     return () => {
       disposed = true;
+      // Its session (closed here) takes its programs with it.
+      useProgramStatus.getState().ended(tab.id);
       clearTimeout(opening);
       cancelAnimationFrame(highlightFrame);
       pendingInputRef.current = null;

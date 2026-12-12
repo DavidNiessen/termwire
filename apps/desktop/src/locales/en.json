@@ -839,6 +839,12 @@
     "pasteGuardHint": "Before pasting a high-risk command at a shell prompt (curl … | sh, rm -rf /, mkfs, a force push), show what it does and ask.",
     "programNotifications": "Notifications from programs",
     "programNotificationsHint": "Show messages that programs send with OSC 9 or OSC 777, such as printf '\\e]9;Build done\\a'.",
+    "programStatus": "Program status on tabs",
+    "programStatusHint": "Show what programs such as coding agents and builds report (OSC 7501, OSC 9;4): working, needs you, done or failed, on tabs and pane headers, and the terminals that need you.",
+    "notifyWhenBlocked": "Notify when a program needs you",
+    "notifyWhenBlockedHint": "When a program in a terminal you are not looking at waits for a permission, an answer or a sign-in.",
+    "notifyWhenDone": "Notify when a program is done",
+    "notifyWhenDoneHint": "When a program in a terminal you are not looking at reports that it finished or failed.",
     "hostVitals": "Host vitals",
     "hostVitalsHint": "Show load, CPU, memory, disk and uptime of Linux hosts in the context bar. They are read from /proc over the session's SFTP channel every few seconds; nothing is run on the server.",
     "screenReader": "Screen reader support",
@@ -1338,6 +1344,33 @@
       "log": "Session log",
       "explorer": "File explorer",
       "editor": "Editor"
+    }
+  },
+  "programStatus": {
+    "state": {
+      "idle": "Idle",
+      "working": "Working",
+      "blocked": "Needs you",
+      "done": "Done",
+      "error": "Failed"
+    },
+    "blocked": {
+      "generic": "Needs you",
+      "permission": "Needs permission",
+      "question": "Has a question",
+      "auth": "Needs you to sign in"
+    },
+    "withProgress": "{{state}} ({{progress}}%)",
+    "inTerminal": "{{text}} (in {{terminal}})",
+    "needsYou": {
+      "title": "Needs you",
+      "open_one": "{{count}} terminal needs you",
+      "open_other": "{{count}} terminals need you"
+    },
+    "notify": {
+      "blocked": "{{terminal}} needs you",
+      "done": "{{terminal}} is done",
+      "error": "{{terminal}} failed"
     }
   },
   "terminal": {

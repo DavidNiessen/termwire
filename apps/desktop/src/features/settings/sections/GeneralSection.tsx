@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** Settings → General: language, tabs and notifications. */
+/** Settings → General: language, tabs (with program status) and notifications. */
 import { useTranslation } from 'react-i18next';
 
 import { Select, Switch } from '@/components/ui/controls';
@@ -58,6 +58,13 @@ export function GeneralSection() {
             <option value="program">{t('settings.tabTitleProgram')}</option>
           </Select>
         </Row>
+        <Row label={t('settings.programStatus')} description={t('settings.programStatusHint')}>
+          <Switch
+            label={t('settings.programStatus')}
+            checked={settings.programStatus}
+            onCheckedChange={(programStatus) => update({ programStatus })}
+          />
+        </Row>
       </Card>
       <Card title={t('settings.notifications')}>
         <Row
@@ -68,6 +75,23 @@ export function GeneralSection() {
             label={t('settings.programNotifications')}
             checked={settings.programNotifications}
             onCheckedChange={(programNotifications) => update({ programNotifications })}
+          />
+        </Row>
+        <Row
+          label={t('settings.notifyWhenBlocked')}
+          description={t('settings.notifyWhenBlockedHint')}
+        >
+          <Switch
+            label={t('settings.notifyWhenBlocked')}
+            checked={settings.notifyWhenBlocked}
+            onCheckedChange={(notifyWhenBlocked) => update({ notifyWhenBlocked })}
+          />
+        </Row>
+        <Row label={t('settings.notifyWhenDone')} description={t('settings.notifyWhenDoneHint')}>
+          <Switch
+            label={t('settings.notifyWhenDone')}
+            checked={settings.notifyWhenDone}
+            onCheckedChange={(notifyWhenDone) => update({ notifyWhenDone })}
           />
         </Row>
         <Row label={t('settings.notifyAfter')} description={t('settings.notifyAfterHint')}>

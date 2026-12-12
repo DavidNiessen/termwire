@@ -131,6 +131,15 @@ import { EntryIcon } from '../files/fileIcons';
 import { ProfileIcon } from '../terminal/ProfileMenu';
 import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
 import { useSessions } from '../terminal/sessions';
+import { useStatusShown } from '../terminal/NeedsYou';
+import {
+  programName,
+  shownText,
+  showTerminal,
+  stateLabel,
+  useNeedsYou,
+} from '../terminal/programStatus';
+import { StatusGlyph } from '../terminal/StatusIndicator';
 import { terminalRegistry, typeText, type TerminalAction } from '../terminal/registry';
 import { renderSnippet, snippetVariables } from '../snippets/SnippetsView';
 import {
@@ -219,6 +228,8 @@ function Palette({ onLock, onImport }: PaletteProps) {
   // Panes of splits and editor terminal panels are reached through their tab.
   const listed = tabs.filter((x) => !isHiddenPane(x));
   const recent = useEditor((st) => st.recent);
+  const statusShown = useStatusShown();
+  const needsYou = useNeedsYou();
   const keymap = useKeymap((st) => st.keymap);
   const current = tabs.find((x) => x.id === activeTab);
   const splittable =
@@ -344,6 +355,35 @@ function Palette({ onLock, onImport }: PaletteProps) {
           <Command.Empty className="text-subtle py-6 text-center text-[13px]">
             {t('palette.empty')}
           </Command.Empty>
+          {statusShown && needsYou.length > 0 ? (
+            <Command.Group heading={t('programStatus.needsYou.title')} className={groupCls}>
+              {needsYou.map(({ tabId, record }) => {
+                const title = tabs.find((x) => x.id === tabId)?.title ?? '';
+                const detail = [
+                  programName(record),
+                  stateLabel(t, record),
+                  shownText(record.msg, 120),
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+                return (
+                  <Command.Item
+                    key={tabId}
+                    value={`needs ${title} ${detail} ${tabId}`}
+                    keywords={['needs you', 'blocked', 'done', 'failed', 'status', 'agent']}
+                    onSelect={run(() => showTerminal(tabId))}
+                    className={itemCls}
+                  >
+                    <StatusGlyph record={record} className="size-4" />
+                    <span className="truncate">{title}</span>
+                    <span className={cn(secondaryCls, 'min-w-0 flex-1 truncate text-[12px]')}>
+                      {detail}
+                    </span>
+                  </Command.Item>
+                );
+              })}
+            </Command.Group>
+          ) : null}
           {recent.length > 0 ? (
             <Command.Group heading={t('editor.recent')} className={groupCls}>
               {recent.slice(0, 8).map((r) => (

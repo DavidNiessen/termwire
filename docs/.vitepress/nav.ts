@@ -35,6 +35,7 @@ export const sections: DocSection[] = [
       { text: 'The terminal', link: '/guide/terminal' },
       { text: 'Command blocks', link: '/guide/command-blocks' },
       { text: 'Background jobs', link: '/guide/background-jobs' },
+      { text: 'Program status', link: '/guide/program-status' },
       { text: 'Prompt, history & context', link: '/guide/prompt-and-history' },
       { text: 'Autocomplete & command line', link: '/guide/autocomplete' },
       { text: 'Shell integration', link: '/guide/shell-integration' },

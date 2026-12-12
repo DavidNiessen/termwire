@@ -12,6 +12,7 @@
 //! | `OSC 633 ; A`–`D`, `E ; cmdline ; nonce`, `P ; Cwd=…` | VS Code variant |
 //! | `OSC 1337 ; CurrentDir=…` | iTerm2 working directory |
 //! | `OSC 9 ; 4 ; state ; percent` | ConEmu / Windows Terminal progress |
+//! | `OSC 7501 ; key=value:…` / `OSC 7501 ; ?` | program status (see [`crate::status`]) |
 //!
 //! Any program can print these sequences, so a reported command line is only trusted when it
 //! carries the session's nonce (see [`ShellIntegrationParser::with_nonce`]), which only the
@@ -23,6 +24,7 @@
 //! prompt, and [`ShellEvent::PasswordPromptEnded`] when the line is finished (newline) or a new
 //! prompt / command starts. Use these to toggle sensitive mode in session recording.
 
+use crate::status::{StatusCommand, parse_status};
 use crate::vt::{LineBuf, VtEvent, VtScanner};
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +58,9 @@ pub enum ShellEvent {
         /// 0–100, where the state carries a value.
         percent: Option<u8>,
     },
+    /// A program reported its status or asked whether the terminal supports that
+    /// (`OSC 7501`, see [`crate::status`]).
+    ProgramStatus(StatusCommand),
     /// The last output line looks like a password prompt.
     PasswordPrompt,
     /// A previously reported password prompt is no longer active.
@@ -203,6 +208,7 @@ pub(crate) fn parse_osc(
             let p = p.trim().trim_matches('"');
             (!p.is_empty()).then(|| ShellEvent::Cwd(p.to_owned()))
         }
+        b"7501" => parse_status(rest).map(ShellEvent::ProgramStatus),
         b"9" => parse_progress(
             rest.strip_prefix(b"4;")
                 .or_else(|| if rest == b"4" { Some(&[][..]) } else { None })?,
@@ -671,6 +677,26 @@ mod tests {
     }
 
     #[test]
+    fn program_status() {
+        use crate::status::{ProgramState, StatusCommand};
+        let ev = feed_all(&[
+            b"\x1b]7501;?\x1b\\\x1b]7501;id=a:state=working\x07",
+            b"\x1b]7501;state=bogus\x07\x1b]7501\x07\x1b]7501;state=clear\x07",
+        ]);
+        assert_eq!(ev.len(), 3);
+        assert_eq!(ev[0], ShellEvent::ProgramStatus(StatusCommand::Query));
+        assert!(matches!(
+            &ev[1],
+            ShellEvent::ProgramStatus(StatusCommand::Report(r))
+                if r.id.as_deref() == Some("a") && r.state == ProgramState::Working
+        ));
+        assert_eq!(
+            ev[2],
+            ShellEvent::ProgramStatus(StatusCommand::Clear { id: None })
+        );
+    }
+
+    #[test]
     fn byte_by_byte_feeding_matches_whole() {
         let data: &[u8] = b"\x1b]133;A\x07x\x1b]7;file://h/a%20b\x1b\\\x1b[0m\x1b]133;D;1\x07";
         let whole = feed_all(&[data]);
@@ -742,7 +768,7 @@ mod tests {
         }
 
         #[test]
-        fn osc_fragments_never_panic(s in "\\x1b\\](7|133|633|1337|9);[ -~]{0,40}(\\x07|\\x1b\\\\)?") {
+        fn osc_fragments_never_panic(s in "\\x1b\\](7|133|633|1337|9|7501);[ -~]{0,40}(\\x07|\\x1b\\\\)?") {
             let _ = feed_all(&[s.as_bytes()]);
         }
     }

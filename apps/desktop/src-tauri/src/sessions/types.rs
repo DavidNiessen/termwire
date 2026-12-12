@@ -173,11 +173,104 @@ pub enum SessionEvent {
         instructions: String,
         prompts: Vec<PromptLine>,
     },
+    /// The status records programs in the session reported (`OSC 7501`, `OSC 9;4`), all of
+    /// them, each time they change (at most every 100 ms). `version` grows with each change
+    /// (wrapping): a snapshot older than one already shown is stale.
+    ProgramStatus {
+        version: u32,
+        records: Vec<ProgramStatusRecord>,
+    },
     /// The session ended. `reason` is `"network"` for recoverable network failures.
     Closed {
         reason: Option<String>,
         error: bool,
     },
+}
+
+/// What a program reports it is doing (see `term_intel::status`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ProgramState {
+    Idle,
+    Working,
+    /// Waiting for the user.
+    Blocked,
+    /// Finished, not seen yet.
+    Done,
+    /// Failed, not seen yet.
+    Error,
+}
+
+/// What a blocked program waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum BlockedKind {
+    Permission,
+    Question,
+    Auth,
+}
+
+/// One program's status in a terminal. Every text comes from the program: it holds no control
+/// characters and no invisible format characters, and is shown as plain text only.
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramStatusRecord {
+    /// Slash-separated path (`build/test`); empty for the root record.
+    pub id: String,
+    pub state: ProgramState,
+    pub kind: Option<BlockedKind>,
+    /// 0–100.
+    pub progress: Option<u8>,
+    /// Stable program id (`claude-code`), inherited from the closest ancestor.
+    pub app: Option<String>,
+    pub title: Option<String>,
+    pub msg: Option<String>,
+    /// Unix milliseconds.
+    pub updated_at: f64,
+}
+
+impl From<term_intel::StatusRecord> for ProgramStatusRecord {
+    fn from(r: term_intel::StatusRecord) -> Self {
+        use term_intel::status as s;
+        Self {
+            id: r.id,
+            state: match r.state {
+                s::ProgramState::Idle => ProgramState::Idle,
+                s::ProgramState::Working => ProgramState::Working,
+                s::ProgramState::Blocked => ProgramState::Blocked,
+                s::ProgramState::Done => ProgramState::Done,
+                s::ProgramState::Error => ProgramState::Error,
+            },
+            kind: r.kind.map(|k| match k {
+                s::BlockedKind::Permission => BlockedKind::Permission,
+                s::BlockedKind::Question => BlockedKind::Question,
+                s::BlockedKind::Auth => BlockedKind::Auth,
+            }),
+            progress: r.progress,
+            app: r.app,
+            title: r.title,
+            msg: r.msg,
+            updated_at: r.updated_at as f64,
+        }
+    }
+}
+
+/// The status records of a session at one version (see [`SessionEvent::ProgramStatus`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramStatusSnapshot {
+    pub version: u32,
+    pub records: Vec<ProgramStatusRecord>,
+}
+
+impl ProgramStatusSnapshot {
+    /// The records of `board` now.
+    pub fn of(board: &term_intel::StatusBoard) -> Self {
+        Self {
+            version: board.version() as u32,
+            records: board.records().into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 /// The user's answer to a prompt.

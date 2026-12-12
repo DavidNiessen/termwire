@@ -36,10 +36,14 @@ import { Tooltip } from '@/components/ui/controls';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { formatShortcut, usePlatform } from '@/lib/platform';
+import type { ProgramStatusRecord } from '@/lib/ipc';
 import { VAULT_TAB, isHiddenPane, useApp, type Tab, type TerminalTab } from '@/stores/app';
 
 import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/shortcuts';
+import { NeedsYouButton, useStatusShown } from '../features/terminal/NeedsYou';
 import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
+import { statusOfTab, useProgramStatus } from '../features/terminal/programStatus';
+import { StatusIndicator } from '../features/terminal/StatusIndicator';
 import { profileOf } from '../features/terminal/profiles';
 import { useTabTooltip } from '../features/terminal/tabTitle';
 import {
@@ -261,17 +265,29 @@ export function useTabMenu(tab: Tab | undefined, onRename: () => void): MenuItem
 }
 
 /**
+ * Whether a tab shows the status a program reported: on other tabs always, on the active one
+ * only while the program works or needs you (you see its result there).
+ */
+function statusShownOn(status: ProgramStatusRecord | null, active: boolean): boolean {
+  return Boolean(status && (!active || status.state === 'working' || status.state === 'blocked'));
+}
+
+/**
  * A session tab of the tab bar. It renders again only when its own tab changes (or becomes
- * active, shows other activity or is renamed), not whenever another tab does.
+ * active, shows other activity or a program in it reports something, or is renamed), not
+ * whenever another tab does.
  */
 const SessionTab = memo(function SessionTab({
   tab,
   active,
   activity,
+  status,
 }: {
   tab: Tab;
   active: boolean;
   activity: Activity | null;
+  /** The most urgent status a program in it reported (see `programStatus.ts`). */
+  status: ProgramStatusRecord | null;
 }) {
   const { t } = useTranslation();
   const activate = useApp((s) => s.activate);
@@ -361,7 +377,11 @@ const SessionTab = memo(function SessionTab({
           ) : (
             <span className="min-w-0 flex-1 truncate @max-[5.5rem]:hidden">{tab.title}</span>
           )}
-          {activity && !(active && activity !== 'running') ? (
+          {status && statusShownOn(status, active) ? (
+            <span className="contents @max-[5.5rem]:hidden">
+              <StatusIndicator record={status} where={tab.title} />
+            </span>
+          ) : activity && !(active && activity !== 'running') ? (
             <span className="contents @max-[5.5rem]:hidden">
               <ActivityIcon activity={activity} />
             </span>
@@ -470,6 +490,8 @@ export function TitleBar() {
   const controls = useWindowControls(platform);
   const tabs = useApp((s) => s.tabs);
   const activeTab = useApp((s) => s.activeTab);
+  const statusShown = useStatusShown();
+  const statusByTab = useProgramStatus((s) => s.byTab);
   const setNewTabOpen = useApp((s) => s.setNewTabOpen);
   const setPaletteOpen = useApp((s) => s.setPaletteOpen);
   const sidePanelOpen = useApp((s) => s.sidePanelOpen);
@@ -560,6 +582,7 @@ export function TitleBar() {
                   tab={tab}
                   active={activeTab === tab.id}
                   activity={activityOf(tab, tabs)}
+                  status={statusShown ? statusOfTab(tab, tabs, statusByTab) : null}
                 />
               ),
             )}
@@ -581,6 +604,7 @@ export function TitleBar() {
       </div>
 
       <div className="no-drag flex items-center gap-1 pr-1.5">
+        <NeedsYouButton />
         <Tooltip
           content={[t('palette.open'), fmt('palette') ? `(${fmt('palette') ?? ''})` : '']
             .filter(Boolean)

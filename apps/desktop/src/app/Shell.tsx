@@ -82,6 +82,13 @@ import { AgentApprovals } from '../features/agents/AgentApprovals';
 import { AiOffer } from '../features/ai/AiOffer';
 import { useSessions } from '../features/terminal/sessions';
 import {
+  NeedsYouSection,
+  useProgramStatusWatcher,
+  useStatusShown,
+} from '../features/terminal/NeedsYou';
+import { statusOfTab, useNeedsYou, useProgramStatus } from '../features/terminal/programStatus';
+import { StatusIndicator } from '../features/terminal/StatusIndicator';
+import {
   activeSplit,
   activeTerminal,
   currentTabId,
@@ -836,9 +843,10 @@ function PhoneSessionBar({ onBack }: { onBack: () => void }) {
                 role="tab"
                 aria-selected={selected}
                 onClick={() => activate(tab.id)}
-                className="h-full max-w-40 truncate pl-3"
+                className="flex h-full max-w-40 min-w-0 items-center gap-1.5 pl-3"
               >
-                {tab.title}
+                <span className="truncate">{tab.title}</span>
+                {!selected ? <TabStatus tab={tab} /> : null}
               </button>
               <button
                 type="button"
@@ -886,6 +894,15 @@ function PhoneSessionBar({ onBack }: { onBack: () => void }) {
   );
 }
 
+/** The status a program in a tab reported (see `programStatus.ts`), as a mark, if shown. */
+function TabStatus({ tab }: { tab: Tab }) {
+  const shown = useStatusShown();
+  const tabs = useApp((s) => s.tabs);
+  const byTab = useProgramStatus((s) => s.byTab);
+  const status = shown ? statusOfTab(tab, tabs, byTab) : null;
+  return status ? <StatusIndicator record={status} where={tab.title} /> : null;
+}
+
 /** The session tabs shown in the tab bar (the panes of split tabs are inside those). */
 function visibleSessionTabs(s: { tabs: Tab[] }): Tab[] {
   return s.tabs.filter((x) => !isHiddenPane(x));
@@ -913,6 +930,7 @@ function PhoneConnections() {
           <Plus />
         </BarButton>
       </div>
+      <NeedsYouSection />
       {sessionTabs.length === 0 ? (
         <EmptyState
           icon={<SquareTerminal />}
@@ -944,7 +962,10 @@ function PhoneConnections() {
                     <OsIcon os={host?.os} />
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-bold">{tab.title}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate font-semibold">{tab.title}</span>
+                      <TabStatus tab={tab} />
+                    </span>
                     <span className="text-subtle block text-xs">
                       {tab.kind === 'terminal'
                         ? t(`status.${tab.status}`)
@@ -987,6 +1008,9 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
   const [selectedPhoneTab, setPhoneTab] = useState<PhoneTab>('vault');
   const inSession = useApp(sessionActive);
   const sessionCount = useApp((s) => visibleSessionTabs(s).length);
+  const statusShown = useStatusShown();
+  const needsYou = useNeedsYou().length;
+  const waiting = statusShown ? needsYou : 0;
 
   // Opening Settings from elsewhere (palette, shortcuts) switches to that tab.
   const phoneTab: PhoneTab = section === 'settings' ? 'settings' : selectedPhoneTab;
@@ -1129,6 +1153,17 @@ function PhoneShell({ status, onStatus, onLock, onSwitchVault, onVaultFlow }: Sh
                     </span>
                   </span>
                 ) : null}
+                {id === 'connections' && waiting > 0 ? (
+                  // A terminal needs you: a dot by the count (the list is on that page).
+                  <span
+                    data-needs-you-dot
+                    className="bg-warning ring-bg absolute top-1.5 right-[calc(50%+8px)] size-2.5 rounded-full ring-2"
+                  >
+                    <span className="sr-only">
+                      {t('programStatus.needsYou.open', { count: waiting })}
+                    </span>
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -1171,6 +1206,7 @@ export function Shell(props: ShellProps) {
   useLaunchRequests();
   useEffect(() => watchEditorTabs(), []);
   useEditorRestore();
+  useProgramStatusWatcher();
   return (
     <>
       {bp === 'phone' ? <PhoneShell {...props} /> : <DesktopShell {...props} />}

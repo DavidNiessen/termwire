@@ -191,6 +191,7 @@ Only complete lines of output are checked (with [shell integration](/guide/shell
 - **Long commands**: when a command that ran 10 seconds or longer finishes while you are in another tab or app, Termwire tells you. Change the threshold, or turn it off with `0`, with **Notify when long commands finish** in **Settings → General → Notifications**.
 - **The bell**: **Bell** in **Settings → General → Notifications** chooses **Flash**, **Sound** or **Off**. Bells that only answer a key at the prompt are left out: bash, zsh and fish ring when a key has nothing to do (<kbd>Backspace</kbd> on an empty line, <kbd>Tab</kbd> with no completion, an arrow at the end of the line), and Termwire does not flash or beep for those. Bells from programs (`printf '\a'`, a finished build) ring as set.
 - **Notifications from programs**: a program can raise a notification with `OSC 9` or `OSC 777`, for example `make && printf '\e]9;Build done\a'` or `printf '\e]777;notify;deploy;finished\a'`. It appears with a link back to the tab, and a tab you are not looking at gets a bell. The text is shown as plain text, and a program printing many of them in a row is limited to a few. Turn them off with **Notifications from programs** in **Settings → General → Notifications**.
+- **Program status**: coding agents, builds and test runners can report whether they are working, need you, are done or failed (`OSC 7501`, or `OSC 9;4` progress). Tabs and pane headers show it, and the terminals that need you are listed in the title bar. See [Program status](/guide/program-status).
 
 ## tmux
 

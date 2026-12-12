@@ -44,7 +44,10 @@ Some belong to one device and never leave it:
 - **Language**: English or German. By default Termwire follows your system's language.
 - **Reopen tabs on start**: after you unlock, the terminal tabs and splits that were open come back. With **Keep their output**, each reopened terminal also shows the blocks of its last session (the newest 5000 lines) above the new one, under a "Restored from the session of …" line. Both are kept encrypted in this device's vault.
 - **Tab title**: what a terminal tab is called: the host or profile name, the working directory, the title the shell sets, or the running program. A tab you renamed keeps its name.
+- **Program status on tabs**: shows what programs such as coding agents and builds report with `OSC 7501` or `OSC 9;4` (working, needs you, done, failed) on tabs and pane headers, and the terminals that need you. See [Program status](/guide/program-status).
 - **Notifications from programs**: lets programs raise a notification with `OSC 9` or `OSC 777`, such as `printf '\e]9;Build done\a'`.
+- **Notify when a program needs you**: when a program in a terminal you are not looking at waits for a permission, an answer or a sign-in.
+- **Notify when a program is done**: when a program in a terminal you are not looking at reports that it finished or failed.
 - **Notify when long commands finish**: when a command that ran at least this many seconds finishes while you are in another tab or app. `0` turns it off.
 - **Bell**: a flash, a sound or nothing when a program rings the terminal bell.
 

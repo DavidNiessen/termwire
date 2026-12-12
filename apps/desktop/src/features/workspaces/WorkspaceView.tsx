@@ -49,6 +49,9 @@ import type { ShortcutId } from '../palette/shortcuts';
 import { ExplorerPane } from '../sftp/ExplorerView';
 import { shortenHome } from '../terminal/ContextBar';
 import { terminalCwd, useTerminalCwd } from '../terminal/cwdStore';
+import { useStatusShown } from '../terminal/NeedsYou';
+import { mostUrgent, recordsOf, useProgramStatus } from '../terminal/programStatus';
+import { StatusIndicator } from '../terminal/StatusIndicator';
 import { useTabTooltip } from '../terminal/tabTitle';
 import { MIN_PANE, requestClose, splitPane } from '../terminal/tabActions';
 import { OverTerminals, TerminalSlot } from '../terminal/TerminalLayer';
@@ -195,6 +198,9 @@ function PaneHeader({
             >
               {where}
             </span>
+          ) : null}
+          {pane.kind === 'terminal' ? (
+            <PaneStatus id={pane.id} title={pane.title} focused={ws.focused === pane.id} />
           ) : null}
           {pane.kind === 'terminal' && (pane.unread || pane.status !== 'connected') ? (
             <span
@@ -535,6 +541,23 @@ function PaneTree({
   );
 }
 
+/**
+ * The most urgent status a program in terminal pane `id` reported, if shown there: in a pane you
+ * are not in always, in the one you are in only while it works or needs you.
+ */
+function usePaneStatus(id: string, focused: boolean) {
+  const shown = useStatusShown();
+  const status = useProgramStatus((s) => (shown ? mostUrgent(recordsOf(s.byTab[id])) : null));
+  if (!status) return null;
+  return !focused || status.state === 'working' || status.state === 'blocked' ? status : null;
+}
+
+/** A pane's program status mark (see `usePaneStatus`). */
+function PaneStatus({ id, title, focused }: { id: string; title: string; focused: boolean }) {
+  const status = usePaneStatus(id, focused);
+  return status ? <StatusIndicator record={status} where={title} /> : null;
+}
+
 /** Phones: one pane at a time, chosen from a row of tabs. */
 function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
   const { t } = useTranslation();
@@ -567,6 +590,9 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
             <FolderOpen className="size-3.5" />
           )}
           {p.title}
+          {p.kind === 'terminal' ? (
+            <PaneStatus id={p.id} title={p.title} focused={p.id === ws.focused} />
+          ) : null}
         </button>
       ))}
     </ScrollStrip>

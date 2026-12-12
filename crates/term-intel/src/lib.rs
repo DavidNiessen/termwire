@@ -2,7 +2,9 @@
 //! Terminal intelligence for Termwire: deterministic, offline, no AI.
 //!
 //! * [`shell`]: sans-IO parser for shell integration escape sequences (OSC 7, 133, 633, 1337,
-//!   9;4) and heuristic password prompt detection.
+//!   9;4, 7501) and heuristic password prompt detection.
+//! * [`status`]: program status reports (`OSC 7501`) and the per-terminal board of records
+//!   they build, with `OSC 9;4` progress mapped onto it.
 //! * [`scripts`]: small opt-in bash / zsh / fish snippets that make a remote shell emit those
 //!   sequences.
 //! * [`history`]: bash / zsh / fish history import and a frecency-ranked [`HistoryIndex`].
@@ -46,6 +48,7 @@ pub mod risk;
 pub mod scripts;
 pub mod shell;
 pub mod spec;
+pub mod status;
 pub mod tokenize;
 pub mod vitals;
 pub mod vt;
@@ -59,5 +62,8 @@ pub use history::{HistoryEntry, HistoryFormat, HistoryIndex, HistoryItem};
 pub use risk::{Risk, RiskLevel, assess_risk};
 pub use shell::{ProgressState, ShellEvent, ShellIntegrationParser, is_password_prompt};
 pub use spec::{ArgKind, CommandSpec, SpecSet};
+pub use status::{
+    BlockedKind, ProgramState, StatusBoard, StatusCommand, StatusRecord, StatusReport,
+};
 pub use tokenize::Dialect;
 pub use vt::{AnsiStripper, VtEvent, VtScanner, strip_ansi};
