@@ -3852,7 +3852,7 @@
       "action": "Schnell-Terminal-Einstellungen öffnen",
       "lead": "Das Schnell-Terminal erscheint über der App, in der du gerade bist, wenn du ein Tastenkürzel drückst, und verschwindet wieder, wenn du es noch einmal drückst. Seine Shell läuft dazwischen weiter, sodass du genau dort weitermachst, wo du aufgehört hast.",
       "points": [
-        "Schalte es unten ein, drücke dann **Tastenkürzel aufnehmen** und die gewünschten Tasten, etwa Strg+Alt+^. Es funktioniert in jeder App.",
+        "Drücke das Tastenkürzel in einer beliebigen App, um es zu zeigen, und noch einmal, um es auszublenden. Die App, in der du warst, bekommt den Fokus zurück.",
         "Zieh an der Leiste oben, um es zu verschieben, und an seinen Rändern, um seine Größe zu ändern. Es erscheint wieder dort, wo du es gelassen hast.",
         "Den Bildschirm, auf dem es erscheint, und die Shell, die es startet, findest du unter **Einstellungen → Terminal → Schnell-Terminal**."
       ],

@@ -204,6 +204,11 @@ export function GuideDialog({
               {rich(t(`guide.${chapter}.lead`, keys))}
             </p>
           </div>
+          {Extra ? (
+            <div className="border-border rounded-[var(--radius-card)] border px-3 py-1">
+              <Extra />
+            </div>
+          ) : null}
           {list.length > 0 ? (
             <ul className="text-muted flex flex-col gap-2 text-[13px] leading-relaxed">
               {list.map((p) => (
@@ -214,7 +219,6 @@ export function GuideDialog({
               ))}
             </ul>
           ) : null}
-          {Extra ? <Extra /> : null}
           <div className="flex flex-wrap gap-2">
             {action ? (
               <Button

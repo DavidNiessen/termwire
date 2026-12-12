@@ -3852,7 +3852,7 @@
       "action": "Open quick terminal settings",
       "lead": "The quick terminal appears over whatever app you are in when you press a shortcut, and hides again when you press it once more. Its shell keeps running in between, so you come back to where you left off.",
       "points": [
-        "Turn it on below, then press **Record shortcut** and the keys you want, such as Ctrl+Alt+`. It works in every app.",
+        "Press the shortcut in any app to show it, and again to hide it. The app you were in gets the focus back.",
         "Drag the bar at its top to move it, and its edges to resize it. It comes back where you left it.",
         "The screen it appears on and the shell it starts are in **Settings → Terminal → Quick terminal**."
       ],
