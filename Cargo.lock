@@ -1015,7 +1015,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -1339,7 +1339,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -3938,7 +3938,7 @@ dependencies = [
  "quick-xml 0.42.0",
  "serde",
  "sha1 0.10.7",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -4563,7 +4563,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -7876,7 +7876,7 @@ dependencies = [
  "russh",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "spake2",
  "ssh-engine",
  "subtle",
@@ -8563,7 +8563,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "url",
 ]
 
@@ -8606,7 +8606,7 @@ dependencies = [
  "session-host",
  "session-log",
  "sftp-engine",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "specta",
  "specta-typescript",
  "ssh-engine",
@@ -9204,7 +9204,7 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
@@ -9227,7 +9227,7 @@ dependencies = [
  "hex",
  "reqwest 0.12.28",
  "serde",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
