@@ -184,57 +184,6 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     fi
     return 0
   }
-  # The background jobs still running (their process group ids), for Termwire to pin.
-  __sshc_jobs() {
-    local p q= n='\j'
-    # \j: how many jobs there are. With none, there is nothing to look up (a process less).
-    n=${n@P}
-    ((n)) && for p in $(jobs -p); do kill -0 "$p" 2>/dev/null && q+=${q:+,}$p; done
-    printf '\e]633;P;Jobs=%s\a' "$q"
-  }
-  # The key that stops a background job (it sets __sshc_left), then data keys: ESC [2440~ to
-  # ESC [2455~, a half byte each (see integrationKeys.ts in the app), for its process group id
-  # (8, the high half first) and the signal (0 INT, 1 TERM, 2 KILL). readline hands them to
-  # __sshc_data in the order they came; one without the key before it does nothing, and none is
-  # ever typed into the line. Nothing is read from the terminal: readline may have read it
-  # already. Only a job of this shell is stopped, and the line typed stays.
-  __sshc_left=0 __sshc_v=0
-  __sshc_data() {
-    ((__sshc_left)) || return 0
-    ((--__sshc_left)) && { ((__sshc_v = __sshc_v * 16 + $1)); return 0; }
-    local p=$__sshc_v j sig ok=
-    case $1 in 0) sig=INT ;; 1) sig=TERM ;; 2) sig=KILL ;; *) return 0 ;; esac
-    for j in $(jobs -p); do [[ $j == "$p" ]] && ok=1; done
-    if [[ -n $ok ]]; then
-      kill -s "$sig" -- "-$p" 2>/dev/null || kill -s "$sig" "$p" 2>/dev/null
-      __sshc_wait "$p" 5 .1
-      # Git Bash and Cygwin cannot signal a Windows program (npm's node): their kill(1) with -f
-      # sends it Ctrl+C (INT) or ends it (KILL), and the programs it started, if it still runs.
-      [[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && kill -0 "$p" 2>/dev/null &&
-        /usr/bin/kill -f -s "$sig" "$p" >/dev/null 2>&1 && __sshc_wait "$p" 5 .1
-      kill -0 "$p" 2>/dev/null && __sshc_watch "$p"
-    fi
-    __sshc_jobs
-  }
-  # A job asked to stop that still runs (it cleans up first): reported once it ended, from a
-  # process of its own, as bash runs no trap while readline waits (the jobs that ran when it was
-  # asked to stop and still run then; at most two minutes on). Started from a subshell, it is no
-  # job of this shell's.
-  __sshc_watch() {
-    local p=$1 a= j
-    for j in $(jobs -p); do [[ $j != "$p" ]] && a+=" $j"; done
-    ( (
-      __sshc_wait "$p" 600 .2
-      p+=$a a=
-      for j in $p; do kill -0 "$j" 2>/dev/null && a+=${a:+,}$j; done
-      printf '\e]633;P;Jobs=%s\a' "$a"
-    ) & ) 2>/dev/null
-  }
-  # Waits until process $1 ended, at most $2 times $3 seconds.
-  __sshc_wait() {
-    local i
-    for ((i = 0; i < $2; i++)); do kill -0 "$1" 2>/dev/null && sleep "$3" 2>/dev/null || return 0; done
-  }
   # Where another program paints the screen (TERMWIRE_PAINTS: Windows' ConPTY, for Git Bash and
   # WSL), the terminal cannot start the prompt on a line of its own after output that did not
   # end its line (the fresh line of the prompt mark, which it does elsewhere): bash does, as zsh
@@ -249,9 +198,8 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     __sshc_osc7
     printf '\e]133;A\a'
     # The keys bound below (with the nonce): what the app sends goes with them.
-    [[ -n ${__sshc_stops-}${__sshc_editor-} ]] && printf '\e]633;P;Keys=%s;csi\a' "$__sshc_n"
-    [[ -n ${__sshc_editor-} ]] && printf '\e]633;P;Editor=%s;redraw\a' "$__sshc_n"
-    [[ -n ${__sshc_stops-} ]] && __sshc_jobs
+    [[ -n ${__sshc_editor-} ]] && printf '\e]633;P;Keys=%s;csi\a\e]633;P;Editor=%s;redraw\a' \
+      "$__sshc_n" "$__sshc_n"
     [[ -n ${__sshc_nl-} ]] && printf '\e]633;P;Newline=key\a'
     [[ $PS1 == *'\e]133;B'* ]] || PS1+='\[\e]133;B\a\]'
     # Slow (git): after the prompt mark, not holding up the card of the command.
@@ -261,19 +209,10 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     return "$ec"
   }
   # Keys no keyboard sends, which the app sends: on Shift+Enter to put a line feed into the
-  # line (quoted-insert), to stop a background job (with its data keys), and while it edits the
-  # line itself, to take what was typed ahead into the shell's line, to draw the prompt again
-  # under output of the background, to empty the line before a command is sent and to run it. From bash 5.1, a command bound to a key draws just the line
-  # again after it ran (not the prompt on a new line), which stopping a job needs.
+  # line (quoted-insert), and while it edits the line itself, to take what was typed ahead
+  # into the shell's line, to draw the prompt again under output of the background, to empty
+  # the line before a command is sent and to run it.
   for __sshc_km in emacs vi-insert vi-command; do
-    __sshc_i=0
-    ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501)) &&
-      while ((__sshc_i < 16)) &&
-        bind -m $__sshc_km -x "\"\\e[$((2440 + __sshc_i))~\": __sshc_data $__sshc_i"; do
-        ((++__sshc_i))
-      done
-    ((__sshc_i == 16)) && bind -m $__sshc_km -x '"\e[2428~": __sshc_left=9 __sshc_v=0' &&
-      __sshc_stops=1
     # Not before bash 4.4 (macOS's 3.2): its commands bound to keys of a keymap fail when the key
     # comes, and it reports no command line (PS0).
     [[ ${TERMWIRE_EDITOR-} == 1 ]] && ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404)) &&
@@ -285,7 +224,7 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
     bind -m $__sshc_km '"\e[2427~": quoted-insert' '"\e[2426~": "\e[2427~\C-j"' &&
       __sshc_nl=1
   done 2>/dev/null
-  unset __sshc_km __sshc_i
+  unset __sshc_km
   # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder|diff|log …`: opened in Termwire.
   # With --wait, returns once the files are closed there (Termwire deletes the marker). Links
   # (scheme://…, mailto:…) among the files go to `tw open` for the browser.

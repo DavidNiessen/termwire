@@ -21,8 +21,6 @@ pub struct Keys {
     pub clear: &'static str,
     pub accept: &'static str,
     pub redraw: &'static str,
-    /// Stops a background job: its id (8 data keys) and the signal (one) follow.
-    pub stop: &'static str,
     /// The command goes as data keys (PowerShell).
     pub put: bool,
     /// Its data keys are `ESC [2440~` to `ESC [2455~` (else [`data_key`]'s).
@@ -44,7 +42,6 @@ pub const CSI: Keys = Keys {
     clear: "\x1b[2430~",
     accept: "\x1b[2432~",
     redraw: "\x1b[2431~",
-    stop: "\x1b[2428~",
     put: false,
     csi_data: true,
 };
@@ -52,7 +49,6 @@ pub const FN: Keys = Keys {
     clear: "\x1b[21;8~",
     accept: "\x1b[24;8~",
     redraw: "\x1b[18;8~",
-    stop: "\x1b[23;8~",
     put: false,
     csi_data: false,
 };

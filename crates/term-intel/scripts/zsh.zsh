@@ -117,41 +117,8 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     __sshc_prop Git "$branch"
     __sshc_prop GitChanges "$changes"
   }
-  # The background jobs still running (their process group ids), for Termwire to pin.
+  # $aliases, $options, $parameters and $functions.
   zmodload -i zsh/parameter 2>/dev/null
-  __sshc_jobs() {
-    emulate -L zsh
-    local e q=
-    for e in ${(v)jobstates}; do
-      [[ $e == running:* ]] && q+=${q:+,}${${e#*:*:}%%=*}
-    done
-    printf '\e]633;P;Jobs=%s\a' "$q"
-  }
-  # The key that stops a background job (__sshc_stop_key), then data keys: ESC [2440~ to
-  # ESC [2455~, a half byte each (see integrationKeys.ts in the app), for its process group id
-  # (8, the high half first) and the signal (0 INT, 1 TERM, 2 KILL). zle hands them to
-  # __sshc_data in the order they came; one without the key before it does nothing, and none is
-  # ever typed into the line. Nothing is read from the terminal: zle may have read it already.
-  # Only a job of this shell is stopped, and the line typed stays.
-  typeset -gi __sshc_left=0 __sshc_v=0
-  __sshc_stop_key() { __sshc_left=9 __sshc_v=0; }
-  __sshc_data() {
-    emulate -L zsh
-    (( __sshc_left )) || return 0
-    local d=$(( ${KEYS[3,6]} - 2440 )) p=$__sshc_v e sig ok= i
-    (( --__sshc_left )) && { (( __sshc_v = __sshc_v * 16 + d )); return 0; }
-    case $d in (0) sig=INT ;; (1) sig=TERM ;; (2) sig=KILL ;; (*) return 0 ;; esac
-    for e in ${(v)jobstates}; do [[ ${${e#*:*:}%%=*} == $p ]] && ok=1; done
-    if [[ -n $ok ]]; then
-      kill -s $sig -- -$p 2>/dev/null || kill -s $sig $p 2>/dev/null
-      for i in {1..5}; do kill -0 $p 2>/dev/null || break; sleep 0.1 2>/dev/null || break; done
-    fi
-    __sshc_jobs
-  }
-  # A job that ends while the prompt waits is reported then (unless a trap of the user's is set).
-  if (( ! $+functions[TRAPCHLD] )); then
-    TRAPCHLD() { [[ -n ${__sshc_idle-} ]] && __sshc_jobs; return 0 }
-  fi
   __sshc_precmd() {
     local ec=$?
     [[ -n $__sshc_ran ]] && printf '\e]133;D;%s\a' "$ec"
@@ -161,7 +128,6 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     printf '\e]633;P;Keys=%s;csi\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
     [[ ${TERMWIRE_EDITOR-} == 1 ]] &&
       printf '\e]633;P;Editor=%s;redraw\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
-    __sshc_jobs
     # Slow (git): after the prompt mark, not holding up the card of the command.
     __sshc_list "$__sshc_ran"
     __sshc_ran=
@@ -178,11 +144,11 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     REPLY=${REPLY//$'\e'/\\x1b}
   }
   # Keys no keyboard sends, which the app sends: on Shift+Enter to put a new line into the
-  # command, to stop a background job, and while it edits the command line itself, to take
-  # what was typed ahead into the shell's line (reported, and taken out of the line), to draw
-  # the prompt again under output of the background, to empty the line before a command is
-  # sent and to run it. Enter in the shell's own line then runs nothing: the line is reported
-  # to run (`;run`), and Termwire sends it back to run.
+  # command, and while it edits the command line itself, to take what was typed ahead into
+  # the shell's line (reported, and taken out of the line), to draw the prompt again under
+  # output of the background, to empty the line before a command is sent and to run it.
+  # Enter in the shell's own line then runs nothing: the line is reported to run (`;run`),
+  # and Termwire sends it back to run.
   __sshc_newline() { LBUFFER+=$'\n'; }
   __sshc_take() {
     emulate -L zsh
@@ -197,17 +163,13 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
   # its own report that a job ended), the output above it kept.
   __sshc_redraw() { zle -I; }
   zle -N __sshc_newline
-  zle -N __sshc_stop_key
-  zle -N __sshc_data
   zle -N __sshc_take
   zle -N __sshc_enter
   zle -N __sshc_redraw
   () {
-    local km i
+    local km
     for km in emacs viins vicmd; do
       bindkey -M $km '\e[2426~' __sshc_newline
-      bindkey -M $km '\e[2428~' __sshc_stop_key
-      for i in {0..15}; do bindkey -M $km "\e[$(( 2440 + i ))~" __sshc_data; done
       bindkey -M $km '\e[2429~' __sshc_take
       bindkey -M $km '\e[2430~' kill-buffer
       if [[ ${TERMWIRE_EDITOR-} == 1 ]]; then
@@ -219,8 +181,6 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     done
   }
   __sshc_mark_b() {
-    # The prompt waits from here (see TRAPCHLD).
-    typeset -g __sshc_idle=1
     # Termwire draws the prompt: a line for its chips and one of space, then the line typed on.
     # PS2 (a command left open) marks its input too; Termwire's prompt shows none.
     if [[ ${TERMWIRE_PROMPT-} == 1 ]]; then
@@ -239,7 +199,6 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
   __sshc_preexec() {
     emulate -L zsh
     __sshc_ran=1
-    __sshc_idle=
     local REPLY
     __sshc_cmdesc "$1"
     printf '\e]633;E;%s;%s\a\e]133;C\a' "$REPLY" "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
