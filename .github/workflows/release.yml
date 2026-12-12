@@ -404,16 +404,24 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: .release-tools
-          sparse-checkout: apps/desktop/scripts/retry-transient.mjs
+          sparse-checkout: |
+            apps/desktop/scripts/retry-transient.mjs
+            apps/desktop/scripts/maven-mirror.gradle
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      # Without caches Gradle downloads every plugin and library, and Maven Central answers
+      # GitHub's runners "429 Too Many Requests" for minutes at a time (it failed the 0.12.0
+      # release on all three attempts): Gradle fetches them from Google's mirror of it instead.
+      - name: Fetch Maven Central from its mirror
+        run: |
+          install -D -m 644 "$GITHUB_WORKSPACE/.release-tools/apps/desktop/scripts/maven-mirror.gradle" \
+            "$HOME/.gradle/init.d/maven-mirror.gradle"
       - name: Build APK and AAB
         working-directory: apps/desktop
         # Default features include local AI; it is compiled for the 64-bit ABIs only
         # (crates/local-ai/Cargo.toml), armv7 and x86 builds report it as unavailable.
-        # Without caches Gradle downloads every plugin and library from Maven Central, which
-        # now and then answers "429 Too Many Requests": such a failure is tried again after a
-        # pause (1 then 2 minutes), any other one fails the job at once.
+        # A download that is still turned away for a while is tried again after a pause
+        # (1 then 2 minutes); any other failure fails the job at once.
         run: >-
           node "$GITHUB_WORKSPACE/.release-tools/apps/desktop/scripts/retry-transient.mjs"
           --attempts 3 --wait 60 -- pnpm tauri android build --apk --aab

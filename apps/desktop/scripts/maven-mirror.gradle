@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A Gradle init script for CI: fetch from Google's mirror of Maven Central instead of Maven
+// Central itself, which turns GitHub's runners away ("429 Too Many Requests") when many builds
+// share an address. The mirror serves the same files under the same paths.
+//
+// Installed as ~/.gradle/init.d/maven-mirror.gradle by the Android jobs (build.yml, release.yml).
+// - Repositories that point at Maven Central (mavenCentral() and its other addresses) are moved
+//   to the mirror, in settings, build scripts and projects alike.
+// - Plugins: the mirror comes before the Gradle Plugin Portal, which sends everything it does
+//   not host itself on to Maven Central. The portal stays (for plugin markers), also for builds
+//   that name no plugin repositories (buildSrc), where it is Gradle's default.
+
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def central = ['repo.maven.apache.org', 'repo1.maven.org', 'central.maven.org']
+
+def useMirror = { RepositoryHandler repos ->
+    repos.withType(MavenArtifactRepository).configureEach { repo ->
+        if (repo.url?.host in central) {
+            repo.url = mirror
+        }
+    }
+}
+
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven {
+            name = 'MavenCentralMirror'
+            url = mirror
+        }
+        gradlePluginPortal()
+    }
+    useMirror(settings.pluginManagement.repositories)
+    useMirror(settings.buildscript.repositories)
+    useMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+allprojects { project ->
+    useMirror(project.buildscript.repositories)
+    useMirror(project.repositories)
+}
+
+gradle.settingsEvaluated {
+    logger.lifecycle("Maven Central is fetched from ${mirror}")
+}

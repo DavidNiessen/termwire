@@ -124,7 +124,9 @@ jobs:
         run: |
           if [ ! -d src-tauri/gen/android ]; then pnpm tauri android init --ci; fi
           node scripts/harden-android.mjs
-          # Again after a pause when Maven Central turns the runner away for a while.
+          # Maven Central from Google's mirror, as release builds do (see release.yml).
+          install -D -m 644 scripts/maven-mirror.gradle "$HOME/.gradle/init.d/maven-mirror.gradle"
+          # Again after a pause when a download is turned away for a while.
           node scripts/retry-transient.mjs -- pnpm tauri android build --debug --apk --target aarch64 --target x86_64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
