@@ -61,13 +61,20 @@ import {
   type SessionEvent,
 } from '@/lib/ipc';
 import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
-import { formatShortcut, isApple, useBreakpoint, useCoarsePointer, usePlatform } from '@/lib/platform';
+import {
+  formatShortcut,
+  isApple,
+  useBreakpoint,
+  useCoarsePointer,
+  usePlatform,
+} from '@/lib/platform';
 import { useFontsLoaded, useTerminalFont } from '@/features/appearance/fonts';
 import { useActiveTheme } from '@/features/appearance/resolve';
 import { useGroups, useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
 import { clearedTab, useApp, type TerminalTab } from '@/stores/app';
 
 import { AccessoryBar, showsAccessoryBar } from './AccessoryBar';
+import { atEmptyPrompt, idleEscape } from './idleEscape';
 import { InlineAi, type AiRequest, type InlineKeys } from './InlineAi';
 import { IntegrationPrompt, type ScriptShell } from './IntegrationPrompt';
 import { PromptChips } from './PromptChips';
@@ -2188,6 +2195,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         // At once (a smooth scroll counts as scrolled away while it runs, so what grows
         // meanwhile would not be followed).
         jumpToPromptRef.current();
+        return false;
+      }
+      // Esc at an empty prompt, where the shell has no use for it: the window may use it (the
+      // quick terminal hides). Programs, a typed command and the lists above took theirs first.
+      if (
+        e.key === 'Escape' &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        atEmptyPrompt(ac.phase(), ac.input()?.line, term.buffer.active.type === 'alternate') &&
+        idleEscape()
+      ) {
+        e.preventDefault();
         return false;
       }
       // `# what you want` + Enter asks the local AI instead of running a comment.

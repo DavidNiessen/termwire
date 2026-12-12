@@ -738,6 +738,8 @@
     "screen": "Bildschirm",
     "hideOnBlur": "Ausblenden, wenn es den Fokus verliert",
     "hideOnBlurHint": "Ein Klick in ein anderes Fenster blendet es aus, wie das Tastenkürzel.",
+    "hideOnEscape": "Mit Esc ausblenden",
+    "hideOnEscapeHint": "Esc an einer leeren Eingabeaufforderung blendet es aus. Programme wie vim oder less und ein Befehl, den du gerade tippst, bekommen Esc weiterhin.",
     "profile": "Profil",
     "profileHint": "Die Shell, die es startet. Eine Änderung gilt beim nächsten Start seiner Shell.",
     "defaultProfile": "Standardprofil",

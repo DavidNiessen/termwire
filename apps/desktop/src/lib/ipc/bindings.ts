@@ -5091,6 +5091,8 @@ export type QuickTerminalSettings_Deserialize = {
 	screen?: QuickTerminalScreen,
 	/**  Hide when another window gets the focus. */
 	hideOnBlur?: boolean,
+	/**  Hide on Esc at an empty shell prompt (Esc still goes to programs and typed commands). */
+	hideOnEscape?: boolean,
 	/**  Terminal profile of its shell; none: the default profile. */
 	profileId?: string | null,
 };
@@ -5108,6 +5110,8 @@ export type QuickTerminalSettings_Serialize = {
 	screen: QuickTerminalScreen,
 	/**  Hide when another window gets the focus. */
 	hideOnBlur: boolean,
+	/**  Hide on Esc at an empty shell prompt (Esc still goes to programs and typed commands). */
+	hideOnEscape: boolean,
 	/**  Terminal profile of its shell; none: the default profile. */
 	profileId: string | null,
 };

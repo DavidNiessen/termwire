@@ -131,6 +131,8 @@ pub struct QuickTerminalSettings {
     pub screen: QuickTerminalScreen,
     /// Hide when another window gets the focus.
     pub hide_on_blur: bool,
+    /// Hide on Esc at an empty shell prompt (Esc still goes to programs and typed commands).
+    pub hide_on_escape: bool,
     /// Terminal profile of its shell; none: the default profile.
     pub profile_id: Option<String>,
 }
@@ -142,6 +144,7 @@ impl Default for QuickTerminalSettings {
             hotkey: HotkeyChoice::Default,
             screen: QuickTerminalScreen::Last,
             hide_on_blur: true,
+            hide_on_escape: true,
             profile_id: None,
         }
     }
@@ -386,6 +389,10 @@ mod tests {
         }
         assert_eq!(s.screen, QuickTerminalScreen::Last);
         assert!(s.hide_on_blur);
+        assert!(s.hide_on_escape);
+        // Files from before it was a setting: on.
+        assert!(load(r#"{"version":2,"hideOnBlur":false}"#).hide_on_escape);
+        assert!(!load(r#"{"version":2,"hideOnEscape":false}"#).hide_on_escape);
         assert_eq!(load("not json"), QuickTerminalSettings::default());
         assert_eq!(load("[]"), QuickTerminalSettings::default());
     }

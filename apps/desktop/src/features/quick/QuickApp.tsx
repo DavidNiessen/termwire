@@ -47,6 +47,7 @@ import { useApplyTheme } from '../appearance/apply';
 import { Backdrop } from '../appearance/background/Backdrop';
 import { useAppearanceFollow } from '../appearance/sync';
 import { SHORTCUTS_DOC, useKeymap, type ShortcutOverrides } from '../palette/shortcuts';
+import { setIdleEscapeHandler } from '../terminal/idleEscape';
 import { useProfiles } from '../terminal/profiles';
 import { terminalRegistry } from '../terminal/registry';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from '../terminal/settings';
@@ -372,6 +373,17 @@ function QuickTerminal({ visible, onEnded }: { visible: boolean; onEnded: () => 
   const tab = useApp((s) => s.tabs.find((x): x is TerminalTab => x.kind === 'terminal'));
   const profileId = quick.data?.settings.profileId ?? undefined;
   const ready = quick.isSuccess;
+  const hideOnEscape = quick.data?.settings.hideOnEscape ?? true;
+
+  // Esc at an empty prompt hides it (Settings → Terminal → Quick terminal), as the shortcut
+  // does; programs and a command being typed keep their Esc (see `idleEscape.ts`).
+  useEffect(() => {
+    if (!hideOnEscape) return;
+    return setIdleEscapeHandler(() => {
+      void commands.quickTerminalHide().catch(() => undefined);
+      return true;
+    });
+  }, [hideOnEscape]);
 
   // A shell when the window shows: the first time, and after the last one exited.
   useEffect(() => {
