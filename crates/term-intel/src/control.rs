@@ -373,7 +373,7 @@ impl Command {
     #[must_use]
     pub fn json(&self) -> bool {
         match self {
-            Self::Help => false,
+            Self::Help | Self::Background(_) => false,
             Self::Run(r) => r.json,
             Self::Send { json, .. }
             | Self::Key { json, .. }
@@ -383,7 +383,6 @@ impl Command {
             | Self::Ls { json }
             | Self::Close { json, .. }
             | Self::Open { json, .. } => *json,
-            Self::Background(_) => false,
         }
     }
 

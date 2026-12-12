@@ -708,7 +708,14 @@ mod tests {
             assert!(s.contains("]133;A"));
             // Typed into the shell (base64) when loaded over SSH: kept small (each byte is about
             // 1.3 keys typed before the prompt shows). This is the most there is: with
-            // termwire-browser for $BROWSER, which only SSH sessions get.
+            // termwire-browser for $BROWSER, which only SSH sessions get. fish's is larger: it
+            // reads a line's jobs for the background itself (fish has no parser a script can ask,
+            // see __sshc_route) and writes the runner of a hidden shell.
+            let (most, most_without) = if sh == Shell::Fish {
+                (17_500, 16_000)
+            } else {
+                (11_200, 10_000)
+            };
             let typed = script_with_control(
                 sh,
                 crate::test_nonce(),
@@ -728,7 +735,7 @@ mod tests {
             assert!(typed.contains(crate::control::KEY_VAR));
             assert!(typed.contains("__sshc_browser"));
             assert!(
-                typed.len() < 11_200,
+                typed.len() < most,
                 "keep scripts small: {sh:?} is {}",
                 typed.len()
             );
@@ -751,7 +758,7 @@ mod tests {
             );
             assert!(!without.contains("__sshc_browser") && !without.contains("#!/bin/sh"));
             assert!(
-                without.len() < 10_000,
+                without.len() < most_without,
                 "keep scripts small: {sh:?} is {}",
                 without.len()
             );
