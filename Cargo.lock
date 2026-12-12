@@ -3647,7 +3647,7 @@ name = "hw-keys"
 version = "0.13.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "core-foundation 0.10.1",
  "core-model",
  "ctap-hid-fido2",
@@ -3930,7 +3930,7 @@ dependencies = [
 name = "importers"
 version = "0.13.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "core-model",
  "csv",
  "hmac 0.12.1",
@@ -4757,7 +4757,7 @@ name = "mosh-proto"
 version = "0.13.0"
 dependencies = [
  "aes 0.9.4",
- "base64 0.22.1",
+ "base64 0.23.1",
  "flate2",
  "getrandom 0.3.4",
  "ocb3",
@@ -7676,7 +7676,7 @@ name = "ssh-engine"
 version = "0.13.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "core-model",
  "getrandom 0.3.4",
  "hex",
@@ -7861,7 +7861,7 @@ name = "sync"
 version = "0.13.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chacha20poly1305",
  "cloud-inventory",
  "core-model",
@@ -8330,7 +8330,7 @@ dependencies = [
 name = "tauri-plugin-termwire-mobile"
 version = "0.13.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "serde",
  "serde_json",
  "tauri",
@@ -8557,7 +8557,7 @@ dependencies = [
 name = "term-intel"
 version = "0.13.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "core-model",
  "portable-pty",
  "proptest",
@@ -8572,7 +8572,7 @@ name = "termwire"
 version = "0.13.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "cloud-inventory",
  "container-engine",
  "core-foundation 0.10.1",
@@ -9194,7 +9194,7 @@ name = "vault"
 version = "0.13.0"
 dependencies = [
  "argon2 0.5.3",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chacha20poly1305",
  "core-model",
  "getrandom 0.3.4",
