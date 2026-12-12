@@ -181,7 +181,7 @@ test('chips stay on the prompt when ConPTY paints the screen again after a resiz
 
 /** bash's prompt with Termwire's scripts and no editor, as bash 5 writes it (recorded). */
 const bashPrompt = (exit: number | null) =>
-  `${exit === null ? '' : OSC(`133;D;${String(exit)}`)}${OSC('7;file://vm/home/you')}${OSC('133;A')}${OSC('633;P;Keys=n;csi')}${OSC('633;P;Jobs=')}${OSC('633;P;Newline=key')}${OSC('633;P;User=you')}${OSC('633;P;Host=vm')}${OSC('633;P;Shell=bash')}${OSC('633;P;Git=main')}${OSC('633;P;GitChanges=2')}${ESC}[?2004h\r\r\n\r\r\n${OSC('133;B')}`;
+  `${exit === null ? '' : OSC(`133;D;${String(exit)}`)}${OSC('7;file://vm/home/you')}${OSC('133;A')}${OSC('633;P;Keys=n;csi')}${OSC('633;P;Newline=key')}${OSC('633;P;User=you')}${OSC('633;P;Host=vm')}${OSC('633;P;Shell=bash')}${OSC('633;P;Git=main')}${OSC('633;P;GitChanges=2')}${ESC}[?2004h\r\r\n\r\r\n${OSC('133;B')}`;
 
 test('chips stay with the prompt bash draws again after Ctrl+L (classic, Linux)', async ({
   page,
