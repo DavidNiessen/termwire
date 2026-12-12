@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 
 import { usePlatform } from '@/lib/platform';
 
-import { hotkeyCaps } from '../quick/hotkey';
+import { desktopKind, hotkeyWords } from '../quick/QuickHotkey';
 import { useQuickAvailable, useQuickTerminal } from '../quick/status';
 import { GUIDE_CHAPTERS, type GuideChapter } from './store';
 
@@ -26,15 +26,11 @@ export function useGuideChapters(): GuideChapters {
   return { chapters, loading: possible && quick.isLoading };
 }
 
-/** The quick terminal's shortcut as text (`Ctrl+Alt+\``, `⌃⌥\``), if it works now. */
+/** The quick terminal's shortcut as text (`Ctrl+Space`, `⌃⇧Space`), if it works now. */
 export function useQuickKeys(): string | null {
   const platform = usePlatform();
   const quick = useQuickTerminal(useQuickAvailable());
   const data = quick.data;
-  if (!data?.registered || !data.settings.hotkey) return null;
-  const apple = platform.kind === 'macos';
-  const kind = apple || platform.kind === 'windows' ? platform.kind : 'linux';
-  return hotkeyCaps(data.settings.hotkey, kind as 'macos' | 'windows' | 'linux').join(
-    apple ? '' : '+',
-  );
+  if (!data?.registered || !data.hotkey) return null;
+  return hotkeyWords(data.hotkey, desktopKind(platform.kind));
 }

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The quick terminal: Settings → Terminal → Quick terminal, and its own window
- * (`?window=quick`), against the mock core (`src/lib/ipc/mockQuick.ts`: `?wayland=1` has no
- * global hotkeys, and another app "has" Ctrl+Alt+T).
+ * The quick terminal: Settings → Terminal → Quick terminal, its shortcut in Settings →
+ * Shortcuts, and its own window (`?window=quick`), against the mock core
+ * (`src/lib/ipc/mockQuick.ts`: `?wayland=1` has no global hotkeys, and another app "has"
+ * Ctrl+Alt+T).
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -36,13 +37,17 @@ function invoke(page: Page, cmd: string, args?: unknown): Promise<unknown> {
   ] as const);
 }
 
+type HotkeyChoice = { kind: 'default' } | { kind: 'none' } | { kind: 'custom'; keys: string };
+
 interface Status {
   registered: boolean;
   problem: string | null;
   placed: boolean;
+  hotkey: string | null;
+  defaultHotkey: string;
   settings: {
     enabled: boolean;
-    hotkey: string | null;
+    hotkey: HotkeyChoice;
     screen: string;
     hideOnBlur: boolean;
     profileId: string | null;
@@ -59,10 +64,18 @@ async function unlock(page: Page, query: string) {
 async function openCard(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Terminal', exact: true }).click();
-  const card = page.locator('section[data-settings-card]', {
-    has: page.getByRole('heading', { name: 'Quick terminal' }),
-  });
+  const card = page.locator('section[data-settings-card]#quick-terminal');
   await expect(card).toBeVisible();
+  return card;
+}
+
+/** Settings → Shortcuts → Quick terminal, reached from the Terminal card's button. */
+async function openShortcutCard(page: Page): Promise<Locator> {
+  const terminalCard = await openCard(page);
+  await terminalCard.getByRole('button', { name: 'Change in Shortcuts' }).click();
+  const card = page.locator('section[data-settings-card]#quick-terminal-shortcut');
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('heading', { name: 'Quick terminal' })).toBeVisible();
   return card;
 }
 
@@ -73,27 +86,41 @@ async function record(page: Page, card: Locator, keys: string) {
   await page.keyboard.press(keys);
 }
 
-test('sets up the quick terminal and its hotkey', async ({ page, isMobile }) => {
+const savedHotkey = async (page: Page) =>
+  ((await invoke(page, 'quick_terminal_status')) as Status).settings.hotkey;
+
+test('sets up the quick terminal and its shortcut', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones have no quick terminal (see below)');
   await unlock(page, 'platform=linux');
-  const card = await openCard(page);
+  const terminalCard = await openCard(page);
 
-  // On from the start, with Ctrl+Alt+` registered.
-  const enable = card.getByRole('switch', { name: 'Quick terminal', exact: true });
+  // On from the start, with Ctrl+Shift+Space registered; the Terminal card only shows it.
+  const enable = terminalCard.getByRole('switch', { name: 'Quick terminal', exact: true });
   await expect(enable).toBeChecked();
-  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
-  expect(((await invoke(page, 'quick_terminal_status')) as Status).registered).toBe(true);
+  await expect(terminalCard.getByLabel('Shortcut: Ctrl Shift Space')).toBeVisible();
+  await expect(
+    terminalCard.getByRole('button', { name: /^(Record shortcut|Change)$/ }),
+  ).toHaveCount(0);
+  const first = (await invoke(page, 'quick_terminal_status')) as Status;
+  expect(first.registered).toBe(true);
+  expect(first.settings.hotkey).toEqual({ kind: 'default' });
+  expect(first.hotkey).toBe('Ctrl+Shift+Space');
   // Turned off: no shortcut; on again: the same one.
   await enable.click();
   await expect(enable).not.toBeChecked();
-  await expect(card.getByText('Shortcut', { exact: true })).toHaveCount(0);
+  await expect(terminalCard.getByText('Shortcut', { exact: true })).toHaveCount(0);
   await enable.click();
-  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
+  await expect(terminalCard.getByLabel('Shortcut: Ctrl Shift Space')).toBeVisible();
+
+  const card = await openShortcutCard(page);
+  await expect(card.getByLabel('Shortcut: Ctrl Shift Space')).toBeVisible();
+  // The default: nothing to reset.
+  await expect(card.getByRole('button', { name: /^Reset to default/ })).toHaveCount(0);
 
   // A letter with Shift alone would be taken from typing: refused before saving.
   await record(page, card, 'Shift+KeyQ');
   await expect(card.getByRole('alert')).toContainText('would take the key away from typing');
-  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
+  await expect(card.getByLabel('Shortcut: Ctrl Shift Space')).toBeVisible();
 
   // Copy is everyone's.
   await record(page, card, 'Control+KeyC');
@@ -109,21 +136,54 @@ test('sets up the quick terminal and its hotkey', async ({ page, isMobile }) => 
   await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
   // The focus is back on the button the recording started from.
   await expect(card.getByRole('button', { name: 'Change', exact: true })).toBeFocused();
+  await expect
+    .poll(() => savedHotkey(page))
+    .toEqual({ kind: 'custom', keys: 'Ctrl+Alt+Backquote' });
 
   // Escape cancels a recording and keeps the shortcut.
   await record(page, card, 'Escape');
   await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
 
+  // Reset goes back to the default, and saves it as the default (not its keys).
+  const reset = card.getByRole('button', { name: 'Reset to default (Ctrl+Shift+Space)' });
+  await reset.click();
+  await expect(card.getByLabel('Shortcut: Ctrl Shift Space')).toBeVisible();
+  await expect(reset).toHaveCount(0);
+  await expect.poll(() => savedHotkey(page)).toEqual({ kind: 'default' });
+
+  // Removing the shortcut: none, and reset brings the default back.
+  await card.getByRole('button', { name: 'Remove shortcut' }).click();
+  await expect(card.getByText('Not set')).toBeVisible();
+  await expect.poll(() => savedHotkey(page)).toEqual({ kind: 'none' });
+  await reset.click();
+  await expect(card.getByLabel('Shortcut: Ctrl Shift Space')).toBeVisible();
+
+  // Recording the default keys is the default again.
+  await record(page, card, 'Control+Alt+KeyQ');
+  await expect(card.getByLabel('Shortcut: Ctrl Alt Q')).toBeVisible();
+  await record(page, card, 'Control+Shift+Space');
+  await expect.poll(() => savedHotkey(page)).toEqual({ kind: 'default' });
+  await expect(reset).toHaveCount(0);
+
+  const a11y = await new AxeBuilder({ page })
+    .include('section[data-settings-card]#quick-terminal-shortcut')
+    // Every settings card is an h3 under the page's h1 (checked by the app-wide scan).
+    .disableRules(['heading-order'])
+    .analyze();
+  expect(a11y.violations).toEqual([]);
+
+  // The other settings stay in Settings → Terminal.
+  const terminal = await openCard(page);
   // Where on the screen and how large is set on the window itself: no such settings.
-  await expect(card.getByRole('slider')).toHaveCount(0);
-  await expect(card.getByRole('radio')).toHaveCount(0);
-  const screen = card.getByRole('combobox', { name: 'Screen' });
+  await expect(terminal.getByRole('slider')).toHaveCount(0);
+  await expect(terminal.getByRole('radio')).toHaveCount(0);
+  const screen = terminal.getByRole('combobox', { name: 'Screen' });
   await expect(screen).toHaveValue('last');
   await screen.selectOption('primary');
-  await card.getByRole('switch', { name: 'Hide when it loses focus' }).click();
+  await terminal.getByRole('switch', { name: 'Hide when it loses focus' }).click();
   // Never moved: nothing to reset.
-  await expect(card.getByRole('button', { name: 'Reset to centre' })).toBeDisabled();
-  const profile = card.getByRole('combobox', { name: 'Profile' });
+  await expect(terminal.getByRole('button', { name: 'Reset to centre' })).toBeDisabled();
+  const profile = terminal.getByRole('combobox', { name: 'Profile' });
   const second = await profile.locator('option').nth(1).getAttribute('value');
   expect(second).toBeTruthy();
   await profile.selectOption(second ?? '');
@@ -132,7 +192,7 @@ test('sets up the quick terminal and its hotkey', async ({ page, isMobile }) => 
     .poll(async () => ((await invoke(page, 'quick_terminal_status')) as Status).settings)
     .toEqual({
       enabled: true,
-      hotkey: 'Ctrl+Alt+Backquote',
+      hotkey: { kind: 'default' },
       screen: 'primary',
       hideOnBlur: false,
       profileId: second,
@@ -140,19 +200,11 @@ test('sets up the quick terminal and its hotkey', async ({ page, isMobile }) => 
   const status = (await invoke(page, 'quick_terminal_status')) as Status;
   expect(status.registered).toBe(true);
 
-  const a11y = await new AxeBuilder({ page })
-    .include('section[data-settings-card]')
-    // Every settings card is an h3 under the page's h1 (checked by the app-wide scan).
+  const a11yTerminal = await new AxeBuilder({ page })
+    .include('section[data-settings-card]#quick-terminal')
     .disableRules(['heading-order'])
     .analyze();
-  expect(a11y.violations).toEqual([]);
-
-  // Removing the shortcut keeps the other settings.
-  await card.getByRole('button', { name: 'Remove shortcut' }).click();
-  await expect(card.getByText('Not set')).toBeVisible();
-  await expect
-    .poll(async () => ((await invoke(page, 'quick_terminal_status')) as Status).settings.hotkey)
-    .toBeNull();
+  expect(a11yTerminal.violations).toEqual([]);
 
   // The command palette can show it.
   await page.keyboard.press('Control+Shift+P');
@@ -162,33 +214,69 @@ test('sets up the quick terminal and its hotkey', async ({ page, isMobile }) => 
     .toContain('toggle');
 });
 
+test('starts on Ctrl+Space on Windows', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones have no quick terminal');
+  await unlock(page, 'platform=windows');
+  const card = await openShortcutCard(page);
+  await expect(card.getByText(/Use Ctrl, Alt or Win with a key/)).toBeVisible();
+  await expect(card.getByLabel('Shortcut: Ctrl Space')).toBeVisible();
+  // Termwire's own suggestion list has the same keys: the card says the shortcut wins.
+  await expect(card.getByText(/Termwire also uses these keys for: Show suggestions/)).toBeVisible();
+  expect(((await invoke(page, 'quick_terminal_status')) as Status).defaultHotkey).toBe(
+    'Ctrl+Space',
+  );
+  await record(page, card, 'Control+Alt+KeyQ');
+  await expect(card.getByRole('button', { name: 'Reset to default (Ctrl+Space)' })).toBeVisible();
+});
+
 test('names the keys as macOS does', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones have no quick terminal');
   await unlock(page, 'platform=macos');
-  const card = await openCard(page);
+  const card = await openShortcutCard(page);
   await expect(card.getByText(/Use Ctrl, Alt or ⌘ with a key/)).toBeVisible();
   // The default reads as a Mac names it.
-  await expect(card.getByLabel('Shortcut: ⌃ ⌥ `')).toBeVisible();
+  await expect(card.getByLabel('Shortcut: ⌃ ⇧ Space')).toBeVisible();
   await record(page, card, 'Meta+KeyQ');
   await expect(card.getByRole('alert')).toContainText('⌘Q is needed by every app');
   await record(page, card, 'Meta+Shift+KeyT');
   await expect(card.getByLabel('Shortcut: ⇧ ⌘ T')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Reset to default (⌃⇧Space)' })).toBeVisible();
+});
+
+test('turns the quick terminal on from its shortcut', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones have no quick terminal');
+  await unlock(page, 'platform=linux');
+  const terminalCard = await openCard(page);
+  await terminalCard.getByRole('switch', { name: 'Quick terminal', exact: true }).click();
+  await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+  const card = page.locator('section[data-settings-card]#quick-terminal-shortcut');
+  await expect(card.getByText('The quick terminal is off')).toBeVisible();
+  await card.getByRole('button', { name: 'Turn it on' }).click();
+  await expect(card.getByText('The quick terminal is off')).toHaveCount(0);
+  await expect
+    .poll(async () => ((await invoke(page, 'quick_terminal_status')) as Status).registered)
+    .toBe(true);
 });
 
 test('explains the fallback on Wayland', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones have no quick terminal');
   await unlock(page, 'platform=linux&wayland=1');
-  const card = await openCard(page);
-  await expect(card.getByRole('switch', { name: 'Quick terminal', exact: true })).toBeChecked();
+  const terminalCard = await openCard(page);
+  await expect(
+    terminalCard.getByRole('switch', { name: 'Quick terminal', exact: true }),
+  ).toBeChecked();
+  await expect(terminalCard.getByText(/Set in your desktop’s keyboard settings/)).toBeVisible();
+  // The compositor chooses where windows appear: no screen to pick, the size is still kept.
+  await expect(terminalCard.getByText('Your desktop chooses where windows appear.')).toBeVisible();
+  await expect(terminalCard.getByRole('combobox', { name: 'Screen' })).toHaveCount(0);
+  await expect(terminalCard.getByText(/It keeps its size; your desktop chooses/)).toBeVisible();
+
+  const card = await openShortcutCard(page);
   await expect(card.getByText('Set the shortcut in your desktop’s settings')).toBeVisible();
   await expect(card.getByText('/usr/bin/termwire --toggle-quick')).toBeVisible();
   await expect(card.getByRole('button', { name: /^(Record shortcut|Change)$/ })).toHaveCount(0);
   await card.getByRole('button', { name: 'Copy command' }).click();
   await expect(page.getByText('Command copied')).toBeVisible();
-  // The compositor chooses where windows appear: no screen to pick, the size is still kept.
-  await expect(card.getByText('Your desktop chooses where windows appear.')).toBeVisible();
-  await expect(card.getByRole('combobox', { name: 'Screen' })).toHaveCount(0);
-  await expect(card.getByText(/It keeps its size; your desktop chooses/)).toBeVisible();
 });
 
 test('phones have no quick terminal', async ({ page, isMobile }) => {
@@ -197,6 +285,10 @@ test('phones have no quick terminal', async ({ page, isMobile }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Terminal', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Behaviour' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Quick terminal' })).toHaveCount(0);
+  // Nor a shortcut for one.
+  await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Leader key' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Quick terminal' })).toHaveCount(0);
 });
 

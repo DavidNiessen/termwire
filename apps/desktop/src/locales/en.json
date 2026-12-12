@@ -705,6 +705,12 @@
     "hotkey": "Shortcut",
     "hotkeyHint": "Works in every app. Use Ctrl, Alt or {{super}} with a key, or a function key on its own.",
     "hotkeyIs": "Shortcut: {{keys}}",
+    "hotkeyWhere": "Shows and hides it from every app. Change it or reset it to the default in Settings → Shortcuts.",
+    "hotkeyWayland": "Set in your desktop’s keyboard settings; Settings → Shortcuts shows the command to bind.",
+    "openShortcuts": "Change in Shortcuts",
+    "resetTo": "Reset to default ({{keys}})",
+    "offHere": "The quick terminal is off, so this shortcut does nothing yet.",
+    "turnOn": "Turn it on",
     "notSet": "Not set",
     "record": "Record shortcut",
     "change": "Change",
@@ -3855,6 +3861,7 @@
       "lead": "The quick terminal appears over whatever app you are in when you press a shortcut, and hides again when you press it once more. Its shell keeps running in between, so you come back to where you left off.",
       "points": [
         "Press the shortcut in any app to show it, and again to hide it. The app you were in gets the focus back.",
+        "Change the shortcut below or in **Settings → Shortcuts**, where you can also reset it to the default.",
         "Drag the bar at its top to move it, and its edges to resize it. It comes back where you left it.",
         "The screen it appears on and the shell it starts are in **Settings → Terminal → Quick terminal**."
       ],
