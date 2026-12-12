@@ -192,7 +192,7 @@ export function PromptSettings({
                     data-dragging={dragged ? '' : undefined}
                     className={cn(
                       'inline-flex items-center gap-0.5 rounded-md',
-                      dragged && 'opacity-40 outline-1 outline-current outline-dashed',
+                      dragged && 'opacity-40',
                       dragged && drag.leaving && 'hidden',
                     )}
                   >
@@ -215,6 +215,8 @@ export function PromptSettings({
                       className={cn(
                         'focus-visible:ring-accent touch-manipulation rounded-md outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2',
                         drag ? 'cursor-grabbing' : 'cursor-grab',
+                        // Where the dragged chip goes: its outline.
+                        dragged && 'outline-1 outline-offset-1 outline-current outline-dashed',
                       )}
                     >
                       {chip(id)}
