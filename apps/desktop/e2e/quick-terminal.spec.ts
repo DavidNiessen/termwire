@@ -18,11 +18,11 @@ type Win = Window & {
   __terminalText: () => string;
   __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
   __mockQuick: {
-    shown: (edge?: string) => Promise<void>;
+    shown: () => Promise<void>;
     hidden: () => Promise<void>;
     vaultLocked: () => Promise<void>;
     calls: () => string[];
-    configure: (patch: Record<string, unknown>) => void;
+    configure: (patch: Record<string, unknown>, placed?: boolean) => void;
   };
 };
 
@@ -39,11 +39,10 @@ function invoke(page: Page, cmd: string, args?: unknown): Promise<unknown> {
 interface Status {
   registered: boolean;
   problem: string | null;
+  placed: boolean;
   settings: {
     enabled: boolean;
     hotkey: string | null;
-    edge: string;
-    size: number;
     screen: string;
     hideOnBlur: boolean;
     profileId: string | null;
@@ -79,17 +78,22 @@ test('sets up the quick terminal and its hotkey', async ({ page, isMobile }) => 
   await unlock(page, 'platform=linux');
   const card = await openCard(page);
 
+  // On from the start, with Ctrl+Alt+` registered.
   const enable = card.getByRole('switch', { name: 'Quick terminal', exact: true });
+  await expect(enable).toBeChecked();
+  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
+  expect(((await invoke(page, 'quick_terminal_status')) as Status).registered).toBe(true);
+  // Turned off: no shortcut; on again: the same one.
+  await enable.click();
   await expect(enable).not.toBeChecked();
   await expect(card.getByText('Shortcut', { exact: true })).toHaveCount(0);
   await enable.click();
-  await expect(enable).toBeChecked();
-  await expect(card.getByText('Not set')).toBeVisible();
+  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
 
   // A letter with Shift alone would be taken from typing: refused before saving.
   await record(page, card, 'Shift+KeyQ');
   await expect(card.getByRole('alert')).toContainText('would take the key away from typing');
-  await expect(card.getByText('Not set')).toBeVisible();
+  await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
 
   // Copy is everyone's.
   await record(page, card, 'Control+KeyC');
@@ -110,13 +114,15 @@ test('sets up the quick terminal and its hotkey', async ({ page, isMobile }) => 
   await record(page, card, 'Escape');
   await expect(card.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
 
-  await card.getByRole('radio', { name: 'Bottom' }).click();
-  await expect(card.getByRole('radio', { name: 'Bottom' })).toBeChecked();
-  await card.getByRole('combobox', { name: 'Screen' }).selectOption('primary');
+  // Where on the screen and how large is set on the window itself: no such settings.
+  await expect(card.getByRole('slider')).toHaveCount(0);
+  await expect(card.getByRole('radio')).toHaveCount(0);
+  const screen = card.getByRole('combobox', { name: 'Screen' });
+  await expect(screen).toHaveValue('last');
+  await screen.selectOption('primary');
   await card.getByRole('switch', { name: 'Hide when it loses focus' }).click();
-  const size = card.getByRole('slider', { name: 'Size' });
-  await size.fill('60');
-  await expect(card.getByText('60%')).toBeVisible();
+  // Never moved: nothing to reset.
+  await expect(card.getByRole('button', { name: 'Reset to centre' })).toBeDisabled();
   const profile = card.getByRole('combobox', { name: 'Profile' });
   const second = await profile.locator('option').nth(1).getAttribute('value');
   expect(second).toBeTruthy();
@@ -127,8 +133,6 @@ test('sets up the quick terminal and its hotkey', async ({ page, isMobile }) => 
     .toEqual({
       enabled: true,
       hotkey: 'Ctrl+Alt+Backquote',
-      edge: 'bottom',
-      size: 60,
       screen: 'primary',
       hideOnBlur: false,
       profileId: second,
@@ -162,8 +166,9 @@ test('names the keys as macOS does', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones have no quick terminal');
   await unlock(page, 'platform=macos');
   const card = await openCard(page);
-  await card.getByRole('switch', { name: 'Quick terminal', exact: true }).click();
   await expect(card.getByText(/Use Ctrl, Alt or ⌘ with a key/)).toBeVisible();
+  // The default reads as a Mac names it.
+  await expect(card.getByLabel('Shortcut: ⌃ ⌥ `')).toBeVisible();
   await record(page, card, 'Meta+KeyQ');
   await expect(card.getByRole('alert')).toContainText('⌘Q is needed by every app');
   await record(page, card, 'Meta+Shift+KeyT');
@@ -174,14 +179,16 @@ test('explains the fallback on Wayland', async ({ page, isMobile }) => {
   test.skip(isMobile, 'phones have no quick terminal');
   await unlock(page, 'platform=linux&wayland=1');
   const card = await openCard(page);
-  await card.getByRole('switch', { name: 'Quick terminal', exact: true }).click();
+  await expect(card.getByRole('switch', { name: 'Quick terminal', exact: true })).toBeChecked();
   await expect(card.getByText('Set the shortcut in your desktop’s settings')).toBeVisible();
   await expect(card.getByText('/usr/bin/termwire --toggle-quick')).toBeVisible();
   await expect(card.getByRole('button', { name: /^(Record shortcut|Change)$/ })).toHaveCount(0);
   await card.getByRole('button', { name: 'Copy command' }).click();
   await expect(page.getByText('Command copied')).toBeVisible();
-  // The other settings still apply to the window the command shows.
-  await expect(card.getByRole('radio', { name: 'Top' })).toBeChecked();
+  // The compositor chooses where windows appear: no screen to pick, the size is still kept.
+  await expect(card.getByText('Your desktop chooses where windows appear.')).toBeVisible();
+  await expect(card.getByRole('combobox', { name: 'Screen' })).toHaveCount(0);
+  await expect(card.getByText(/It keeps its size; your desktop chooses/)).toBeVisible();
 });
 
 test('phones have no quick terminal', async ({ page, isMobile }) => {
@@ -215,7 +222,7 @@ test('the quick terminal’s window: locked, a shell, and a new one after exit',
     name: 'personal',
     request: { method: 'password', password: 'password' },
   });
-  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown('top'));
+  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown());
   const terminal = page.locator('[data-quick-terminal] .xterm');
   await expect(terminal).toBeVisible();
   await expect(page.locator('[data-quick-terminal] .xterm-helper-textarea')).toBeFocused();
@@ -228,7 +235,7 @@ test('the quick terminal’s window: locked, a shell, and a new one after exit',
   await page.keyboard.press('Enter');
   await expect.poll(() => terminalText(page)).toContain('kept-marker');
   await page.evaluate(() => (window as unknown as Win).__mockQuick.hidden());
-  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown('top'));
+  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown());
   await expect(terminal).toBeVisible();
   await expect.poll(() => terminalText(page)).toContain('kept-marker');
 
@@ -238,7 +245,7 @@ test('the quick terminal’s window: locked, a shell, and a new one after exit',
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await calls()).filter((c) => c === 'hide').length).toBe(hides + 1);
   await expect(page.locator('[data-quick-terminal] .xterm')).toHaveCount(0);
-  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown('bottom'));
+  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown());
   await expect(page.locator('[data-quick-terminal] .xterm')).toBeVisible();
   await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
   expect(await terminalText(page)).not.toContain('kept-marker');
@@ -248,4 +255,74 @@ test('the quick terminal’s window: locked, a shell, and a new one after exit',
   await page.evaluate(() => (window as unknown as Win).__mockQuick.vaultLocked());
   await expect(page.getByText('Termwire is locked')).toBeVisible();
   await expect(page.locator('.xterm')).toHaveCount(0);
+});
+
+test('the quick terminal’s window moves by its grab bar and resizes from its edges', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'a desktop window');
+  await page.goto('/?window=quick&platform=windows');
+  const calls = () => page.evaluate(() => (window as unknown as Win).__mockQuick.calls());
+  await expect(page.getByText('Termwire is locked')).toBeVisible();
+
+  // The grab bar runs along the whole top, above the pane.
+  const bar = page.locator('[data-quick-grab]');
+  const barBox = await bar.boundingBox();
+  const viewport = page.viewportSize();
+  expect(barBox && viewport).toBeTruthy();
+  if (!barBox || !viewport) return;
+  expect(barBox.x).toBe(0);
+  expect(barBox.width).toBe(viewport.width);
+  expect(barBox.y).toBe(0);
+  const pane = await page.locator('main > div').last().boundingBox();
+  expect(pane && pane.y >= barBox.y + barBox.height).toBe(true);
+
+  // A drag on it: the core is told when it starts, and when the button is released.
+  await page.mouse.move(barBox.x + barBox.width / 2, barBox.y + barBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(barBox.x + barBox.width / 2 + 40, barBox.y + 60, { steps: 4 });
+  await expect(page.locator('html')).toHaveAttribute('data-quick-drag', 'move');
+  await page.mouse.up();
+  await expect.poll(calls).toEqual(expect.arrayContaining(['drag:move', 'dragEnd']));
+  await expect(page.locator('html')).not.toHaveAttribute('data-quick-drag', /.*/);
+
+  // Every edge and corner resizes.
+  const grips = await page
+    .locator('[data-quick-resize]')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('data-quick-resize')));
+  expect(grips.sort()).toEqual(
+    ['east', 'north', 'northEast', 'northWest', 'south', 'southEast', 'southWest', 'west'].sort(),
+  );
+  const corner = await page.locator('[data-quick-resize="southEast"]').boundingBox();
+  if (!corner) return;
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(calls).toContain('drag:southEast');
+
+  // Another button does not drag.
+  const drags = async () => (await calls()).filter((c) => c.startsWith('drag')).length;
+  const before = await drags();
+  await page.mouse.move(barBox.x + 20, barBox.y + barBox.height / 2);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.up({ button: 'middle' });
+  expect(await drags()).toBe(before);
+});
+
+test('a moved quick terminal can be put back in the centre', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'phones have no quick terminal');
+  await unlock(page, 'platform=windows');
+  await page.evaluate(() =>
+    (window as unknown as Win).__mockQuick.configure({ enabled: true }, true),
+  );
+  const card = await openCard(page);
+  await expect(card.getByText(/Drag the bar at the top of the quick terminal/)).toBeVisible();
+  const reset = card.getByRole('button', { name: 'Reset to centre' });
+  await expect(reset).toBeEnabled();
+  await reset.click();
+  await expect(reset).toBeDisabled();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as Win).__mockQuick.calls()))
+    .toContain('resetPlacement');
 });

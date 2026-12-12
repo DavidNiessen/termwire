@@ -22,11 +22,9 @@ type Handler = (args: Record<string, unknown>) => unknown;
 export const MOCK_TAKEN_HOTKEY = 'Ctrl+Alt+KeyT';
 
 const DEFAULTS: QuickTerminalSettings = {
-  enabled: false,
-  hotkey: null,
-  edge: 'top',
-  size: 40,
-  screen: 'cursor',
+  enabled: true,
+  hotkey: 'Ctrl+Alt+Backquote',
+  screen: 'last',
   hideOnBlur: true,
   profileId: null,
 };
@@ -34,6 +32,8 @@ const DEFAULTS: QuickTerminalSettings = {
 const state = {
   settings: { ...DEFAULTS },
   problem: null as HotkeyProblem | null,
+  /** Whether the user moved or resized the window. */
+  placed: false,
   /** What the quick terminal's window asked the core to do, for tests. */
   calls: [] as string[],
 };
@@ -44,15 +44,21 @@ function wayland(): boolean {
 
 function status(mobile: boolean, rejected: HotkeyRejection | null): QuickTerminalStatus {
   const { settings } = state;
-  const registered = settings.enabled && settings.hotkey !== null && state.problem === null;
+  // Wayland: no hotkey can be registered (also the default one, before any save).
+  const problem =
+    state.problem ??
+    (wayland() && settings.enabled && settings.hotkey !== null ? 'unavailable' : null);
+  const registered = settings.enabled && settings.hotkey !== null && problem === null;
   return {
     supported: !mobile,
     hotkeys: mobile ? 'unsupported' : wayland() ? 'wayland' : 'available',
     settings: { ...settings },
     registered,
-    problem: state.problem,
+    problem,
     rejected,
     toggleCommand: '/usr/bin/termwire --toggle-quick',
+    placed: state.placed,
+    compositorPlaces: wayland(),
   };
 }
 
@@ -70,7 +76,6 @@ export function quickHandlers(
       if (p.mobile)
         throw { code: 'unsupported', message: 'the quick terminal is a desktop feature' };
       const next = { ...DEFAULTS, ...(a.settings as Partial<QuickTerminalSettings>) };
-      next.size = Math.min(100, Math.max(20, Math.round(next.size)));
       let rejected: HotkeyRejection | null = null;
       if (next.hotkey) {
         const problem = checkHotkey(next.hotkey, p.apple);
@@ -100,6 +105,23 @@ export function quickHandlers(
       void emit('quick://hidden', null);
       return null;
     },
+    quick_terminal_drag_start: (a) => {
+      state.calls.push(`drag:${String(a.grip)}`);
+      return wayland() ? 'native' : 'tracked';
+    },
+    quick_terminal_drag_move: () => null,
+    quick_terminal_drag_end: () => {
+      state.calls.push('dragEnd');
+      state.placed = true;
+      void emit('quick://changed', null);
+      return null;
+    },
+    quick_terminal_reset_placement: () => {
+      state.calls.push('resetPlacement');
+      state.placed = false;
+      void emit('quick://changed', null);
+      return null;
+    },
     quick_terminal_open_main: () => {
       state.calls.push('openMain');
       void emit('quick://hidden', null);
@@ -111,7 +133,7 @@ export function quickHandlers(
 /** Test helpers on `window.__mockQuick`. */
 export const mockQuick = {
   /** The core showed the quick terminal's window. */
-  shown: (edge: QuickTerminalSettings['edge'] = 'top') => emit('quick://shown', { edge }),
+  shown: () => emit('quick://shown', null),
   /** The core hid it. */
   hidden: () => emit('quick://hidden', null),
   /** The core locked the vault (after `vault_lock`). */
@@ -119,7 +141,8 @@ export const mockQuick = {
   /** What the window asked the core to do so far. */
   calls: () => [...state.calls],
   /** Sets the saved settings (as another window would have). */
-  configure: (patch: Partial<QuickTerminalSettings>) => {
+  configure: (patch: Partial<QuickTerminalSettings>, placed?: boolean) => {
     state.settings = { ...state.settings, ...patch };
+    if (placed !== undefined) state.placed = placed;
   },
 };

@@ -16,7 +16,7 @@ export const QUICK_STATUS_KEY = ['quickTerminal'] as const;
 
 /** Emitted by the core to every window when the settings change. */
 export const QUICK_CHANGED_EVENT = 'quick://changed';
-/** Emitted by the core to the quick terminal's window each time it shows (`{ edge }`). */
+/** Emitted by the core to the quick terminal's window each time it shows. */
 export const QUICK_SHOWN_EVENT = 'quick://shown';
 /** Emitted by the core to the quick terminal's window when it hides. */
 export const QUICK_HIDDEN_EVENT = 'quick://hidden';

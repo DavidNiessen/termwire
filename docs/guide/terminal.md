@@ -342,14 +342,15 @@ On desktop, other programs can open Termwire like any terminal: `termwire -e hto
 
 ## Quick terminal
 
-On desktop, the quick terminal drops in from an edge of the screen when you press a shortcut, over whatever app you are in, and hides again when you press it once more. Its shell keeps running while it is hidden, so you come back to the same prompt, output and working directory. Turn it on in **Settings → Terminal → Quick terminal**:
+On desktop, the quick terminal appears when you press a shortcut, over whatever app you are in, and hides again when you press it once more. Its shell keeps running while it is hidden, so you come back to the same prompt, output and working directory. It is on from the start, on <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on macOS), the key below <kbd>Esc</kbd> whatever your keyboard layout. Change or turn it off in **Settings → Terminal → Quick terminal**:
 
-- **Shortcut**: press **Record shortcut**, then the keys. A shortcut that works in every app needs <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>⌘</kbd> / <kbd>Win</kbd> / <kbd>Super</kbd> with a key, such as <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>; a function key such as <kbd>F12</kbd> also works on its own. Keys every app needs (copy, paste, switching apps, quitting) are refused, and if another app or the system already has the shortcut, Termwire says so and keeps nothing registered. There is no default shortcut. If Termwire uses the same keys for one of its own actions, the setting tells you; while the quick terminal has them, they show and hide it instead.
-- **Screen edge**: top, bottom, left or right.
-- **Size**: how far it reaches into the screen, from 20 % to 100 %.
-- **Screen**: the one with the mouse pointer, or the main screen.
+- **Shortcut**: press **Record shortcut**, then the keys. A shortcut that works in every app needs <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>⌘</kbd> / <kbd>Win</kbd> / <kbd>Super</kbd> with a key, such as <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>; a function key such as <kbd>F12</kbd> also works on its own. Keys every app needs (copy, paste, switching apps, quitting) are refused, and if another app or the system already has the shortcut, Termwire says so and keeps nothing registered. The default is <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>, which no system or common app uses; if one of yours does, the setting says so and you can pick another. If Termwire uses the same keys for one of its own actions, the setting tells you; while the quick terminal has them, they show and hide it instead.
+- **Screen**: the one you last moved it to (the default), the one with the mouse pointer, or the main screen.
+- **Position and size**: **Reset to centre** forgets where you moved it and how you sized it.
 - **Hide when it loses focus**: clicking another window hides it, as the shortcut does.
 - **Profile**: the [terminal profile](#terminal-profiles) it starts. A change applies the next time its shell starts.
+
+It first appears centred on the screen. Drag the bar along its top to move it, and its edges or corners to resize it; it comes back there the next time, also after a restart. It always stays wholly on a screen: it cannot be dragged or resized past the edge of the screen, the taskbar, the dock or the menu bar, and when a screen is unplugged or changes its resolution or scaling, it moves back onto one (at the same size, unless the screen is too small for it), so its bar is always within reach. On another screen it keeps the same size and appears at the same spot relative to that screen.
 
 When the shell exits (`exit` or <kbd>Ctrl</kbd>+<kbd>D</kbd>), the quick terminal hides; the next time it opens, a new shell starts. When it hides, the app you were in gets the focus back. On macOS it also appears over apps in full screen.
 
@@ -364,6 +365,8 @@ termwire --toggle-quick
 ```
 
 In GNOME this is **Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts**; in KDE Plasma **System Settings → Shortcuts → Add New → Command or Script**. The settings card shows this command with a copy button. The same command works everywhere else too, for example from a launcher or a window manager's key bindings (on macOS: `open -n -a Termwire --args --toggle-quick`). It shows or hides the quick terminal in the running app, and starts Termwire if it is not running; the quick terminal must be turned on.
+
+Wayland also does not let apps choose where their windows go: your desktop places the quick terminal, and keeps it on screen. You still move it by its bar and resize it from its edges, and it keeps its size.
 
 ## Learn more
 

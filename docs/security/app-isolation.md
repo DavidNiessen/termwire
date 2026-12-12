@@ -42,7 +42,7 @@ Notably, `connect-src` only allows IPC: **the UI cannot talk to the internet at 
 
 The main window is granted only the Tauri permissions it needs: window controls (minimize, maximize, close, drag, fullscreen), OS information, opening URLs, open/save/message dialogs, clipboard text read and write, and restarting the app after an update. Desktop builds additionally get the updater and window-state permissions. The UI has no direct file-system or process access of its own: everything goes through the core's typed commands.
 
-The quick terminal's window (desktop) gets less: events, opening URLs and clipboard text. Its global shortcut is registered by the core alone; no window is granted the global-shortcut plugin's permissions, so the UI cannot register or listen for system-wide keys. It only saves a validated shortcut through a typed command, and the core checks it again before registering it.
+The quick terminal's window (desktop) gets less: events, opening URLs and clipboard text. Its global shortcut is registered by the core alone; no window is granted the global-shortcut plugin's permissions, so the UI cannot register or listen for system-wide keys. It only saves a validated shortcut through a typed command, and the core checks it again before registering it. It gets no window permissions either: to move or resize it, the window only says that a drag started, that the pointer moved and that it was released; the core reads the pointer itself and places the window, always wholly on a screen.
 
 ## What a compromised UI can still do
 

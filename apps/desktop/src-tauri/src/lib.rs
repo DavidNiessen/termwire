@@ -321,6 +321,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             quick_cmd::quick_terminal_toggle,
             quick_cmd::quick_terminal_hide,
             quick_cmd::quick_terminal_open_main,
+            quick_cmd::quick_terminal_drag_start,
+            quick_cmd::quick_terminal_drag_move,
+            quick_cmd::quick_terminal_drag_end,
+            quick_cmd::quick_terminal_reset_placement,
         ])
         // Sent as event payloads rather than command results.
         .typ::<agent::AgentApprovalRequest>()

@@ -698,7 +698,7 @@
   },
   "quickTerminal": {
     "title": "Quick terminal",
-    "intro": "A terminal that drops in from the edge of the screen, over any app, when you press a shortcut, and hides again when you press it once more. Its shell keeps running in between.",
+    "intro": "A terminal that appears over any app when you press a shortcut, and hides again when you press it once more. Its shell keeps running in between. Move it by the bar at its top and resize it from its edges; it comes back where you left it.",
     "learnMore": "How it works",
     "enable": "Quick terminal",
     "enableHint": "Saved on this device only, so the shortcut also works while Termwire is locked.",
@@ -724,18 +724,7 @@
     "wayland": "Wayland does not let apps listen for keys in other apps. Add a custom keyboard shortcut in your desktop’s settings (GNOME: Settings → Keyboard → Custom Shortcuts; KDE Plasma: System Settings → Shortcuts) that runs this command:",
     "copy": "Copy command",
     "copied": "Command copied",
-    "edge": "Screen edge",
-    "edges": {
-      "top": "Top",
-      "bottom": "Bottom",
-      "left": "Left",
-      "right": "Right"
-    },
-    "size": "Size",
-    "sizeHint": "How far it reaches into the screen.",
     "screen": "Screen",
-    "screenCursor": "The one with the mouse pointer",
-    "screenPrimary": "The main screen",
     "hideOnBlur": "Hide when it loses focus",
     "hideOnBlurHint": "Clicking another window hides it, as the shortcut does.",
     "profile": "Profile",
@@ -746,7 +735,19 @@
     "lockedTitle": "Termwire is locked",
     "locked": "Unlock Termwire to use the quick terminal.",
     "unlock": "Unlock",
-    "hide": "Hide"
+    "hide": "Hide",
+    "screens": {
+      "last": "The one you last moved it to",
+      "cursor": "The one with the mouse pointer",
+      "primary": "The main screen"
+    },
+    "screenWayland": "Your desktop chooses where windows appear.",
+    "place": "Position and size",
+    "placeHint": "Drag the bar at the top of the quick terminal to move it, and its edges or corners to resize it. It always stays on screen.",
+    "placeHintWayland": "Drag the bar at the top of the quick terminal to move it, and its edges or corners to resize it. It keeps its size; your desktop chooses where it appears.",
+    "resetPlace": "Reset to centre",
+    "grabBar": "Move the quick terminal",
+    "resize": "Resize the quick terminal"
   },
   "serial": {
     "baud": "Baud rate",
