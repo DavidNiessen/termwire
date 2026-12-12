@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.13.0](https://github.com/DavidNiessen/termwire/compare/v0.12.0...v0.13.0) (2026-12-12)
+
+
+### Features
+
+* **guide:** a quick terminal chapter that sets it up right in the guide ([29be2d5](https://github.com/DavidNiessen/termwire/commit/29be2d5f144a65efb25f3ac6c54317fa71f87fbb))
+* **guide:** name the quick terminal's keys in the news of it ([36eb1bb](https://github.com/DavidNiessen/termwire/commit/36eb1bbdd8206ad4a354746eda3ec0119cad50d1))
+* **guide:** quick terminal chapter, and docs pages for the new terminal features ([136a96d](https://github.com/DavidNiessen/termwire/commit/136a96df9c49b34dac1ff7a69d0f52300482548e))
+* **guide:** show the quick terminal's switch and shortcut right under its lead ([1d1c026](https://github.com/DavidNiessen/termwire/commit/1d1c026fece0a181967a3d51409e3cd383235506))
+* **quick:** grab bar and resize edges on the quick terminal's window ([1fa10a8](https://github.com/DavidNiessen/termwire/commit/1fa10a85c89b4afb387eaae01191e89deb4d0e26))
+* **quick:** movable, resizable quick terminal, on by default ([f233b9b](https://github.com/DavidNiessen/termwire/commit/f233b9b780858be66958523c5a1ec9a03b126ac1))
+* **quick:** move and resize the quick terminal by hand, always on screen ([e2f281c](https://github.com/DavidNiessen/termwire/commit/e2f281cad958b74494b6f887857ef993d16143ea))
+* **quick:** on by default with Ctrl+Alt+` as its hotkey ([266dc9d](https://github.com/DavidNiessen/termwire/commit/266dc9d30bcda7bf335f5f00401a08d37168b141))
+* **settings:** reset the quick terminal's place instead of edge and size settings ([b6cb3a1](https://github.com/DavidNiessen/termwire/commit/b6cb3a17bbcd3f4a11e0e2efa7e2422d0343cbfd))
+
+
+### Bug Fixes
+
+* **term-intel:** report a bash job asked to stop once it ended ([818e83b](https://github.com/DavidNiessen/termwire/commit/818e83bff138690fd93df5884336dcf2d25cc1dd))
+* **term-intel:** stop background jobs reliably, PowerShell above all ([ace9540](https://github.com/DavidNiessen/termwire/commit/ace954002bacf1c6f56b7bc59fff5604aa77522c))
+* **term-intel:** stop PowerShell jobs without blocking the shell and kill them on force quit ([f6c8f7d](https://github.com/DavidNiessen/termwire/commit/f6c8f7d086a364452009f5ccbeb0f068ae3e9a08))
+* **term-intel:** stop Windows programs in Git Bash jobs with Ctrl+Break and taskkill ([d5cf043](https://github.com/DavidNiessen/termwire/commit/d5cf043e220571570b55d2acf27449aa996906e8))
+* **term-intel:** stop Windows programs run as jobs in Git Bash ([6858b0c](https://github.com/DavidNiessen/termwire/commit/6858b0caa724f2bf2eb926b668cf6ef1c687693e))
+
+
+### Documentation
+
+* give the quick terminal, background terminals and resume programs pages of their own ([680fadc](https://github.com/DavidNiessen/termwire/commit/680fadc79b51986c3f1d8b60c41c6e0ae0746d96))
+* moving and resizing the quick terminal ([247eb39](https://github.com/DavidNiessen/termwire/commit/247eb397be763769510ca210215a3e1e3c4e59a7))
+* point to the new terminal features from the basics, tips, FAQ and introduction ([bd49280](https://github.com/DavidNiessen/termwire/commit/bd4928035665ac0ab602af41b4af16bab21d8155))
+* **terminal:** describe how background jobs are stopped in each shell ([2807f08](https://github.com/DavidNiessen/termwire/commit/2807f087953746e8ec025a204811d13d3446ca8e))
+* **terminal:** explain Ctrl+Break for Windows programs in Git Bash jobs ([305f949](https://github.com/DavidNiessen/termwire/commit/305f949df6803902ece6043f70f1da8d24eaf851))
+* **terminal:** note how Git Bash stops Windows programs ([5ec0d58](https://github.com/DavidNiessen/termwire/commit/5ec0d5825763b419cdde5ba8ba84d988f5e1873c))
+* the quick terminal is on by default on Ctrl+Alt+` ([75c4ad1](https://github.com/DavidNiessen/termwire/commit/75c4ad147e85be36ea2b7e88cd204bc12617d510))
+* the quick terminal is on by default on Ctrl+Alt+` on its own page too ([3a9ccdf](https://github.com/DavidNiessen/termwire/commit/3a9ccdf02c6b0e87d4eb151fcae2102e7b1ac5b1))
+
 ## [0.12.0](https://github.com/DavidNiessen/termwire/compare/v0.11.0...v0.12.0) (2026-12-12)
 
 
