@@ -154,6 +154,44 @@ export function newTabProfile(doc: ProfilesDoc): TerminalProfile | undefined {
   return defaultProfile(doc);
 }
 
+/** Makes profile `id` the default (a hidden profile cannot be: it is left as it is). */
+export function setDefault(doc: ProfilesDoc, id: string): ProfilesDoc {
+  const p = doc.profiles.find((x) => x.id === id);
+  return p && !p.hidden ? { ...doc, defaultProfile: id } : doc;
+}
+
+/** Moves profile `id` one place up (`-1`) or down (`1`) in the list. */
+export function moveProfile(doc: ProfilesDoc, id: string, delta: -1 | 1): ProfilesDoc {
+  const i = doc.profiles.findIndex((p) => p.id === id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= doc.profiles.length) return doc;
+  const profiles = [...doc.profiles];
+  const [p] = profiles.splice(i, 1);
+  if (p) profiles.splice(j, 0, p);
+  return { ...doc, profiles };
+}
+
+/**
+ * Hides profile `id` from the new-tab menus, or shows it again. Hiding the default leaves it
+ * chosen: the first visible profile stands in until it is shown again (see `defaultProfile`).
+ */
+export function toggleHidden(doc: ProfilesDoc, id: string): ProfilesDoc {
+  return {
+    ...doc,
+    profiles: doc.profiles.map((p) => (p.id === id ? { ...p, hidden: !p.hidden } : p)),
+  };
+}
+
+/** Removes profile `id`, and with it its place as the default or the last used profile. */
+export function removeProfile(doc: ProfilesDoc, id: string): ProfilesDoc {
+  return {
+    ...doc,
+    profiles: doc.profiles.filter((p) => p.id !== id),
+    defaultProfile: doc.defaultProfile === id ? null : doc.defaultProfile,
+    lastUsed: doc.lastUsed === id ? null : doc.lastUsed,
+  };
+}
+
 /**
  * Adds the `found` profiles that are not in `doc` yet (by id; profiles the user changed or hid
  * stay as they are) and marks detection as done. Returns the new document and how many were

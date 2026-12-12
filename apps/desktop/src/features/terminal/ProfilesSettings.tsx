@@ -22,7 +22,10 @@ import {
   defaultProfile,
   detectProfiles,
   joinArgs,
+  moveProfile,
+  removeProfile,
   splitArgs,
+  toggleHidden,
   updateProfiles,
   useProfiles,
   visibleProfiles,
@@ -213,16 +216,6 @@ function ProfileDialog({
   );
 }
 
-function move(doc: ProfilesDoc, id: string, delta: -1 | 1): ProfilesDoc {
-  const i = doc.profiles.findIndex((p) => p.id === id);
-  const j = i + delta;
-  if (i < 0 || j < 0 || j >= doc.profiles.length) return doc;
-  const profiles = [...doc.profiles];
-  const [p] = profiles.splice(i, 1);
-  if (p) profiles.splice(j, 0, p);
-  return { ...doc, profiles };
-}
-
 export function ProfilesSettings() {
   const { t } = useTranslation();
   const platform = usePlatform();
@@ -342,7 +335,7 @@ export function ProfilesSettings() {
                     variant="ghost"
                     aria-label={t('profiles.moveUp', { name: p.name })}
                     disabled={i === 0}
-                    onClick={() => change((d) => move(d, p.id, -1))}
+                    onClick={() => change((d) => moveProfile(d, p.id, -1))}
                   >
                     <ArrowUp className="size-4" />
                   </Button>
@@ -351,7 +344,7 @@ export function ProfilesSettings() {
                     variant="ghost"
                     aria-label={t('profiles.moveDown', { name: p.name })}
                     disabled={i === doc.profiles.length - 1}
-                    onClick={() => change((d) => move(d, p.id, 1))}
+                    onClick={() => change((d) => moveProfile(d, p.id, 1))}
                   >
                     <ArrowDown className="size-4" />
                   </Button>
@@ -360,14 +353,7 @@ export function ProfilesSettings() {
                     variant="ghost"
                     aria-label={t(p.hidden ? 'profiles.show' : 'profiles.hide', { name: p.name })}
                     title={t(p.hidden ? 'profiles.show' : 'profiles.hide', { name: p.name })}
-                    onClick={() =>
-                      change((d) => ({
-                        ...d,
-                        profiles: d.profiles.map((x) =>
-                          x.id === p.id ? { ...x, hidden: !x.hidden } : x,
-                        ),
-                      }))
-                    }
+                    onClick={() => change((d) => toggleHidden(d, p.id))}
                   >
                     {p.hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
                   </Button>
@@ -384,14 +370,7 @@ export function ProfilesSettings() {
                       size="icon-sm"
                       variant="ghost"
                       aria-label={t('profiles.remove', { name: p.name })}
-                      onClick={() =>
-                        change((d) => ({
-                          ...d,
-                          profiles: d.profiles.filter((x) => x.id !== p.id),
-                          defaultProfile: d.defaultProfile === p.id ? null : d.defaultProfile,
-                          lastUsed: d.lastUsed === p.id ? null : d.lastUsed,
-                        }))
-                      }
+                      onClick={() => change((d) => removeProfile(d, p.id))}
                     >
                       <Trash2 className="size-4" />
                     </Button>
