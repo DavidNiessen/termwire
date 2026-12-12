@@ -94,9 +94,9 @@ export function Dialog({
 }
 
 const menuContent =
-  'glass-pop animate-pop z-50 max-h-[var(--radix-dropdown-menu-content-available-height,70vh)] min-w-48 overflow-y-auto rounded-[10px] border p-1';
+  'glass-pop animate-pop z-50 max-h-[var(--radix-dropdown-menu-content-available-height,70vh)] min-w-48 overflow-y-auto rounded-menu border p-1';
 const menuItem =
-  'text-text data-[highlighted]:bg-text/[0.08] flex h-8 cursor-pointer items-center gap-2.5 rounded-[var(--radius-tab)] px-2.5 text-[13px] font-medium outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:text-muted';
+  'text-text data-[highlighted]:bg-text/[0.08] flex h-8 cursor-pointer items-center gap-2.5 rounded-menu-item px-2.5 text-[13px] font-medium outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:text-muted';
 
 export interface MenuEntry {
   label: ReactNode;
@@ -149,7 +149,7 @@ const CONTEXT: MenuKit = {
 };
 
 /** Long menus (a block's actions) and the menus of the tool areas use smaller rows. */
-const denseItem = 'h-7 gap-2 rounded-[6px] px-2 text-[12.5px] pointer-coarse:h-10 [&>svg]:size-3.5';
+const denseItem = 'h-7 gap-2 px-2 text-[12.5px] pointer-coarse:h-10 [&>svg]:size-3.5';
 const denseContent = 'min-w-44';
 
 /**

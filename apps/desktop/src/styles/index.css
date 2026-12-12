@@ -140,8 +140,20 @@
    * (`rounded-pane`) set apart by a gap of the window's own colour.
    */
   --frame-gap: 6px;
-  /* Tabs and the buttons of the title bar and pane headers. */
+  /* Tabs and the buttons of the title bar. */
   --radius-tab: 7px;
+  /*
+   * Bars along a pane's edge (its header, the explorer's views, the editor's status line) keep
+   * their controls this far from every edge of the bar, and their controls are this tall.
+   */
+  --pane-inset: 4px;
+  --pane-control: 24px;
+}
+@media (pointer: coarse) {
+  :root {
+    /* Touch: 40px controls, which reach out over the inset to a 44px target (`pane-control`). */
+    --pane-control: 40px;
+  }
 }
 [data-theme='light'] {
   --accent: #5b47e0;
@@ -232,6 +244,20 @@
   --radius-control: 8px;
   /* Panes of the window's frame (--frame-gap): sidebar, content, terminals. */
   --radius-pane: 10px;
+  /* Menus and popovers (they have a 1px border and a 4px padding). */
+  --radius-menu: 10px;
+  /*
+   * Nested corners: something inset by d inside a box rounded R is rounded R − d, so the gap
+   * between them keeps one width around the corner. Derive these; never set them by hand.
+   */
+  /* Controls in a bar along a pane's edge (`pane-bar`). */
+  --radius-bar: calc(var(--radius-pane) - var(--pane-inset));
+  /* Items of a menu: inside its border and padding. */
+  --radius-menu-item: calc(var(--radius-menu) - 1px - 4px);
+  /* The options of a segmented control (`p-0.5` inside --radius-control). */
+  --radius-segment: calc(var(--radius-control) - 2px);
+  /* The close button of a tab, 4px in from the tab's corner. */
+  --radius-tab-button: calc(var(--radius-tab) - 4px);
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -272,6 +298,38 @@
       0 0 18px var(--bg);
     & svg {
       filter: drop-shadow(0 0 2px var(--bg)) drop-shadow(0 0 6px var(--bg));
+    }
+  }
+}
+
+/*
+ * A bar along a pane's top or bottom edge, as tall as its controls (`pane-control`, which
+ * `IconButton` with size "bar" is) plus --pane-inset above and below. Give it `flex` (or `grid`)
+ * and `px-(--pane-inset)` at the ends that hold controls, so they sit --pane-inset from every
+ * edge and, rounded --radius-bar, run parallel to the pane's corners. A rule between the bar and
+ * the pane's body is drawn with `pane-bar-rule-b`/`-t`, which takes no room.
+ */
+@utility pane-bar {
+  flex-shrink: 0;
+  align-items: center;
+  height: calc(var(--pane-control) + 2 * var(--pane-inset));
+}
+@utility pane-bar-rule-b {
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+@utility pane-bar-rule-t {
+  box-shadow: inset 0 1px 0 var(--border);
+}
+/* A control of a `pane-bar`; on touch screens its target reaches 2px out over the inset (44px). */
+@utility pane-control {
+  position: relative;
+  height: var(--pane-control);
+  border-radius: var(--radius-bar);
+  @media (pointer: coarse) {
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -2px;
     }
   }
 }

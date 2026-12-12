@@ -178,7 +178,7 @@ function PaneHeader({
         data-pane-header={pane.id}
         style={look?.kind === 'own' ? (look.vars as CSSProperties) : undefined}
         className={cn(
-          'group/header text-muted @container flex h-8 shrink-0 cursor-grab items-center gap-2 pr-1 pl-2.5 text-[12px] select-none active:cursor-grabbing pointer-coarse:h-11',
+          'group/header text-muted pane-bar @container flex cursor-grab gap-2 pr-(--pane-inset) pl-2.5 text-[12px] select-none active:cursor-grabbing',
           // Straight on the window's background, like the page titles.
           look?.kind === 'clear' && 'on-backdrop',
         )}

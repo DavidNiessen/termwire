@@ -13,12 +13,10 @@ import {
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Tooltip } from '@/components/ui/controls';
+import { IconButton } from '@/components/ui/IconButton';
 import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
-import { cn } from '@/lib/cn';
 import { formatShortcut, useBreakpoint, usePlatform } from '@/lib/platform';
 import { useApp, type PaneTab, type WorkspaceTab } from '@/stores/app';
 
@@ -86,28 +84,8 @@ export function splitItems(
   ];
 }
 
-const button =
-  'text-subtle hover:text-text hover:bg-text/[0.08] flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-10 [&>svg]:size-3.5';
-
-function IconButton({
-  label,
-  onClick,
-  children,
-  className,
-}: {
-  label: string;
-  onClick: () => void;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <Tooltip content={label}>
-      <button type="button" aria-label={label} onClick={onClick} className={cn(button, className)}>
-        {children}
-      </button>
-    </Tooltip>
-  );
-}
+// Quieter than the default until hovered: a pane header holds the pane's title first.
+const tone = 'text-subtle hover:bg-text/[0.08]';
 
 /**
  * The actions of pane `pane` (in split `ws`, or a tab of its own when `ws` is `null`); `items`
@@ -141,12 +119,14 @@ export function PaneActions({
         // left out of a narrow pane's header (an `@container`), whose menu has them too.
         <div className="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/header:pointer-events-auto group-focus-within/header:opacity-100 group-hover/header:pointer-events-auto group-hover/header:opacity-100 @max-[16rem]:hidden">
           <IconButton
+            className={tone}
             label={hint(t('shortcuts.splitRight'), 'splitRight')}
             onClick={then(() => splitPane(pane.id, 'right'))}
           >
             <Columns2 />
           </IconButton>
           <IconButton
+            className={tone}
             label={hint(t('shortcuts.splitDown'), 'splitDown')}
             onClick={then(() => splitPane(pane.id, 'bottom'))}
           >
@@ -166,16 +146,17 @@ export function PaneActions({
         align="end"
         items={items}
         trigger={
-          <button
-            type="button"
-            aria-label={t('panes.menu', { title: pane.title })}
-            className={button}
+          <IconButton
+            label={t('panes.menu', { title: pane.title })}
+            tooltip={false}
+            className={tone}
           >
             <MoreVertical />
-          </button>
+          </IconButton>
         }
       />
       <IconButton
+        className={tone}
         label={closeLabel}
         onClick={() => (ws ? requestClose(ws.id, pane.id) : requestClose(pane.id))}
       >

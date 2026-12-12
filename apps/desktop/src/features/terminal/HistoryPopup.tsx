@@ -288,7 +288,7 @@ export function HistoryPopup({
       data-testid="history-popup"
       data-placement={above ? 'above' : 'below'}
       className={cn(
-        'glass-pop animate-fade-in absolute z-30 flex w-[min(36rem,calc(100%-1rem))] flex-col overflow-hidden rounded-[10px] border',
+        'glass-pop animate-fade-in rounded-menu absolute z-30 flex w-[min(36rem,calc(100%-1rem))] flex-col overflow-hidden border',
         above && '-translate-y-full',
       )}
       style={{ left: placement.left, top: placement.top, maxHeight: placement.maxHeight }}
@@ -399,7 +399,7 @@ export function HistoryPopup({
                   onClick={() => onInsert(entry.command)}
                   onKeyDown={() => undefined}
                   className={cn(
-                    'mx-1 flex h-[30px] shrink-0 cursor-pointer items-center gap-2 rounded-[6px] px-2 text-[13px]',
+                    'rounded-menu-item mx-1 flex h-[30px] shrink-0 cursor-pointer items-center gap-2 px-2 text-[13px]',
                     i === index ? 'bg-text/[0.08] text-text' : 'text-muted',
                   )}
                 >

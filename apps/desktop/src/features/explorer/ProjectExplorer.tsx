@@ -38,7 +38,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Tooltip } from '@/components/ui/controls';
+import { IconButton } from '@/components/ui/IconButton';
 import { DenseMenusProvider, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { ResizablePanel } from '@/components/ui/ResizablePanel';
 import { cn } from '@/lib/cn';
@@ -171,37 +171,6 @@ function typeInTerminal(id: string, text: string): void {
   terminalRegistry.get(id)?.focus();
 }
 
-function IconButton({
-  label,
-  onClick,
-  pressed,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  pressed?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip content={label}>
-      <button
-        type="button"
-        aria-label={label}
-        aria-pressed={pressed}
-        onClick={onClick}
-        className={cn(
-          'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-11 [&>svg]:size-3.5',
-          pressed
-            ? 'bg-text/[0.08] text-accent-text'
-            : 'text-muted hover:bg-text/[0.05] hover:text-text',
-        )}
-      >
-        {children}
-      </button>
-    </Tooltip>
-  );
-}
-
 function ViewTab({
   view,
   label,
@@ -221,35 +190,29 @@ function ViewTab({
   const tip = key ? `${label} (${formatShortcut(platform, key)})` : label;
   const count = badge && badge > 0 ? (badge > 99 ? '99+' : String(badge)) : null;
   return (
-    <Tooltip content={tip}>
-      <button
-        type="button"
-        role="tab"
-        aria-label={count ? `${label}, ${count}` : label}
-        aria-selected={current === view}
-        data-view={view}
-        onClick={() => useExplorer.getState().setView(view)}
-        className={cn(
-          'relative flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-11 [&>svg]:size-4',
-          current === view
-            ? 'bg-text/[0.08] text-accent-text'
-            : 'text-muted hover:bg-text/[0.05] hover:text-text',
-        )}
-      >
-        {icon}
-        {count ? (
-          <span
-            aria-hidden
-            className={cn(
-              'absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] leading-none font-semibold tabular-nums',
-              view === 'problems' ? 'bg-danger text-danger-fg' : 'bg-accent text-accent-fg',
-            )}
-          >
-            {count}
-          </span>
-        ) : null}
-      </button>
-    </Tooltip>
+    <IconButton
+      role="tab"
+      label={count ? `${label}, ${count}` : label}
+      tooltip={tip}
+      selected={current === view}
+      aria-selected={current === view}
+      data-view={view}
+      onClick={() => useExplorer.getState().setView(view)}
+      className="[&>svg]:size-4"
+    >
+      {icon}
+      {count ? (
+        <span
+          aria-hidden
+          className={cn(
+            'absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] leading-none font-semibold tabular-nums',
+            view === 'problems' ? 'bg-danger text-danger-fg' : 'bg-accent text-accent-fg',
+          )}
+        >
+          {count}
+        </span>
+      ) : null}
+    </IconButton>
   );
 }
 
@@ -398,7 +361,7 @@ function FilesPane({
       {/* The folder itself, as the open top node of the tree (its actions show on hover). */}
       <div
         className={cn(
-          'group/root hover:bg-text/[0.05] mx-1 mt-1 flex h-8 shrink-0 items-center gap-0.5 rounded-[var(--radius-tab)] pr-0.5 pl-1.5 pointer-coarse:h-11',
+          'group/root hover:bg-text/[0.05] rounded-bar mx-1 mt-1 flex h-8 shrink-0 items-center gap-0.5 pr-0.5 pl-1.5 pointer-coarse:h-11',
           searching && 'hidden',
         )}
       >
@@ -434,6 +397,7 @@ function FilesPane({
         </button>
         {root.pinned ? (
           <IconButton
+            size="row"
             label={term ? t('explorer.followTerminal') : t('explorer.followEditor')}
             onClick={() => useExplorer.getState().pin(null)}
           >
@@ -442,27 +406,23 @@ function FilesPane({
         ) : null}
         <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/root:opacity-100 group-hover/root:opacity-100 pointer-coarse:opacity-100">
           {up && owner ? (
-            <IconButton label={t('explorer.up')} onClick={() => pin(up)}>
+            <IconButton size="row" label={t('explorer.up')} onClick={() => pin(up)}>
               <ArrowUp />
             </IconButton>
           ) : null}
-          <IconButton label={t('sftp.refresh')} onClick={() => refreshTree(qc, source)}>
+          <IconButton size="row" label={t('sftp.refresh')} onClick={() => refreshTree(qc, source)}>
             <RefreshCw />
           </IconButton>
-          <IconButton label={t('files.collapseAll')} onClick={() => collapseAll(treeId)}>
+          <IconButton size="row" label={t('files.collapseAll')} onClick={() => collapseAll(treeId)}>
             <ChevronsDownUp />
           </IconButton>
           <DropdownMenu
             align="end"
             items={more}
             trigger={
-              <button
-                type="button"
-                aria-label={t('editor.more')}
-                className="text-muted hover:bg-text/[0.05] hover:text-text flex size-7 items-center justify-center rounded-[var(--radius-tab)] transition-colors pointer-coarse:size-11"
-              >
-                <MoreHorizontal className="size-3.5" />
-              </button>
+              <IconButton size="row" label={t('editor.more')} tooltip={false}>
+                <MoreHorizontal />
+              </IconButton>
             }
           />
         </div>
@@ -634,7 +594,7 @@ function ProjectExplorerBody({ className }: { className?: string }) {
         aria-label={t('explorer.label')}
         // ←/→ move between the views (Enter or Space shows one).
         onKeyDown={(e) => arrowFocus(e, e.currentTarget, '[role="tab"]', 'horizontal')}
-        className="flex h-8 shrink-0 items-center gap-0.5 border-b border-[var(--border)] px-1 pointer-coarse:h-12"
+        className="pane-bar pane-bar-rule-b flex gap-0.5 px-(--pane-inset)"
       >
         <ViewTab
           view="files"
