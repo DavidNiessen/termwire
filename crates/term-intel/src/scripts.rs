@@ -136,11 +136,15 @@ pub fn script_with_control(
     }
     // Without $BROWSER, the part that writes termwire-browser is not typed.
     let browser = vars.iter().any(|(k, _)| *k == crate::control::BROWSER_VAR);
-    let script = if browser {
-        std::borrow::Cow::Borrowed(script)
-    } else {
-        std::borrow::Cow::Owned(without_browser(script))
-    };
+    let mut script = std::borrow::Cow::Borrowed(script);
+    if !browser {
+        script = std::borrow::Cow::Owned(without_part(&script, "termwire-browser"));
+    }
+    // What only Git Bash and Cygwin need, where ConPTY paints (local terminals on Windows):
+    // not typed into shells over SSH.
+    if !options.paints {
+        script = std::borrow::Cow::Owned(without_part(&script, "windows"));
+    }
     if options.list {
         vars.push((LIST_VAR, "1"));
     }
@@ -177,15 +181,16 @@ pub fn script_with_control(
     format!("{set}\n{}", compact(&script))
 }
 
-/// `script` without its lines from `# termwire-browser {` to `# termwire-browser }`.
-fn without_browser(script: &str) -> String {
+/// `script` without its lines from `# <part> {` to `# <part> }`.
+fn without_part(script: &str, part: &str) -> String {
+    let (start, end) = (format!("# {part} {{"), format!("# {part} }}"));
     let mut out = String::with_capacity(script.len());
     let mut skip = false;
     for line in script.lines() {
         let t = line.trim_start();
-        if t.starts_with("# termwire-browser {") {
+        if t.starts_with(&start) {
             skip = true;
-        } else if t.starts_with("# termwire-browser }") {
+        } else if t.starts_with(&end) {
             skip = false;
         } else if !skip {
             out.push_str(line);
@@ -698,7 +703,8 @@ mod tests {
             assert!(s.contains("]133;A"));
             // Typed into the shell (base64) when loaded over SSH: kept small (each byte is about
             // 1.3 keys typed before the prompt shows). This is the most there is: with
-            // termwire-browser for $BROWSER, which only SSH sessions get.
+            // termwire-browser for $BROWSER, which only SSH sessions get (and without what only
+            // Windows' local terminals get).
             let typed = script_with_control(
                 sh,
                 crate::test_nonce(),
@@ -706,7 +712,7 @@ mod tests {
                     list: true,
                     prompt: true,
                     editor: true,
-                    paints: true,
+                    paints: false,
                 },
                 Some(Control {
                     key: &test_key(),
@@ -729,7 +735,7 @@ mod tests {
                     list: true,
                     prompt: true,
                     editor: true,
-                    paints: true,
+                    paints: false,
                 },
                 Some(Control {
                     key: &test_key(),
@@ -739,7 +745,7 @@ mod tests {
             );
             assert!(!without.contains("__sshc_browser") && !without.contains("#!/bin/sh"));
             assert!(
-                without.len() < 9500,
+                without.len() < 10_000,
                 "keep scripts small: {sh:?} is {}",
                 without.len()
             );
@@ -767,7 +773,10 @@ mod tests {
             format!(
                 "export {ENABLE_VAR}={}\n{}",
                 crate::test_nonce(),
-                compact(&without_browser(BASH))
+                compact(&without_part(
+                    &without_part(BASH, "termwire-browser"),
+                    "windows"
+                ))
             )
         );
         assert!(script_with_nonce(Shell::Fish, crate::test_nonce()).starts_with("set -gx "));
@@ -797,7 +806,7 @@ mod tests {
             format!(
                 "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1 {EDITOR_VAR}=1 {PAINTS_VAR}=1
 {}",
-                compact(&without_browser(BASH))
+                compact(&without_part(BASH, "termwire-browser"))
             )
         );
         assert!(script_for(Shell::Fish, n, all).starts_with(&format!(

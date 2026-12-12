@@ -202,14 +202,49 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   __sshc_data() {
     ((__sshc_left)) || return 0
     ((--__sshc_left)) && { ((__sshc_v = __sshc_v * 16 + $1)); return 0; }
-    local p=$__sshc_v j sig ok= i
+    local p=$__sshc_v j sig ok= i w=
     case $1 in 0) sig=INT ;; 1) sig=TERM ;; 2) sig=KILL ;; *) return 0 ;; esac
     for j in $(jobs -p); do [[ $j == "$p" ]] && ok=1; done
     if [[ -n $ok ]]; then
+      # windows { (local terminals on Windows only) Git Bash and Cygwin cannot signal a Windows
+      # program (node, under npm's script): its processes in the job are found first (their
+      # names are not where Git Bash's are).
+      [[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && for i in /proc/[0-9]*; do
+        j=$(<$i/exename) && [[ $(<$i/pgid) == "$p" && $j != /usr/* && $j != /bin/* ]] && w+=" ${i#/proc/}"
+      done 2>/dev/null
+      # windows }
       kill -s "$sig" -- "-$p" 2>/dev/null || kill -s "$sig" "$p" 2>/dev/null
-      for i in 1 2 3 4 5; do kill -0 "$p" 2>/dev/null || break; sleep 0.1 2>/dev/null || break; done
+      __sshc_wait "$p" 5 .1
+      # windows { Ctrl+Break for them (a job's Ctrl+C is off in Windows), or ended with what they
+      # started.
+      for i in $w; do
+        if [[ $sig == KILL ]]; then MSYS_NO_PATHCONV=1 taskkill /F /T /PID "$(<"/proc/$i/winpid")"
+        else /usr/bin/kill -f -s QUIT "$i"; fi
+        __sshc_wait "$i" 5 .1
+      done >/dev/null 2>&1
+      # windows }
+      for i in $p $w; do kill -0 "$i" 2>/dev/null && __sshc_watch "$p" $w && break; done
     fi
     __sshc_jobs
+  }
+  # A job asked to stop that still runs (it cleans up first; $2…: its Windows programs, in Git
+  # Bash): reported once it ended, from a process of its own, as bash runs no trap while readline
+  # waits (the jobs that ran when it was asked to stop and still run then; at most two minutes
+  # on). Started from a subshell, it is no job of this shell's.
+  __sshc_watch() {
+    local p=$1 a= j
+    for j in $(jobs -p); do [[ $j != "$p" ]] && a+=" $j"; done
+    ( (
+      for j; do __sshc_wait "$j" 600 .2; done
+      p+=$a a=
+      for j in $p; do kill -0 "$j" 2>/dev/null && a+=${a:+,}$j; done
+      printf '\e]633;P;Jobs=%s\a' "$a"
+    ) & ) 2>/dev/null
+  }
+  # Waits until process $1 ended, at most $2 times $3 seconds.
+  __sshc_wait() {
+    local i
+    for ((i = 0; i < $2; i++)); do kill -0 "$1" 2>/dev/null && sleep "$3" 2>/dev/null || return 0; done
   }
   # Where another program paints the screen (TERMWIRE_PAINTS: Windows' ConPTY, for Git Bash and
   # WSL), the terminal cannot start the prompt on a line of its own after output that did not
