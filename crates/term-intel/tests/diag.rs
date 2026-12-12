@@ -13,6 +13,7 @@ fn diag() {
         return;
     }
     let script = r#"
+exec >"$DIAG_OUT" 2>&1
 set -m
 echo OSTYPE=$OSTYPE; type -a kill; ls -la /usr/bin/kill* 2>&1
 ping -n 3000 ::1 >/dev/null & p=$!
@@ -41,7 +42,10 @@ tasklist | grep -i -E "ping|node" ; echo DONE
         .unwrap();
     let mut cmd = CommandBuilder::new(r"C:\Program Files\Git\bin\bash.exe");
     cmd.args(["--norc", "--noprofile", "-c", script]);
+    let file = std::env::temp_dir().join("termwire-diag.txt");
+    cmd.env("DIAG_OUT", file.to_string_lossy().replace('\\', "/"));
     let mut child = pair.slave.spawn_command(cmd).unwrap();
+    let mut writer = pair.master.take_writer().unwrap();
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().unwrap();
     let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -57,10 +61,18 @@ tasklist | grep -i -E "ping|node" ; echo DONE
     });
     for _ in 0..60 {
         std::thread::sleep(Duration::from_secs(1));
-        if String::from_utf8_lossy(&out.lock().unwrap()).contains("DONE") {
+        let _ = std::io::Write::write_all(&mut writer, b"\x1b[1;1R");
+        if std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .contains("DONE")
+        {
             break;
         }
     }
     let _ = child.kill();
-    panic!("DIAG:\n{}", String::from_utf8_lossy(&out.lock().unwrap()));
+    panic!(
+        "DIAG:\n{}\nTERM:\n{:?}",
+        std::fs::read_to_string(&file).unwrap_or_default(),
+        String::from_utf8_lossy(&out.lock().unwrap())
+    );
 }
