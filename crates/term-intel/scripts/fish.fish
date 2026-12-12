@@ -120,51 +120,6 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         printf '\e]633;E;%s;%s\a' "$c" "$__sshc_n"
         set -q __sshc_f3; and printf '\e]133;C\a'
     end
-    # fish's own process group.
-    function __sshc_own
-        ps -o pgid= -p $fish_pid 2>/dev/null | string trim
-    end
-    # The background jobs still running (their process group ids, not fish's own), for
-    # Termwire to pin.
-    function __sshc_jobs
-        set -l q
-        if jobs -q
-            set -l own (__sshc_own)
-            for p in (jobs -g 2>/dev/null)
-                test "$p" = "$own"; and continue
-                kill -0 $p 2>/dev/null; and set -a q $p
-            end
-        end
-        printf '\e]633;P;Jobs=%s\a' (string join , -- $q)
-    end
-    # The key that stops a background job (it sets __sshc_left), then data keys, a half byte each
-    # (see integrationKeys.ts in the app), for its process group id (8, the high half first) and
-    # the signal (0 INT, 1 TERM, 2 KILL). fish hands them to __sshc_data in the order they came;
-    # one without the key before it does nothing, and none is ever typed into the line. Nothing
-    # is read from the terminal: fish may have read it already. Only a job of this shell is
-    # stopped, and the line typed stays.
-    set -g __sshc_left 0
-    function __sshc_data
-        test $__sshc_left -gt 0; or return 0
-        set -g __sshc_left (math $__sshc_left - 1)
-        if test $__sshc_left -gt 0
-            set -g __sshc_v (math $__sshc_v \* 16 + $argv[1])
-            return 0
-        end
-        set -l p $__sshc_v
-        set -l sig INT TERM KILL
-        contains -- $argv[1] 0 1 2; or return 0
-        set sig $sig[(math $argv[1] + 1)]
-        set -l own (__sshc_own)
-        if contains -- "$p" (jobs -g 2>/dev/null); and test "$p" != "$own"
-            kill -s $sig -- -$p 2>/dev/null; or kill -s $sig $p 2>/dev/null
-            for i in 1 2 3 4 5
-                kill -0 $p 2>/dev/null; or break
-                sleep 0.1 2>/dev/null; or break
-            end
-        end
-        __sshc_jobs
-    end
     # Termwire edits the line (TERMWIRE_EDITOR=1): keys it sends take what was typed ahead into
     # fish's line (reported, and taken out of it), empty the line before a command is sent and
     # run it. Enter in fish's own line runs nothing: the line is reported to run (`;run`), and
@@ -186,37 +141,28 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
         string repeat -Nn (math -s0 (count $p) + (string length -- "$p") / $COLUMNS) \n
         commandline -f repaint
     end
-    # The keys the app sends (those above, the one that draws the prompt again, and the one that
-    # stops a job, then its data keys), reported at each prompt with the nonce. fish 3 binds keys
-    # no keyboard sends (`csi`); fish 4 reads keys itself and knows only keys a keyboard has
-    # (`f`): Ctrl+Alt+Shift+F9, F10, F12, F7 and F11, and as data keys Ctrl+Alt+F5 to F12 (0 to 7)
-    # and Alt+Shift+F5 to F12 (8 to 15).
+    # The keys the app sends (those above and the one that draws the prompt again), reported at
+    # each prompt with the nonce. fish 3 binds keys no keyboard sends (`csi`); fish 4 reads keys
+    # itself and knows only keys a keyboard has (`f`): Ctrl+Alt+Shift+F9, F10, F12 and F7.
     set -g __sshc_keys f
-    set -g __sshc_k ctrl-alt-shift-f{9,10,12} enter ctrl-j ctrl-alt-shift-f11 ctrl-alt-f(seq 5 12) alt-shift-f(seq 5 12) ctrl-alt-shift-f7
+    set -g __sshc_k ctrl-alt-shift-f{9,10,12} enter ctrl-j ctrl-alt-shift-f7
     if set -q __sshc_f3
         set __sshc_keys csi
-        set __sshc_k \e\[2429~ \e\[2430~ \e\[2432~ \r \n \e\[2428~ \e\[(seq 2440 2455)~ \e\[2431~
+        set __sshc_k \e\[2429~ \e\[2430~ \e\[2432~ \r \n \e\[2431~
         function __sshc_postexec --on-event fish_postexec
             printf '\e]133;D;%s\a' $status
         end
     end
     # Once for each prompt (fish_prompt runs again each time the prompt is drawn): where it
-    # starts (fish 4 marks it itself), the keys, and the jobs (with each drawing instead where
-    # fish_prompt reports them, below).
+    # starts (fish 4 marks it itself) and the keys.
     function __sshc_prompt_start --on-event fish_prompt
         set -q __sshc_f3; and printf '\e]133;A\a'
         printf '\e]633;P;Keys=%s;%s\a' $__sshc_n $__sshc_keys
-        set -q __sshc_drawn_jobs; or __sshc_jobs
     end
     for m in default insert
-        # To stop a background job: the key, then its data keys.
-        bind -M $m $__sshc_k[6] 'set -g __sshc_left 9; set -g __sshc_v 0'
-        for i in (seq 0 15)
-            bind -M $m $__sshc_k[(math $i + 7)] "__sshc_data $i"
-        end
         set -q __sshc_editor; or continue
         bind -M $m $__sshc_k[1] __sshc_take
-        bind -M $m $__sshc_k[23] __sshc_redraw
+        bind -M $m $__sshc_k[6] __sshc_redraw
         bind -M $m $__sshc_k[2] 'commandline ""'
         bind -M $m $__sshc_k[3] execute
         for k in $__sshc_k[4..5]
@@ -231,15 +177,11 @@ if status is-interactive; and set -q TERMWIRE_SHELL_INTEGRATION; and not set -q 
             test "$TERMWIRE_PROMPT" = 1; and return
             functions -q __sshc_orig_right_prompt; and __sshc_orig_right_prompt
         end
-        # A job that ends while the prompt waits: fish says so and draws the prompt again, but
-        # fires no fish_prompt event. Reported with each drawing, it is noticed at once.
-        set -g __sshc_drawn_jobs 1
         function fish_prompt
             set -l ec $status
             __sshc_osc7
             __sshc_list
             __sshc_ctx
-            __sshc_jobs
             # Alt+Enter (the app's Shift+Enter) adds a line.
             printf '\e]633;P;Newline=alt\a'
             # Termwire edits the line (with the session's nonce, and fish 4's keys): each drawing
