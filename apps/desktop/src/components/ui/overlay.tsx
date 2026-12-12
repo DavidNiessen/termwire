@@ -26,6 +26,8 @@ interface DialogProps {
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  /** Called before Escape closes the dialog; `preventDefault` keeps it open. */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }
 
 /** Centered modal dialog (bottom sheet on phones). */
@@ -37,6 +39,7 @@ export function Dialog({
   children,
   footer,
   className,
+  onEscapeKeyDown,
 }: DialogProps) {
   const { t } = useTranslation();
   return (
@@ -44,6 +47,7 @@ export function Dialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="bg-overlay animate-fade-in fixed inset-0 z-50 backdrop-blur-[6px]" />
         <DialogPrimitive.Content
+          {...(onEscapeKeyDown ? { onEscapeKeyDown } : {})}
           // Described by its description where it has one; announced by its title alone otherwise
           // (not twice, by a description that repeats it).
           {...(description ? {} : { 'aria-describedby': undefined })}

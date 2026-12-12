@@ -2,8 +2,12 @@
 /**
  * The quick terminal's window (`index.html?window=quick`, see `src-tauri/src/quick`): one local
  * shell with the terminal profile chosen in Settings → Terminal → Quick terminal, kept while the
- * window is hidden. The core shows, places and hides the window; this page slides its content in
- * from the window's screen edge as it shows (not with reduced motion).
+ * window is hidden. The core shows, places and hides the window; this page drops its content in
+ * as it shows (not with reduced motion).
+ *
+ * The user moves the window by the grab bar along its top and resizes it from its edges and
+ * corners (see `useWindowDrag`). The core does the moving: it follows the pointer itself and
+ * keeps the window wholly on a screen, so the bar can never end up out of reach.
  *
  * Like every terminal it needs the unlocked vault. While the vault is locked the page offers to
  * unlock in the main window, and locking closes its shell (the core closes every session) like
@@ -12,7 +16,7 @@
  */
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { emit, listen } from '@tauri-apps/api/event';
-import { Lock } from 'lucide-react';
+import { GripHorizontal, Lock } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -20,6 +24,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Toaster } from 'sonner';
@@ -32,6 +37,7 @@ import { PANE } from '@/components/ui/frame';
 import { EmptyState } from '@/components/ui/misc';
 import { cn } from '@/lib/cn';
 import { commands, newId, onVaultLocked, type VaultStatus } from '@/lib/ipc';
+import type { Grip } from '@/lib/ipc/bindings';
 import { isApple, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
 import { clearTabs, useApp, type TerminalTab } from '@/stores/app';
@@ -52,11 +58,9 @@ import {
   useQuickTerminal,
 } from './status';
 
-type Edge = 'top' | 'bottom' | 'left' | 'right';
-
-/** How far the content slides in from the edge, and for how long. */
-const SLIDE_PX = 28;
-const SLIDE_MS = 140;
+/** How far the content drops in from above as it shows, and for how long. */
+const DROP_PX = 14;
+const DROP_MS = 140;
 /** Activity in this window keeps the vault from locking for inactivity at most this often. */
 const ACTIVITY_EVERY = 10_000;
 
@@ -66,21 +70,134 @@ const TOAST_GLASS = {
   '--normal-text': 'var(--text)',
 } as CSSProperties;
 
-/** Slides `el` in from `edge` (a short ease-out; nothing with reduced motion). */
-export function slideIn(el: HTMLElement | null, edge: Edge, reduced: boolean): void {
+/** Drops `el` in from a little above (a short ease-out; nothing with reduced motion). */
+export function dropIn(el: HTMLElement | null, reduced: boolean): void {
   if (!el || reduced || typeof el.animate !== 'function') return;
-  const from = {
-    top: `translateY(-${String(SLIDE_PX)}px)`,
-    bottom: `translateY(${String(SLIDE_PX)}px)`,
-    left: `translateX(-${String(SLIDE_PX)}px)`,
-    right: `translateX(${String(SLIDE_PX)}px)`,
-  }[edge];
   el.animate(
     [
-      { transform: from, opacity: 0.35 },
+      { transform: `translateY(-${String(DROP_PX)}px)`, opacity: 0.35 },
       { transform: 'none', opacity: 1 },
     ],
-    { duration: SLIDE_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+    { duration: DROP_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+  );
+}
+
+/**
+ * Pointer handlers that move (`move`) or resize the window from the element pressed. The core
+ * follows the pointer while the button is held (the page tells it of each move, at most one at
+ * a time, and of the release); on Wayland the compositor does the drag itself.
+ */
+function useWindowDrag(): (grip: Grip) => (e: ReactPointerEvent<HTMLElement>) => void {
+  const [dragging, setDragging] = useState<Grip | null>(null);
+  useEffect(() => {
+    if (!dragging) return;
+    document.documentElement.dataset.quickDrag = dragging;
+    return () => {
+      delete document.documentElement.dataset.quickDrag;
+    };
+  }, [dragging]);
+  return useCallback(
+    (grip: Grip) => (e: ReactPointerEvent<HTMLElement>) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      e.preventDefault();
+      const el = e.currentTarget;
+      const pointer = e.pointerId;
+      // Captured at once, so the release is not missed even before the core answers.
+      try {
+        el.setPointerCapture(pointer);
+      } catch {
+        // Not capturable (synthetic events): moves outside the element are lost, nothing else.
+      }
+      let busy = false;
+      let again = false;
+      let over = false;
+      const move = () => {
+        if (over) return;
+        if (busy) {
+          again = true;
+          return;
+        }
+        busy = true;
+        void commands
+          .quickTerminalDragMove()
+          .catch(() => undefined)
+          .finally(() => {
+            busy = false;
+            if (again) {
+              again = false;
+              move();
+            }
+          });
+      };
+      const end = () => {
+        if (over) return;
+        over = true;
+        el.removeEventListener('pointermove', move);
+        el.removeEventListener('pointerup', end);
+        el.removeEventListener('pointercancel', end);
+        el.removeEventListener('lostpointercapture', end);
+        window.removeEventListener('blur', end);
+        setDragging(null);
+        void commands.quickTerminalDragEnd().catch(() => undefined);
+      };
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+      el.addEventListener('lostpointercapture', end);
+      window.addEventListener('blur', end);
+      setDragging(grip);
+      void commands
+        .quickTerminalDragStart(grip)
+        .then((mode) => {
+          // The compositor drags (Wayland), or there is nothing to drag: nothing to follow.
+          if (mode !== 'tracked') end();
+          // Released before the core answered: the drag starts and ends at once.
+          else if (over) void commands.quickTerminalDragEnd().catch(() => undefined);
+        })
+        .catch(() => end());
+    },
+    [],
+  );
+}
+
+/** The edges and corners the window is resized from, and their pointer cursors. */
+const RESIZE_ZONES: { grip: Grip; className: string }[] = [
+  { grip: 'north', className: 'top-0 right-3 left-3 h-1 cursor-ns-resize' },
+  { grip: 'south', className: 'right-3 bottom-0 left-3 h-[var(--frame-gap)] cursor-ns-resize' },
+  { grip: 'west', className: 'top-3 bottom-3 left-0 w-[var(--frame-gap)] cursor-ew-resize' },
+  { grip: 'east', className: 'top-3 right-0 bottom-3 w-[var(--frame-gap)] cursor-ew-resize' },
+  { grip: 'northWest', className: 'top-0 left-0 size-3 cursor-nwse-resize' },
+  { grip: 'northEast', className: 'top-0 right-0 size-3 cursor-nesw-resize' },
+  { grip: 'southWest', className: 'bottom-0 left-0 size-3 cursor-nesw-resize' },
+  { grip: 'southEast', className: 'right-0 bottom-0 size-3 cursor-nwse-resize' },
+];
+
+/** The grab bar along the top that moves the window, and the edges that resize it. */
+function WindowGrips() {
+  const { t } = useTranslation();
+  const drag = useWindowDrag();
+  return (
+    <>
+      <div
+        data-quick-grab
+        role="presentation"
+        title={t('quickTerminal.grabBar')}
+        onPointerDown={drag('move')}
+        className="group text-subtle hover:text-muted absolute inset-x-0 top-0 flex h-[var(--quick-bar)] cursor-grab items-center justify-center select-none [[data-quick-drag=move]_&]:cursor-grabbing"
+      >
+        <GripHorizontal aria-hidden className="size-3.5" />
+      </div>
+      {RESIZE_ZONES.map(({ grip, className }) => (
+        <div
+          key={grip}
+          data-quick-resize={grip}
+          role="presentation"
+          title={t('quickTerminal.resize')}
+          onPointerDown={drag(grip)}
+          className={cn('absolute z-10 select-none', className)}
+        />
+      ))}
+    </>
   );
 }
 
@@ -198,11 +315,10 @@ function QuickRoot() {
     };
   }, [forget, refresh]);
 
-  useCoreEvent(QUICK_SHOWN_EVENT, (payload) => {
-    const edge = (payload as { edge?: Edge } | null)?.edge ?? 'top';
+  useCoreEvent(QUICK_SHOWN_EVENT, () => {
     setVisible(true);
     refresh();
-    slideIn(contentRef.current, edge, reducedMotion());
+    dropIn(contentRef.current, reducedMotion());
   });
   useCoreEvent(QUICK_HIDDEN_EVENT, () => setVisible(false));
 
@@ -211,10 +327,12 @@ function QuickRoot() {
       <Backdrop theme={theme} variant="full" />
       <main
         ref={contentRef}
-        // As in the main window: the terminal is a pane on the window's frame.
-        className="relative h-full p-[var(--frame-gap)]"
+        // As in the main window: the terminal is a pane on the window's frame, here below the
+        // grab bar that moves the window.
+        className="relative h-full p-[var(--frame-gap)] pt-[var(--quick-bar)] [--quick-bar:20px]"
         aria-label={t('quickTerminal.title')}
       >
+        <WindowGrips />
         <h1 className="sr-only">{t('quickTerminal.title')}</h1>
         {unlocked && current ? (
           <QuickTerminal

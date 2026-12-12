@@ -723,7 +723,7 @@ mod tests {
                     list: true,
                     prompt: true,
                     editor: true,
-                    paints: true,
+                    paints: false,
                 },
                 Some(Control {
                     key: &test_key(),
@@ -747,7 +747,7 @@ mod tests {
                     list: true,
                     prompt: true,
                     editor: true,
-                    paints: true,
+                    paints: false,
                 },
                 Some(Control {
                     key: &test_key(),

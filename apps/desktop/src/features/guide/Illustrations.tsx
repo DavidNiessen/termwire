@@ -10,6 +10,7 @@ import {
   Command,
   FileText,
   FolderSync,
+  GripHorizontal,
   KeyRound,
   Laptop,
   Lock,
@@ -27,7 +28,12 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Logo } from '@/components/Logo';
+import { Kbd } from '@/components/ui/controls';
 import { cn } from '@/lib/cn';
+import { usePlatform } from '@/lib/platform';
+
+import { hotkeyCaps } from '../quick/hotkey';
+import { useQuickAvailable, useQuickTerminal } from '../quick/status';
 
 import type { GuideChapter } from './store';
 
@@ -324,6 +330,54 @@ function Shortcuts() {
   );
 }
 
+/** The shortcut the quick terminal has, or one it could have, as key caps. */
+function useQuickCaps(): string[] {
+  const platform = usePlatform();
+  const quick = useQuickTerminal(useQuickAvailable());
+  const kind = platform.kind === 'macos' || platform.kind === 'windows' ? platform.kind : 'linux';
+  return hotkeyCaps(quick.data?.settings.hotkey ?? 'Ctrl+Alt+Backquote', kind);
+}
+
+/** Another app's window, and the quick terminal over it with its grab bar, on a shortcut. */
+function Quick() {
+  const caps = useQuickCaps();
+  return (
+    <div className="flex w-full max-w-sm flex-col items-center gap-3">
+      <div className="relative h-36 w-full">
+        {/* Whatever app is in front: a plain window, faded. */}
+        <div className="bg-surface-1 border-border absolute inset-0 flex flex-col gap-1.5 rounded-[var(--radius-card)] border p-2.5 opacity-60">
+          <div className="flex gap-1">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="bg-text/15 size-1.5 rounded-full" />
+            ))}
+          </div>
+          <span className="bg-text/10 h-1.5 w-2/3 rounded-[2px]" />
+          <span className="bg-text/10 h-1.5 w-1/2 rounded-[2px]" />
+          <span className="bg-text/10 h-1.5 w-3/5 rounded-[2px]" />
+          <span className="bg-text/10 h-1.5 w-2/5 rounded-[2px]" />
+        </div>
+        <div className="bg-bg border-border absolute inset-x-8 top-4 bottom-3 flex flex-col rounded-[var(--radius-card)] border px-1 pb-1 shadow-[var(--shadow)]">
+          <div className="text-subtle flex h-4 items-center justify-center">
+            <GripHorizontal className="size-3" />
+          </div>
+          <Pane>
+            <Prompt>git status</Prompt>
+            <Out>nothing to commit, working tree clean</Out>
+            <Prompt>
+              <span className="bg-accent inline-block h-3 w-1.5 align-middle" />
+            </Prompt>
+          </Pane>
+        </div>
+      </div>
+      <span className="flex gap-1">
+        {caps.map((k, i) => (
+          <Kbd key={`${k}-${String(i)}`}>{k}</Kbd>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 const ART: Record<GuideChapter, () => ReactNode> = {
   welcome: Welcome,
   vault: Vault,
@@ -333,6 +387,7 @@ const ART: Record<GuideChapter, () => ReactNode> = {
   files: Files,
   background: Background,
   blocks: Blocks,
+  quick: Quick,
   shortcuts: Shortcuts,
 };
 

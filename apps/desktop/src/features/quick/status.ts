@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { commands } from '@/lib/ipc';
+import { usePlatform } from '@/lib/platform';
 import type {
   QuickTerminalSettings_Serialize as QuickTerminalSettings,
   QuickTerminalStatus_Serialize as QuickTerminalStatus,
@@ -16,12 +17,18 @@ export const QUICK_STATUS_KEY = ['quickTerminal'] as const;
 
 /** Emitted by the core to every window when the settings change. */
 export const QUICK_CHANGED_EVENT = 'quick://changed';
-/** Emitted by the core to the quick terminal's window each time it shows (`{ edge }`). */
+/** Emitted by the core to the quick terminal's window each time it shows. */
 export const QUICK_SHOWN_EVENT = 'quick://shown';
 /** Emitted by the core to the quick terminal's window when it hides. */
 export const QUICK_HIDDEN_EVENT = 'quick://hidden';
 /** Sent by the quick terminal's window while it is used (see `useAutoLock` in App.tsx). */
 export const QUICK_ACTIVITY_EVENT = 'quick://activity';
+
+/** Whether this device can have a quick terminal at all (desktop, with local shells). */
+export function useQuickAvailable(): boolean {
+  const platform = usePlatform();
+  return !platform.mobile && platform.localTerminal;
+}
 
 /** The quick terminal's status; `enabled: false` leaves it unloaded (phones, tablets). */
 export function useQuickTerminal(enabled = true) {

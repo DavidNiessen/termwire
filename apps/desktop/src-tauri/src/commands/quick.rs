@@ -2,7 +2,8 @@
 //! The quick terminal (see [`crate::quick`]): its settings, and showing and hiding it.
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
-use crate::quick::{QuickTerminalSettings, QuickTerminalStatus};
+use crate::quick::geometry::Grip;
+use crate::quick::{QuickTerminalDragMode, QuickTerminalSettings, QuickTerminalStatus};
 use tauri::AppHandle;
 
 #[cfg(mobile)]
@@ -32,6 +33,8 @@ pub fn quick_terminal_status(app: AppHandle) -> QuickTerminalStatus {
             problem: None,
             rejected: None,
             toggle_command: String::new(),
+            placed: false,
+            compositor_places: false,
         }
     }
 }
@@ -93,6 +96,72 @@ pub fn quick_terminal_open_main(app: AppHandle, window: tauri::Window) -> CmdRes
     #[cfg(mobile)]
     let _ = app;
     Ok(())
+}
+
+/// Starts moving (its grab bar) or resizing (an edge or corner) the quick terminal, from its
+/// window on a press of the primary button. With `tracked`, the window then reports each
+/// pointer move and the release.
+#[tauri::command]
+#[specta::specta]
+pub fn quick_terminal_drag_start(
+    app: AppHandle,
+    window: tauri::Window,
+    grip: Grip,
+) -> CmdResult<QuickTerminalDragMode> {
+    only_quick(&window)?;
+    #[cfg(desktop)]
+    {
+        crate::quick::drag_start(&app, grip)
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, grip);
+        Err(unsupported())
+    }
+}
+
+/// The pointer moved during a tracked drag: the window follows it (the core reads the
+/// pointer itself).
+#[tauri::command]
+#[specta::specta]
+pub fn quick_terminal_drag_move(app: AppHandle, window: tauri::Window) -> CmdResult<()> {
+    only_quick(&window)?;
+    #[cfg(desktop)]
+    {
+        crate::quick::drag_move(&app)
+    }
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Err(unsupported())
+    }
+}
+
+/// The button was released: the drag ends and where the window is now is remembered.
+#[tauri::command]
+#[specta::specta]
+pub fn quick_terminal_drag_end(app: AppHandle, window: tauri::Window) -> CmdResult<()> {
+    only_quick(&window)?;
+    #[cfg(desktop)]
+    crate::quick::drag_end(&app);
+    #[cfg(mobile)]
+    let _ = app;
+    Ok(())
+}
+
+/// Forgets where the user moved and sized the quick terminal: it shows centred again.
+#[tauri::command]
+#[specta::specta]
+pub fn quick_terminal_reset_placement(app: AppHandle) -> CmdResult<()> {
+    #[cfg(desktop)]
+    {
+        crate::quick::reset_placement(&app)
+    }
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Err(unsupported())
+    }
 }
 
 /// Commands only the quick terminal's own window uses.

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  CHAPTER_SINCE,
   GUIDE_CHAPTERS,
   GUIDE_VERSION,
   closeGuide,
@@ -34,10 +35,28 @@ describe('guide store', () => {
     if (last) expect(stepChapter(last, 1)).toBeNull();
   });
 
+  it('steps through only the chapters this device shows', () => {
+    const chapters = GUIDE_CHAPTERS.filter((c) => c !== 'quick');
+    expect(stepChapter('blocks', 1, chapters)).toBe('shortcuts');
+    expect(stepChapter('shortcuts', -1, chapters)).toBe('blocks');
+    expect(stepChapter('blocks', 1)).toBe('quick');
+    expect(stepChapter('quick', 1, chapters)).toBeNull();
+  });
+
   it('shows the tour for a new vault and only mentions it for one in use', () => {
-    expect(firstRunAction({ seenVersion: 0 }, 0)).toBe('tour');
-    expect(firstRunAction({ seenVersion: 0 }, 3)).toBe('mention');
-    expect(firstRunAction({ seenVersion: GUIDE_VERSION }, 0)).toBe('none');
-    expect(firstRunAction({ seenVersion: GUIDE_VERSION }, 3)).toBe('none');
+    expect(firstRunAction({ seenVersion: 0 }, 0)).toEqual({ kind: 'tour' });
+    expect(firstRunAction({ seenVersion: 0 }, 3)).toEqual({ kind: 'mention' });
+    expect(firstRunAction({ seenVersion: GUIDE_VERSION }, 0)).toEqual({ kind: 'none' });
+    expect(firstRunAction({ seenVersion: GUIDE_VERSION }, 3)).toEqual({ kind: 'none' });
+  });
+
+  it('points people who saw an earlier guide to the chapters it gained', () => {
+    expect(firstRunAction({ seenVersion: 1 }, 3)).toEqual({ kind: 'news', chapter: 'quick' });
+    // Also without hosts: they took the tour before.
+    expect(firstRunAction({ seenVersion: 1 }, 0)).toEqual({ kind: 'news', chapter: 'quick' });
+    // Not where the chapter is not shown (phones).
+    const elsewhere = GUIDE_CHAPTERS.filter((c) => c !== 'quick');
+    expect(firstRunAction({ seenVersion: 1 }, 3, elsewhere)).toEqual({ kind: 'none' });
+    expect(CHAPTER_SINCE.quick).toBe(GUIDE_VERSION);
   });
 });

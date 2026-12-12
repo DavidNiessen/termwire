@@ -48,7 +48,7 @@ Termwire handles private keys, passwords and access to production infrastructure
 
 ## Session host
 
-With [background terminals](/guide/terminal#background-terminals) (desktop), local terminals run in `termwire session-host`, a process of the same program that the app starts on demand and that outlives it.
+With [background terminals](/guide/background-terminals) (desktop), local terminals run in `termwire session-host`, a process of the same program that the app starts on demand and that outlives it.
 
 - **Reachability:** a `0600` Unix socket in a `0700` directory owned by the user (under `$XDG_RUNTIME_DIR`, else the app's data folder), or a local-only named pipe whose DACL admits only the current user (named after the user's SID; remote clients are refused); no network listener. Each connection must present a 256-bit token from a `0600` file within 5 seconds, before anything else is read. The host checks the peer's user id (macOS, Linux) or the client process's user (Windows), and the app connects only to a socket whose directory and peer belong to the same user, or a pipe served by a process of the same user, so a planted endpoint never receives the token.
 - **What it holds:** the terminals' processes, their screen and newest 1,000 lines of scrollback in memory, and for each terminal the vault it belongs to, its label, profile id and shell. It never sees vault secrets, keys or saved passwords, and nothing it keeps is written to disk except a short diagnostic log in the app's data folder (no terminal output).

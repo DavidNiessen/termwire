@@ -16,6 +16,7 @@ export const GUIDE_CHAPTERS = [
   'files',
   'background',
   'blocks',
+  'quick',
   'shortcuts',
 ] as const;
 
@@ -27,8 +28,14 @@ export type GuideChapter = (typeof GUIDE_CHAPTERS)[number];
  */
 export const GUIDE_DOC = 'guide';
 
-/** Raise to show the tour once more to everyone (when it gains chapters worth seeing). */
-export const GUIDE_VERSION = 1;
+/**
+ * Raise when the tour gains chapters worth seeing, and note them in `CHAPTER_SINCE`: people who
+ * saw an earlier version are told about them once.
+ */
+export const GUIDE_VERSION = 2;
+
+/** The `GUIDE_VERSION` that brought a chapter (1 where it is not listed). */
+export const CHAPTER_SINCE: Partial<Record<GuideChapter, number>> = { quick: 2 };
 
 export interface GuideSettings {
   /** The `GUIDE_VERSION` last shown (0: never). */
@@ -59,19 +66,41 @@ export function closeGuide(): void {
   useGuide.setState({ open: false });
 }
 
-/** The chapter `step` places before or after `chapter`, if there is one. */
-export function stepChapter(chapter: GuideChapter, step: 1 | -1): GuideChapter | null {
-  return GUIDE_CHAPTERS[GUIDE_CHAPTERS.indexOf(chapter) + step] ?? null;
+/**
+ * The chapter `step` places before or after `chapter` among `chapters` (the ones this device
+ * shows), if there is one.
+ */
+export function stepChapter(
+  chapter: GuideChapter,
+  step: 1 | -1,
+  chapters: readonly GuideChapter[] = GUIDE_CHAPTERS,
+): GuideChapter | null {
+  const i = chapters.indexOf(chapter);
+  if (i < 0) return null;
+  return chapters[i + step] ?? null;
 }
 
+/** What to do about the guide after unlocking (see `firstRunAction`). */
+export type FirstRunAction =
+  | { kind: 'tour' }
+  | { kind: 'mention' }
+  | { kind: 'news'; chapter: GuideChapter }
+  | { kind: 'none' };
+
 /**
- * What to do about the tour after unlocking: open it for a new vault, mention it with a toast
- * for a vault that is already in use (an update brought the guide), or nothing once seen.
+ * What to do about the guide after unlocking: open the tour for a new vault, mention it with a
+ * toast for a vault that is already in use (an update brought the guide), point to a chapter
+ * that is new since the version last seen (among `chapters`, the ones this device shows), or
+ * nothing.
  */
 export function firstRunAction(
   settings: GuideSettings,
   hostCount: number,
-): 'tour' | 'mention' | 'none' {
-  if (settings.seenVersion >= GUIDE_VERSION) return 'none';
-  return hostCount === 0 ? 'tour' : 'mention';
+  chapters: readonly GuideChapter[] = GUIDE_CHAPTERS,
+): FirstRunAction {
+  const seen = settings.seenVersion;
+  if (seen >= GUIDE_VERSION) return { kind: 'none' };
+  if (seen === 0) return { kind: hostCount === 0 ? 'tour' : 'mention' };
+  const chapter = chapters.find((c) => (CHAPTER_SINCE[c] ?? 1) > seen);
+  return chapter ? { kind: 'news', chapter } : { kind: 'none' };
 }
