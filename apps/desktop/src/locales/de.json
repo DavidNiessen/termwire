@@ -698,7 +698,7 @@
   },
   "quickTerminal": {
     "title": "Schnell-Terminal",
-    "intro": "Ein Terminal, das auf ein Tastenkürzel hin vom Bildschirmrand über jede App gleitet und beim nächsten Druck wieder verschwindet. Seine Shell läuft dazwischen weiter.",
+    "intro": "Ein Terminal, das auf ein Tastenkürzel hin über jeder App erscheint und beim nächsten Druck wieder verschwindet. Seine Shell läuft dazwischen weiter. Verschiebe es an der Leiste oben und ändere seine Größe an den Rändern; es erscheint wieder dort, wo du es gelassen hast.",
     "learnMore": "So funktioniert’s",
     "enable": "Schnell-Terminal",
     "enableHint": "Nur auf diesem Gerät gespeichert, damit das Tastenkürzel auch bei gesperrtem Termwire funktioniert.",
@@ -724,18 +724,7 @@
     "wayland": "Unter Wayland dürfen Apps nicht auf Tasten in anderen Apps hören. Lege in den Einstellungen deines Desktops ein eigenes Tastenkürzel an (GNOME: Einstellungen → Tastatur → Eigene Tastenkürzel; KDE Plasma: Systemeinstellungen → Kurzbefehle), das diesen Befehl ausführt:",
     "copy": "Befehl kopieren",
     "copied": "Befehl kopiert",
-    "edge": "Bildschirmrand",
-    "edges": {
-      "top": "Oben",
-      "bottom": "Unten",
-      "left": "Links",
-      "right": "Rechts"
-    },
-    "size": "Größe",
-    "sizeHint": "Wie weit es in den Bildschirm reicht.",
     "screen": "Bildschirm",
-    "screenCursor": "Der mit dem Mauszeiger",
-    "screenPrimary": "Der Hauptbildschirm",
     "hideOnBlur": "Ausblenden, wenn es den Fokus verliert",
     "hideOnBlurHint": "Ein Klick in ein anderes Fenster blendet es aus, wie das Tastenkürzel.",
     "profile": "Profil",
@@ -746,7 +735,19 @@
     "lockedTitle": "Termwire ist gesperrt",
     "locked": "Entsperre Termwire, um das Schnell-Terminal zu nutzen.",
     "unlock": "Entsperren",
-    "hide": "Ausblenden"
+    "hide": "Ausblenden",
+    "screens": {
+      "last": "Der, auf den du es zuletzt geschoben hast",
+      "cursor": "Der mit dem Mauszeiger",
+      "primary": "Der Hauptbildschirm"
+    },
+    "screenWayland": "Deine Arbeitsumgebung bestimmt, wo Fenster erscheinen.",
+    "place": "Position und Größe",
+    "placeHint": "Ziehe die Leiste oben am Schnell-Terminal, um es zu verschieben, und seine Ränder oder Ecken, um die Größe zu ändern. Es bleibt immer auf dem Bildschirm.",
+    "placeHintWayland": "Ziehe die Leiste oben am Schnell-Terminal, um es zu verschieben, und seine Ränder oder Ecken, um die Größe zu ändern. Es behält seine Größe; deine Arbeitsumgebung bestimmt, wo es erscheint.",
+    "resetPlace": "Zurück in die Mitte",
+    "grabBar": "Schnell-Terminal verschieben",
+    "resize": "Größe des Schnell-Terminals ändern"
   },
   "serial": {
     "baud": "Baudrate",

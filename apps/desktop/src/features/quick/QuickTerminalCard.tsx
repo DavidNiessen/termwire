@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Settings → Terminal → Quick terminal: switch it on, record its system-wide hotkey and choose
- * where it appears. The settings are the core's (device-local, outside the vault: the hotkey
+ * the screen it appears on. Where on that screen, and how large, the user sets on the window
+ * itself (its grab bar and edges); this card can only forget that again. The settings are the core's (device-local, outside the vault: the hotkey
  * works before unlocking); see `src-tauri/src/quick`.
  */
 import { useQueryClient } from '@tanstack/react-query';
@@ -13,13 +14,12 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Kbd, Segmented, Select, Switch } from '@/components/ui/controls';
+import { Kbd, Select, Switch } from '@/components/ui/controls';
 import { Card, Row } from '@/components/ui/misc';
 import { commands, errorMessage } from '@/lib/ipc';
-import type { HotkeyProblem, QuickTerminalEdge, QuickTerminalScreen } from '@/lib/ipc/bindings';
+import type { HotkeyProblem, QuickTerminalScreen } from '@/lib/ipc/bindings';
 import { usePlatform } from '@/lib/platform';
 
-import { Slider } from '../appearance/settings/controls';
 import { useKeymap } from '../palette/shortcuts';
 import { useProfiles, visibleProfiles } from '../terminal/profiles';
 import { checkHotkey, hotkeyCaps, hotkeyFromEvent, shadowedShortcuts } from './hotkey';
@@ -31,9 +31,7 @@ import {
 } from './status';
 
 const GUIDE_URL = 'https://termwire.niessen.dev/guide/terminal#quick-terminal';
-const EDGES: QuickTerminalEdge[] = ['top', 'bottom', 'left', 'right'];
-/** How long the size slider waits for the pointer to settle before saving. */
-const SIZE_SAVE_DELAY = 300;
+const SCREENS: QuickTerminalScreen[] = ['last', 'cursor', 'primary'];
 
 type DesktopKind = 'macos' | 'windows' | 'linux';
 
@@ -105,26 +103,26 @@ export function QuickTerminalCard() {
               onChange={(hotkey) => save({ hotkey })}
             />
           )}
-          <Row label={t('quickTerminal.edge')}>
-            <Segmented
-              ariaLabel={t('quickTerminal.edge')}
-              value={settings.edge}
-              onChange={(edge) => save({ edge })}
-              options={EDGES.map((e) => ({ value: e, label: t(`quickTerminal.edges.${e}`) }))}
-            />
+          <Row
+            label={t('quickTerminal.screen')}
+            description={data.compositorPlaces ? t('quickTerminal.screenWayland') : undefined}
+          >
+            {data.compositorPlaces ? null : (
+              <Select
+                aria-label={t('quickTerminal.screen')}
+                value={settings.screen}
+                onChange={(e) => save({ screen: e.target.value as QuickTerminalScreen })}
+                className="w-64"
+              >
+                {SCREENS.map((s) => (
+                  <option key={s} value={s}>
+                    {t(`quickTerminal.screens.${s}`)}
+                  </option>
+                ))}
+              </Select>
+            )}
           </Row>
-          <SizeRow size={settings.size} onChange={(size) => save({ size })} />
-          <Row label={t('quickTerminal.screen')}>
-            <Select
-              aria-label={t('quickTerminal.screen')}
-              value={settings.screen}
-              onChange={(e) => save({ screen: e.target.value as QuickTerminalScreen })}
-              className="w-64"
-            >
-              <option value="cursor">{t('quickTerminal.screenCursor')}</option>
-              <option value="primary">{t('quickTerminal.screenPrimary')}</option>
-            </Select>
-          </Row>
+          <PlaceRow placed={data.placed} wayland={data.compositorPlaces} />
           <Row
             label={t('quickTerminal.hideOnBlur')}
             description={t('quickTerminal.hideOnBlurHint')}
@@ -310,37 +308,30 @@ function HotkeyRecorder({
   );
 }
 
-/** How deep the quick terminal reaches into the screen (saved once the slider settles). */
-function SizeRow({ size, onChange }: { size: number; onChange: (size: number) => void }) {
+/** Moving and resizing happen on the window; this only says so, and can start over. */
+function PlaceRow({ placed, wayland }: { placed: boolean; wayland: boolean }) {
   const { t } = useTranslation();
-  // While the slider moves, its value; otherwise the saved size.
-  const [dragged, setDragged] = useState<number | null>(null);
-  const value = dragged ?? size;
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  const qc = useQueryClient();
   return (
-    <Row label={t('quickTerminal.size')} description={t('quickTerminal.sizeHint')}>
-      <Slider
-        label={t('quickTerminal.size')}
-        value={value}
-        min={20}
-        max={100}
-        step={5}
-        format={(v) => `${String(Math.round(v))}%`}
-        onChange={(v) => {
-          setDragged(v);
-          if (timer.current) clearTimeout(timer.current);
-          timer.current = setTimeout(() => {
-            setDragged(null);
-            onChange(v);
-          }, SIZE_SAVE_DELAY);
+    <Row
+      label={t('quickTerminal.place')}
+      description={wayland ? t('quickTerminal.placeHintWayland') : t('quickTerminal.placeHint')}
+    >
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={!placed}
+        onClick={() => {
+          commands
+            .quickTerminalResetPlacement()
+            .then(() => qc.invalidateQueries({ queryKey: QUICK_STATUS_KEY }))
+            .catch((e: unknown) =>
+              toast.error(t('quickTerminal.failed', { error: errorMessage(e) })),
+            );
         }}
-      />
+      >
+        {t('quickTerminal.resetPlace')}
+      </Button>
     </Row>
   );
 }
