@@ -59,7 +59,7 @@ All of them are in **Settings → Terminal → Quick terminal**, except the shor
 | **Hide with Esc**            | <kbd>Esc</kbd> at an empty prompt hides it (on by default). Programs such as vim or less, and a command you are typing, still get <kbd>Esc</kbd>; it needs [shell integration](/guide/shell-integration) to know the prompt is empty. |
 | **Profile**                  | The [terminal profile](/guide/terminal#terminal-profiles) it starts. A change applies the next time its shell starts.                                                                                                                 |
 
-These settings belong to this device and are kept outside the vault, so they are not synced, and the shortcut works while Termwire is locked.
+These settings belong to this device and are kept outside the vault, so they are not synced, and the shortcut works while Termwire is locked. The **Profile** is the exception: profiles belong to the vault, so the choice is kept with them, in the vault, on this device only (each vault on the device has its own).
 
 ## Its shell
 

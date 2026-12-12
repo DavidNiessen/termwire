@@ -50,7 +50,6 @@ const DEFAULTS: QuickTerminalSettings = {
   screen: 'last',
   hideOnBlur: true,
   hideOnEscape: true,
-  profileId: null,
 };
 
 const state = {

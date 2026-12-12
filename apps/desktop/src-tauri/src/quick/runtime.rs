@@ -60,6 +60,9 @@ pub struct QuickTerminal {
 #[derive(Debug, Default)]
 struct State {
     settings: QuickTerminalSettings,
+    /// The profile an older version kept in the settings file, until a vault takes it over
+    /// ([`vault_opened`]).
+    pending_profile: Option<String>,
     /// The hotkey registered with the OS.
     registered: Option<String>,
     /// Why the saved hotkey is not registered.
@@ -91,8 +94,9 @@ impl std::fmt::Debug for QuickTerminal {
 impl QuickTerminal {
     fn new(data_dir: &Path) -> Self {
         let file = data_dir.join(SETTINGS_FILE);
-        let settings =
-            QuickTerminalSettings::from_json(std::fs::read(&file).ok().as_deref(), APPLE);
+        let bytes = std::fs::read(&file).ok();
+        let settings = QuickTerminalSettings::from_json(bytes.as_deref(), APPLE);
+        let pending_profile = super::pending_profile(bytes.as_deref());
         let placement_file = data_dir.join(PLACEMENT_FILE);
         let placement = std::fs::read(&placement_file)
             .ok()
@@ -105,6 +109,7 @@ impl QuickTerminal {
             compositor_places: super::compositor_places_windows(|k| std::env::var(k).ok()),
             state: Mutex::new(State {
                 settings,
+                pending_profile,
                 placement,
                 ..State::default()
             }),
@@ -114,6 +119,51 @@ impl QuickTerminal {
 
     fn settings(&self) -> QuickTerminalSettings {
         self.state.lock().settings.clone()
+    }
+
+    /// Writes `settings` (with the profile waiting for a vault) to the settings file.
+    fn write(&self, settings: &QuickTerminalSettings, pending: Option<&str>) -> CmdResult<()> {
+        let bytes = settings
+            .to_json(pending)
+            .map_err(|e| CmdError::internal(e.to_string()))?;
+        crate::agent::endpoint::write_private(&self.file, &bytes)
+            .map_err(|e| CmdError::internal(format!("could not save the settings: {e}")))
+    }
+}
+
+/// A vault was unlocked: if an older version kept the quick terminal's profile in the settings
+/// file and this vault has that profile (and chose none for the quick terminal), the vault's
+/// profiles document takes it over and the file no longer holds it.
+pub fn vault_opened(app: &AppHandle) {
+    let Some(q) = quick(app) else { return };
+    let Some(pending) = q.state.lock().pending_profile.clone() else {
+        return;
+    };
+    let doc = crate::prefs::PROFILES;
+    let adopted = app.state::<crate::state::AppState>().with_vault(|v| {
+        let Some(adopted) = v
+            .get_device_settings(doc)?
+            .and_then(|current| super::adopt_profile(&current, &pending))
+        else {
+            return Ok(false);
+        };
+        v.put_settings(doc, &adopted, true)?;
+        Ok(true)
+    });
+    match adopted {
+        Ok(true) => {
+            let settings = {
+                let mut s = q.state.lock();
+                s.pending_profile = None;
+                s.settings.clone()
+            };
+            if let Err(e) = q.write(&settings, None) {
+                log::warn!("could not update the quick terminal settings: {e}");
+            }
+            log::info!("moved the quick terminal's profile into the unlocked vault");
+        }
+        Ok(false) => {}
+        Err(e) => log::warn!("could not move the quick terminal's profile into the vault: {e}"),
     }
 }
 
@@ -182,11 +232,8 @@ pub fn save(app: &AppHandle, settings: QuickTerminalSettings) -> CmdResult<Quick
         // The previous hotkey stays.
         clean.hotkey = q.settings().hotkey;
     }
-    let bytes = clean
-        .to_json()
-        .map_err(|e| CmdError::internal(e.to_string()))?;
-    crate::agent::endpoint::write_private(&q.file, &bytes)
-        .map_err(|e| CmdError::internal(format!("could not save the settings: {e}")))?;
+    let pending = q.state.lock().pending_profile.clone();
+    q.write(&clean, pending.as_deref())?;
     let enabled = clean.enabled;
     q.state.lock().settings = clean;
     apply_hotkey(app);

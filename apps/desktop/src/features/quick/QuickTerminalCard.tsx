@@ -20,7 +20,7 @@ import type { QuickTerminalScreen } from '@/lib/ipc/bindings';
 import { usePlatform } from '@/lib/platform';
 
 import { openSettings } from '../settings/open';
-import { useProfiles, visibleProfiles } from '../terminal/profiles';
+import { updateProfiles, useProfiles, visibleProfiles } from '../terminal/profiles';
 import {
   HotkeyKeys,
   QUICK_HOTKEY_CARD,
@@ -106,10 +106,7 @@ export function QuickTerminalCard() {
               onCheckedChange={(hideOnEscape) => save({ hideOnEscape })}
             />
           </Row>
-          <ProfileRow
-            profileId={settings.profileId}
-            onChange={(profileId) => save({ profileId })}
-          />
+          <ProfileRow />
         </>
       ) : null}
     </Card>
@@ -222,17 +219,18 @@ function PlaceRow({ placed, wayland }: { placed: boolean; wayland: boolean }) {
   );
 }
 
-/** The terminal profile the quick terminal's shell starts with. */
-function ProfileRow({
-  profileId,
-  onChange,
-}: {
-  profileId: string | null;
-  onChange: (id: string | null) => void;
-}) {
+/**
+ * The terminal profile the quick terminal's shell starts with: a choice of the vault, kept with
+ * its profiles (see `ProfilesDoc.quickProfile`).
+ */
+function ProfileRow() {
   const { t } = useTranslation();
-  const profiles = visibleProfiles(useProfiles());
+  const doc = useProfiles();
+  const profiles = visibleProfiles(doc);
+  const profileId = doc.quickProfile;
   const known = profileId !== null && profiles.some((p) => p.id === profileId);
+  const onChange = (quickProfile: string | null) =>
+    void updateProfiles((d) => ({ ...d, quickProfile })).catch(() => undefined);
   return (
     <Row label={t('quickTerminal.profile')} description={t('quickTerminal.profileHint')}>
       <Select

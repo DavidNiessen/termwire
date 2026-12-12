@@ -5102,8 +5102,6 @@ export type QuickTerminalSettings_Deserialize = {
 	hideOnBlur?: boolean,
 	/**  Hide on Esc at an empty shell prompt (Esc still goes to programs and typed commands). */
 	hideOnEscape?: boolean,
-	/**  Terminal profile of its shell; none: the default profile. */
-	profileId?: string | null,
 };
 
 /**  Device-local quick terminal settings. */
@@ -5121,8 +5119,6 @@ export type QuickTerminalSettings_Serialize = {
 	hideOnBlur: boolean,
 	/**  Hide on Esc at an empty shell prompt (Esc still goes to programs and typed commands). */
 	hideOnEscape: boolean,
-	/**  Terminal profile of its shell; none: the default profile. */
-	profileId: string | null,
 };
 
 /**  The quick terminal's settings and state, for Settings → Terminal. */

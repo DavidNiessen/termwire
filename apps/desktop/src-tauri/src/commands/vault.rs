@@ -296,7 +296,7 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
 }
 
 /// Records a successful unlock (or a new vault) in the registry, and applies the vault's
-/// settings of this device that the core keeps (agent access).
+/// settings of this device that the core keeps (agent access, the quick terminal's profile).
 pub fn record_opened(app: &tauri::AppHandle, state: &AppState, name: &str, id: Uuid) {
     record_opened_by(app, state, name, id, false);
 }
@@ -309,6 +309,8 @@ fn record_opened_by(app: &tauri::AppHandle, state: &AppState, name: &str, id: Uu
     }
     start_session(state, name, id, by_auto);
     crate::agent::vault_opened(app, true);
+    #[cfg(desktop)]
+    crate::quick::vault_opened(app);
 }
 
 /// Remembers that vault `id` was unlocked in this process (see [`AppState::sessions`]) and
