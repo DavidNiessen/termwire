@@ -353,21 +353,35 @@ mod tests {
         ]));
     }
 
+    /// A session's secret, drawn for each run as Termwire draws one for each session.
+    fn nonce() -> String {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        format!("n{}x{nanos}", std::process::id())
+    }
+
     #[test]
     fn takes_the_ready_report_out_once() {
-        let mut s = ReadyScanner::new("n0nce");
-        let all = b"oops\r\n\x1b]633;P;BgReady=n0nce;4242\x07hello \x1b]633;P;BgReady=n0nce;1\x07";
+        let n = nonce();
+        let mut s = ReadyScanner::new(&n);
+        let all =
+            format!("oops\r\n\x1b]633;P;BgReady={n};4242\x07hello \x1b]633;P;BgReady={n};1\x07");
         let mut out = Vec::new();
-        for chunk in all.chunks(3) {
+        for chunk in all.as_bytes().chunks(3) {
             out.extend(s.push(chunk));
         }
         assert_eq!(s.ready(), Some(4242));
-        assert_eq!(out, b"oops\r\nhello \x1b]633;P;BgReady=n0nce;1\x07");
+        assert_eq!(
+            out,
+            format!("oops\r\nhello \x1b]633;P;BgReady={n};1\x07").as_bytes()
+        );
     }
 
     #[test]
     fn passes_on_what_is_no_report() {
-        let mut s = ReadyScanner::new("n0nce");
+        let mut s = ReadyScanner::new(&nonce());
         let mut out = s.push(b"a\x1b]633;P;Bg");
         out.extend(s.push(b"Other=1\x07b"));
         assert_eq!(out, b"a\x1b]633;P;BgOther=1\x07b");

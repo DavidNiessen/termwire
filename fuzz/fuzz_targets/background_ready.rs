@@ -11,7 +11,10 @@ fuzz_target!(|data: &[u8]| {
     let Some((&cut, rest)) = data.split_first() else {
         return;
     };
-    let mut scanner = ReadyScanner::new("n0nce0123456789abcdef");
+    // The next 8 bytes (hex) are the session's nonce, so matches and mismatches are both fuzzed.
+    let nonce: String = rest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let rest = rest.get(8..).unwrap_or_default();
+    let mut scanner = ReadyScanner::new(&nonce);
     let mut out = Vec::new();
     for chunk in rest.chunks(usize::from(cut.max(1))) {
         out.extend(scanner.push(chunk));
