@@ -32,7 +32,12 @@ sleep 1; /usr/bin/kill -f -s INT $r; sleep 1; kill -0 $r && echo cmd-alive-after
 tasklist | grep -i -E "ping|node" ; echo DONE
 "#;
     let pair = native_pty_system()
-        .openpty(PtySize { rows: 30, cols: 200, pixel_width: 0, pixel_height: 0 })
+        .openpty(PtySize {
+            rows: 30,
+            cols: 200,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
         .unwrap();
     let mut cmd = CommandBuilder::new(r"C:\Program Files\Git\bin\bash.exe");
     cmd.args(["--norc", "--noprofile", "-c", script]);
@@ -44,13 +49,17 @@ tasklist | grep -i -E "ping|node" ; echo DONE
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
         while let Ok(n) = reader.read(&mut buf) {
-            if n == 0 { break; }
+            if n == 0 {
+                break;
+            }
             sink.lock().unwrap().extend_from_slice(&buf[..n]);
         }
     });
     for _ in 0..60 {
         std::thread::sleep(Duration::from_secs(1));
-        if String::from_utf8_lossy(&out.lock().unwrap()).contains("DONE") { break; }
+        if String::from_utf8_lossy(&out.lock().unwrap()).contains("DONE") {
+            break;
+        }
     }
     let _ = child.kill();
     panic!("DIAG:\n{}", String::from_utf8_lossy(&out.lock().unwrap()));
