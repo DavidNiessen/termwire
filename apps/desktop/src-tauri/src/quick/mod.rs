@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The quick terminal: a terminal window that drops in from an edge of the screen, over other
-//! apps, on a system-wide hotkey (or `termwire --toggle-quick`), and hides again on the same
-//! hotkey or when it loses focus (Settings → Terminal → Quick terminal; desktop only).
+//! The quick terminal: a terminal window that drops in over other apps on a system-wide hotkey
+//! (or `termwire --toggle-quick`), and hides again on the same hotkey or when it loses focus
+//! (Settings → Terminal → Quick terminal; desktop only). The user moves it by its grab bar and
+//! resizes it from its edges; it comes back where it was left, always wholly on a screen (see
+//! [`geometry`]).
 //!
 //! It is a window of its own (label [`LABEL`]) showing the same UI in its quick mode
 //! (`index.html?window=quick`): one local shell with the chosen terminal profile, kept alive
@@ -11,7 +13,9 @@
 //!
 //! The settings are device-local and live outside the vault (`quick-terminal.json` in the app
 //! data folder), because the hotkey has to work before the vault is unlocked. They hold no
-//! secrets. Only the core registers the hotkey: the web UI gets no global-shortcut permission.
+//! secrets. Where the window was left is kept next to them (`quick-terminal-window.json`), apart
+//! from the settings the UI saves. Only the core registers the hotkey and moves the window: the
+//! web UI gets no global-shortcut or window permissions.
 
 // Phones and tablets have no quick terminal: only its settings types are used there.
 #![cfg_attr(mobile, allow(dead_code))]
@@ -29,7 +33,6 @@ pub use runtime::*;
 use hotkey::{Hotkey, HotkeyProblem};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::ops::RangeInclusive;
 
 /// Label of the quick terminal's window.
 pub const LABEL: &str = "quick";
@@ -38,28 +41,19 @@ pub const LABEL: &str = "quick";
 pub const TOGGLE_FLAG: &str = "--toggle-quick";
 /// File the settings are kept in, in the app data folder.
 pub const SETTINGS_FILE: &str = "quick-terminal.json";
-/// Share of the screen the quick terminal may take, in percent.
-pub const SIZE_RANGE: RangeInclusive<u8> = 20..=100;
+/// File where the user left the window is kept, in the app data folder.
+pub const PLACEMENT_FILE: &str = "quick-terminal-window.json";
 /// Longest terminal profile id kept.
 const MAX_PROFILE_ID: usize = 128;
-
-/// The screen edge the quick terminal drops in from.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum QuickTerminalEdge {
-    #[default]
-    Top,
-    Bottom,
-    Left,
-    Right,
-}
 
 /// Which screen the quick terminal shows on.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickTerminalScreen {
-    /// The screen with the mouse pointer.
+    /// The screen it was last moved to (the one with the mouse pointer if that is gone).
     #[default]
+    Last,
+    /// The screen with the mouse pointer.
     Cursor,
     /// The main screen.
     Primary,
@@ -72,9 +66,8 @@ pub struct QuickTerminalSettings {
     pub enabled: bool,
     /// The hotkey (see [`hotkey`]); none until the user picks one.
     pub hotkey: Option<String>,
-    pub edge: QuickTerminalEdge,
-    /// How deep it reaches into the screen, in percent of it ([`SIZE_RANGE`]).
-    pub size: u8,
+    /// Where it shows. Its place and size on that screen are the user's: they move and resize
+    /// the window itself (older files' `edge` and `size` are ignored).
     pub screen: QuickTerminalScreen,
     /// Hide when another window gets the focus.
     pub hide_on_blur: bool,
@@ -87,9 +80,7 @@ impl Default for QuickTerminalSettings {
         Self {
             enabled: false,
             hotkey: None,
-            edge: QuickTerminalEdge::Top,
-            size: 40,
-            screen: QuickTerminalScreen::Cursor,
+            screen: QuickTerminalScreen::Last,
             hide_on_blur: true,
             profile_id: None,
         }
@@ -131,13 +122,17 @@ pub struct QuickTerminalStatus {
     pub rejected: Option<HotkeyRejection>,
     /// The command that shows or hides the quick terminal, to bind in the desktop's settings.
     pub toggle_command: String,
+    /// Whether the user moved or resized it (it comes back there; it can be reset).
+    pub placed: bool,
+    /// Whether the compositor places windows (Wayland): the quick terminal keeps its size, but
+    /// the compositor chooses where it appears.
+    pub compositor_places: bool,
 }
 
 impl QuickTerminalSettings {
     /// Brings every value into range, and the hotkey into its canonical spelling. A hotkey that
     /// cannot be used is returned as an error, with the settings otherwise cleaned.
     pub fn sanitized(mut self, apple: bool) -> (Self, Result<(), HotkeyRejection>) {
-        self.size = self.size.clamp(*SIZE_RANGE.start(), *SIZE_RANGE.end());
         self.profile_id = self
             .profile_id
             .map(|p| p.trim().to_owned())
@@ -191,6 +186,35 @@ pub fn hotkey_support(var: impl Fn(&str) -> Option<String>) -> HotkeySupport {
     }
 }
 
+/// Whether the compositor alone places windows (a native Wayland session: apps can neither
+/// read nor set where their windows are, only ask the compositor to start a move or resize
+/// under the pointer). From the session's environment (`var`).
+pub fn compositor_places_windows(var: impl Fn(&str) -> Option<String>) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    // GTK takes the first usable backend in GDK_BACKEND (`x11`, `wayland,x11`, `*`).
+    let backend = var("GDK_BACKEND").unwrap_or_default();
+    let first = backend.split(',').next().unwrap_or_default().trim();
+    if first.eq_ignore_ascii_case("x11") {
+        return false;
+    }
+    var("WAYLAND_DISPLAY").is_some_and(|v| !v.trim().is_empty())
+}
+
+/// How a drag on the quick terminal is carried out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum QuickTerminalDragMode {
+    /// The core follows the pointer: the window sends `quick_terminal_drag_move` on each
+    /// pointer move and `quick_terminal_drag_end` when the button is released.
+    Tracked,
+    /// The compositor moves or resizes the window itself (Wayland); nothing more to send.
+    Native,
+    /// No drag (the window is hidden or being shown).
+    None,
+}
+
 /// Whether a command line asks to show or hide the quick terminal: the flag is its only
 /// argument (an argument of a program to run, `termwire -e prog --toggle-quick`, is not).
 pub fn wants_toggle(argv: &[String]) -> bool {
@@ -225,10 +249,8 @@ mod tests {
         let s = QuickTerminalSettings::from_json(None, false);
         assert!(!s.enabled);
         assert_eq!(s.hotkey, None);
-        assert_eq!(s.edge, QuickTerminalEdge::Top);
-        assert_eq!(s.screen, QuickTerminalScreen::Cursor);
+        assert_eq!(s.screen, QuickTerminalScreen::Last);
         assert!(s.hide_on_blur);
-        assert_eq!(s.size, 40);
         assert_eq!(
             QuickTerminalSettings::from_json(Some(b"not json"), false),
             QuickTerminalSettings::default()
@@ -238,32 +260,42 @@ mod tests {
     #[test]
     fn saved_files_keep_other_defaults_and_drop_bad_values() {
         let s = QuickTerminalSettings::from_json(
-            Some(br#"{"enabled":true,"hotkey":"alt+backquote","size":5,"edge":"left"}"#),
+            Some(br#"{"enabled":true,"hotkey":"alt+backquote","screen":"primary"}"#),
             false,
         );
         assert!(s.enabled);
         assert_eq!(s.hotkey.as_deref(), Some("Alt+Backquote"));
-        assert_eq!(s.size, 20);
-        assert_eq!(s.edge, QuickTerminalEdge::Left);
+        assert_eq!(s.screen, QuickTerminalScreen::Primary);
         assert!(s.hide_on_blur);
         let s = QuickTerminalSettings::from_json(Some(br#"{"hotkey":"KeyT"}"#), false);
         assert_eq!(s.hotkey, None);
-        // An unknown edge makes the file unreadable: defaults.
-        let s = QuickTerminalSettings::from_json(Some(br#"{"edge":"middle"}"#), false);
+        // An unknown screen makes the file unreadable: defaults.
+        let s = QuickTerminalSettings::from_json(Some(br#"{"screen":"middle"}"#), false);
         assert_eq!(s, QuickTerminalSettings::default());
+    }
+
+    #[test]
+    fn files_from_before_the_window_could_be_moved_still_load() {
+        // Edge and size were settings; the window is placed by hand now.
+        let s = QuickTerminalSettings::from_json(
+            Some(br#"{"enabled":true,"hotkey":"F12","edge":"left","size":40,"screen":"cursor","hideOnBlur":false}"#),
+            false,
+        );
+        assert!(s.enabled);
+        assert_eq!(s.hotkey.as_deref(), Some("F12"));
+        assert_eq!(s.screen, QuickTerminalScreen::Cursor);
+        assert!(!s.hide_on_blur);
     }
 
     #[test]
     fn sanitizing_reports_the_rejected_hotkey() {
         let (s, r) = QuickTerminalSettings {
             hotkey: Some("Shift+KeyQ".into()),
-            size: 120,
             profile_id: Some("  ".into()),
             ..QuickTerminalSettings::default()
         }
         .sanitized(false);
         assert_eq!(s.hotkey, None);
-        assert_eq!(s.size, 100);
         assert_eq!(s.profile_id, None);
         assert_eq!(
             r,
@@ -309,6 +341,33 @@ mod tests {
         }
         assert_eq!(x11, HotkeySupport::Available);
         assert_eq!(empty, HotkeySupport::Available);
+    }
+
+    #[test]
+    fn only_native_wayland_windows_are_placed_by_the_compositor() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        };
+        let wayland = compositor_places_windows(env(&[("WAYLAND_DISPLAY", "wayland-0")]));
+        let preferred = compositor_places_windows(env(&[
+            ("WAYLAND_DISPLAY", "wayland-0"),
+            ("GDK_BACKEND", "wayland,x11"),
+        ]));
+        // XWayland: X11 rules, the app places its windows.
+        let xwayland = compositor_places_windows(env(&[
+            ("WAYLAND_DISPLAY", "wayland-0"),
+            ("GDK_BACKEND", " X11 "),
+        ]));
+        let x11 = compositor_places_windows(env(&[("DISPLAY", ":0")]));
+        assert_eq!(wayland, cfg!(target_os = "linux"));
+        assert_eq!(preferred, cfg!(target_os = "linux"));
+        assert!(!xwayland);
+        assert!(!x11);
     }
 
     #[test]

@@ -48,6 +48,9 @@ local-ai = { path = "../../../crates/local-ai", default-features = false }
 verified-download = { path = "../../../crates/verified-download" }
 
 tauri = { version = "2", features = ["isolation"] }
+# Only for `ResizeDirection` (the quick terminal resized by the compositor on Wayland), which
+# `tauri` does not re-export.
+tauri-runtime = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-clipboard-manager = "2"

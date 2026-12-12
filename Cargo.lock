@@ -8625,6 +8625,7 @@ dependencies = [
  "tauri-plugin-termwire-mobile",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tauri-runtime",
  "tauri-specta",
  "telnet-proto",
  "tempfile",

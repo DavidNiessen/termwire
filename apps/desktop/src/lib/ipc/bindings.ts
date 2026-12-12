@@ -911,6 +911,21 @@ export const commands = {
 	quickTerminalHide: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quick_terminal_hide", undefined, options),
 	/**  Hides the quick terminal and shows the main window, to unlock the vault there. */
 	quickTerminalOpenMain: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quick_terminal_open_main", undefined, options),
+	/**
+	 *  Starts moving (its grab bar) or resizing (an edge or corner) the quick terminal, from its
+	 *  window on a press of the primary button. With `tracked`, the window then reports each
+	 *  pointer move and the release.
+	 */
+	quickTerminalDragStart: (grip: Grip, options?: InvokeOptions) => __TAURI_INVOKE<QuickTerminalDragMode>("quick_terminal_drag_start", { grip }, options),
+	/**
+	 *  The pointer moved during a tracked drag: the window follows it (the core reads the
+	 *  pointer itself).
+	 */
+	quickTerminalDragMove: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quick_terminal_drag_move", undefined, options),
+	/**  The button was released: the drag ends and where the window is now is remembered. */
+	quickTerminalDragEnd: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quick_terminal_drag_end", undefined, options),
+	/**  Forgets where the user moved and sized the quick terminal: it shows centred again. */
+	quickTerminalResetPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quick_terminal_reset_placement", undefined, options),
 };
 
 /* Types */
@@ -3071,6 +3086,12 @@ export type GitTags_Serialize = {
 };
 
 /**
+ *  What a drag on the quick terminal does: move it (its grab bar), or resize it from an edge
+ *  or corner.
+ */
+export type Grip = "move" | "north" | "south" | "east" | "west" | "northEast" | "northWest" | "southEast" | "southWest";
+
+/**
  *  A nestable collection of hosts. Groups are *not* folders: a group view shows hosts of all
  *  its subgroups too, and every setting cascades down.
  */
@@ -4984,11 +5005,22 @@ export type PullTemplate = {
 	body: string,
 };
 
-/**  The screen edge the quick terminal drops in from. */
-export type QuickTerminalEdge = "top" | "bottom" | "left" | "right";
+/**  How a drag on the quick terminal is carried out. */
+export type QuickTerminalDragMode = 
+/**
+ *  The core follows the pointer: the window sends `quick_terminal_drag_move` on each
+ *  pointer move and `quick_terminal_drag_end` when the button is released.
+ */
+"tracked" | 
+/**  The compositor moves or resizes the window itself (Wayland); nothing more to send. */
+"native" | 
+/**  No drag (the window is hidden or being shown). */
+"none";
 
 /**  Which screen the quick terminal shows on. */
 export type QuickTerminalScreen = 
+/**  The screen it was last moved to (the one with the mouse pointer if that is gone). */
+"last" | 
 /**  The screen with the mouse pointer. */
 "cursor" | 
 /**  The main screen. */
@@ -5002,9 +5034,10 @@ export type QuickTerminalSettings_Deserialize = {
 	enabled?: boolean,
 	/**  The hotkey (see [`hotkey`]); none until the user picks one. */
 	hotkey?: string | null,
-	edge?: QuickTerminalEdge,
-	/**  How deep it reaches into the screen, in percent of it ([`SIZE_RANGE`]). */
-	size?: number,
+	/**
+	 *  Where it shows. Its place and size on that screen are the user's: they move and resize
+	 *  the window itself (older files' `edge` and `size` are ignored).
+	 */
 	screen?: QuickTerminalScreen,
 	/**  Hide when another window gets the focus. */
 	hideOnBlur?: boolean,
@@ -5017,9 +5050,10 @@ export type QuickTerminalSettings_Serialize = {
 	enabled: boolean,
 	/**  The hotkey (see [`hotkey`]); none until the user picks one. */
 	hotkey: string | null,
-	edge: QuickTerminalEdge,
-	/**  How deep it reaches into the screen, in percent of it ([`SIZE_RANGE`]). */
-	size: number,
+	/**
+	 *  Where it shows. Its place and size on that screen are the user's: they move and resize
+	 *  the window itself (older files' `edge` and `size` are ignored).
+	 */
 	screen: QuickTerminalScreen,
 	/**  Hide when another window gets the focus. */
 	hideOnBlur: boolean,
@@ -5044,6 +5078,13 @@ export type QuickTerminalStatus_Deserialize = {
 	rejected?: HotkeyRejection | null,
 	/**  The command that shows or hides the quick terminal, to bind in the desktop's settings. */
 	toggleCommand: string,
+	/**  Whether the user moved or resized it (it comes back there; it can be reset). */
+	placed: boolean,
+	/**
+	 *  Whether the compositor places windows (Wayland): the quick terminal keeps its size, but
+	 *  the compositor chooses where it appears.
+	 */
+	compositorPlaces: boolean,
 };
 
 /**  The quick terminal's settings and state, for Settings → Terminal. */
@@ -5060,6 +5101,13 @@ export type QuickTerminalStatus_Serialize = {
 	rejected: HotkeyRejection | null,
 	/**  The command that shows or hides the quick terminal, to bind in the desktop's settings. */
 	toggleCommand: string,
+	/**  Whether the user moved or resized it (it comes back there; it can be reset). */
+	placed: boolean,
+	/**
+	 *  Whether the compositor places windows (Wayland): the quick terminal keeps its size, but
+	 *  the compositor chooses where it appears.
+	 */
+	compositorPlaces: boolean,
 };
 
 /**  Outcome of [`key_import_fido2_resident`]. */
