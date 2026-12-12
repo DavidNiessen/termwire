@@ -81,6 +81,9 @@ pub struct Control<'a> {
     /// [`crate::control::LINK_KEY_VAR`]). Only for SSH sessions: on this device, programs
     /// open the browser themselves.
     pub link_key: Option<&'a str>,
+    /// Termwire can start hidden shells next to this one: the scripts run a line's commands
+    /// that end in `&` there ([`crate::background::BG_VAR`]).
+    pub background: bool,
 }
 
 impl Control<'_> {
@@ -105,6 +108,9 @@ impl Control<'_> {
         {
             vars.push((crate::control::LINK_KEY_VAR, k));
             vars.push((crate::control::BROWSER_VAR, "1"));
+        }
+        if self.background {
+            vars.push((crate::background::BG_VAR, "1"));
         }
         Some(vars)
     }

@@ -363,6 +363,9 @@ pub enum Command {
         links: Vec<crate::link::Link>,
         json: bool,
     },
+    /// A command of the line sent to the background, for a hidden shell (the shell asks: see
+    /// [`crate::background`]).
+    Background(crate::background::Background),
 }
 
 impl Command {
@@ -380,6 +383,7 @@ impl Command {
             | Self::Ls { json }
             | Self::Close { json, .. }
             | Self::Open { json, .. } => *json,
+            Self::Background(_) => false,
         }
     }
 
@@ -832,6 +836,9 @@ pub fn parse_command(argv: &[String]) -> Result<Command, UsageError> {
             }
             Ok(Command::Open { links, json })
         }
+        crate::background::COMMAND => crate::background::Background::parse(args)
+            .map(Command::Background)
+            .map_err(|e| usage(format!("tw {sub}: {e}"))),
         other => Err(usage(format!("unknown command '{other}' (see tw help)"))),
     }
 }

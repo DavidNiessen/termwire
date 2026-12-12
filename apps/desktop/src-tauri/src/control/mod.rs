@@ -104,6 +104,7 @@ impl SessionControl {
             key: &self.key,
             terminal: &self.id,
             link_key: None,
+            background: false,
         })
     }
 
