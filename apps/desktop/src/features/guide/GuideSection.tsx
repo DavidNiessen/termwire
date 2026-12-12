@@ -10,14 +10,16 @@ import { Card, Heading, useSettingsMatch } from '@/components/ui/misc';
 import { errorMessage } from '@/lib/ipc';
 
 import { CHAPTER_DOCS, CHAPTER_ICON } from './chapters';
-import { GUIDE_CHAPTERS, openGuide } from './store';
+import { openGuide } from './store';
+import { useGuideChapters } from './useChapters';
 
 export function GuideSection() {
   const { t } = useTranslation();
+  const { chapters } = useGuideChapters();
   const visible = useSettingsMatch(
     t('guide.settingsTitle'),
     t('guide.settingsDescription'),
-    ...GUIDE_CHAPTERS.map((c) => t(`guide.${c}.title`)),
+    ...chapters.map((c) => t(`guide.${c}.title`)),
   );
   if (!visible) return null;
   return (
@@ -42,7 +44,7 @@ export function GuideSection() {
         {t('guide.chapters')}
       </Heading>
       <div className="grid gap-2 sm:grid-cols-2">
-        {GUIDE_CHAPTERS.map((c) => (
+        {chapters.map((c) => (
           <button
             key={c}
             type="button"

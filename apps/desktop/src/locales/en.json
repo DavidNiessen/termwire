@@ -3828,6 +3828,9 @@
         "Running jobs are pinned in the top right corner of the terminal, with how long they have been running. Click one to see what it prints: its output stays there, so nothing gets mixed into your commands or what you are typing.",
         "The stop button ends a job. If it doesn’t stop, the button turns into **Force quit**.",
         "To keep a job’s output once it finishes, turn on **Output of ended background jobs** in the settings: it then becomes a block among your other commands."
+      ],
+      "desktopPoints": [
+        "Whole terminals on this computer keep running too when you close Termwire: a build or a coding agent goes on, and its tab comes back as it was when you start Termwire again."
       ]
     },
     "blocks": {
@@ -3842,6 +3845,20 @@
         "Press ↑ at an empty prompt to pick from the commands you ran before."
       ]
     },
+    "quick": {
+      "short": "Quick terminal",
+      "title": "A terminal on a shortcut",
+      "summary": "Press a shortcut in any app and a terminal appears; press it again and it hides.",
+      "action": "Open quick terminal settings",
+      "lead": "The quick terminal appears over whatever app you are in when you press a shortcut, and hides again when you press it once more. Its shell keeps running in between, so you come back to where you left off.",
+      "points": [
+        "Turn it on below, then press **Record shortcut** and the keys you want, such as Ctrl+Alt+`. It works in every app.",
+        "Drag the bar at its top to move it, and its edges to resize it. It comes back where you left it.",
+        "The screen it appears on and the shell it starts are in **Settings → Terminal → Quick terminal**."
+      ],
+      "news": "New in the guide: the quick terminal, a terminal that appears over any app when you press a shortcut.",
+      "newsAction": "Set it up"
+    },
     "shortcuts": {
       "short": "Shortcuts & tips",
       "title": "Find everything quickly",
@@ -3850,6 +3867,7 @@
       "lead": "Press {{palette}} to open the command palette: search for a host, a tab, a snippet or anything you want to do.",
       "points": [
         "{{newTab}} opens a new terminal tab, and {{settings}} opens Settings.",
+        "Closed a tab by mistake? Click **Undo** in the message that appears, or press {{reopen}} to bring it back where it was.",
         "Settings has a search field: type what you are looking for, such as “font” or “lock”.",
         "Make Termwire yours in **Settings → Appearance**: themes, fonts and backgrounds.",
         "On phones, the key bar above the keyboard has the keys touch keyboards lack, such as Esc, Tab, Ctrl and the arrows."

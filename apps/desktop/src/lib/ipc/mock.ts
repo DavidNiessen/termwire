@@ -77,6 +77,7 @@ import { logHandlers } from './mockLogs';
 import { lspHandlers } from './mockLsp';
 import { mockQuick, quickHandlers } from './mockQuick';
 import { isQuickUrl } from '../windowKind';
+import { GUIDE_VERSION } from '../../features/guide/store';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -89,6 +90,13 @@ let pairingOffer: { id: string; channel: PairingChannel } | null = null;
 
 const MOCK_QR =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1zM10 10h2v2h-2zM14 14h3v3h-3z" fill="#000"/></svg>';
+
+/** The guide's settings document for `?guide=…` (see the settings below). */
+function guideSeen(param: string | null): [string, unknown][] {
+  if (param === null) return [['guide', { seenVersion: GUIDE_VERSION }]];
+  if (param === 'news') return [['guide', { seenVersion: 1 }]];
+  return [];
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -194,14 +202,13 @@ function seed(): MockDb {
     forwards: new Map(),
     knownHosts: new Map(),
     // The offer to install the local AI is answered, except with `?aiOffer` (its own test), and
-    // the guide's tour was seen, except with `?guide`.
-    settings: new Map([
+    // the guide's tour was seen, except with `?guide` (never seen) and `?guide=news` (an earlier
+    // version seen, before the chapters it has gained since).
+    settings: new Map<string, unknown>([
       ...(new URLSearchParams(window.location.search).has('aiOffer')
         ? []
         : [['ai', { enabled: false, useSelection: true, offerDismissed: true }] as const]),
-      ...(new URLSearchParams(window.location.search).has('guide')
-        ? []
-        : [['guide', { seenVersion: 1 }] as const]),
+      ...guideSeen(new URLSearchParams(window.location.search).get('guide')),
     ]),
     secrets: new Map(),
     syncTargets: new Map(),

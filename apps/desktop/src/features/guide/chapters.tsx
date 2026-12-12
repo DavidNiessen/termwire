@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** What each guide chapter shows besides its text: an icon, a place to try it and a docs page. */
+/**
+ * What each guide chapter shows besides its text: an icon, a place to try it, a docs page and,
+ * for some, a control to set it up right there.
+ */
 import {
   FileText,
   Keyboard,
@@ -10,11 +13,13 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Zap,
 } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, type ComponentType, type ReactNode } from 'react';
 
 import { useApp } from '@/stores/app';
 
+import { QuickTerminalSetup } from '../quick/QuickTerminalCard';
 import { openSettings } from '../settings/open';
 import type { GuideChapter } from './store';
 
@@ -27,6 +32,7 @@ export const CHAPTER_ICON: Record<GuideChapter, ReactNode> = {
   files: <FileText />,
   background: <Layers />,
   blocks: <Rows3 />,
+  quick: <Zap />,
   shortcuts: <Keyboard />,
 };
 
@@ -36,6 +42,7 @@ export const CHAPTER_ACTION: Partial<Record<GuideChapter, () => void>> = {
   connect: () => useApp.getState().setSection('hosts'),
   devices: () => openSettings('sync'),
   sync: () => openSettings('sync'),
+  quick: () => openSettings('terminal', 'quick-terminal'),
   // Once the guide has closed and given the focus back.
   shortcuts: () => setTimeout(() => useApp.getState().setPaletteOpen(true), 150),
 };
@@ -52,7 +59,13 @@ export const CHAPTER_DOCS: Record<GuideChapter, string> = {
   files: `${DOCS}/basics/terminal#edit-files-with-tw`,
   background: `${DOCS}/basics/terminal#run-things-in-the-background`,
   blocks: `${DOCS}/basics/terminal#commands-become-blocks`,
+  quick: `${DOCS}/guide/quick-terminal`,
   shortcuts: `${DOCS}/basics/tips`,
+};
+
+/** Set it up right in the guide: shown under a chapter's points. */
+export const CHAPTER_EXTRA: Partial<Record<GuideChapter, ComponentType>> = {
+  quick: QuickTerminalSetup,
 };
 
 /**
