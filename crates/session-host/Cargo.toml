@@ -20,8 +20,8 @@ term-intel = { path = "../term-intel" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-getrandom = "0.3"
-parking_lot = "0.12"
+getrandom = "0.4"
+parking_lot = "0.13"
 log = "0.4"
 tokio = { version = "1", features = ["io-util", "rt", "sync", "time", "macros"] }
 
