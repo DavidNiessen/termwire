@@ -25,6 +25,19 @@ pub struct Keys {
     pub stop: &'static str,
     /// The command goes as data keys (PowerShell).
     pub put: bool,
+    /// Its data keys are `ESC [2440~` to `ESC [2455~` (else [`data_key`]'s).
+    pub csi_data: bool,
+}
+
+impl Keys {
+    /// The data key for half byte `n`.
+    pub fn data(&self, n: u8) -> String {
+        if self.csi_data {
+            format!("\x1b[{}~", 2440 + u16::from(n))
+        } else {
+            data_key(n)
+        }
+    }
 }
 
 pub const CSI: Keys = Keys {
@@ -33,6 +46,7 @@ pub const CSI: Keys = Keys {
     redraw: "\x1b[2431~",
     stop: "\x1b[2428~",
     put: false,
+    csi_data: true,
 };
 pub const FN: Keys = Keys {
     clear: "\x1b[21;8~",
@@ -40,6 +54,7 @@ pub const FN: Keys = Keys {
     redraw: "\x1b[18;8~",
     stop: "\x1b[23;8~",
     put: false,
+    csi_data: false,
 };
 pub const PS: Keys = Keys { put: true, ..FN };
 
@@ -234,7 +249,18 @@ impl Term {
 
     /// Waits until `done` holds for what came from `from` (a byte offset) on.
     pub fn wait(&mut self, what: &str, from: usize, done: impl Fn(&str) -> bool) {
-        let end = Instant::now() + Duration::from_secs(30);
+        self.wait_up_to(Duration::from_secs(30), what, from, done);
+    }
+
+    /// [`Term::wait`], for at most `limit`.
+    pub fn wait_up_to(
+        &mut self,
+        limit: Duration,
+        what: &str,
+        from: usize,
+        done: impl Fn(&str) -> bool,
+    ) {
+        let end = Instant::now() + limit;
         loop {
             self.answer();
             let text = {
@@ -244,7 +270,11 @@ impl Term {
             if done(&text) {
                 return;
             }
-            assert!(Instant::now() < end, "no {what} in {:?}", self.text());
+            assert!(
+                Instant::now() < end,
+                "no {what} within {limit:?} in {:?}",
+                self.text()
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     }
