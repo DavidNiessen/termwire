@@ -124,6 +124,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             session_cmd::session_has_password,
             session_cmd::session_fill_password,
             session_cmd::session_resize,
+            session_cmd::job_stop,
             session_cmd::session_close,
             session_cmd::session_respond,
             session_cmd::session_status_seen,
@@ -460,6 +461,7 @@ pub fn run() {
         std::fs::create_dir_all(&data_dir)?;
         app.manage(AppState::new(data_dir.clone()));
         app.manage(sessions::SessionManager::default());
+        app.manage(sessions::jobs::Jobs::default());
         app.manage(net::PromptBroker::default());
         app.manage(askpass::Askpass::default());
         app.manage(git::remote::GitOps::default());

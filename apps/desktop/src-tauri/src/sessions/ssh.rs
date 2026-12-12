@@ -52,6 +52,12 @@ async fn run(
         return;
     }
     let prefs: TerminalPrefs = crate::prefs::load(app, crate::prefs::TERMINAL);
+    // Commands sent to the background run in hidden shells on channels of this connection.
+    // The shell asks for them as `tw` asks for anything, through the files of the session's
+    // SFTP channel, which the completion opens.
+    if prefs.autocomplete {
+        sink.set_place(super::jobs::Place::Ssh(conn.clone()));
+    }
     let x11 = if plan.x11_forwarding {
         match x11_forward() {
             Ok(x11) => Some(x11),
