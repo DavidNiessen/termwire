@@ -815,6 +815,7 @@ if [ -n "$OSC7577_TOKEN" ]; then
     { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
   printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
 fi
+printf '%s' "$PWD" >&2
 "#;
         let Ok(out) = std::process::Command::new("sh")
             .arg("-c")
@@ -842,7 +843,9 @@ fi
         });
         let r = t.records().first().expect("registered");
         assert_eq!(r.argv, ["notes", "--resume"]);
-        assert_eq!(r.cwd.as_deref(), Some("/"));
+        // The shell's own name for the folder (Git Bash on Windows calls `D:\` `/d`).
+        let pwd = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(r.cwd.as_deref(), Some(pwd.as_ref()));
     }
 
     #[test]
