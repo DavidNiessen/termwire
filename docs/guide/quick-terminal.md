@@ -7,7 +7,7 @@ description: 'A terminal on a system-wide shortcut (a drop-down or hotkey termin
 
 On Windows, macOS and Linux, the quick terminal appears when you press a shortcut, over whatever app you are in, and hides again when you press it once more. Its shell keeps running while it is hidden, so you come back to the same prompt, output and working directory. It is the terminal for a quick `git status`, a calculation or a look at a log, without switching to Termwire's window and finding the right tab.
 
-It is on from the start: press <kbd>Ctrl</kbd>+<kbd>Space</kbd> on Windows, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> on Linux and <kbd>⌃</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd> on macOS, in any app. The quick terminal appears in the middle of the screen; press the same keys again to hide it.
+It is on from the start: press <kbd>Ctrl</kbd>+<kbd>Space</kbd> on Windows, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> on Linux and <kbd>⌃</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd> on macOS, in any app. The quick terminal appears in the middle of the screen; press the same keys again to hide it, or <kbd>Esc</kbd> at an empty prompt.
 
 Change the shortcut, or reset it to the default, in **Settings → Shortcuts → Quick terminal**; turn the quick terminal off in **Settings → Terminal → Quick terminal** (or search for "quick" in Settings). The **Quick terminal** chapter of the [guide](/basics/tips#open-the-guide-again) has the same switch and shortcut.
 
@@ -49,14 +49,15 @@ It always stays wholly on a screen: it cannot be dragged or resized past the edg
 
 All of them are in **Settings → Terminal → Quick terminal**, except the shortcut, which is changed in **Settings → Shortcuts**:
 
-| Setting                      | What it does                                                                                                                                                    |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Quick terminal**           | Turns it on or off (on by default).                                                                                                                             |
-| **Shortcut**                 | The keys that show and hide it, in every app; **Change in Shortcuts** leads to where you change it. See [Choose a shortcut](#choose-a-shortcut).                |
-| **Screen**                   | The one you last moved it to (the default), the one with the mouse pointer, or the main screen. On another screen it keeps its size and its spot on the screen. |
-| **Position and size**        | **Reset to centre** puts it back in the middle, at its first size.                                                                                              |
-| **Hide when it loses focus** | Clicking another window hides it, as the shortcut does.                                                                                                         |
-| **Profile**                  | The [terminal profile](/guide/terminal#terminal-profiles) it starts. A change applies the next time its shell starts.                                           |
+| Setting                      | What it does                                                                                                                                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Quick terminal**           | Turns it on or off (on by default).                                                                                                                                                                                                   |
+| **Shortcut**                 | The keys that show and hide it, in every app; **Change in Shortcuts** leads to where you change it. See [Choose a shortcut](#choose-a-shortcut).                                                                                      |
+| **Screen**                   | The one you last moved it to (the default), the one with the mouse pointer, or the main screen. On another screen it keeps its size and its spot on the screen.                                                                       |
+| **Position and size**        | **Reset to centre** puts it back in the middle, at its first size.                                                                                                                                                                    |
+| **Hide when it loses focus** | Clicking another window hides it, as the shortcut does.                                                                                                                                                                               |
+| **Hide with Esc**            | <kbd>Esc</kbd> at an empty prompt hides it (on by default). Programs such as vim or less, and a command you are typing, still get <kbd>Esc</kbd>; it needs [shell integration](/guide/shell-integration) to know the prompt is empty. |
+| **Profile**                  | The [terminal profile](/guide/terminal#terminal-profiles) it starts. A change applies the next time its shell starts.                                                                                                                 |
 
 These settings belong to this device and are kept outside the vault, so they are not synced, and the shortcut works while Termwire is locked.
 
