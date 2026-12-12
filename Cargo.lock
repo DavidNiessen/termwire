@@ -6056,6 +6056,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "proc-tree"
+version = "0.12.0"
+dependencies = [
+ "rustix",
+ "windows",
+]
+
+[[package]]
 name = "prodash"
 version = "31.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
