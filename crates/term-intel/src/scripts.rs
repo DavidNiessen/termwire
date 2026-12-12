@@ -140,13 +140,16 @@ pub fn script_with_control(
     if let Some(c) = control.as_ref().and_then(Control::vars) {
         vars.extend(c);
     }
-    // Without $BROWSER, the part that writes termwire-browser is not typed.
-    let browser = vars.iter().any(|(k, _)| *k == crate::control::BROWSER_VAR);
-    let script = if browser {
-        std::borrow::Cow::Borrowed(script)
-    } else {
-        std::borrow::Cow::Owned(without_browser(script))
-    };
+    // Without $BROWSER, the part that writes termwire-browser is not typed; without hidden
+    // shells, the part that sends commands to them.
+    let has = |var: &str| vars.iter().any(|(k, _)| *k == var);
+    let mut script = std::borrow::Cow::Borrowed(script);
+    if !has(crate::control::BROWSER_VAR) {
+        script = std::borrow::Cow::Owned(without_part(&script, "termwire-browser"));
+    }
+    if !has(crate::background::BG_VAR) {
+        script = std::borrow::Cow::Owned(without_part(&script, "termwire-bg"));
+    }
     if options.list {
         vars.push((LIST_VAR, "1"));
     }
@@ -183,15 +186,16 @@ pub fn script_with_control(
     format!("{set}\n{}", compact(&script))
 }
 
-/// `script` without its lines from `# termwire-browser {` to `# termwire-browser }`.
-fn without_browser(script: &str) -> String {
+/// `script` without its lines from `# <part> {` to `# <part> }`.
+fn without_part(script: &str, part: &str) -> String {
+    let (start, end) = (format!("# {part} {{"), format!("# {part} }}"));
     let mut out = String::with_capacity(script.len());
     let mut skip = false;
     for line in script.lines() {
         let t = line.trim_start();
-        if t.starts_with("# termwire-browser {") {
+        if t.starts_with(&start) {
             skip = true;
-        } else if t.starts_with("# termwire-browser }") {
+        } else if t.starts_with(&end) {
             skip = false;
         } else if !skip {
             out.push_str(line);
@@ -753,6 +757,35 @@ mod tests {
             );
             assert_eq!(s.matches("# termwire-browser {").count(), 1);
             assert_eq!(s.matches("# termwire-browser }").count(), 1);
+            if sh == Shell::Fish {
+                continue;
+            }
+            // Where Termwire starts hidden shells, the part that sends commands there.
+            assert!(!without.contains("__sshc_bglex"));
+            assert_eq!(s.matches("# termwire-bg {").count(), 1);
+            assert_eq!(s.matches("# termwire-bg }").count(), 1);
+            let bg = script_with_control(
+                sh,
+                crate::test_nonce(),
+                ScriptOptions {
+                    list: true,
+                    prompt: true,
+                    editor: true,
+                    paints: true,
+                },
+                Some(Control {
+                    key: &test_key(),
+                    terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
+                    link_key: Some(&format!("L{}", &test_key()[1..])),
+                    background: true,
+                }),
+            );
+            assert!(bg.contains("__sshc_bglex"));
+            assert!(
+                bg.len() < 22_000,
+                "keep scripts small: {sh:?} with hidden shells is {}",
+                bg.len()
+            );
         }
     }
 
@@ -775,7 +808,7 @@ mod tests {
             format!(
                 "export {ENABLE_VAR}={}\n{}",
                 crate::test_nonce(),
-                compact(&without_browser(BASH))
+                compact(&without_part(&without_part(BASH, "termwire-browser"), "termwire-bg"))
             )
         );
         assert!(script_with_nonce(Shell::Fish, crate::test_nonce()).starts_with("set -gx "));
@@ -805,7 +838,7 @@ mod tests {
             format!(
                 "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1 {EDITOR_VAR}=1 {PAINTS_VAR}=1
 {}",
-                compact(&without_browser(BASH))
+                compact(&without_part(&without_part(BASH, "termwire-browser"), "termwire-bg"))
             )
         );
         assert!(script_for(Shell::Fish, n, all).starts_with(&format!(
