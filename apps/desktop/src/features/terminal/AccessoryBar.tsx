@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ScrollStrip } from '@/components/ui/ScrollStrip';
 import { cn } from '@/lib/cn';
+import type { Breakpoint } from '@/lib/platform';
 
 const ESC = '\x1b';
 
@@ -63,6 +64,19 @@ const FKEYS: Key[] = [
   ['Home', `${ESC}[H`],
   ['End', `${ESC}[F`],
 ].map(([l, s]) => ({ label: l, aria: l ?? '', seq: s ?? '', wide: true }));
+
+/**
+ * Whether a terminal shows the bar: on a touch system (iOS, Android, or a touch screen in a
+ * plain browser) at phone size, or tablet size in a browser. The width alone does not say it: a
+ * desktop window made narrow (the quick terminal, a small main window) has a keyboard.
+ */
+export function showsAccessoryBar(
+  bp: Breakpoint,
+  device: { mobile: boolean; tauri: boolean; coarsePointer: boolean },
+): boolean {
+  const touch = device.mobile || (!device.tauri && device.coarsePointer);
+  return touch && (bp === 'phone' || (bp === 'tablet' && !device.tauri));
+}
 
 /** Applies a sticky Ctrl/Alt modifier to a single-character key. */
 export function applyModifiers(seq: string, ctrl: boolean, alt: boolean): string {

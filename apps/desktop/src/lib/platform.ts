@@ -107,6 +107,23 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
+const COARSE_POINTER = '(pointer: coarse)';
+
+function subscribeCoarse(cb: () => void): () => void {
+  const mq = window.matchMedia(COARSE_POINTER);
+  mq.addEventListener('change', cb);
+  return () => mq.removeEventListener('change', cb);
+}
+
+/** Whether the main pointer is a finger (a touch screen), not a mouse or trackpad. */
+export function useCoarsePointer(): boolean {
+  return useSyncExternalStore(
+    subscribeCoarse,
+    () => typeof window !== 'undefined' && window.matchMedia(COARSE_POINTER).matches,
+    () => false,
+  );
+}
+
 /** Responsive breakpoint: phone (< 640px), tablet (640–1023px), desktop (≥ 1024px). */
 export function useBreakpoint(): Breakpoint {
   return useSyncExternalStore(subscribe, currentBreakpoint, () => 'desktop');
