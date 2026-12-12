@@ -125,9 +125,16 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     if (-not $k) { Set-PSReadLineKeyHandler -Chord 'Alt+Enter' -Function AddLine -ErrorAction Stop; $Global:__VpNewline = $true }
     elseif ($k.Function -eq 'AddLine') { $Global:__VpNewline = $true }
   } catch {}
-  # The background jobs still running (PowerShell's jobs, by id), for Termwire to pin.
+  # The background jobs that did not end yet (PowerShell's jobs, by id), for Termwire to pin:
+  # running, waiting for input, or stopping (a job asked to stop is still pinned until it did,
+  # with the key that kills it). Not the jobs of event subscriptions (Register-ObjectEvent).
+  $Global:__VpLive = 'NotStarted', 'Running', 'Blocked', 'Stopping', 'Suspending', 'Suspended'
   function Global:__VpJobs {
-    $ids = try { @(Get-Job -State Running -ErrorAction Ignore | ForEach-Object Id) -join ',' } catch { '' }
+    $ids = try {
+      @(Get-Job -ErrorAction Ignore | Where-Object {
+          $_.State -in $Global:__VpLive -and $_ -isnot [Management.Automation.PSEventJob]
+        } | ForEach-Object Id) -join ','
+    } catch { '' }
     "$([char]27)]633;P;Jobs=$ids$([char]7)"
   }
   # Data Termwire sends after a key that needs it (a job's id, a command to run): data keys, a
@@ -170,14 +177,163 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
     foreach ($x in $h[0..7]) { $v = $v * 16 + $x }
     if ($v -le [int]::MaxValue) { [int]$v } else { $null }
   }
-  # Stops a job: its id, then the signal (0, 1 or 2: all stop it). The line typed stays.
+  # Stops a job: its id, then the signal (0 INT and 1 TERM ask it to stop, 2 KILL also ends its
+  # processes). The line typed stays, and the shell does not wait for the job: Stop-Job returns
+  # only once the job stopped, which a job in a call that cannot be stopped (a .NET method that
+  # waits) never does, and the shell would hang with it, the key that kills it waiting behind.
+  # So the job is asked to stop on a thread of its own; what is reported is how it is a moment
+  # later, and again once it stopped (see __VpAskStop).
   function Global:__VpStop([int[]]$h) {
     $id = __VpId $h
     if ($null -ne $id -and $h[8] -le 2) {
       $j = Get-Job -Id $id -ErrorAction Ignore
-      if ($j) { try { Stop-Job -Job $j -ErrorAction Stop } catch {} }
+      if ($j -and $j.State -in $Global:__VpLive) {
+        $procs = @(if ($h[8] -eq 2) { __VpJobProcesses $j })
+        # Killed: the programs the job started go first, then it is asked to stop.
+        foreach ($p in $procs) { foreach ($c in (__VpChildren $p.Id)) { __VpKillTree $c } }
+        __VpAskStop $j
+        __VpWaitJob $j 20
+        # Still running (in a call that cannot be stopped): the processes it runs in go too. Where
+        # PowerShell does not notice that they ended (it does not on Linux and macOS), the job is
+        # marked stopped here: it does not run anymore.
+        if ($procs.Count -and $j.State -in $Global:__VpLive) {
+          foreach ($p in $procs) { __VpKillTree $p }
+          __VpWaitJob $j 20
+          if ($j.State -in $Global:__VpLive) { __VpMarkStopped $j }
+        }
+      }
     }
     [Console]::Write((__VpJobs))
+  }
+  # Waits for a job to end, at most `n` times 50 ms.
+  function Global:__VpWaitJob($j, [int]$n) {
+    for ($i = 0; $i -lt $n -and $j.State -in $Global:__VpLive; $i++) { Start-Sleep -Milliseconds 50 }
+  }
+  # Job.SetJobState is how a job says it ended (protected: what a job type of its own calls).
+  function Global:__VpMarkStopped($j) {
+    try {
+      $set = [Management.Automation.Job].GetMethod('SetJobState', [Reflection.BindingFlags]'Instance,NonPublic',
+        $null, [type[]]@([Management.Automation.JobState]), $null)
+      foreach ($c in @($j.ChildJobs) + @($j)) {
+        if ($c.State -in $Global:__VpLive) { try { $null = $set.Invoke($c, @([Management.Automation.JobState]::Stopped)) } catch {} }
+      }
+    } catch {}
+  }
+  # Asks a job to stop on a thread of its own (a runspace), which reports the jobs once it
+  # stopped: nothing runs in this one while PSReadLine waits for a key (it runs event actions,
+  # but on Linux and macOS .NET writes nothing to the console then; the thread writes to the
+  # terminal itself there). Its jobs are this runspace's (PowerShell keeps them where no public
+  # property shows them: else the ones there were when it was asked).
+  $Global:__VpStopping = [Collections.Generic.List[object]]::new()
+  # (Its text runs there: a script block belongs to the runspace it was made in.)
+  $Global:__VpStopScript = {
+    param($j, $rs, $jobs, $live)
+    try { $j.StopJob() } catch {}
+    try {
+      $repo = $rs.GetType().GetProperty('JobRepository', [Reflection.BindingFlags]'Instance,Public,NonPublic')
+      if ($repo) { $jobs = @($repo.GetValue($rs).Jobs) }
+    } catch {}
+    $ids = @($jobs | Where-Object { $_.State -in $live -and $_ -isnot [Management.Automation.PSEventJob] } | ForEach-Object Id) -join ','
+    $report = "$([char]27)]633;P;Jobs=$ids$([char]7)"
+    if ([Environment]::OSVersion.Platform -eq 'Win32NT') { [Console]::Write($report) }
+    else {
+      try {
+        $tty = [IO.File]::OpenWrite('/dev/tty')
+        $bytes = [Text.Encoding]::ASCII.GetBytes($report)
+        $tty.Write($bytes, 0, $bytes.Length)
+        $tty.Dispose()
+      } catch {}
+    }
+  }.ToString()
+  function Global:__VpAskStop($j) {
+    # The threads that asked before and are done.
+    foreach ($s in @($Global:__VpStopping)) {
+      if ($s.Result.IsCompleted) { $s.Shell.Dispose(); $null = $Global:__VpStopping.Remove($s) }
+    }
+    try {
+      $ps = [PowerShell]::Create()
+      $null = $ps.AddScript($Global:__VpStopScript).AddArgument($j).AddArgument([runspace]::DefaultRunspace).
+        AddArgument(@(Get-Job -ErrorAction Ignore)).AddArgument($Global:__VpLive)
+      $Global:__VpStopping.Add([pscustomobject]@{ Shell = $ps; Result = $ps.BeginInvoke() })
+    } catch {}
+  }
+  # The processes a job runs in, where it has its own (Start-Job and `&` start a PowerShell for
+  # each job). PowerShell keeps them where no property shows them, and where they are differs
+  # between its versions: they are looked for in what the job's runspace holds (a few objects
+  # deep, only PowerShell's own).
+  function Global:__VpJobProcesses($j) {
+    $flags = [Reflection.BindingFlags]'Instance,Public,NonPublic,DeclaredOnly'
+    $sma = [Management.Automation.PowerShell].Assembly
+    $seen = [Collections.Generic.HashSet[int]]::new()
+    $found = [Collections.Generic.List[Diagnostics.Process]]::new()
+    $queue = [Collections.Generic.Queue[object]]::new()
+    foreach ($c in @($j) + @($j.ChildJobs)) {
+      $r = try { $c.Runspace } catch { $null }
+      $info = try { $r.ConnectionInfo.GetType().Name } catch { '' }
+      if ($info -eq 'NewProcessConnectionInfo') { $queue.Enqueue(@($r, 0)) }
+    }
+    while ($queue.Count) {
+      $o, $depth = $queue.Dequeue()
+      if ($null -eq $o -or -not $seen.Add([Runtime.CompilerServices.RuntimeHelpers]::GetHashCode($o))) { continue }
+      if ($o -is [Diagnostics.Process]) {
+        if (-not $o.HasExited -and $o.Id -ne $PID) { $found.Add($o) }
+        continue
+      }
+      if ($depth -ge 6) { continue }
+      for ($t = $o.GetType(); $t -and $t.Assembly -eq $sma; $t = $t.BaseType) {
+        foreach ($f in $t.GetFields($flags)) {
+          $ft = $f.FieldType
+          if ($ft -ne [Diagnostics.Process] -and ($ft.Assembly -ne $sma -or $ft.IsValueType -or $ft.IsArray -or
+              [Delegate].IsAssignableFrom($ft))) { continue }
+          try { $queue.Enqueue(@($f.GetValue($o), ($depth + 1))) } catch {}
+        }
+      }
+    }
+    $found
+  }
+  # The processes `$id` started, and the ones they started (by their parents' ids, which Windows
+  # keeps for a process whose parent ended: only those started after it count).
+  function Global:__VpChildren([int]$id) {
+    $all = @(try { Get-Process -ErrorAction Ignore } catch { })
+    $parents = @{}
+    if ($PSVersionTable.PSVersion.Major -ge 7) {
+      # PowerShell 7 knows each process's parent.
+      foreach ($p in $all) { try { if ($p.Parent) { $parents[$p.Id] = $p.Parent.Id } } catch {} }
+    } else {
+      try {
+        foreach ($w in (Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop)) {
+          $parents[[int]$w.ProcessId] = [int]$w.ParentProcessId
+        }
+      } catch { return }
+    }
+    $byId = @{}
+    foreach ($p in $all) { $byId[$p.Id] = $p }
+    $out = [Collections.Generic.List[Diagnostics.Process]]::new()
+    $todo = [Collections.Generic.Queue[Diagnostics.Process]]::new()
+    if ($byId.ContainsKey($id)) { $todo.Enqueue($byId[$id]) }
+    while ($todo.Count) {
+      $up = $todo.Dequeue()
+      $since = try { $up.StartTime } catch { $null }
+      foreach ($k in @($parents.Keys)) {
+        if ($parents[$k] -ne $up.Id -or $k -eq $up.Id -or -not $byId.ContainsKey($k)) { continue }
+        $c = $byId[$k]
+        $at = try { $c.StartTime } catch { $null }
+        if ($since -and $at -and $at -lt $since) { continue }
+        $parents.Remove($k)
+        $out.Add($c)
+        $todo.Enqueue($c)
+      }
+    }
+    $out
+  }
+  # Kills a process and the processes it started (.NET before Core 3 cannot: Windows' taskkill).
+  function Global:__VpKillTree([Diagnostics.Process]$p) {
+    try {
+      if ($p.GetType().GetMethod('Kill', [type[]]@([bool]))) { $p.Kill($true) }
+      elseif ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+        $null = & "$env:SystemRoot\System32\taskkill.exe" /PID $p.Id /T /F 2>&1
+      } else { $p.Kill() }
+    } catch {}
   }
   # On Windows, a job reads what programs write with the console's code page, which turns their
   # UTF-8 into other characters (`➜` into `Γ₧£`): a line that is UTF-8 in that code page is read
