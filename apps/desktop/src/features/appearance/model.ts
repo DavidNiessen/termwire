@@ -118,6 +118,8 @@ export type BackgroundKind = Background['kind'];
 
 export type AnimatedBackground = Extract<Background, { kind: 'animated' }>;
 
+export type ImageBackground = Extract<Background, { kind: 'image' }>;
+
 /** Layers drawn over the background. */
 export interface ThemeOverlay {
   /** Darkened edges, 0–1. */
@@ -306,6 +308,14 @@ export const ASSET_PREFIX = 'asset:';
 
 export function assetId(ref: string): string | null {
   return ref.startsWith(ASSET_PREFIX) ? ref.slice(ASSET_PREFIX.length) : null;
+}
+
+/** Whether `theme`'s background is the imported image `id`. */
+export function usesImage(
+  theme: ThemeDef,
+  id: string,
+): theme is ThemeDef & { background: ImageBackground } {
+  return theme.background.kind === 'image' && assetId(theme.background.asset) === id;
 }
 
 /** Whether the theme moves (an animated background). */

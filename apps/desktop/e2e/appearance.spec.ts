@@ -317,3 +317,49 @@ test("a terminal on a transparent backdrop shows the window's background through
   await page.getByRole('tab', { name: 'Bash' }).click();
   await expect.poll(async () => (await surface()).frost).toContain('blur');
 });
+
+/** A 2×2 PNG, picked as a background image. */
+const PIXELS = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGM8EaDBwMDAxMDAwMDAAAAPygFEiUmOcwAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('an imported background image can be deleted again, and the deletion undone', async ({
+  page,
+}) => {
+  await openAppearance(page);
+  await page.getByRole('tab', { name: 'Background' }).click();
+  await page.getByRole('radio', { name: 'Image', exact: true }).click();
+  const input = page.locator('input[type=file][accept="image/*"]');
+  await input.setInputFiles({ name: 'dunes.png', mimeType: 'image/png', buffer: PIXELS });
+  await input.setInputFiles({ name: 'forest.png', mimeType: 'image/png', buffer: PIXELS });
+  const images = page.getByRole('group', { name: 'Imported images' });
+  // The newest is the one shown.
+  await expect(images.getByRole('button', { name: 'forest', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.backdrop [style*="url("]').first()).toBeAttached();
+
+  // Deleting the image shown: the background shows its colour, the other image stays.
+  await images.getByRole('button', { name: 'Delete forest' }).click();
+  await expect(images.getByRole('button', { name: 'forest', exact: true })).toHaveCount(0);
+  await expect(images.getByRole('button', { name: 'dunes', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(page.locator('.backdrop [style*="url("]')).toHaveCount(0);
+
+  // Undo brings it back, shown again.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(images.getByRole('button', { name: 'forest', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.backdrop [style*="url("]').first()).toBeAttached();
+
+  // Deleting the last ones leaves no list.
+  await images.getByRole('button', { name: 'Delete forest' }).click();
+  await images.getByRole('button', { name: 'Delete dunes' }).click();
+  await expect(images).toHaveCount(0);
+});

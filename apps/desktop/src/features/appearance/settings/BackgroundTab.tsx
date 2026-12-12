@@ -3,21 +3,22 @@
  * Appearance → Background: a colour, a gradient, an image or an animated effect behind the
  * app, a vignette and grain over it, and how animations run.
  */
-import { ImagePlus, Plus, X } from 'lucide-react';
+import { ImagePlus, Plus, Trash2, X } from 'lucide-react';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Segmented, Select, Switch } from '@/components/ui/controls';
+import { Segmented, Switch } from '@/components/ui/controls';
 import { Card, Row } from '@/components/ui/misc';
 import { errorMessage } from '@/lib/ipc';
 import { cn } from '@/lib/cn';
 
-import { imageFromFile, storeAsset } from '../assets';
+import { useImage } from '../background/Backdrop';
 import { glowCss, gradientCss } from '../background/css';
 import { mix } from '../color';
 import { useThemeEditor } from '../edit';
+import { deleteImage, importImage } from '../images';
 import {
   ASSET_PREFIX,
   EFFECTS,
@@ -30,7 +31,7 @@ import {
   type ImageFit,
   type ThemeDef,
 } from '../model';
-import { useAppearance, type FrameRate } from '../store';
+import { useAppearance, type AssetMeta, type FrameRate } from '../store';
 import { ColorInput, SliderRow, percent } from './controls';
 import { useEffectPicture } from './thumbs';
 
@@ -210,6 +211,53 @@ function GradientEditor({
   );
 }
 
+/** An imported image: picked as the background by a click, deleted from the vault by its bin. */
+function ImageCard({
+  image,
+  active,
+  onPick,
+  onDelete,
+}: {
+  image: AssetMeta;
+  active: boolean;
+  onPick: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation();
+  const url = useImage(`${ASSET_PREFIX}${image.id}`);
+  return (
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-1 rounded-[var(--radius-card)] p-1.5 ring-2 ring-transparent ring-inset',
+        active ? 'ring-accent' : 'hover:bg-text/[0.04]',
+      )}
+    >
+      <button
+        type="button"
+        aria-pressed={active}
+        aria-label={image.name}
+        onClick={onPick}
+        className="bg-text/[0.05] relative block aspect-[16/10] overflow-hidden rounded-[6px]"
+      >
+        {url ? <img alt="" src={url} className="absolute inset-0 size-full object-cover" /> : null}
+      </button>
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="min-w-0 flex-1 truncate px-0.5 text-[12px] font-medium" title={image.name}>
+          {image.name}
+        </span>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={t('appearance.deleteImage', { name: image.name })}
+          onClick={onDelete}
+        >
+          <Trash2 />
+        </Button>
+      </span>
+    </div>
+  );
+}
+
 function ImagePicker({
   background,
   onChange,
@@ -223,51 +271,57 @@ function ImagePicker({
   const images = assets.filter((a) => a.kind === 'image');
   const set = (patch: Partial<typeof background>) => onChange({ ...background, ...patch });
   const current = assetId(background.asset);
+  const remove = (image: AssetMeta) => {
+    void deleteImage(image.id)
+      .then((undo) =>
+        toast(t('appearance.imageDeleted', { name: image.name }), {
+          action: {
+            label: t('appearance.undo'),
+            onClick: () => void undo().catch((err: unknown) => toast.error(errorMessage(err))),
+          },
+        }),
+      )
+      .catch((err: unknown) => toast.error(errorMessage(err)));
+  };
   return (
     <>
       <Row label={t('appearance.image')} description={t('appearance.imageHint')}>
-        <span className="flex items-center gap-2">
-          {images.length ? (
-            <Select
-              aria-label={t('appearance.image')}
-              className="w-44"
-              value={current ?? ''}
-              onChange={(e) =>
-                set({ asset: e.target.value ? `${ASSET_PREFIX}${e.target.value}` : '' })
-              }
-            >
-              <option value="">{t('common.none')}</option>
-              {images.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </Select>
-          ) : null}
-          <Button size="sm" onClick={() => input.current?.click()}>
-            <ImagePlus />
-            {t('appearance.chooseImage')}
-          </Button>
-          <input
-            ref={input}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (!file) return;
-              void imageFromFile(file)
-                .then(storeAsset)
-                .then((meta) => {
-                  useAppearance.getState().addAsset(meta);
-                  set({ asset: `${ASSET_PREFIX}${meta.id}` });
-                })
-                .catch((err: unknown) => toast.error(errorMessage(err)));
-            }}
-          />
-        </span>
+        <Button size="sm" onClick={() => input.current?.click()}>
+          <ImagePlus />
+          {t('appearance.chooseImage')}
+        </Button>
+        <input
+          ref={input}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            void importImage(file)
+              .then((meta) => set({ asset: `${ASSET_PREFIX}${meta.id}` }))
+              .catch((err: unknown) => toast.error(errorMessage(err)));
+          }}
+        />
       </Row>
+      {images.length ? (
+        <div
+          role="group"
+          aria-label={t('appearance.images')}
+          className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:grid-cols-4"
+        >
+          {images.map((image) => (
+            <ImageCard
+              key={image.id}
+              image={image}
+              active={image.id === current}
+              onPick={() => set({ asset: `${ASSET_PREFIX}${image.id}` })}
+              onDelete={() => remove(image)}
+            />
+          ))}
+        </div>
+      ) : null}
       <Row label={t('appearance.fit')}>
         <Segmented<ImageFit>
           ariaLabel={t('appearance.fit')}
