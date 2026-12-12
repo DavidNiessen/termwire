@@ -214,3 +214,10 @@ path = "fuzz_targets/session_host_screen.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "background_ready"
+path = "fuzz_targets/background_ready.rs"
+test = false
+doc = false
+bench = false
