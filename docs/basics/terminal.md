@@ -77,7 +77,7 @@ Some commands take a while: a backup, a build, a download. Put `&` at the end, a
 
 ## A terminal from anywhere
 
-On a computer, the **quick terminal** appears over whatever app you are in when you press a shortcut, and hides when you press it again, with its shell still running. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on a Mac) to try it; change the keys in **Settings → Terminal → Quick terminal**. [Quick terminal](/guide/quick-terminal)
+On a computer, the **quick terminal** appears over whatever app you are in when you press a shortcut, and hides when you press it again, with its shell still running. Press <kbd>Ctrl</kbd>+<kbd>Space</kbd> on Windows, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> on Linux or <kbd>⌃</kbd>+<kbd>⇧</kbd>+<kbd>Space</kbd> on a Mac to try it; change the keys in **Settings → Shortcuts**. [Quick terminal](/guide/quick-terminal)
 
 ## Save commands you use often
 

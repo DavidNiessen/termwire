@@ -10,6 +10,7 @@ import { emit } from '@tauri-apps/api/event';
 import { checkHotkey } from '@/features/quick/hotkey';
 
 import type {
+  HotkeyChoice,
   QuickTerminalSettings_Serialize as QuickTerminalSettings,
   QuickTerminalStatus_Serialize as QuickTerminalStatus,
   HotkeyProblem,
@@ -21,9 +22,31 @@ type Handler = (args: Record<string, unknown>) => unknown;
 /** A hotkey the mock pretends another app has registered. */
 export const MOCK_TAKEN_HOTKEY = 'Ctrl+Alt+KeyT';
 
+/** The default hotkeys (`src-tauri/src/quick/mod.rs`). */
+export const MOCK_DEFAULT_HOTKEY = { windows: 'Ctrl+Space', other: 'Ctrl+Shift+Space' };
+
+interface MockPlatform {
+  mobile: boolean;
+  apple: boolean;
+  windows: boolean;
+}
+
+function defaultHotkey(p: MockPlatform): string {
+  return p.windows ? MOCK_DEFAULT_HOTKEY.windows : MOCK_DEFAULT_HOTKEY.other;
+}
+
+/** The keys `choice` stands for on `p`. */
+function keysOf(choice: HotkeyChoice, p: MockPlatform): string | null {
+  return choice.kind === 'default'
+    ? defaultHotkey(p)
+    : choice.kind === 'custom'
+      ? choice.keys
+      : null;
+}
+
 const DEFAULTS: QuickTerminalSettings = {
   enabled: true,
-  hotkey: 'Ctrl+Alt+Backquote',
+  hotkey: { kind: 'default' },
   screen: 'last',
   hideOnBlur: true,
   profileId: null,
@@ -42,17 +65,19 @@ function wayland(): boolean {
   return new URLSearchParams(window.location.search).get('wayland') === '1';
 }
 
-function status(mobile: boolean, rejected: HotkeyRejection | null): QuickTerminalStatus {
+function status(p: MockPlatform, rejected: HotkeyRejection | null): QuickTerminalStatus {
   const { settings } = state;
+  const hotkey = keysOf(settings.hotkey, p);
   // Wayland: no hotkey can be registered (also the default one, before any save).
   const problem =
-    state.problem ??
-    (wayland() && settings.enabled && settings.hotkey !== null ? 'unavailable' : null);
-  const registered = settings.enabled && settings.hotkey !== null && problem === null;
+    state.problem ?? (wayland() && settings.enabled && hotkey !== null ? 'unavailable' : null);
+  const registered = settings.enabled && hotkey !== null && problem === null;
   return {
-    supported: !mobile,
-    hotkeys: mobile ? 'unsupported' : wayland() ? 'wayland' : 'available',
+    supported: !p.mobile,
+    hotkeys: p.mobile ? 'unsupported' : wayland() ? 'wayland' : 'available',
     settings: { ...settings },
+    hotkey,
+    defaultHotkey: defaultHotkey(p),
     registered,
     problem,
     rejected,
@@ -62,39 +87,39 @@ function status(mobile: boolean, rejected: HotkeyRejection | null): QuickTermina
   };
 }
 
-/** Handlers for the quick terminal's commands, for a platform that is `mobile` or `apple`. */
-export function quickHandlers(
-  platform: () => { mobile: boolean; apple: boolean },
-): Record<string, Handler> {
+/** Handlers for the quick terminal's commands, for the platform `platform` gives. */
+export function quickHandlers(platform: () => MockPlatform): Record<string, Handler> {
   return {
-    quick_terminal_status: () => {
-      const p = platform();
-      return status(p.mobile, null);
-    },
+    quick_terminal_status: () => status(platform(), null),
     quick_terminal_save: (a) => {
       const p = platform();
       if (p.mobile)
         throw { code: 'unsupported', message: 'the quick terminal is a desktop feature' };
       const next = { ...DEFAULTS, ...(a.settings as Partial<QuickTerminalSettings>) };
       let rejected: HotkeyRejection | null = null;
-      if (next.hotkey) {
-        const problem = checkHotkey(next.hotkey, p.apple);
+      if (next.hotkey.kind === 'custom') {
+        const keys = next.hotkey.keys;
+        const problem = checkHotkey(keys, p.apple);
         if (problem) {
-          rejected = { hotkey: next.hotkey, problem };
+          rejected = { hotkey: keys, problem };
           next.hotkey = state.settings.hotkey;
+        } else if (keys === defaultHotkey(p)) {
+          // Recording the default keys is going back to the default.
+          next.hotkey = { kind: 'default' };
         }
       }
       state.settings = next;
+      const hotkey = keysOf(next.hotkey, p);
       state.problem =
-        next.enabled && next.hotkey
+        next.enabled && hotkey
           ? wayland()
             ? 'unavailable'
-            : next.hotkey === MOCK_TAKEN_HOTKEY
+            : hotkey === MOCK_TAKEN_HOTKEY
               ? 'taken'
               : null
           : null;
       void emit('quick://changed', null);
-      return status(p.mobile, rejected);
+      return status(p, rejected);
     },
     quick_terminal_toggle: () => {
       state.calls.push('toggle');

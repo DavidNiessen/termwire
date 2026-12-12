@@ -69,7 +69,7 @@ test('the guide shows the quick terminal and changes its shortcut, and tells peo
   await unlock(page, 'platform=linux&guide=news');
   // It is on by default, so the news names its keys.
   await expect(
-    page.getByText('New: the quick terminal. Press Ctrl+Alt+` in any app', { exact: false }),
+    page.getByText('New: the quick terminal. Press Ctrl+Shift+Space in any app', { exact: false }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Show me' }).click();
 
@@ -79,7 +79,7 @@ test('the guide shows the quick terminal and changes its shortcut, and tells peo
 
   const enable = guide.getByRole('switch', { name: 'Quick terminal', exact: true });
   await expect(enable).toBeChecked();
-  await expect(guide.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
+  await expect(guide.getByLabel('Shortcut: Ctrl Shift Space')).toBeVisible();
 
   // Escape while recording cancels the recording, not the guide.
   await guide.getByRole('button', { name: 'Change' }).click();
@@ -88,7 +88,7 @@ test('the guide shows the quick terminal and changes its shortcut, and tells peo
   await page.keyboard.press('Escape');
   await expect(field).toHaveCount(0);
   await expect(guide).toBeVisible();
-  await expect(guide.getByLabel('Shortcut: Ctrl Alt `')).toBeVisible();
+  await expect(guide.getByLabel('Shortcut: Ctrl Shift Space')).toBeVisible();
 
   // The arrow keys are keys to record there, not the guide's Back and Next.
   await guide.getByRole('button', { name: 'Change' }).click();
@@ -98,6 +98,10 @@ test('the guide shows the quick terminal and changes its shortcut, and tells peo
   await guide.getByRole('button', { name: 'Change' }).click();
   await page.keyboard.press('F12');
   await expect(guide.getByLabel('Shortcut: F12')).toBeVisible();
+  // It can go back to the default from here too.
+  await expect(
+    guide.getByRole('button', { name: 'Reset to default (Ctrl+Shift+Space)' }),
+  ).toBeVisible();
 
   const a11y = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
   expect(a11y.violations).toEqual([]);
@@ -105,9 +109,7 @@ test('the guide shows the quick terminal and changes its shortcut, and tells peo
   // Saved like in Settings, which the chapter opens.
   await guide.getByRole('button', { name: 'Open quick terminal settings' }).click();
   await expect(guide).toBeHidden();
-  const card = page.locator('section[data-settings-card]', {
-    has: page.getByRole('heading', { name: 'Quick terminal' }),
-  });
+  const card = page.locator('section[data-settings-card]#quick-terminal');
   await expect(card.getByLabel('Shortcut: F12')).toBeVisible();
 
   // Told once: the next unlock says nothing.

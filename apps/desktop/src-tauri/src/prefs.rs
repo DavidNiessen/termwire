@@ -97,7 +97,7 @@ impl Default for TerminalPrefs {
             autocomplete: true,
             prompt: PromptStyle::Termwire,
             block_rendering: true,
-            restore_tabs: false,
+            restore_tabs: true,
             resume_programs: true,
             keep_running: true,
         }
@@ -180,6 +180,19 @@ mod tests {
         let t = parse::<TerminalPrefs>(None);
         assert_eq!(t, TerminalPrefs::default());
         assert!(t.detect_os && !t.import_history && t.shell_integration && t.autocomplete);
+    }
+
+    #[test]
+    fn new_vaults_reopen_tabs_and_keep_local_terminals_running() {
+        // As `DEFAULT_TERMINAL_SETTINGS` in features/terminal/settings.ts.
+        let t = parse::<TerminalPrefs>(None);
+        assert!(t.restore_tabs && t.resume_programs);
+        assert!(t.keeps_running());
+        // A saved choice to turn it off is kept, and with it the terminals end with the app.
+        let t: TerminalPrefs = parse(Some(json!({ "restoreTabs": false })));
+        assert!(!t.restore_tabs);
+        assert!(!t.keeps_running());
+        assert!(!t.offers_resume());
     }
 
     #[test]

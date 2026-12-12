@@ -108,4 +108,14 @@ describe('in-app shortcuts', () => {
     expect(shadowedShortcuts('Super+Shift+KeyP', buildKeymap(true), true)).toContain('palette');
     expect(shadowedShortcuts('Ctrl+Alt+Backquote', keymap, false)).toEqual([]);
   });
+
+  it('finds bindings written with Ctrl as well as Mod', () => {
+    // Show suggestions is `Ctrl+Space` on every platform: Windows' default hotkey takes it.
+    const keymap = buildKeymap(false);
+    expect(shadowedShortcuts('Ctrl+Space', keymap, false)).toContain('suggest');
+    expect(shadowedShortcuts('Ctrl+Shift+Space', keymap, false)).not.toContain('suggest');
+    // ⌃Space is not ⌘Space on a Mac.
+    expect(shadowedShortcuts('Ctrl+Space', buildKeymap(true), true)).toContain('suggest');
+    expect(shadowedShortcuts('Super+Space', buildKeymap(true), true)).not.toContain('suggest');
+  });
 });

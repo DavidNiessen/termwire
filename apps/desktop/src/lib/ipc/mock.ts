@@ -1443,7 +1443,11 @@ const handlers: Record<string, Handler> = {
   default_terminal_open_settings: () => null,
   ...quickHandlers(() => {
     const p = platform();
-    return { mobile: p.mobile, apple: p.kind === 'macos' || p.kind === 'ios' };
+    return {
+      mobile: p.mobile,
+      apple: p.kind === 'macos' || p.kind === 'ios',
+      windows: p.kind === 'windows',
+    };
   }),
   file_associations_status: () => fileAssociationsStatus(),
   file_associations_set: (a) => {

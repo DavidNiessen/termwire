@@ -710,6 +710,12 @@
     "hotkey": "Tastenkürzel",
     "hotkeyHint": "Funktioniert in jeder App. Nutze Strg, Alt oder {{super}} mit einer Taste oder eine Funktionstaste allein.",
     "hotkeyIs": "Tastenkürzel: {{keys}}",
+    "hotkeyWhere": "Blendet es aus jeder App ein und aus. Ändern oder auf den Standard zurücksetzen kannst du es unter Einstellungen → Tastenkürzel.",
+    "hotkeyWayland": "Wird in den Tastatureinstellungen deines Desktops festgelegt; Einstellungen → Tastenkürzel zeigt den Befehl dafür.",
+    "openShortcuts": "In Tastenkürzeln ändern",
+    "resetTo": "Auf Standard zurücksetzen ({{keys}})",
+    "offHere": "Das Schnell-Terminal ist aus, daher bewirkt dieses Tastenkürzel noch nichts.",
+    "turnOn": "Einschalten",
     "notSet": "Nicht festgelegt",
     "record": "Tastenkürzel aufnehmen",
     "change": "Ändern",
@@ -3865,6 +3871,7 @@
       "lead": "Das Schnell-Terminal erscheint über der App, in der du gerade bist, wenn du ein Tastenkürzel drückst, und verschwindet wieder, wenn du es noch einmal drückst. Seine Shell läuft dazwischen weiter, sodass du genau dort weitermachst, wo du aufgehört hast.",
       "points": [
         "Drücke das Tastenkürzel in einer beliebigen App, um es zu zeigen, und noch einmal, um es auszublenden. Die App, in der du warst, bekommt den Fokus zurück.",
+        "Ändere das Tastenkürzel hier unten oder unter **Einstellungen → Tastenkürzel**, wo du es auch auf den Standard zurücksetzen kannst.",
         "Zieh an der Leiste oben, um es zu verschieben, und an seinen Rändern, um seine Größe zu ändern. Es erscheint wieder dort, wo du es gelassen hast.",
         "Den Bildschirm, auf dem es erscheint, und die Shell, die es startet, findest du unter **Einstellungen → Terminal → Schnell-Terminal**."
       ],
