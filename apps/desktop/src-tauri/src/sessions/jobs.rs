@@ -886,3 +886,98 @@ mod ssh {
         }
     }
 }
+
+#[cfg(all(test, unix, desktop))]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// A runner as a shell writes one (here: reports itself, prints, and leaves a program in
+    /// the background and one in the foreground running).
+    fn runner(dir: &std::path::Path, nonce: &str) -> Background {
+        let folder = dir.join(format!("termwire-bg-test{:06}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
+        let runner = folder.join("r");
+        std::fs::write(
+            &runner,
+            format!(
+                "printf '\\033]633;P;BgReady={nonce};%s\\007' $$\necho hello; sleep 3001 & sleep 3002\n"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        Background::parse(&[
+            "bash".into(),
+            "bash".into(),
+            runner.to_string_lossy().into_owned(),
+            dir.to_string_lossy().into_owned(),
+            "sleepy".into(),
+        ])
+        .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    #[tokio::test]
+    async fn a_local_hidden_shell_reports_itself_and_is_killed_with_its_programs() {
+        let dir = std::env::temp_dir().join(format!("termwire-jobs-test-{}", std::process::id()));
+        let nonce = uuid::Uuid::now_v7().simple().to_string();
+        let bg = runner(&dir, &nonce);
+        let Hidden {
+            mut events,
+            mut control,
+            fresh,
+        } = local::spawn(&bg, 80, 24).unwrap_or_else(|e| panic!("{}", e.message));
+        assert!(fresh);
+        let mut scanner = ReadyScanner::new(&nonce);
+        let mut out = Vec::new();
+        let got = tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(ev) = events.recv().await {
+                if let Event::Output(d) = ev {
+                    out.extend(scanner.push(&d));
+                    if String::from_utf8_lossy(&out).contains("hello") {
+                        return true;
+                    }
+                }
+            }
+            false
+        })
+        .await;
+        assert_eq!(got, Ok(true), "{}", String::from_utf8_lossy(&out));
+        let pid = scanner.ready();
+        assert!(pid.is_some_and(|p| p > 1));
+        // The report is not output.
+        assert!(!String::from_utf8_lossy(&out).contains("BgReady"));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let tree = pid.map(proc_tree::tree).unwrap_or_default();
+        assert!(tree.len() >= 3, "{tree:?}");
+        control.kill(pid).await;
+        let ended = tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(ev) = events.recv().await {
+                if matches!(ev, Event::Exited(_)) {
+                    return true;
+                }
+            }
+            false
+        })
+        .await;
+        assert_eq!(ended, Ok(true));
+        // Every program it started is gone (none was left as a zombie of this process).
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let left: Vec<u32> = proc_tree::snapshot()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|p| tree.contains(&p.pid))
+                .filter(|p| {
+                    std::fs::read_to_string(format!("/proc/{}/stat", p.pid))
+                        .is_ok_and(|s| !s.contains(") Z "))
+                })
+                .map(|p| p.pid)
+                .collect();
+            if left.is_empty() {
+                break;
+            }
+            assert!(std::time::Instant::now() < end, "still running: {left:?}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
