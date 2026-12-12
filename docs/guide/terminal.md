@@ -1,6 +1,6 @@
 ---
 title: The terminal
-description: "Termwire's terminal for SSH, Mosh, Telnet, serial and local shells: tabs, terminal profiles, search, zoom, links, highlighted output, paste guard, password prompts, triggers, tmux, notifications, inline images and more."
+description: "Termwire's terminal for SSH, Mosh, Telnet, serial and local shells: tabs with undo and reopen closed, background terminals, resuming programs, terminal profiles, search, zoom, links, highlighted output, paste guard, password prompts, detected ports, triggers, tmux, notifications, inline images and the quick terminal."
 ---
 
 # The terminal
@@ -58,8 +58,8 @@ Each falls back to the host or profile name when there is nothing to show. Point
 - A terminal reopens as a new connection to the same host, or a local shell with the same profile in the folder it was in (a shell on a host starts in the host's home folder, as with **Reopen tabs on start**). A file explorer opens at the folder it showed, an editor with the files it had open, read again from disk: unsaved changes you chose to discard when closing it stay discarded. With **Keep their output** on (it is by default), a reopened terminal shows the blocks it had above its new session, as below; that output is only kept in memory.
 - The list holds references to hosts, folders and files, never passwords or file contents. It is kept in memory only: it is cleared when the vault locks and when you quit.
 - **Reopen tabs on start** (**Settings → General**) reopens your terminal tabs and splits after you unlock. Host references and directories are saved, encrypted in this device's vault, and never synced. With **Keep their output** (on by default) a reopened terminal also shows the blocks of its last session above the new one, under a line that says when that session was; the newest 5,000 lines are kept, in the same vault. Only [block rendering](/guide/command-blocks#block-rendering) keeps output: in classic rendering, and for a command still running when you quit, nothing is saved.
-- With **Resume programs** (on by default), a reopened terminal also starts the program that was running in it again (an editor, a REPL, a coding agent), if the program supports it, whether it was reopened on start or with **Reopen closed**. A duplicated or split terminal does not. See [Resume programs](#resume-programs).
-- With **Keep local terminals running when Termwire closes** (desktop, on by default), local terminals keep running while Termwire is closed or the vault is locked, and a reopened tab shows the same shell again. See [Background terminals](#background-terminals).
+- With **Resume programs** (on by default), a reopened terminal also starts the program that was running in it again (an editor, a REPL, a coding agent), if the program supports it, whether it was reopened on start or with **Reopen closed**. A duplicated or split terminal does not. See [Resume programs](/guide/resume-programs).
+- With **Keep local terminals running when Termwire closes** (desktop, on by default), local terminals keep running while Termwire is closed or the vault is locked, and a reopened tab shows the same shell again. See [Background terminals](/guide/background-terminals).
 
 ::: tip Ctrl+W and Ctrl+T in the shell
 On Windows and Linux, <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the tab in every terminal, also at a bash, zsh or fish prompt (over SSH too); <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> deletes the word before the cursor there. Full-screen programs (vim, nano, tmux…) still get <kbd>Ctrl</kbd>+<kbd>W</kbd>. bash, zsh and fish keep <kbd>Ctrl</kbd>+<kbd>T</kbd> (swap characters) while their terminal has the focus; there <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> opens a tab. See [Keys that stay with the shell](/guide/keyboard-shortcuts#keys-that-stay-with-the-shell). Every shortcut can be changed in **Settings → Shortcuts**.
@@ -67,87 +67,11 @@ On Windows and Linux, <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the tab in every termi
 
 ## Background terminals
 
-On Windows, macOS and Linux, local terminals can keep running when you quit Termwire, lock the vault or install an update: a build, a server or a coding agent goes on, and the reopened tab shows the terminal as it is now, with its screen and scrollback, instead of a new shell.
-
-- It is on when both **Reopen tabs on start** and **Keep local terminals running when Termwire closes** (**Settings → General**, on by default) are on. It applies to local terminals opened after turning it on; SSH, Mosh, Telnet, serial and container sessions always end with the app.
-- Closing a tab ends its terminal, as before. Quitting, locking and updates only let go of it. **Reopen closed**, **Duplicate** and a new split start a new shell (a reopened one [resumes its program](#resume-programs)).
-- The [quick terminal](#quick-terminal) always ends with the app: it starts a new shell each time Termwire starts.
-- A terminal attached to again is the same terminal for [`tw`](/guide/scripting-terminals): its id (`$TERMWIRE_TERMINAL`) and `tw` in it keep working. [Program status](/guide/program-status), [detected ports](/guide/port-forwarding#ports-detected-in-a-terminal), triggers and notifications come from what it prints after you attach: the screen drawn again does not report ports or ring anything a second time.
-- **Settings → General → Background terminals** lists the local terminals of the open vault that run in the background: what runs in them (with [shell integration](/guide/shell-integration)) or their title, their directory, shell and when they started. **Show** goes to the tab that shows one, **Open** attaches a new tab to it, and **End** stops it and everything running in it (after asking).
-- A terminal belongs to the vault it was opened in: other vaults neither list nor attach to it. While the vault is locked, nothing is shown, and its terminals keep running.
-- Background terminals end when you sign out or restart the computer. A reopened tab whose terminal has ended says so and starts a new shell, which then [resumes the program](#resume-programs) that ran in it, if the program supports it.
-
-How it works: the first local terminal starts a small background process, `termwire session-host` (the same program, started on demand, never at login). It runs the shells and keeps each terminal's screen and its newest 1,000 lines of scrollback, and the app connects to it over a private local connection that only your user account can use (see [Session host](/security/#session-host)). It exits by itself a few seconds after its last terminal ends and the app has gone. After an update, terminals that were started by the previous version keep running in its host until they end, marked **Earlier version** in the list, and new terminals start in the new version's host.
-
-Some things are kept only while a tab is attached:
-
-- What the terminal printed while no tab showed it is part of its scrollback, but [session logs](/guide/session-logs) and the saved output of **Keep their output** have a gap for that time.
-- The [command blocks](/guide/command-blocks) of earlier commands come back as the terminal's scrollback, without their separators, exit status and duration (in block rendering, as one block); the prompt the shell waits at and the commands after it are blocks as usual.
-- Questions programs ask the terminal (such as where the cursor is) are answered by the host while no tab is attached; images and other things the host does not keep come back only when the program draws them again.
-- A status a program reported (progress, waiting for you) shows again when the program next reports it; `tw` requests made while no tab was attached are not answered.
+On desktop, local terminals keep running when you quit Termwire, lock the vault or install an update: a build, a server or a coding agent goes on, and the reopened tab shows the same terminal, with its screen and scrollback. **Settings → General → Background terminals** lists them, to open one in a tab or end it. It is on by default (**Keep local terminals running when Termwire closes**). See [Background terminals](/guide/background-terminals).
 
 ## Resume programs
 
-Programs that support it tell Termwire the command that brings them back, such as `vim notes.md` or `my-agent --resume 4f2c`. When a terminal is [reopened](#close-and-reopen-tabs), on start or after you closed it, Termwire runs that command again, so you are back in your editor, REPL or agent session instead of at a bare prompt.
-
-- The program is started in the directory it named, as the program itself: a shell function or alias with the same name is not used. If it was the terminal's first process (a [terminal profile](#terminal-profiles) that runs it instead of a shell), it starts in place of the shell again; otherwise Termwire types the command at the shell's first prompt, where it runs as a job of your shell, after your startup files.
-- A note at the top of the terminal says what was resumed (**Resumed: vim notes.md**), with a link to the settings. Close it with **×**; it also goes away by itself.
-- If a program cannot be resumed (the shell's prompt never comes, or it is cmd), the note says so. A program that fails to start is not tried again.
-- Only one program is resumed per terminal: the one that started the others (an agent rather than the editor it opened), else the first one that registered.
-- Programs that end on purpose (`:q`) say so, and are not resumed. One that was stopped (killed, crashed) is forgotten when the shell reports that its command ended or, in local terminals, when its process is gone.
-
-### Settings
-
-- **Resume programs** (**Settings → General**, under **Reopen tabs on start**; on by default) turns it on or off. It applies to terminals opened after turning it on: only those offer their programs to register.
-- **Ask before resuming** (off by default) shows the command in the terminal with **Resume** and **Don't resume** first. A program you don't resume is forgotten.
-- Each host and group has its own **Resume programs** in its **Integration** settings (inherited like the other host settings): **Default (from Settings)**, **Resume**, **Ask first** or **Don't resume**. With **Don't resume**, its shells are not offered to register at all.
-- Commands are saved with the open tabs, encrypted in this device's vault, and never synced.
-
-### Where it works
-
-| Terminal                                        | Resume programs                                                                          |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Local shells (bash, zsh, fish, PowerShell, WSL) | Yes, with [shell integration](/guide/shell-integration) for programs typed at the prompt |
-| SSH sessions, on desktop, tablets and phones    | Yes, with shell integration loaded (it carries the token to the shell)                   |
-| cmd                                             | Only a program that was the terminal's first process                                     |
-| Mosh, Telnet, serial, containers                | No: these sessions have no shell integration to carry the token, or no shell of yours    |
-
-When Termwire itself runs as root, its terminals do not offer programs to register.
-
-### For program authors
-
-Programs register with the open **program resume** protocol, `OSC 7577`. A terminal that supports it puts a random token, different for each terminal, in the environment variable `OSC7577_TOKEN` of the shell it starts (over SSH, Termwire's shell integration sets it in the remote shell). Its presence is how a program knows it can register; there is no query and no reply.
-
-A report is `ESC ] 7577 ; <body> ST` (`ST` is `ESC \` or `BEL`), written to the terminal. The body is `key=value` pairs separated by `:`:
-
-| Key     | Value                                                                                                                       |
-| ------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `pid`   | the process the command restores (usually your own)                                                                         |
-| `time`  | the current Unix time in seconds                                                                                            |
-| `argv`  | the command, as comma-separated base64 elements, one literal argument each; the first is a command name or an absolute path |
-| `cwd`   | optional: the base64 absolute directory to run it in                                                                        |
-| `clear` | `1` forgets your record: send it when you exit on purpose (not on `SIGHUP` or `SIGTERM`)                                    |
-| `need`  | optional: comma-separated keys the terminal must understand, else it rejects the report                                     |
-| `mac`   | always last: the lowercase hex SHA-256 of the body before `:mac=`, a `:`, and the token                                     |
-
-The token is only used to compute `mac`; never print it. Because of it, text that merely passes through the terminal (a file shown with `cat`, a server's output) cannot register anything. Termwire ignores a report with a wrong `mac`, a `time` more than five minutes from its clock, or one older than the last report of that `pid`. A report that passes those checks but is otherwise invalid (a relative program path, a control character in an argument) is rejected and removes that process's record. Reports of up to 8 KiB, up to 64 arguments of up to 4 KiB each, and 8 programs per terminal are kept.
-
-A program in a shell script, with `sha256sum` (or `shasum` on macOS):
-
-```sh
-# Run me again as `notes --resume` in this directory.
-if [ -n "$OSC7577_TOKEN" ]; then
-  b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
-  body="pid=$$:time=$(date +%s):argv=$(b64 notes),$(b64 --resume):cwd=$(b64 "$PWD")"
-  mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" |
-    { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
-  printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
-fi
-```
-
-To forget the record on exit, send the same with `body="pid=$$:time=$(date +%s):clear=1"`.
-
-A program that runs other programs with fewer rights (a sandbox, another user) removes `OSC7577_TOKEN` from their environment, so they cannot register commands that would run with yours.
+When a terminal is [reopened](#close-and-reopen-tabs), on start or after you closed it, programs that support it start again: you are back in your editor, REPL or coding agent session instead of at a bare prompt, with a note at the top that says what was resumed. It is on by default, can ask first, and can be set per host. Programs register with the open `OSC 7577` protocol. See [Resume programs](/guide/resume-programs).
 
 ## Terminal profiles
 
@@ -342,31 +266,7 @@ On desktop, other programs can open Termwire like any terminal: `termwire -e hto
 
 ## Quick terminal
 
-On desktop, the quick terminal appears when you press a shortcut, over whatever app you are in, and hides again when you press it once more. Its shell keeps running while it is hidden, so you come back to the same prompt, output and working directory. It is on from the start, on <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on macOS), the key below <kbd>Esc</kbd> whatever your keyboard layout. Change or turn it off in **Settings → Terminal → Quick terminal**:
-
-- **Shortcut**: press **Record shortcut**, then the keys. A shortcut that works in every app needs <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>⌘</kbd> / <kbd>Win</kbd> / <kbd>Super</kbd> with a key, such as <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>; a function key such as <kbd>F12</kbd> also works on its own. Keys every app needs (copy, paste, switching apps, quitting) are refused, and if another app or the system already has the shortcut, Termwire says so and keeps nothing registered. The default is <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>, which no system or common app uses; if one of yours does, the setting says so and you can pick another. If Termwire uses the same keys for one of its own actions, the setting tells you; while the quick terminal has them, they show and hide it instead.
-- **Screen**: the one you last moved it to (the default), the one with the mouse pointer, or the main screen.
-- **Position and size**: **Reset to centre** forgets where you moved it and how you sized it.
-- **Hide when it loses focus**: clicking another window hides it, as the shortcut does.
-- **Profile**: the [terminal profile](#terminal-profiles) it starts. A change applies the next time its shell starts.
-
-It first appears centred on the screen. Drag the bar along its top to move it, and its edges or corners to resize it; it comes back there the next time, also after a restart. It always stays wholly on a screen: it cannot be dragged or resized past the edge of the screen, the taskbar, the dock or the menu bar, and when a screen is unplugged or changes its resolution or scaling, it moves back onto one (at the same size, unless the screen is too small for it), so its bar is always within reach. On another screen it keeps the same size and appears at the same spot relative to that screen.
-
-When the shell exits (`exit` or <kbd>Ctrl</kbd>+<kbd>D</kbd>), the quick terminal hides; the next time it opens, a new shell starts. When it hides, the app you were in gets the focus back. On macOS it also appears over apps in full screen.
-
-These settings belong to this device and are kept outside the vault, so the shortcut works while Termwire is locked: the quick terminal then shows **Unlock**, which opens the main window to unlock, and the shell starts once the vault is open. Locking the vault, by hand or with auto-lock, ends the quick terminal's shell like every other session. Typing in the quick terminal counts as activity for auto-lock.
-
-### Wayland and other launchers
-
-Wayland does not let an app listen for keys in other apps, so on a Wayland session Termwire cannot register the shortcut itself. Instead, add a custom shortcut in your desktop's settings that runs:
-
-```sh
-termwire --toggle-quick
-```
-
-In GNOME this is **Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts**; in KDE Plasma **System Settings → Shortcuts → Add New → Command or Script**. The settings card shows this command with a copy button. The same command works everywhere else too, for example from a launcher or a window manager's key bindings (on macOS: `open -n -a Termwire --args --toggle-quick`). It shows or hides the quick terminal in the running app, and starts Termwire if it is not running; the quick terminal must be turned on.
-
-Wayland also does not let apps choose where their windows go: your desktop places the quick terminal, and keeps it on screen. You still move it by its bar and resize it from its edges, and it keeps its size.
+On desktop, the quick terminal appears over whatever app you are in when you press a shortcut, and hides again when you press it once more; its shell keeps running in between. Move it by the bar at its top and resize it from its edges. It is on from the start, on <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on macOS); change the shortcut or turn it off in **Settings → Terminal → Quick terminal**. See [Quick terminal](/guide/quick-terminal).
 
 ## Learn more
 
@@ -375,5 +275,9 @@ Wayland also does not let apps choose where their windows go: your desktop place
 - [Prompt, history and context](/guide/prompt-and-history): the Termwire prompt and its chips, the history list at the prompt, mistyped commands and the context bar.
 - [Autocomplete and the command line](/guide/autocomplete): suggestions, syntax highlighting, editing the command like text and the command editor.
 - [Shell integration](/guide/shell-integration): what it is, how it loads, and how to turn it off.
+- [Program status](/guide/program-status): coding agents, builds and tests report on their tab whether they are working, need you or are done.
+- [Background terminals](/guide/background-terminals) and [Resume programs](/guide/resume-programs): terminals that keep running while Termwire is closed, and programs that start again when a terminal is reopened.
+- [Quick terminal](/guide/quick-terminal): a terminal on a shortcut, over any app.
+- [Scripting terminals with `tw`](/guide/scripting-terminals): open terminals, type into them and wait for their output from a script.
 - [Split panes](/guide/workspaces), [Snippets](/guide/snippets) and [Runbooks](/guide/runbooks).
 - **Themes, fonts, truecolor and more** are described under [Hosts & groups](/guide/hosts-and-groups#in-the-terminal) and [Appearance](/guide/appearance); the full list of shortcuts is under [Keyboard shortcuts](/guide/keyboard-shortcuts).

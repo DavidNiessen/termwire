@@ -3828,6 +3828,9 @@
         "Laufende Jobs werden oben rechts im Terminal angeheftet, mit ihrer bisherigen Laufzeit. Klicke einen an, um zu sehen, was er ausgibt: Seine Ausgabe bleibt dort, so gerät nichts zwischen deine Befehle oder in das, was du gerade tippst.",
         "Die Stopp-Schaltfläche beendet einen Job. Hält er nicht an, wird daraus **Beenden erzwingen**.",
         "Um die Ausgabe eines Jobs zu behalten, wenn er fertig ist, schalte in den Einstellungen **Ausgabe beendeter Hintergrundjobs** ein: Sie wird dann zu einem Block zwischen deinen anderen Befehlen."
+      ],
+      "desktopPoints": [
+        "Ganze Terminals auf diesem Computer laufen auch weiter, wenn du Termwire schließt: Ein Build oder ein Coding-Agent macht weiter, und sein Tab kommt beim nächsten Start von Termwire so zurück, wie er war."
       ]
     },
     "blocks": {
@@ -3842,6 +3845,21 @@
         "Drücke ↑ an einem leeren Prompt, um aus deinen bisherigen Befehlen zu wählen."
       ]
     },
+    "quick": {
+      "short": "Schnell-Terminal",
+      "title": "Ein Terminal auf Tastendruck",
+      "summary": "Drücke in einer beliebigen App ein Tastenkürzel, und ein Terminal erscheint; drücke es erneut, und es verschwindet.",
+      "action": "Schnell-Terminal-Einstellungen öffnen",
+      "lead": "Das Schnell-Terminal erscheint über der App, in der du gerade bist, wenn du ein Tastenkürzel drückst, und verschwindet wieder, wenn du es noch einmal drückst. Seine Shell läuft dazwischen weiter, sodass du genau dort weitermachst, wo du aufgehört hast.",
+      "points": [
+        "Drücke das Tastenkürzel in einer beliebigen App, um es zu zeigen, und noch einmal, um es auszublenden. Die App, in der du warst, bekommt den Fokus zurück.",
+        "Zieh an der Leiste oben, um es zu verschieben, und an seinen Rändern, um seine Größe zu ändern. Es erscheint wieder dort, wo du es gelassen hast.",
+        "Den Bildschirm, auf dem es erscheint, und die Shell, die es startet, findest du unter **Einstellungen → Terminal → Schnell-Terminal**."
+      ],
+      "news": "Neu: das Schnell-Terminal, ein Terminal, das auf Tastendruck über jeder App erscheint.",
+      "newsKeys": "Neu: das Schnell-Terminal. Drücke {{keys}} in einer beliebigen App, um darüber ein Terminal zu öffnen, und noch einmal, um es auszublenden.",
+      "newsAction": "Zeig’s mir"
+    },
     "shortcuts": {
       "short": "Kürzel & Tipps",
       "title": "Alles schnell finden",
@@ -3850,6 +3868,7 @@
       "lead": "Drücke {{palette}}, um die Befehlspalette zu öffnen: Suche nach einem Host, einem Tab, einem Snippet oder allem, was du tun möchtest.",
       "points": [
         "{{newTab}} öffnet einen neuen Terminal-Tab, {{settings}} die Einstellungen.",
+        "Versehentlich einen Tab geschlossen? Klicke in der Meldung, die erscheint, auf **Rückgängig**, oder drücke {{reopen}}, um ihn an seinem Platz zurückzuholen.",
         "Die Einstellungen haben ein Suchfeld: Tippe, was du suchst, etwa „Schrift“ oder „Sperren“.",
         "Gestalte Termwire unter **Einstellungen → Darstellung** nach deinem Geschmack: Themes, Schriften und Hintergründe.",
         "Auf Handys hat die Tastenleiste über der Tastatur die Tasten, die Touch-Tastaturen fehlen, etwa Esc, Tab, Strg und die Pfeiltasten."

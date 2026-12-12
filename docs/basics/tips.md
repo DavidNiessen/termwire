@@ -1,6 +1,6 @@
 ---
 title: Tips & shortcuts
-description: Find anything with the command palette, the few keyboard shortcuts worth learning, searching settings, changing the language and look, and Termwire on phones.
+description: Find anything with the command palette, the few keyboard shortcuts worth learning, the quick terminal and the leader key, searching settings, changing the language and look, and Termwire on phones.
 ---
 
 # Tips & shortcuts
@@ -13,19 +13,25 @@ Press <kbd>Mod</kbd>+<kbd>K</kbd> and start typing. The **command palette** find
 
 ## Shortcuts worth learning
 
-| Shortcut                                                                  | What it does                                  |
-| ------------------------------------------------------------------------- | --------------------------------------------- |
-| <kbd>Mod</kbd>+<kbd>K</kbd>                                               | Command palette                               |
-| <kbd>Mod</kbd>+<kbd>T</kbd>                                               | New terminal tab                              |
-| <kbd>Mod</kbd>+<kbd>W</kbd>                                               | Close the tab                                 |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> (<kbd>⌘</kbd>+<kbd>O</kbd>) | New tab: pick a host, or type `ssh user@host` |
-| <kbd>↑</kbd> at an empty prompt                                           | Your command history                          |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd>                                              | Stop the command that's running               |
-| <kbd>Mod</kbd>+<kbd>S</kbd>                                               | Save the file in the editor                   |
-| <kbd>Mod</kbd>+<kbd>,</kbd>                                               | Settings                                      |
-| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>                              | Lock the vault                                |
+| Shortcut                                                                                              | What it does                                  |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| <kbd>Mod</kbd>+<kbd>K</kbd>                                                                           | Command palette                               |
+| <kbd>Mod</kbd>+<kbd>T</kbd>                                                                           | New terminal tab                              |
+| <kbd>Mod</kbd>+<kbd>W</kbd>                                                                           | Close the tab                                 |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd>) | Reopen the tab you closed last                |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> (<kbd>⌘</kbd>+<kbd>O</kbd>)                             | New tab: pick a host, or type `ssh user@host` |
+| <kbd>↑</kbd> at an empty prompt                                                                       | Your command history                          |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>                                                                          | Stop the command that's running               |
+| <kbd>Mod</kbd>+<kbd>S</kbd>                                                                           | Save the file in the editor                   |
+| <kbd>Mod</kbd>+<kbd>,</kbd>                                                                           | Settings                                      |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>                                                          | Lock the vault                                |
 
 Outside a Mac, keys like <kbd>Ctrl</kbd>+<kbd>T</kbd> or <kbd>Ctrl</kbd>+<kbd>W</kbd> also mean something to programs in the terminal, so they go to the terminal while it has focus; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> always work. Every shortcut can be changed in **Settings → Shortcuts**; see [Keyboard shortcuts](/guide/keyboard-shortcuts) for the full list.
+
+Two more worth knowing:
+
+- **Quick terminal**: on a computer, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on a Mac) shows a terminal over any app, and hides it again. [Quick terminal](/guide/quick-terminal)
+- **Leader key** (off until you set one): one key that starts short sequences, such as <kbd>Ctrl</kbd>+<kbd>A</kbd> then <kbd>C</kbd> for a new tab, if you are used to tmux. [Key sequences](/guide/keyboard-shortcuts#key-sequences-and-the-leader-key)
 
 ## Find a setting
 

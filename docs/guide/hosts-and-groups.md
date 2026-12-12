@@ -92,7 +92,7 @@ Press **Show more** in the **SSH** card for:
 
 **Shell integration**: command blocks, exit codes, the working directory and file completion in the shell: **Ask when connecting** (default), **On** or **Off**. See [Shell integration](/guide/shell-integration).
 
-**Resume programs**: whether this host's terminals, [reopened](/guide/terminal#close-and-reopen-tabs) on start or after you closed them, run the program that was running in them again: **Default (from Settings)**, **Resume**, **Ask first** or **Don't resume**. See [Resume programs](/guide/terminal#resume-programs).
+**Resume programs**: whether this host's terminals, [reopened](/guide/terminal#close-and-reopen-tabs) on start or after you closed them, run the program that was running in them again: **Default (from Settings)**, **Resume**, **Ask first** or **Don't resume**. See [Resume programs](/guide/resume-programs).
 
 ### Other protocols
 

@@ -25,12 +25,13 @@ import { useProfiles, visibleProfiles } from '../terminal/profiles';
 import { checkHotkey, hotkeyCaps, hotkeyFromEvent, shadowedShortcuts } from './hotkey';
 import {
   QUICK_STATUS_KEY,
+  useQuickAvailable,
   useQuickTerminal,
   type QuickTerminalSettings,
   type QuickTerminalStatus,
 } from './status';
 
-const GUIDE_URL = 'https://termwire.niessen.dev/guide/terminal#quick-terminal';
+const GUIDE_URL = 'https://termwire.niessen.dev/guide/quick-terminal';
 const SCREENS: QuickTerminalScreen[] = ['last', 'cursor', 'primary'];
 
 type DesktopKind = 'macos' | 'windows' | 'linux';
@@ -40,22 +41,17 @@ function superName(kind: DesktopKind): string {
   return kind === 'macos' ? '⌘' : kind === 'windows' ? 'Win' : 'Super';
 }
 
-export function QuickTerminalCard() {
+/**
+ * Saves quick terminal settings: a change shows at once and the core's answer replaces it.
+ * `rejected` is the shortcut the core refused on the last save, if any.
+ */
+function useQuickSave(data: QuickTerminalStatus | undefined) {
   const { t } = useTranslation();
-  const platform = usePlatform();
-  const available = !platform.mobile && platform.localTerminal;
   const qc = useQueryClient();
-  const status = useQuickTerminal(available);
   const [rejected, setRejected] = useState<QuickTerminalStatus['rejected']>(null);
-  if (!available || !status.data?.supported) return null;
-  const data = status.data;
-  const settings = data.settings;
-  const kind: DesktopKind =
-    platform.kind === 'macos' || platform.kind === 'windows' ? platform.kind : 'linux';
-
-  /** Saves a change (shown at once; the core's answer replaces it). */
   const save = (patch: Partial<QuickTerminalSettings>) => {
     const current = qc.getQueryData<QuickTerminalStatus>(QUICK_STATUS_KEY) ?? data;
+    if (!current) return;
     const next = { ...current.settings, ...patch };
     qc.setQueryData<QuickTerminalStatus>(QUICK_STATUS_KEY, { ...current, settings: next });
     setRejected(null);
@@ -70,6 +66,22 @@ export function QuickTerminalCard() {
         void qc.invalidateQueries({ queryKey: QUICK_STATUS_KEY });
       });
   };
+  return { save, rejected };
+}
+
+function desktopKind(kind: string): DesktopKind {
+  return kind === 'macos' || kind === 'windows' ? kind : 'linux';
+}
+
+export function QuickTerminalCard() {
+  const { t } = useTranslation();
+  const platform = usePlatform();
+  const available = useQuickAvailable();
+  const status = useQuickTerminal(available);
+  const { save, rejected } = useQuickSave(status.data);
+  if (!available || !status.data?.supported) return null;
+  const data = status.data;
+  const settings = data.settings;
 
   return (
     <Card
@@ -82,27 +94,9 @@ export function QuickTerminalCard() {
       }
     >
       <p className="text-muted mb-2 text-[13px]">{t('quickTerminal.intro')}</p>
-      <Row label={t('quickTerminal.enable')} description={t('quickTerminal.enableHint')}>
-        <Switch
-          label={t('quickTerminal.enable')}
-          checked={settings.enabled}
-          onCheckedChange={(enabled) => save({ enabled })}
-        />
-      </Row>
+      <SetupRows data={data} kind={desktopKind(platform.kind)} save={save} rejected={rejected} />
       {settings.enabled ? (
         <>
-          {data.hotkeys === 'wayland' ? (
-            <WaylandHelp command={data.toggleCommand} />
-          ) : (
-            <HotkeyRow
-              kind={kind}
-              hotkey={settings.hotkey}
-              registered={data.registered}
-              problem={data.problem}
-              rejected={rejected}
-              onChange={(hotkey) => save({ hotkey })}
-            />
-          )}
           <Row
             label={t('quickTerminal.screen')}
             description={data.compositorPlaces ? t('quickTerminal.screenWayland') : undefined}
@@ -140,6 +134,67 @@ export function QuickTerminalCard() {
         </>
       ) : null}
     </Card>
+  );
+}
+
+/**
+ * Turning the quick terminal on and giving it a shortcut: the first rows of the settings card,
+ * and what the guide's quick terminal chapter offers.
+ */
+export function QuickTerminalSetup() {
+  const platform = usePlatform();
+  const available = useQuickAvailable();
+  const status = useQuickTerminal(available);
+  const { save, rejected } = useQuickSave(status.data);
+  if (!available || !status.data?.supported) return null;
+  return (
+    <SetupRows
+      data={status.data}
+      kind={desktopKind(platform.kind)}
+      save={save}
+      rejected={rejected}
+    />
+  );
+}
+
+/** The switch, and once it is on, the shortcut (or how to set one on Wayland). */
+function SetupRows({
+  data,
+  kind,
+  save,
+  rejected,
+}: {
+  data: QuickTerminalStatus;
+  kind: DesktopKind;
+  save: (patch: Partial<QuickTerminalSettings>) => void;
+  rejected: QuickTerminalStatus['rejected'];
+}) {
+  const { t } = useTranslation();
+  const settings = data.settings;
+  return (
+    <>
+      <Row label={t('quickTerminal.enable')} description={t('quickTerminal.enableHint')}>
+        <Switch
+          label={t('quickTerminal.enable')}
+          checked={settings.enabled}
+          onCheckedChange={(enabled) => save({ enabled })}
+        />
+      </Row>
+      {settings.enabled ? (
+        data.hotkeys === 'wayland' ? (
+          <WaylandHelp command={data.toggleCommand} />
+        ) : (
+          <HotkeyRow
+            kind={kind}
+            hotkey={settings.hotkey}
+            registered={data.registered}
+            problem={data.problem}
+            rejected={rejected}
+            onChange={(hotkey) => save({ hotkey })}
+          />
+        )
+      ) : null}
+    </>
   );
 }
 

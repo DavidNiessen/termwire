@@ -95,7 +95,7 @@ Deterministic terminal intelligence: shell-integration escape-sequence parsing (
 
 ### `session-host`
 
-The process that keeps [background terminals](/guide/terminal#background-terminals) running when the app quits, and its client. A versioned, length-prefixed binary protocol over a local stream (a version handshake with a token first, then JSON control messages and raw terminal data, all with bounded sizes), a server that runs PTYs, keeps each terminal's screen and scrollback (`vt100`), answers terminal queries while no client is attached and applies backpressure to slow clients, and a client that multiplexes the terminals of one app over one connection. The transport (Unix socket or named pipe), the token and starting the process belong to the app; the crate only needs a stream. See [Session host](/security/#session-host).
+The process that keeps [background terminals](/guide/background-terminals) running when the app quits, and its client. A versioned, length-prefixed binary protocol over a local stream (a version handshake with a token first, then JSON control messages and raw terminal data, all with bounded sizes), a server that runs PTYs, keeps each terminal's screen and scrollback (`vt100`), answers terminal queries while no client is attached and applies backpressure to slow clients, and a client that multiplexes the terminals of one app over one connection. The transport (Unix socket or named pipe), the token and starting the process belong to the app; the crate only needs a stream. See [Session host](/security/#session-host).
 
 ### `session-log`
 

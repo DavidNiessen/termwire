@@ -17,9 +17,9 @@ import { errorMessage } from '@/lib/ipc';
 import { formatShortcut, isApple, usePlatform } from '@/lib/platform';
 
 import { primaryBinding, useKeymap, type ShortcutId } from '../palette/shortcuts';
-import { CHAPTER_ACTION, CHAPTER_DOCS, CHAPTER_ICON, rich } from './chapters';
+import { CHAPTER_ACTION, CHAPTER_DOCS, CHAPTER_ICON, CHAPTER_EXTRA, rich } from './chapters';
 import { GuideIllustration } from './Illustrations';
-import { GUIDE_CHAPTERS, stepChapter, useGuide, type GuideChapter } from './store';
+import { stepChapter, useGuide, type GuideChapter } from './store';
 
 /** The current keys of a shortcut, as the guide's texts name them. */
 function useKeys(): Record<string, string> {
@@ -35,15 +35,22 @@ function useKeys(): Record<string, string> {
     palette: key('palette'),
     newTab: key('newTab'),
     settings: key('settings'),
+    reopen: key('reopenTab'),
     click: isApple(platform) ? '⌘+click' : 'Ctrl+click',
   };
 }
 
-function ChapterNav({ chapter }: { chapter: GuideChapter }) {
+function ChapterNav({
+  chapter,
+  chapters,
+}: {
+  chapter: GuideChapter;
+  chapters: readonly GuideChapter[];
+}) {
   const { t } = useTranslation();
   return (
     <nav aria-label={t('guide.chapters')} className="hidden max-w-[224px] flex-col gap-0.5 md:flex">
-      {GUIDE_CHAPTERS.map((c, i) => (
+      {chapters.map((c, i) => (
         <button
           key={c}
           type="button"
@@ -67,17 +74,42 @@ function ChapterNav({ chapter }: { chapter: GuideChapter }) {
   );
 }
 
-export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** The translated list at `key`, or none if there is no such list. */
+function useList(key: string, values: Record<string, string>): string[] {
+  const { t, i18n } = useTranslation();
+  if (!i18n.exists(key)) return [];
+  const list = t(key, { returnObjects: true, ...values }) as unknown;
+  return Array.isArray(list) ? (list as string[]) : [];
+}
+
+export function GuideDialog({
+  open,
+  onClose,
+  chapters,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** The chapters this device shows (see `useGuideChapters`). */
+  chapters: readonly GuideChapter[];
+}) {
   const { t } = useTranslation();
-  const chapter = useGuide((s) => s.chapter);
+  const asked = useGuide((s) => s.chapter);
+  // A chapter this device does not show (opened from elsewhere) starts the tour instead.
+  const chapter = chapters.includes(asked) ? asked : (chapters[0] ?? asked);
   const keys = useKeys();
+  const platform = usePlatform();
+  const desktop = !platform.mobile && platform.localTerminal;
   const top = useRef<HTMLDivElement>(null);
-  const index = GUIDE_CHAPTERS.indexOf(chapter);
-  const prev = stepChapter(chapter, -1);
-  const next = stepChapter(chapter, 1);
+  const index = chapters.indexOf(chapter);
+  const prev = stepChapter(chapter, -1, chapters);
+  const next = stepChapter(chapter, 1, chapters);
   const action = CHAPTER_ACTION[chapter];
-  const points = t(`guide.${chapter}.points`, { returnObjects: true, ...keys }) as unknown;
-  const list = Array.isArray(points) ? (points as string[]) : [];
+  const Extra = CHAPTER_EXTRA[chapter];
+  const list = [
+    ...useList(`guide.${chapter}.points`, keys),
+    // Points about what only computers have (local shells), after the others.
+    ...useList(`guide.${chapter}.desktopPoints`, keys).filter(() => desktop),
+  ];
 
   // A new chapter starts at its top (the dialog's body scrolls, the page does not).
   useEffect(() => {
@@ -93,11 +125,12 @@ export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => v
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const el = e.target as HTMLElement | null;
       if (el?.closest('input, textarea, [contenteditable="true"]')) return;
+      const at = useGuide.getState().chapter;
       const to =
         e.key === 'ArrowRight'
-          ? stepChapter(useGuide.getState().chapter, 1)
+          ? stepChapter(at, 1, chapters)
           : e.key === 'ArrowLeft'
-            ? stepChapter(useGuide.getState().chapter, -1)
+            ? stepChapter(at, -1, chapters)
             : null;
       if (!to) return;
       e.preventDefault();
@@ -105,21 +138,26 @@ export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => v
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, chapters]);
 
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => (o ? undefined : onClose())}
       title={t('guide.title')}
-      description={t('guide.progress', { current: index + 1, total: GUIDE_CHAPTERS.length })}
+      description={t('guide.progress', { current: index + 1, total: chapters.length })}
+      // Escape while a shortcut is being recorded (the quick terminal chapter) is for the
+      // recorder, which cancels; it does not close the guide.
+      onEscapeKeyDown={(e) => {
+        if (useKeymap.getState().recording) e.preventDefault();
+      }}
       // A fixed height: chapters of different lengths would otherwise resize and re-centre the
       // dialog at every step, which makes it jump.
       className="h-[min(88dvh,760px)] sm:h-[min(88dvh,720px)] sm:w-[min(94vw,820px)]"
       footer={
         <>
           <div className="mr-auto flex items-center gap-1.5" aria-hidden>
-            {GUIDE_CHAPTERS.map((c, i) => (
+            {chapters.map((c, i) => (
               <span
                 key={c}
                 className={cn(
@@ -152,7 +190,7 @@ export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => v
       }
     >
       <div className="grid gap-4 md:grid-cols-[minmax(168px,max-content)_1fr]">
-        <ChapterNav chapter={chapter} />
+        <ChapterNav chapter={chapter} chapters={chapters} />
         <div className="flex min-w-0 flex-col gap-4" data-guide-chapter={chapter}>
           <div ref={top}>
             <GuideIllustration chapter={chapter} />
@@ -166,6 +204,11 @@ export function GuideDialog({ open, onClose }: { open: boolean; onClose: () => v
               {rich(t(`guide.${chapter}.lead`, keys))}
             </p>
           </div>
+          {Extra ? (
+            <div className="border-border rounded-[var(--radius-card)] border px-3 py-1">
+              <Extra />
+            </div>
+          ) : null}
           {list.length > 0 ? (
             <ul className="text-muted flex flex-col gap-2 text-[13px] leading-relaxed">
               {list.map((p) => (

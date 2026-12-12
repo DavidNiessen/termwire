@@ -86,6 +86,18 @@ No. Local AI is off by default, and when enabled it runs a small model entirely 
 
 Yes, on desktop, if you allow it. Turn on **Settings → AI agents** and add Termwire as an MCP server to your tool. Agents can list hosts and read files, and, after you approve each change in the app, run commands, write files and start tunnels. They never see your passwords or keys. Keep in mind that whatever the agent reads from your servers goes to the AI tool's model. See [AI agents (MCP)](/guide/ai-agents).
 
+## Is there a drop-down terminal on a hotkey?
+
+Yes, on Windows, macOS and Linux: the [quick terminal](/guide/quick-terminal) appears over any app when you press a shortcut and hides when you press it again, with its shell still running. It is on by default, on <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd> (<kbd>⌃</kbd>+<kbd>⌥</kbd>+<kbd>`</kbd> on macOS); change the shortcut or turn it off in **Settings → Terminal → Quick terminal**. On Wayland, bind `termwire --toggle-quick` to a key in your desktop's settings.
+
+## Do my terminals keep running when I close Termwire?
+
+Local ones do, on desktop: a build, a server or a coding agent goes on while Termwire is closed, locked or updating, and the tab comes back with the same shell when you start it again. SSH and other connections end with the app. See [Background terminals](/guide/background-terminals). Terminals that do start anew can [resume the program](/guide/resume-programs) that ran in them, such as your editor or agent.
+
+## I closed a tab by mistake. Can I get it back?
+
+Yes: click **Undo** in the message that appears, or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> (<kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd> on macOS) to reopen the last of up to 20 closed tabs and panes, where they were. See [Close and reopen tabs](/guide/terminal#close-and-reopen-tabs).
+
 ## Is autocomplete AI-based?
 
 No. Autocomplete is a deterministic engine based on your history, snippets, the commands installed on the machine, paths, values such as git branches and npm scripts, and about 600 built-in command specs. It never uses the AI model. The AI is only used when you ask it for a command; see [The terminal](/guide/terminal#ai-in-the-terminal).

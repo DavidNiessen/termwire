@@ -140,9 +140,10 @@ export const mockQuick = {
   vaultLocked: () => emit('vault://locked', null),
   /** What the window asked the core to do so far. */
   calls: () => [...state.calls],
-  /** Sets the saved settings (as another window would have). */
+  /** Sets the saved settings (as another window would have), and tells the windows, as the core does. */
   configure: (patch: Partial<QuickTerminalSettings>, placed?: boolean) => {
     state.settings = { ...state.settings, ...patch };
     if (placed !== undefined) state.placed = placed;
+    void emit('quick://changed', null);
   },
 };
