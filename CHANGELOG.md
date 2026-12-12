@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.14.0](https://github.com/DavidNiessen/termwire/compare/v0.13.0...v0.14.0) (2026-12-12)
+
+
+### Features
+
+* **proc-tree:** find and kill a process with everything it started ([4bb9efe](https://github.com/DavidNiessen/termwire/commit/4bb9efeba909285d052934354e89d7154bb8a751))
+* run background blocks in hidden shells that carry the terminal's context ([899f59f](https://github.com/DavidNiessen/termwire/commit/899f59f52e2e3d62301b631031e9f749363aaa39))
+* **session-host:** kill a session with every process it started ([244e07b](https://github.com/DavidNiessen/termwire/commit/244e07bd14aac3b9142c093d1b78b5c1bf32fc2c))
+* **sessions:** run background blocks in hidden shells next to the terminal ([c4cd502](https://github.com/DavidNiessen/termwire/commit/c4cd502692a328bb50592ba18f5cf272a413d314))
+* **terminal:** mark tabs and panes where background blocks run ([9275618](https://github.com/DavidNiessen/termwire/commit/92756186ef4de662b2e80a564553b326aef86bb5))
+* **terminal:** show background blocks from the core's hidden shells ([cd15c77](https://github.com/DavidNiessen/termwire/commit/cd15c771103cdb3babfb702c633c5b66e3a194e7))
+
+
+### Bug Fixes
+
+* **term-intel:** read a Windows PowerShell 5.1 '&' after an expression as background ([4aa7034](https://github.com/DavidNiessen/termwire/commit/4aa7034c02c3f931dae843154d87a2791780fdac))
+* **terminal:** count reserved words only where a command starts ([3421bbf](https://github.com/DavidNiessen/termwire/commit/3421bbf015ee65adb7997ba2c6e5db54cdc8fb7e))
+
+
+### Documentation
+
+* **terminal:** background blocks run in hidden shells ([c87b850](https://github.com/DavidNiessen/termwire/commit/c87b850556c625e76d9a856ba3cae5789e242267))
+
 ## [0.13.0](https://github.com/DavidNiessen/termwire/compare/v0.12.0...v0.13.0) (2026-12-12)
 
 
