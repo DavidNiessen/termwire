@@ -349,12 +349,28 @@ test('the quick terminal’s window: locked, a shell, and a new one after exit',
   await expect(page.locator('.xterm')).toHaveCount(0);
 });
 
+test('a small quick terminal on a desktop has no touch key bar', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a desktop window');
+  // Made as small as a phone's screen: still a desktop with a keyboard.
+  await page.setViewportSize({ width: 420, height: 320 });
+  await page.goto('/?window=quick&platform=linux');
+  await expect(page.getByText('Termwire is locked')).toBeVisible();
+  await invoke(page, 'vault_unlock', {
+    name: 'personal',
+    request: { method: 'password', password: 'password' },
+  });
+  await page.evaluate(() => (window as unknown as Win).__mockQuick.shown());
+  await expect(page.locator('[data-quick-terminal] .xterm')).toBeVisible();
+  await expect.poll(() => terminalText(page), { timeout: 10_000 }).toContain('$');
+  await expect(page.getByRole('toolbar', { name: 'Terminal keys' })).toHaveCount(0);
+});
+
 test('the quick terminal’s window moves by its grab bar and resizes from its edges', async ({
   page,
   isMobile,
 }) => {
   test.skip(isMobile, 'a desktop window');
-  await page.goto('/?window=quick&platform=windows');
+  await page.goto('/?window=quick&platform=linux');
   const calls = () => page.evaluate(() => (window as unknown as Win).__mockQuick.calls());
   await expect(page.getByText('Termwire is locked')).toBeVisible();
 

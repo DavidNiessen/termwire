@@ -2828,7 +2828,7 @@ test('drags prompt chips with a finger once held', async ({ page, isMobile }) =>
   /** How far the settings are scrolled (in the nearest scrolling box around the editor). */
   const scroll = () =>
     page.getByTestId('prompt-editor').evaluate((el) => {
-      for (let e: HTMLElement | null = el; e; e = e.parentElement) {
+      for (let e: Element | null = el; e; e = e.parentElement) {
         if (e.scrollHeight > e.clientHeight && getComputedStyle(e).overflowY !== 'visible')
           return e.scrollTop;
       }
