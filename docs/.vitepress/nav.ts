@@ -34,7 +34,7 @@ export const sections: DocSection[] = [
     items: [
       { text: 'The terminal', link: '/guide/terminal' },
       { text: 'Command blocks', link: '/guide/command-blocks' },
-      { text: 'Background jobs', link: '/guide/background-jobs' },
+      { text: 'Background blocks', link: '/guide/background-jobs' },
       { text: 'Program status', link: '/guide/program-status' },
       { text: 'Background terminals', link: '/guide/background-terminals' },
       { text: 'Resume programs', link: '/guide/resume-programs' },

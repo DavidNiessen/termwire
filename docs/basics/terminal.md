@@ -55,11 +55,12 @@ Some commands take a while: a backup, a build, a download. Put `&` at the end, a
 ./backup.sh &
 ```
 
-- Running jobs are **pinned at the top right** of the terminal, with how long they've been running. Click one to see what it prints: what a job prints stays there, out of your blocks and out of what you're typing.
-- The **stop** button ends a job. If it doesn't stop, the button turns into **Force quit**.
-- To keep what a job printed once it finishes, turn on **Output of ended background jobs** (Settings → Terminal): it then becomes a block above the prompt.
+- Each one runs in a **hidden shell** of its own, with your folder, variables, functions and aliases.
+- Running ones are **pinned at the top right** of the terminal, with how long they've been running, and the tab shows how many run. Click one to see its output, live: it stays there, out of your blocks and out of what you're typing.
+- The **stop** button interrupts it (Ctrl+C), at any time, even while another command runs. If it doesn't stop, the button turns into **Force quit**.
+- To keep what it printed once it finishes, turn on **Output of ended background blocks** (Settings → Terminal): it then becomes a block above the prompt.
 
-[Background jobs](/guide/background-jobs)
+[Background blocks](/guide/background-jobs)
 
 ## Several things at once
 

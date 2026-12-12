@@ -55,6 +55,6 @@ Some belong to one device and never leave it:
 
 ## The in-app guide
 
-Termwire shows a short tour the first time you unlock a new vault: what the vault is, how to get it onto another device, and the features that are easy to miss, such as [`tw`](/guide/opening-files) and [background jobs](/guide/background-jobs). A vault that is already in use gets a short notice with an **Open guide** button instead.
+Termwire shows a short tour the first time you unlock a new vault: what the vault is, how to get it onto another device, and the features that are easy to miss, such as [`tw`](/guide/opening-files) and [background blocks](/guide/background-jobs). A vault that is already in use gets a short notice with an **Open guide** button instead.
 
 To see it again, open **Settings → Guide**: **Take the tour** starts from the beginning, and each chapter can be opened on its own. The command palette has **Open the guide** too. In the tour, **Next** / **Back** or <kbd>←</kbd> / <kbd>→</kbd> move between chapters, and each chapter has a button that takes you where it happens and a link to [the basics](/basics/) in these docs.

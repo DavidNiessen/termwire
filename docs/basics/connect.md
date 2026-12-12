@@ -41,7 +41,7 @@ If a server you trusted ever shows a **different** fingerprint, Termwire stops w
 
 ## "Enable shell integration?"
 
-Right after you connect to a host for the first time, Termwire asks whether to **enable shell integration** for it. Choose **Enable**: it is what makes [command blocks, background jobs and the `tw` command](/basics/terminal) work. Nothing is installed on the server; Termwire loads a small script into your session each time you connect. **Show what runs** shows that script. On your own computer it is always on.
+Right after you connect to a host for the first time, Termwire asks whether to **enable shell integration** for it. Choose **Enable**: it is what makes [command blocks, background blocks and the `tw` command](/basics/terminal) work. Nothing is installed on the server; Termwire loads a small script into your session each time you connect. **Show what runs** shows that script. On your own computer it is always on.
 
 ## Passwords and keys
 
