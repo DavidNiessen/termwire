@@ -273,6 +273,8 @@ fn partial_suffix(hay: &[u8], needle: &[u8]) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     fn args(a: &[&str]) -> Vec<String> {
