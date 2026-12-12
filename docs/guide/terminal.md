@@ -254,7 +254,7 @@ To have `#` lines run as ordinary comments, turn off **Ask AI with #** in **Sett
 
 ## Shell integration
 
-Many features on this page and the next ones (command blocks, background jobs, the history list, the best suggestions) need **shell integration**: a few lines of script that tell Termwire where prompts, commands and output start. It is on by default, loads by itself into local shells, and is offered once per host over SSH. See [Shell integration](/guide/shell-integration).
+Many features on this page and the next ones (command blocks, background blocks, the history list, the best suggestions) need **shell integration**: a few lines of script that tell Termwire where prompts, commands and output start. It is on by default, loads by itself into local shells, and is offered once per host over SSH. See [Shell integration](/guide/shell-integration).
 
 ## Opening files
 
@@ -271,7 +271,7 @@ On desktop, the quick terminal appears over whatever app you are in when you pre
 ## Learn more
 
 - [Command blocks](/guide/command-blocks): every command and its output as a block, with its exit status, duration and menu.
-- [Background jobs](/guide/background-jobs): commands started with `&`, pinned with their output and a stop button.
+- [Background blocks](/guide/background-jobs): commands started with `&` run in hidden shells, pinned with their output and a stop button.
 - [Prompt, history and context](/guide/prompt-and-history): the Termwire prompt and its chips, the history list at the prompt, mistyped commands and the context bar.
 - [Autocomplete and the command line](/guide/autocomplete): suggestions, syntax highlighting, editing the command like text and the command editor.
 - [Shell integration](/guide/shell-integration): what it is, how it loads, and how to turn it off.

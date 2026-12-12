@@ -213,6 +213,11 @@ export const commands = {
 	sessionFillPassword: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_fill_password", { id }, options),
 	/**  Resizes the remote pseudo terminal. */
 	sessionResize: (id: string, cols: number, rows: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_resize", { id, cols, rows }, options),
+	/**
+	 *  Stops background block `job` of terminal `id`: interrupts it (Ctrl+C) or kills it with every
+	 *  process it started. Works at any time, whatever the terminal's shell is doing.
+	 */
+	jobStop: (id: string, job: string, how: Stop, options?: InvokeOptions) => __TAURI_INVOKE<null>("job_stop", { id, job, how }, options),
 	/**  Closes a session. */
 	sessionClose: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_close", { id }, options),
 	/**  Answers a prompt (host key decision, keyboard-interactive answers). */
@@ -3370,6 +3375,41 @@ export type IntegrationBootstrap = {
 /**  Identifier of a [`crate::CloudIntegration`]. */
 export type IntegrationId = string;
 
+/**  What a background block shows (see [`SessionEvent::JobStarted`]). */
+export type JobInfo = JobInfo_Serialize | JobInfo_Deserialize;
+
+/**  What a background block shows (see [`SessionEvent::JobStarted`]). */
+export type JobInfo_Deserialize = {
+	id: string,
+	/**  The command as typed (without its `&`). */
+	command: string,
+	/**  Where it was started. */
+	cwd?: string | null,
+	/**  Unix milliseconds. */
+	startedAt: number | null,
+	/**
+	 *  It came back with its terminal (it ran in the session host meanwhile): its screen
+	 *  follows as its first output.
+	 */
+	reattached: boolean,
+};
+
+/**  What a background block shows (see [`SessionEvent::JobStarted`]). */
+export type JobInfo_Serialize = {
+	id: string,
+	/**  The command as typed (without its `&`). */
+	command: string,
+	/**  Where it was started. */
+	cwd: string | null,
+	/**  Unix milliseconds. */
+	startedAt: number | null,
+	/**
+	 *  It came back with its terminal (it ran in the session host meanwhile): its screen
+	 *  follows as its first output.
+	 */
+	reattached: boolean,
+};
+
 /**  Algorithm / storage kind of a keychain key. */
 export type KeyAlgorithm = "ed25519" | "ecdsaP256" | "ecdsaP384" | "ecdsaP521" | "rsa" | 
 /**  FIDO2 security key, `sk-ssh-ed25519@openssh.com`. */
@@ -5597,6 +5637,18 @@ screen: number } |
  *  (wrapping): a snapshot older than one already shown is stale.
  */
 { type: "programStatus"; version: number; records: ProgramStatusRecord_Deserialize[] } | 
+/**
+ *  A command sent to the background started in a hidden shell of its own, next to this
+ *  terminal's (see `sessions::jobs`).
+ */
+{ type: "jobStarted"; job: JobInfo_Deserialize } | 
+/**
+ *  What a background block wrote, base64 encoded (batched): the output of its own hidden
+ *  terminal, which is the size of this one.
+ */
+{ type: "jobOutput"; id: string; data: string } | 
+/**  A background block ended, with its exit status if known (`stopped`: it was asked to). */
+{ type: "jobEnded"; id: string; code?: number | null; stopped: boolean } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason?: string | null; error: boolean };
 
@@ -5638,6 +5690,18 @@ screen: number } |
  *  (wrapping): a snapshot older than one already shown is stale.
  */
 { type: "programStatus"; version: number; records: ProgramStatusRecord_Serialize[] } | 
+/**
+ *  A command sent to the background started in a hidden shell of its own, next to this
+ *  terminal's (see `sessions::jobs`).
+ */
+{ type: "jobStarted"; job: JobInfo_Serialize } | 
+/**
+ *  What a background block wrote, base64 encoded (batched): the output of its own hidden
+ *  terminal, which is the size of this one.
+ */
+{ type: "jobOutput"; id: string; data: string } | 
+/**  A background block ended, with its exit status if known (`stopped`: it was asked to). */
+{ type: "jobEnded"; id: string; code: number | null; stopped: boolean } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason: string | null; error: boolean };
 
@@ -5899,6 +5963,13 @@ export type StepResult_Serialize = {
 export type StepStatus = "pending" | "running" | "succeeded" | "failed" | 
 /**  Not run: an earlier step failed, the host could not be reached or the run was stopped. */
 "skipped";
+
+/**  How a background block is stopped. */
+export type Stop = 
+/**  Ctrl+C, as if it ran in the foreground. */
+"interrupt" | 
+/**  Every process it started is killed. */
+"kill";
 
 export type SyncSummary = {
 	uploaded: number,

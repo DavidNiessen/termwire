@@ -237,6 +237,17 @@ impl Client {
         self.call(Op::Close { id }, None).await.map(drop)
     }
 
+    /// Ends session `id` and every process its program started (from protocol version 2;
+    /// with an older host, as [`Self::close`]).
+    pub async fn kill(&self, id: SessionId) -> Result<(), ClientError> {
+        let op = if self.welcome.version >= 2 {
+            Op::Kill { id }
+        } else {
+            Op::Close { id }
+        };
+        self.call(op, None).await.map(drop)
+    }
+
     pub async fn resize(&self, id: SessionId, cols: u16, rows: u16) -> Result<(), ClientError> {
         self.call(Op::Resize { id, cols, rows }, None)
             .await

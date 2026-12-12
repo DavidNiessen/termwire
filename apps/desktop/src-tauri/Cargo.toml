@@ -94,6 +94,8 @@ regex = "1"
 portable-pty = "0.9"
 # Local terminals that keep running when the app closes (session_host/).
 session-host = { path = "../../../crates/session-host" }
+# Force quitting a background block: its hidden shell with every process it started.
+proc-tree = { path = "../../../crates/proc-tree" }
 tauri-plugin-window-state = "2"
 tauri-plugin-single-instance = "2"
 # The quick terminal's system-wide hotkey (quick/), registered from Rust only.

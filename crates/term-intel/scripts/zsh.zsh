@@ -117,41 +117,8 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     __sshc_prop Git "$branch"
     __sshc_prop GitChanges "$changes"
   }
-  # The background jobs still running (their process group ids), for Termwire to pin.
+  # $aliases, $options, $parameters and $functions.
   zmodload -i zsh/parameter 2>/dev/null
-  __sshc_jobs() {
-    emulate -L zsh
-    local e q=
-    for e in ${(v)jobstates}; do
-      [[ $e == running:* ]] && q+=${q:+,}${${e#*:*:}%%=*}
-    done
-    printf '\e]633;P;Jobs=%s\a' "$q"
-  }
-  # The key that stops a background job (__sshc_stop_key), then data keys: ESC [2440~ to
-  # ESC [2455~, a half byte each (see integrationKeys.ts in the app), for its process group id
-  # (8, the high half first) and the signal (0 INT, 1 TERM, 2 KILL). zle hands them to
-  # __sshc_data in the order they came; one without the key before it does nothing, and none is
-  # ever typed into the line. Nothing is read from the terminal: zle may have read it already.
-  # Only a job of this shell is stopped, and the line typed stays.
-  typeset -gi __sshc_left=0 __sshc_v=0
-  __sshc_stop_key() { __sshc_left=9 __sshc_v=0; }
-  __sshc_data() {
-    emulate -L zsh
-    (( __sshc_left )) || return 0
-    local d=$(( ${KEYS[3,6]} - 2440 )) p=$__sshc_v e sig ok= i
-    (( --__sshc_left )) && { (( __sshc_v = __sshc_v * 16 + d )); return 0; }
-    case $d in (0) sig=INT ;; (1) sig=TERM ;; (2) sig=KILL ;; (*) return 0 ;; esac
-    for e in ${(v)jobstates}; do [[ ${${e#*:*:}%%=*} == $p ]] && ok=1; done
-    if [[ -n $ok ]]; then
-      kill -s $sig -- -$p 2>/dev/null || kill -s $sig $p 2>/dev/null
-      for i in {1..5}; do kill -0 $p 2>/dev/null || break; sleep 0.1 2>/dev/null || break; done
-    fi
-    __sshc_jobs
-  }
-  # A job that ends while the prompt waits is reported then (unless a trap of the user's is set).
-  if (( ! $+functions[TRAPCHLD] )); then
-    TRAPCHLD() { [[ -n ${__sshc_idle-} ]] && __sshc_jobs; return 0 }
-  fi
   __sshc_precmd() {
     local ec=$?
     [[ -n $__sshc_ran ]] && printf '\e]133;D;%s\a' "$ec"
@@ -161,11 +128,17 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     printf '\e]633;P;Keys=%s;csi\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
     [[ ${TERMWIRE_EDITOR-} == 1 ]] &&
       printf '\e]633;P;Editor=%s;redraw\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
-    __sshc_jobs
     # Slow (git): after the prompt mark, not holding up the card of the command.
     __sshc_list "$__sshc_ran"
     __sshc_ran=
     __sshc_ctx
+    # The line typed next is at the prompt (see __sshc_bgline); what ran the last one is put
+    # back.
+    if [[ -n ${__sshc_bgon-} ]]; then
+      __sshc_bgend
+      __sshc_bgp=1
+      unset __sshc_bgc __sshc_rw __sshc_bgh __sshc_bgo
+    fi
   }
   # A command line escaped for a mark (in REPLY): `\`, `;` and control characters as \xHH.
   __sshc_cmdesc() {
@@ -178,11 +151,11 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     REPLY=${REPLY//$'\e'/\\x1b}
   }
   # Keys no keyboard sends, which the app sends: on Shift+Enter to put a new line into the
-  # command, to stop a background job, and while it edits the command line itself, to take
-  # what was typed ahead into the shell's line (reported, and taken out of the line), to draw
-  # the prompt again under output of the background, to empty the line before a command is
-  # sent and to run it. Enter in the shell's own line then runs nothing: the line is reported
-  # to run (`;run`), and Termwire sends it back to run.
+  # command, and while it edits the command line itself, to take what was typed ahead into
+  # the shell's line (reported, and taken out of the line), to draw the prompt again under
+  # output of the background, to empty the line before a command is sent and to run it.
+  # Enter in the shell's own line then runs nothing: the line is reported to run (`;run`),
+  # and Termwire sends it back to run.
   __sshc_newline() { LBUFFER+=$'\n'; }
   __sshc_take() {
     emulate -L zsh
@@ -197,17 +170,13 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
   # its own report that a job ended), the output above it kept.
   __sshc_redraw() { zle -I; }
   zle -N __sshc_newline
-  zle -N __sshc_stop_key
-  zle -N __sshc_data
   zle -N __sshc_take
   zle -N __sshc_enter
   zle -N __sshc_redraw
   () {
-    local km i
+    local km
     for km in emacs viins vicmd; do
       bindkey -M $km '\e[2426~' __sshc_newline
-      bindkey -M $km '\e[2428~' __sshc_stop_key
-      for i in {0..15}; do bindkey -M $km "\e[$(( 2440 + i ))~" __sshc_data; done
       bindkey -M $km '\e[2429~' __sshc_take
       bindkey -M $km '\e[2430~' kill-buffer
       if [[ ${TERMWIRE_EDITOR-} == 1 ]]; then
@@ -219,8 +188,6 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
     done
   }
   __sshc_mark_b() {
-    # The prompt waits from here (see TRAPCHLD).
-    typeset -g __sshc_idle=1
     # Termwire draws the prompt: a line for its chips and one of space, then the line typed on.
     # PS2 (a command left open) marks its input too; Termwire's prompt shows none.
     if [[ ${TERMWIRE_PROMPT-} == 1 ]]; then
@@ -239,9 +206,10 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
   __sshc_preexec() {
     emulate -L zsh
     __sshc_ran=1
-    __sshc_idle=
-    local REPLY
-    __sshc_cmdesc "$1"
+    # The line as typed, where another ran in its place (see __sshc_bgline).
+    local REPLY l=${__sshc_bgo:-$1}
+    __sshc_bgo= __sshc_bgp=
+    __sshc_cmdesc "$l"
     printf '\e]633;E;%s;%s\a\e]133;C\a' "$REPLY" "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}"
   }
   # `tw [open] [--wait] FILE[:LINE[:COL]]…`, `tw files|folder [DIR]`, `tw diff A B`, `tw log FILE`: opened in
@@ -323,7 +291,10 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
       done
       [[ -n $s ]] && head -c 65537 >$d/i
     fi
-    a=${d//\\/\\\\}
+    # Cygwin and MSYS2: Termwire reads the folder by its Windows path.
+    a=$d
+    [[ $OSTYPE == (msys|cygwin)* ]] && a=$(cygpath -w $d)
+    a=${a//\\/\\\\}
     printf '\e]633;P;TermwireCtl=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "${a//;/\\x3b}" 2>/dev/null >/dev/tty ||
       { rm -rf -- $d; print -u2 'tw: no terminal to reach Termwire through'; return 2 }
     sh -c "$__sshc_w" sh "$d"
@@ -332,6 +303,7 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
   # termwire, which knows none of the subcommands: it makes way.
   if (( ! $+functions[tw] && ! $+aliases[tw] )) &&
     [[ -z ${commands[tw]-} || $commands[tw] -ef ${commands[termwire]-} ]]; then
+    typeset -g __sshc_tw=1
     tw() {
       case ${1-} in
         ('' | run | send | key | keys | capture | wait | events | ls | list | close | help | --help | -h) termwire-ctl "$@" ;;
@@ -339,6 +311,433 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
       esac
     }
   fi
+  # termwire-bg { (left out of the script without TERMWIRE_BG)
+  # Background blocks (TERMWIRE_BG=1), as in the bash script: each command of a line sent to
+  # the background (`npm run dev &`, `a &!`) runs in a hidden shell that Termwire starts, with
+  # this shell's context as it is when that command's turn comes. accept-line hands the line
+  # to __sshc_bgline first, which has zsh run another line in its place: the line as typed,
+  # with each of those commands replaced by `__sshc_bg N`. An alias for the line's first word
+  # runs that line, and the rest of the line typed is a comment after it, so the screen, the
+  # history and Termwire's command block keep the line as typed; where no alias can (the line
+  # starts with a quote or `(`, or has more lines than one), the line is replaced, which the
+  # screen shows (zshaddhistory keeps the one typed).
+  __sshc_bglex() {
+    emulate -L zsh
+    local s=$1 ic=${2-} c d w t z n=${#1} i=0 cmd=1 word= pat= start=-1 fn= more=
+    local q="^([^\\\\']|\\\\.)*'" f='^[[:blank:]]*\([[:blank:]]*\)'
+    local -a st=()
+    __sshc_bs=() __sshc_be=() __sshc_bl=()
+    while ((i < n)); do
+      c=${s:(i):1} d=${s:(i+1):1} t=
+      ((${#st[@]})) && t=${st[-1]}
+      # In quotes and expansions, little counts.
+      if [[ $t == [\"\`BAap] ]]; then
+        if [[ $c == \\ ]]; then
+          ((i += 2)); continue
+        elif [[ $c == \` ]]; then
+          if [[ $t == \` ]]; then st[-1]=(); word=1 cmd=; else st+=(\`); fi
+          ((i++)); continue
+        elif [[ $t == \` ]]; then
+          ((i++)); continue
+        fi
+        case $c in
+          \") if [[ $t == \" ]]; then st[-1]=(); word=1 cmd=; else st+=(\"); fi ;;
+          \')
+            # A quote only where the shell takes it for one (not in "${x:-'…'}").
+            if [[ $t != \" && " ${st[*]} " != *' " '* ]]; then
+              w=${s:(i+1)}
+              [[ $w == *\'* ]] || return 1
+              w=${w%%\'*}
+              ((i += ${#w} + 1))
+            fi ;;
+          \}) [[ $t == B ]] && { st[-1]=(); word=1 cmd=; } ;;
+          \() [[ $t == [Aap] ]] && st+=(p) ;;
+          \))
+            if [[ $t == p ]]; then
+              st[-1]=()
+            elif [[ $t == [Aa] ]]; then
+              [[ $d == ')' ]] || return 1
+              st[-1]=()
+              [[ $t == A ]] && word=1
+              cmd=; ((i++))
+            fi ;;
+        esac
+        if [[ $c != \$ ]]; then ((i++)); continue; fi
+      elif [[ $t == CP ]]; then
+        # A case pattern: `(` before it, `|` between its words, `)` after it, or `esac`.
+        case $c in
+          [[:space:]]) ((i++)); continue ;;
+          \() [[ -n $pat ]] && st+=(p)
+            pat=1; ((i++)); continue ;;
+          \)) st[-1]=CC cmd=1 word=; ((i++)); continue ;;
+          \|) pat=1; ((i++)); continue ;;
+          \#) [[ -z $pat && -n $ic ]] && { w=${s:(i)}; w=${w%%$'\n'*}; ((i += ${#w})); continue; } ;;
+          e) w=${s:(i+4):1}
+            if [[ -z $pat && ${s:(i):4} == esac && ( -z $w || $w == [[:space:]\;\&\|\)\<\>] ) ]]; then
+              st[-1]=(); cmd= word=1; ((i += 4)); continue
+            fi ;;
+        esac
+        pat=1
+      fi
+      # Where a command of the line itself starts.
+      if ((!${#st[@]} && start < 0)) && [[ $c != [[:space:]\;\&\|] && ( $c != \# || -n $word ) ]]; then
+        start=$i
+      fi
+      case $c in
+        [[:space:]])
+          word=
+          if [[ $c == $'\n' && -z $more ]]; then
+            cmd=1
+            ((${#st[@]})) || start=-1 fn=
+          fi
+          ((i++)); continue ;;
+        \#)
+          if [[ -z $word && -n $ic ]]; then
+            w=${s:(i)}; w=${w%%$'\n'*}; ((i += ${#w})); continue
+          fi
+          cmd=; ((i++)); continue ;;
+        \;)
+          if [[ $d == [\;\&\|] ]]; then
+            # The end of a case's commands: `;;`, `;&`, `;|`.
+            [[ $t == CC ]] || return 1
+            st[-1]=CP pat= word=
+            ((i += 2))
+            [[ $d == ';' && ${s:(i):1} == '&' ]] && ((i++))
+            continue
+          fi
+          ((${#st[@]})) || { ((start >= 0)) || return 1; start=-1 fn=; }
+          cmd=1 word= more=; ((i++)); continue ;;
+        \&)
+          if [[ $d == '&' ]]; then
+            cmd=1 word= more=1; ((i += 2)); continue
+          elif [[ $d == '>' ]]; then
+            # &> and &>>: a redirection.
+            word=; ((i += 2))
+            while [[ ${s:(i):1} == [\>\|\!] ]]; do ((i++)); done
+            continue
+          fi
+          # &! and &| disown it as well.
+          z=1
+          [[ $d == [\!\|] ]] && z=2
+          if ((!${#st[@]})); then
+            ((start >= 0)) || return 1
+            [[ -n $fn ]] || { __sshc_bs+=("$start") __sshc_be+=("$i") __sshc_bl+=("$z"); }
+            start=-1 fn=
+            w=${s:(i+z)}
+            w=${w#"${w%%[![:space:]]*}"}
+            [[ $w == [\;\&\|\)]* ]] && return 1
+          fi
+          cmd=1 word= more=; ((i += z)); continue ;;
+        \|)
+          [[ $d == [\|\&] ]] && ((i++))
+          cmd=1 word= more=1; ((i++)); continue ;;
+        \()
+          if [[ -n $word ]]; then
+            # A pattern's group (extglob's @(…)).
+            st+=(p)
+          elif [[ -n $cmd && $d == '(' ]]; then
+            st+=(a); ((i++))
+          else
+            st+=(P) cmd=1
+          fi
+          more=; ((i++)); continue ;;
+        \))
+          case $t in
+            P) cmd= word= ;;
+            S) cmd= word=1 ;;
+            *) return 1 ;;
+          esac
+          st[-1]=(); ((i++)); continue ;;
+        [\<\>])
+          more=
+          if [[ $d == '(' ]]; then
+            st+=(S) cmd=1 word=; ((i += 2)); continue
+          fi
+          # A here-document (not a here-string <<<).
+          [[ $c$d == '<<' && ${s:(i+2):1} != '<' ]] && return 1
+          ((i++))
+          while [[ ${s:(i):1} == [\<\>\&\|] ]]; do ((i++)); done
+          word=; continue ;;
+        \\)
+          ((i + 1 < n)) || return 1
+          # A line continued.
+          [[ $d == $'\n' ]] && { ((i += 2)); continue; }
+          word=1 cmd= more=; ((i += 2)); continue ;;
+        \')
+          w=${s:(i+1)}
+          [[ $w == *\'* ]] || return 1
+          w=${w%%\'*}
+          word=1 cmd= more=; ((i += ${#w} + 2)); continue ;;
+        \") st+=(\") word=1 cmd= more=; ((i++)); continue ;;
+        \`) st+=(\`) word=1 cmd= more=; ((i++)); continue ;;
+        \$) ;;
+        *)
+          more=
+          # (A reserved word is short: the next 32 characters tell.)
+          w=${s:(i):32}
+          w=${w%%[[:space:]\;\&\|\(\)\<\>\'\"\\\$\`]*}
+          d=${s:(i+${#w}):1}
+          # A word of its own (no quotes, no $): it may be a reserved word.
+          if [[ -z $word && -n $w && ( -z $d || $d == [[:space:]\;\&\|\(\)\<\>] ) ]]; then
+            case $t:$w in
+              CH:in) st[-1]=CP pat= cmd= word=1; ((i += 2)); continue ;;
+              D:]]) st[-1]=(); cmd= word=1; ((i += 2)); continue ;;
+              # A `}` ends a group after a word as well.
+              'G:}') st[-1]=(); cmd= word=1; ((i++)); continue ;;
+            esac
+            if [[ -n $cmd || $fn == 2 ]]; then
+              if [[ ${s:(i+${#w}):32} =~ $f ]]; then
+                # `name ()`: a function's definition, its body next.
+                fn=1 cmd=1 word=; ((i += ${#w} + ${#MATCH})); continue
+              fi
+              if [[ $fn == 2 ]]; then
+                # The name after `function`.
+                fn=1 cmd=1 word=1; ((i += ${#w})); continue
+              fi
+              case $w in
+                '{') st+=(G) ;;
+                '}' | fi | done | end | esac)
+                  case $t:$w in
+                    fi:fi | done:done | end:end | CC:esac) st[-1]=() ;;
+                    *) return 1 ;;
+                  esac ;;
+                '[[') st+=(D) ;;
+                if) st+=(fi) ;;
+                while | until | for | select) st+=(done) ;;
+                foreach) st+=(end) ;;
+                case) st+=(CH) ;;
+                function) fn=2 ;;
+              esac
+              case $w in
+                '{' | if | then | else | elif | do | while | until | for | foreach | select | '!' | time) cmd=1 ;;
+                *) cmd= ;;
+              esac
+              word=1; ((i += ${#w})); continue
+            fi
+          fi
+          word=1 cmd=; ((i++)); continue ;;
+      esac
+      # `$`: a parameter, a command or arithmetic, or a quote.
+      case $d in
+        \()
+          if [[ ${s:(i+2):1} == '(' ]]; then
+            st+=(A); ((i += 3))
+          else
+            st+=(S); ((i += 2))
+          fi ;;
+        \{) st+=(B); ((i += 2)) ;;
+        \") st+=(\"); ((i += 2)) ;;
+        \')
+          if [[ $t == \" ]]; then
+            ((i++))
+          else
+            w=${s:(i+2)}
+            [[ $w =~ $q ]] || return 1
+            ((i += ${#MATCH} + 2))
+          fi ;;
+        [\$\!\?\#\@\*0-9_-]) ((i += 2)) ;;
+        *) ((i++)) ;;
+      esac
+      if [[ $d == '(' && ${st[-1]} == S ]]; then
+        cmd=1 word=
+      elif [[ $t != [\"\`BAap] ]]; then
+        word=1 cmd= more=
+      fi
+    done
+    ((!${#st[@]})) && [[ -z $more ]]
+  }
+  # The alias and options that run a line in place of the one typed, put back as they were
+  # (when that line starts, and at the next prompt in case it never did). With the user's
+  # options: no emulate here, which would keep the options it sets to itself.
+  __sshc_bgend() {
+    if [[ -n ${__sshc_bgw-} ]]; then
+      unalias -- "$__sshc_bgw" 2>/dev/null
+      case $__sshc_bgwh in
+        r) aliases[$__sshc_bgw]=$__sshc_bgwa ;;
+        g) galiases[$__sshc_bgw]=$__sshc_bgwa ;;
+      esac
+      __sshc_bgw=
+    fi
+    if [[ -n ${__sshc_bgu-} ]]; then
+      unsetopt ${=__sshc_bgu}
+      __sshc_bgu=
+    fi
+  }
+  # Whether the line is to run in place of the one typed (in __sshc_rw), and how: an alias
+  # (__sshc_bgw), or the line replaced. Only at the prompt (not for a line zsh reads after one
+  # it needs more for, nor in vared).
+  __sshc_bgline() {
+    local ic= hb=
+    [[ -o interactivecomments ]] && ic=1
+    [[ -o banghist ]] && hb=1
+    emulate -L zsh
+    [[ -n ${__sshc_bgp-} && $CONTEXT == start && -z $PREBUFFER && $BUFFER == *'&'* ]] ||
+      return 1
+    local s=$BUFFER w x i k=0 r= p=0 h=${histchars-!^}
+    __sshc_bglex "$s" "$ic" && (( $#__sshc_bs )) || return 1
+    # A history expansion (!!, ^a^b) changes the line after this: it is left as it is.
+    if [[ -n $hb && -n $h ]]; then
+      [[ $s == *"${h[1]}"[^[:space:]=\(]* || ( -n ${h[2]} && $s == "${h[2]}"* ) ]] && return 1
+    fi
+    typeset -gA __sshc_bgc
+    __sshc_bgc=()
+    for ((i = 1; i <= $#__sshc_bs; i++)); do
+      x=${s:$__sshc_bs[i]:$((__sshc_be[i] - __sshc_bs[i]))}
+      __sshc_bgc[$((++k))]=${x%"${x##*[![:space:]]}"}
+      r+=${s:$p:$((__sshc_bs[i] - p))}"__sshc_bg $k \"\$@\";"
+      ((p = __sshc_be[i] + __sshc_bl[i]))
+    done
+    typeset -g __sshc_rw=$r${s:$p}
+    w=${s#"${s%%[![:space:]]*}"}
+    w=${w%%[[:space:]\;\&\|\(\)\<\>]*}
+    if [[ $s != *$'\n'* && -n $w && $w != *[^-[:alnum:]_./:,+@%{}!]* ]]; then
+      typeset -g __sshc_bgw=$w __sshc_bgwh= __sshc_bgwa=
+      if (( $+aliases[$w] )); then
+        __sshc_bgwh=r __sshc_bgwa=$aliases[$w]
+      elif (( $+galiases[$w] )); then
+        __sshc_bgwh=g __sshc_bgwa=$galiases[$w]
+      fi
+      aliases[$w]='__sshc_bgend;eval -- "$__sshc_rw" #'
+      return 0
+    fi
+    # The line replaced: __sshc_bghist keeps the one typed in the history instead, and
+    # __sshc_preexec reports it.
+    typeset -g __sshc_bgh=$s __sshc_bgo=$s
+    BUFFER='__sshc_bgend;eval -- "$__sshc_rw"'
+    CURSOR=$#BUFFER
+  }
+  # accept-line, with the line looked at first. The alias needs zsh's aliases and comments
+  # (back as they were when the line starts).
+  __sshc_bgaccept() {
+    __sshc_bgend
+    if __sshc_bgline && [[ -n ${__sshc_bgw-} ]]; then
+      [[ -o aliases ]] || { setopt aliases; __sshc_bgu+=' aliases'; }
+      [[ -o interactivecomments ]] || { setopt interactivecomments; __sshc_bgu+=' interactivecomments'; }
+    fi
+    zle __sshc_bgorig
+  }
+  __sshc_bghist() {
+    [[ -n ${__sshc_bgh-} ]] || return 0
+    local l=$__sshc_bgh
+    __sshc_bgh=
+    [[ -o histignorespace && $l == [[:space:]]* ]] || print -rs -- "$l"
+    return 1
+  }
+  # The runner of command $2 sent to the background, which deletes its folder $1 (see
+  # background.rs): a zsh script that restores the context of this shell (with the options in
+  # __sshc_bgop; the positional parameters follow), reports that it starts the command (with the nonce) and runs it at its top
+  # level. Its locals, and those of the functions that call it, are named like the
+  # integration's own, which it leaves out.
+  __sshc_bgsnap() {
+    emulate -L zsh
+    local __sshc_v __sshc_t
+    local -a __sshc_k
+    print -r -- '# Termwire: a command sent to the background, in a hidden shell of its own.'
+    print -r -- "cd -- ${(qq)PWD} 2>/dev/null || { print -ru2 -- ${(qq):-termwire: cannot go to $PWD, running in ${HOME:-/}}; cd -- ${(qq)${HOME:-/}}; }"
+    print -rl -- "umask $(umask)" 'zmodload zsh/parameter'
+    # The environment: as in this shell (but the terminal's size, which is the hidden one's).
+    for __sshc_v in ${(k)parameters}; do
+      [[ $parameters[$__sshc_v] == *export* ]] && __sshc_k+=($__sshc_v)
+    done
+    print -rl -- "__sshc_k=( ${(j: :)${(@qq)__sshc_k}} )" \
+      'for __sshc_n in ${(k)parameters[(R)*export*]}; do' \
+      '  (( ${__sshc_k[(Ie)$__sshc_n]} )) || [[ $__sshc_n == (COLUMNS|LINES|TERM) ]] || unset -- $__sshc_n' \
+      'done 2>/dev/null' 'unset __sshc_k __sshc_n' '{'
+    # Variables, but zsh's own (unless exported, or such as IFS and fpath), the prompt's and
+    # history's, and the hooks'.
+    for __sshc_v in ${(k)parameters}; do
+      __sshc_t=$parameters[$__sshc_v]
+      [[ $__sshc_v == (__sshc*|PWD|_|COLUMNS|LINES) || $__sshc_t == *local* ]] && continue
+      if [[ $__sshc_t != *export* ]]; then
+        [[ $__sshc_v == (HIST*|PS[1-4]|PROMPT*|RPROMPT*|RPS[12]|SPROMPT|*_functions|ZSH_*) ]] &&
+          continue
+        [[ $__sshc_t == *special* && $__sshc_v != (IFS|fpath|cdpath|manpath|module_path|WORDCHARS|NULLCMD|READNULLCMD|TIMEFMT|REPORTTIME|TMPPREFIX) ]] &&
+          continue
+      fi
+      if [[ $__sshc_t == *readonly* ]]; then
+        [[ $__sshc_t == scalar*export* ]] && print -r -- "export $__sshc_v=${(qq)${(P)__sshc_v}}"
+      else
+        typeset -p -- $__sshc_v
+      fi
+    done
+    print -r -- '} 2>/dev/null'
+    # Functions (but the integration's, traps and hooks), aliases, positional parameters.
+    for __sshc_v in ${(ok)functions}; do
+      case $__sshc_v in
+        (__sshc*|termwire-*|TRAP*|chpwd|precmd|preexec|periodic|zshaddhistory|zshexit) continue ;;
+        (tw) [[ -n ${__sshc_tw-} ]] && continue ;;
+      esac
+      functions -- $__sshc_v
+    done
+    alias -L
+    alias -sL
+    # $0 as in this shell (zsh, not the path of the runner, also in its messages).
+    print -rl -- "0=${(qq)ZSH_ARGZERO}" "set -- ${(j: :)${(@qq)@[3,-1]}}" "rm -rf -- ${(qq)1}" '{'
+    # The options (not those of an interactive shell, such as zle or monitor, nor verbose and
+    # xtrace, which would show this).
+    for __sshc_v __sshc_t in ${(kv)__sshc_bgop}; do
+      [[ $__sshc_v == (interactive|zle|monitor|shinstdin|login|privileged|restricted|singlecommand|verbose|xtrace|exec|aliases) ]] &&
+        continue
+      [[ $__sshc_t == on ]] && print -r -- "setopt $__sshc_v" || print -r -- "unsetopt $__sshc_v"
+    done
+    print -rl -- '} 2>/dev/null' 'setopt aliases' \
+      "printf '\\033]633;P;BgReady=%s;%s\\007' ${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/} \"\$\$\"" \
+      "eval -- ${(qq)2}"
+  }
+  # Asks Termwire for a hidden shell for command $1 (`tw bg`, with the session's key; the
+  # positional parameters follow) and waits for its answer; when it cannot start one, says
+  # why and fails.
+  __sshc_bgtry() {
+    emulate -L zsh
+    local __sshc_c=$1 __sshc_d __sshc_m='no folder for it' __sshc_p __sshc_r __sshc_t=${TMPDIR:-/tmp}
+    __sshc_d=$(mktemp -d "${__sshc_t%/}/termwire-bg-XXXXXXXXXX") || __sshc_d=
+    if [[ -n $__sshc_d ]] && __sshc_bgsnap $__sshc_d $__sshc_c "${@[2,-1]}" >$__sshc_d/r; then
+      # The program of this shell, for Termwire to start.
+      __sshc_p=${${:-/proc/$$/exe}:A}
+      if [[ $__sshc_p == /proc/* || ! -x $__sshc_p ]]; then
+        __sshc_p=${ZSH_ARGZERO#-}
+        [[ $__sshc_p == /* ]] || __sshc_p=${commands[$__sshc_p]:-${commands[zsh]:-zsh}}
+      fi
+      __sshc_r=$__sshc_d/r
+      # Cygwin and MSYS2: Termwire starts the shell by its Windows path.
+      if [[ $OSTYPE == (msys|cygwin)* ]]; then
+        __sshc_p=$(cygpath -w $__sshc_p) __sshc_r=$(cygpath -w $__sshc_r)
+      fi
+      __sshc_m=$(termwire-ctl bg zsh $__sshc_p $__sshc_r $PWD $__sshc_c 2>&1 >/dev/null)
+      case $? in
+        (0) return 0 ;;
+        # Ctrl+C while waiting.
+        (130) rm -rf -- $__sshc_d; return 130 ;;
+      esac
+    fi
+    [[ -n $__sshc_d ]] && rm -rf -- $__sshc_d
+    __sshc_m=${${${__sshc_m%%$'\n'*}#tw: }#tw bg: }
+    print -ru2 -- "termwire: could not start a hidden shell (${__sshc_m:-no answer}); running it as a job"
+    return 1
+  }
+  # `__sshc_bg N "$@"`, in the line run in place of the one typed: command N in a hidden
+  # shell, or as a job of this shell after all (as in any terminal), with the user's options.
+  __sshc_bg() {
+    local __sshc_c=${__sshc_bgc[$1]}
+    shift
+    typeset -gA __sshc_bgop
+    __sshc_bgop=("${(@kv)options}")
+    __sshc_bgtry "$__sshc_c" "$@"
+    case $? in
+      (0) return 0 ;;
+      (130) return 130 ;;
+    esac
+    eval "$__sshc_c &"
+  }
+  if [[ ${TERMWIRE_BG-} == 1 && -n $__sshc_ck ]]; then
+    typeset -g __sshc_bgon=1 __sshc_bgu=
+    zle -A accept-line __sshc_bgorig
+    zle -N accept-line __sshc_bgaccept
+    typeset -ga zshaddhistory_functions
+    zshaddhistory_functions+=(__sshc_bghist)
+  fi
+  # termwire-bg }
+  unset TERMWIRE_BG
   typeset -ga precmd_functions preexec_functions
   # Capture $? first, add the B mark last (after themes that rebuild PS1).
   precmd_functions=(__sshc_precmd ${precmd_functions:#__sshc_*} __sshc_mark_b)

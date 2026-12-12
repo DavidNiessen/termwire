@@ -289,6 +289,9 @@ async fn run(
         async move { handler.invoke(caller, name, args).await }
     };
     match cmd {
+        // The shell's own command, sent to the background: no tool and no approval, as typing
+        // it at the prompt needs none.
+        Command::Background(bg) => background(ctl, bg).await,
         Command::Help => {
             reply.out(control::USAGE).await;
             (0, None)
@@ -446,6 +449,26 @@ async fn run(
             };
             follow(&target, &watched, json, &state, reply).await
         }
+    }
+}
+
+/// Starts the hidden shell for a command the shell of `ctl` sends to the background.
+async fn background(
+    ctl: &Arc<SessionControl>,
+    bg: term_intel::background::Background,
+) -> (i32, Option<String>) {
+    let Some(place) = ctl.place() else {
+        return (
+            EXIT_ERROR,
+            Some("this terminal runs no background blocks".into()),
+        );
+    };
+    let Some((sink, size)) = ctl.app.state::<SessionManager>().for_job(&ctl.id) else {
+        return (EXIT_ERROR, Some("the terminal closed".into()));
+    };
+    match crate::sessions::jobs::start(&ctl.app, &ctl.id, sink, place, size, bg).await {
+        Ok(()) => (0, None),
+        Err(e) => (EXIT_ERROR, Some(e.message)),
     }
 }
 

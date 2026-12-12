@@ -992,8 +992,8 @@
     "blockRenderingHint": "Finished commands move out of the terminal into blocks above the prompt, each with its prompt as a header that stays on top while scrolling, a fold toggle and a menu. Full-screen programs still get the whole terminal. Needs shell integration; off in cmd.",
     "blockStatus": "Exit status and duration on blocks",
     "blockStatusHint": "Show how a command ended and how long it took at the right of its block. Failed commands are tinted red either way.",
-    "endedJobOutput": "Output of ended background jobs",
-    "endedJobOutputHint": "When a background job ends, add what it wrote as a block above the prompt. While it runs, open its pinned row to see what it wrote.",
+    "endedJobOutput": "Output of ended background blocks",
+    "endedJobOutputHint": "When a background block ends, add its output as a block above the prompt. While it runs, open its pinned row to see its output.",
     "inputPosition": "Input position",
     "inputPositionHint": "Where the prompt sits with block rendering. Pinned to bottom: at the bottom of the pane, the blocks above it. Pinned to top: at the top, the newest block right under it. Classic: starts at the top and follows the output down, as in a plain terminal. Full-screen programs always get the whole pane.",
     "inputPositionBottom": "Pinned to bottom",
@@ -1745,14 +1745,16 @@
       "background": "Background output"
     },
     "jobs": {
-      "label": "Background jobs",
+      "label": "Background blocks",
       "running": "Running in the background",
       "open": "Show output",
       "close": "Hide output",
       "noOutput": "No output yet",
       "interrupt": "Interrupt (Ctrl+C)",
       "forceQuit": "Force quit",
-      "atPrompt": "Can be stopped once the prompt is back"
+      "stopping": "Stopping…",
+      "count_one": "{{count}} background block running",
+      "count_other": "{{count}} background blocks running"
     },
     "blockMenu": {
       "copy": "Copy",
@@ -3819,15 +3821,15 @@
       ]
     },
     "background": {
-      "short": "Background jobs",
+      "short": "Background blocks",
       "title": "Run things in the background",
       "summary": "End a command with & to keep it running while you go on working.",
       "lead": "Put `&` at the end of a command and it keeps running in the background, while you go on with other commands.",
       "points": [
         "For example `./backup.sh &` or `npm run build &`.",
-        "Running jobs are pinned in the top right corner of the terminal, with how long they have been running. Click one to see what it prints: its output stays there, so nothing gets mixed into your commands or what you are typing.",
-        "The stop button ends a job. If it doesn’t stop, the button turns into **Force quit**.",
-        "To keep a job’s output once it finishes, turn on **Output of ended background jobs** in the settings: it then becomes a block among your other commands."
+        "Each one runs in a terminal of its own and is pinned in the top right corner of the terminal, with how long it has been running; its tab shows how many run. Click one to see its output, live and in colour: it stays there, so nothing gets mixed into your commands or what you are typing.",
+        "The stop button interrupts it, as Ctrl+C would, even while another command runs. If it doesn’t stop, the button turns into **Force quit**.",
+        "To keep the output once it finishes, turn on **Output of ended background blocks** in the settings: it then becomes a block among your other commands."
       ],
       "desktopPoints": [
         "Whole terminals on this computer keep running too when you close Termwire: a build or a coding agent goes on, and its tab comes back as it was when you start Termwire again."

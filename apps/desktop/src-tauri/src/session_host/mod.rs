@@ -46,7 +46,25 @@ pub struct Meta {
     /// nonce, by the host of this user only; never sent to the UI.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control_key: Option<String>,
+    /// A background block of a terminal (its hidden shell), not a terminal of its own: it
+    /// comes back with that terminal (see `sessions::jobs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job: Option<JobMeta>,
 }
+
+/// The terminal a background block in the host belongs to, and what it shows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct JobMeta {
+    /// The terminal's id in the host.
+    pub parent: String,
+    pub command: String,
+    pub cwd: Option<String>,
+    /// Unix milliseconds.
+    pub started_at: f64,
+}
+
+impl Eq for JobMeta {}
 
 impl std::fmt::Debug for Meta {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

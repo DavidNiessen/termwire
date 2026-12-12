@@ -31,6 +31,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod background;
 pub mod blocks;
 
 /// A shell-integration nonce for a test, random per run (not a hard-coded value).

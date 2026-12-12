@@ -7,8 +7,8 @@ description: 'Keep local terminals running when you quit Termwire, lock the vaul
 
 On Windows, macOS and Linux, local terminals can keep running when you quit Termwire, lock the vault or install an update: a build, a server or a coding agent goes on, and the reopened tab shows the terminal as it is now, with its screen and scrollback, instead of a new shell.
 
-::: tip Not the same as background jobs
-This page is about whole terminals that outlive the app. To run one command in the background while you keep typing in the same terminal, end it with `&`: see [Background jobs](/guide/background-jobs).
+::: tip Not the same as background blocks
+This page is about whole terminals that outlive the app. To run one command in the background while you keep typing in the same terminal, end it with `&`: see [Background blocks](/guide/background-jobs). Background blocks of a background terminal keep running with it.
 :::
 
 ## Turn it on or off

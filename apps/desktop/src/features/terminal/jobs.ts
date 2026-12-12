@@ -1,385 +1,334 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Background jobs of a shell, as its integration script reports them (`OSC 633;P;Jobs=…`: the
- * process group ids of the jobs still running in bash, zsh and fish, PowerShell's job ids).
+ * Background blocks: each command a shell sends to the background (`pnpm dev &`) runs in a
+ * hidden shell of its own, which the core starts next to the terminal's (see
+ * `src-tauri/src/sessions/jobs.rs`), and comes to the tab as events of the session:
+ * `jobStarted`, then what its hidden terminal writes (`jobOutput`), then `jobEnded`.
  *
- * A job that shows up in a report was started by the command that finished just before it
- * (`pnpm dev &`). The view pins the jobs running, each with a button that stops it (with the
- * keys the scripts bind, see `integrationKeys.ts`). What a job writes while a
- * command is edited at the prompt is a background block (see `promptEditor.ts`); a background
- * block that starts while jobs run is taken to be the job started last's. The job keeps it
- * (it is not one of the terminal's blocks): its pinned row shows it when opened, and once the
- * job ended it is one block above the prompt if the setting says so (`endedJobOutput`), as
- * what a PowerShell job wrote is.
+ * None of what it writes reaches the terminal. It goes into a terminal of its own here (a
+ * [`JobScreen`]: an xterm.js terminal that is never opened, the size of the session's), so that
+ * colours, progress bars and lines drawn again with `\r` show as they would in a terminal. The
+ * view pins each running block over the top of the terminal, with what it wrote, and stops it
+ * at any time: Ctrl+C to its terminal first, then by killing every process it started. Once it
+ * ended, what it wrote is a background block above the prompt if the setting says so
+ * (`endedJobOutput`, see [`withEndedJob`]).
+ *
+ * Output of a process sent to the background some other way (`nohup`, a program that forks)
+ * still comes at the prompt: that is a background block of the terminal's own (see
+ * `promptEditor.ts`).
  */
-import { ansiToSegments } from '@/lib/ansi';
+import { Terminal } from '@xterm/xterm';
+
+import type { JobInfo_Deserialize as JobInfo, Stop } from '@/lib/ipc/bindings';
 
 import type { Card } from './blockView/controller';
 import {
-  DEFAULT_BG,
-  DEFAULT_FG,
-  type RunStyle,
+  plainText,
+  snapshotLines,
+  trimEnd,
+  type SnapshotOptions,
   type StyledLine,
-  type StyledRun,
 } from './blockView/snapshot';
-import { unescape633 } from './shellDialect';
+
+export type { JobInfo, Stop };
 
 /**
- * What is kept of what a PowerShell job wrote (the end of it): the script sends no more.
- * PowerShell keeps a job's output until `Receive-Job` fetches it, so none of it reaches the
- * terminal: the script reports it on a key (`IntegrationKeys.output`), with
- * `OSC 633;P;JobOutput=<nonce>;<id>;<text>` (fetched with `-Keep`: the job keeps it).
+ * The smallest size of a hidden terminal, as the core keeps it (a terminal that is not shown
+ * yet may be tiny): the screen here is the same size, so that it wraps where that one does.
  */
-export const MAX_JOB_OUTPUT = 16 * 1024;
+export const MIN_COLS = 40;
+export const MIN_ROWS = 10;
 
-/** Signals a job is stopped with: interrupted first (as Ctrl+C), then killed. */
-export type StopSignal = 'INT' | 'KILL';
-
-/** A background block a job wrote, as the block view captured it (see [`JobTracker.attach`]). */
-export interface JobBlock {
-  /** The block view's key of it: the same block, grown, comes again with the same key. */
-  key: number;
-  lines: readonly StyledLine[];
-  /** Its plain text. */
-  text: string;
+/** What a background block wrote, in a terminal of its own (see the module docs). */
+export interface JobScreen {
+  /** Writes what its hidden terminal wrote. */
+  write: (data: Uint8Array) => void;
+  /** The session's terminal was resized: so was the hidden one. */
+  resize: (cols: number, rows: number) => void;
+  setScrollback: (lines: number) => void;
+  /** What it shows, its scrollback first, without the empty rows under the last line. */
+  lines: () => StyledLine[];
+  /** Called (at most once per write) after what was written was taken in, or it was resized. */
+  subscribe: (listener: () => void) => () => void;
+  /** Grows each time listeners are called. */
+  version: () => number;
+  /** Resolves once everything written so far was taken in. */
+  settled: () => Promise<void>;
+  dispose: () => void;
 }
 
-/**
- * How many of the jobs that ended last keep their background blocks: more of such a block is
- * still theirs (zsh writes its notice that a job ended after it reported the job gone, and the
- * block is captured once the prompt is drawn again under it).
- */
-export const ENDED_KEPT = 8;
+export function createJobScreen(o: {
+  cols: number;
+  rows: number;
+  scrollback: number;
+  options: () => SnapshotOptions;
+}): JobScreen {
+  const term = new Terminal({
+    cols: Math.max(MIN_COLS, o.cols),
+    rows: Math.max(MIN_ROWS, o.rows),
+    scrollback: o.scrollback,
+    allowProposedApi: true,
+  });
+  const listeners = new Set<() => void>();
+  let disposed = false;
+  let version = 0;
+  const changed = () => {
+    if (disposed) return;
+    version += 1;
+    for (const l of listeners) l();
+  };
+  return {
+    write: (data) => {
+      if (!disposed) term.write(data, changed);
+    },
+    resize: (cols, rows) => {
+      if (disposed) return;
+      term.resize(Math.max(MIN_COLS, cols), Math.max(MIN_ROWS, rows));
+      changed();
+    },
+    setScrollback: (lines) => {
+      if (!disposed && term.options.scrollback !== lines) term.options.scrollback = lines;
+    },
+    lines: () => {
+      if (disposed) return [];
+      const buf = term.buffer.active;
+      return trimEnd(snapshotLines(buf, 0, buf.length, o.options()));
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    version: () => version,
+    settled: () =>
+      new Promise((resolve) => {
+        if (disposed) resolve();
+        else term.write('', resolve);
+      }),
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      listeners.clear();
+      term.dispose();
+    },
+  };
+}
 
 export interface Job {
-  /** As reported (a process group id, or PowerShell's job id). */
+  /** The core's id of it. */
   id: string;
-  /** Unique within the terminal (ids are reused). */
+  /** Unique within the terminal (for React). */
   key: number;
-  /** The command line that started it (empty: not known). */
+  /** The command as typed, without its `&`. */
   command: string;
-  /** Its command's block, and its working directory. */
-  blockId: number | null;
   cwd: string | null;
   startedAt: number;
-  /**
-   * The background blocks that came while it ran last of the jobs, oldest first (what it wrote
-   * to the terminal; PowerShell keeps what a job writes instead, see `text`).
-   */
-  blocks: readonly JobBlock[];
-  /** What PowerShell kept of its output, as last fetched (`undefined`: not fetched). */
-  text?: string;
-  /** The last signal sent to it from the app. */
-  stopping: StopSignal | null;
+  /** The command block whose line started it (`null`: not known, or not yet). */
+  blockId: number | null;
+  screen: JobScreen;
+  /** How it was last asked to stop (it runs until the core says it ended). */
+  stopping: Stop | null;
 }
 
-/** The command that finished last, before the report a new job shows up in. */
-export interface JobStarter {
+/** A command block, as far as a background block is told from it. */
+export interface CommandOf {
+  id: number;
   command: string;
-  blockId: number;
-  cwd: string | null;
 }
 
-/** The ids of a `Jobs=` report (process or job ids: digits only). */
-export function parseJobs(value: string): string[] {
-  const ids = value
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => /^\d{1,10}$/.test(s));
-  return [...new Set(ids)];
-}
+/** A command line with its spaces as one, to compare. */
+const squashed = (s: string) => s.trim().replace(/\s+/g, ' ');
 
-// eslint-disable-next-line no-control-regex
-const CONTROLS = /[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f-\x9f]/g;
+/** Reserved words that start and end a command of its own (a loop, an `if`, a `case`). */
+const OPENS = ['for', 'while', 'until', 'select', 'if', 'case'];
+const CLOSES = ['done', 'fi', 'esac'];
+/** Reserved words a command follows, as it follows `;`. */
+const LEADS = ['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', 'time'];
 
 /**
- * A `JobOutput=` report: the job's id and what it wrote, with its colours (SGR; every other
- * escape sequence and control character is taken out when drawn, see [`textLines`]), its end
- * kept to [`MAX_JOB_OUTPUT`]. `null`: not the script's (the nonce does not match) or not such a
- * report.
+ * The commands `line` sends to the background, each without its `&`: those of the line itself
+ * that end in `&` (`a & b &` sends both, `cd web && npm start &` the whole list), not one in
+ * quotes, in a subshell or a group, nor `&&`, a redirection (`2>&1`, `&>`, `|&`) or PowerShell's
+ * call operator (`& ./build.ps1`).
  */
-export function parseJobOutput(
-  value: string,
-  nonce: string | null,
-): { id: string; text: string } | null {
-  if (!nonce) return null;
-  const [from, id, escaped, ...rest] = value.split(';');
-  if (from !== nonce || id === undefined || escaped === undefined || rest.length > 0) return null;
-  if (!/^\d{1,10}$/.test(id)) return null;
-  let text = unescape633(escaped).replace(/\r\n/g, '\n');
-  if (text.length > MAX_JOB_OUTPUT) text = text.slice(text.length - MAX_JOB_OUTPUT);
-  return { id, text };
-}
-
-/** A segment's style as the blocks draw it. */
-function styleOf(s: ReturnType<typeof ansiToSegments>[number]): RunStyle {
-  const style: RunStyle = {};
-  let fg = s.fg;
-  let bg = s.bg;
-  if (s.inverse) [fg, bg] = [bg ?? DEFAULT_BG, fg ?? DEFAULT_FG];
-  if (fg !== undefined) style.fg = fg;
-  if (bg !== undefined) style.bg = bg;
-  if (s.bold) style.bold = true;
-  if (s.dim) style.dim = true;
-  if (s.italic) style.italic = true;
-  if (s.underline) style.underline = true;
-  return style;
-}
-
-/**
- * What a job wrote (from [`parseJobOutput`]) as lines to draw, in its colours: a line written
- * over (`\r`) as it ended up, blank lines at its start and end left out and a run of them shown
- * as one.
- */
-export function textLines(text: string): StyledLine[] {
-  const lines: StyledRun[][] = [[]];
-  // A carriage return: what comes next on the line writes over it.
-  let over = false;
-  for (const seg of ansiToSegments(text)) {
-    const style = styleOf(seg);
-    const parts = seg.text.split('\n');
-    parts.forEach((part, i) => {
-      if (i > 0) {
-        lines.push([]);
-        over = false;
+export function backgroundCommands(line: string): string[] {
+  const out: string[] = [];
+  let part = '';
+  let quote: string | null = null;
+  let depth = 0;
+  // Where a command starts (a reserved word counts only there).
+  let atCommand = true;
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charAt(i);
+    const next = line.charAt(i + 1);
+    if (quote) {
+      part += c;
+      if (c === quote) quote = null;
+      else if (c === '\\' && quote === '"') {
+        part += next;
+        i++;
       }
-      const pieces = part.split('\r');
-      pieces.forEach((piece, j) => {
-        if (j > 0) over = true;
-        const t = piece.replace(CONTROLS, '');
-        if (!t) return;
-        if (over) {
-          lines[lines.length - 1] = [];
-          over = false;
-        }
-        lines.at(-1)?.push({ text: t, style });
-      });
-    });
+      continue;
+    }
+    if (c === '\\') {
+      part += c + next;
+      i++;
+      atCommand = false;
+      continue;
+    }
+    // A word: a reserved word where a command starts opens or closes a loop, an `if` or a
+    // `case`.
+    if (/[\w./$~-]/.test(c)) {
+      const word = /^[\w./$~-]+/.exec(line.slice(i))?.[0] ?? c;
+      if (atCommand && /^[\s;&|)]?$/.test(line.charAt(i + word.length))) {
+        if (OPENS.includes(word)) depth++;
+        else if (CLOSES.includes(word)) depth = Math.max(0, depth - 1);
+      }
+      // A command follows `do`, `then`, `if`…, not another word.
+      atCommand = atCommand && LEADS.includes(word);
+      part += word;
+      i += word.length - 1;
+      continue;
+    }
+    if (/[;&|(){}\n]/.test(c)) atCommand = true;
+    else if (!/\s/.test(c)) atCommand = false;
+    if (c === "'" || c === '"') quote = c;
+    else if (c === '(' || c === '{') depth++;
+    else if (c === ')' || c === '}') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (c === ';' || c === '\n')) {
+      part = '';
+      continue;
+    } else if (depth === 0 && c === '&') {
+      const prev = line.charAt(i - 1);
+      if (next === '&') {
+        part += '&&';
+        i++;
+        continue;
+      }
+      if (!['>', '<', '|'].includes(prev) && next !== '>' && part.trim()) {
+        out.push(part.trim());
+        part = '';
+        continue;
+      }
+    }
+    part += c;
   }
-  const out: StyledLine[] = [];
-  for (const runs of lines) {
-    const blank = !runs.some((r) => r.text.trim());
-    if (blank && (out.length === 0 || out.at(-1)?.runs.length === 0)) continue;
-    out.push({ runs: blank ? [] : runs });
-  }
-  while (out.at(-1)?.runs.length === 0) out.pop();
   return out;
 }
 
-/** What a job wrote to the terminal: its background blocks, one after the other. */
-export function writtenLines(job: Pick<Job, 'blocks'>): StyledLine[] {
-  return job.blocks.flatMap((b) => b.lines);
+/** Whether block `b`'s line sends `command` to the background. */
+export function sends(b: CommandOf, command: string): boolean {
+  const want = squashed(command);
+  return backgroundCommands(b.command).some((c) => squashed(c) === want);
 }
 
-/** The plain text of [`writtenLines`]. */
-export function writtenText(job: Pick<Job, 'blocks'>): string {
-  return job.blocks.map((b) => b.text).join('\n');
+/** What a background block's command line shows. */
+export function jobLabel(job: Pick<Job, 'command'>): string {
+  return job.command.replace(/\s*&\s*$/, '').trim();
 }
 
 /**
- * `cards` with what an ended job wrote as a background block headed with its command (with
- * `endedJobOutput` on): in place of the block `key` if it is one of them already (more came
- * after the job ended), else after them, above the prompt. Unchanged if it wrote nothing.
+ * `cards` with what an ended background block wrote as a background block of the terminal's,
+ * above the prompt, headed with its command and with its exit status. Unchanged if it wrote
+ * nothing.
  */
 export function withEndedJob(
   cards: Card[],
   key: number,
-  job: Job,
-  output: { lines: readonly StyledLine[]; text: string },
+  job: Pick<Job, 'command' | 'cwd' | 'startedAt'>,
+  output: readonly StyledLine[],
+  exit: number | null,
   finishedAt: number,
 ): Card[] {
-  if (output.lines.length === 0) return cards;
-  const at = cards.findIndex((c) => c.key === key);
+  if (output.length === 0) return cards;
   const card: Card = {
     key,
     blockId: null,
     kind: 'background',
     command: job.command,
     cwd: job.cwd,
-    exit: null,
+    exit,
     startedAt: job.startedAt,
-    finishedAt: cards[at]?.finishedAt ?? finishedAt,
+    finishedAt,
     prompt: [],
-    output: [...output.lines],
-    outputText: output.text,
+    output: [...output],
+    outputText: plainText([...output]),
     branch: null,
   };
-  return at >= 0 ? cards.map((c, i) => (i === at ? card : c)) : [...cards, card];
-}
-
-/** What a job wrote as plain text (to find and copy). */
-export function plainText(text: string): string {
-  return textLines(text)
-    .map((l) => l.runs.map((r) => r.text).join(''))
-    .join('\n');
-}
-
-/** The signal the next stop sends: an interrupt, then a kill if it is still running. */
-export function nextSignal(job: Job): StopSignal {
-  return job.stopping === null ? 'INT' : 'KILL';
-}
-
-/**
- * A command as told from a shell's notice of it: without its `&`, spaces, brackets and `;`,
- * which shells print in their own way (bash prints `(a; b) &` as `( a; b )`).
- */
-function squashed(command: string): string {
-  return command.replace(/\s*&\s*$/, '').replace(/[\s();]/g, '');
-}
-
-/**
- * Whether `line` is a shell's notice that the job started with `command` ended (or stopped):
- * bash's `[1]+  Done   cmd` and `[2]-  Exit 1   cmd`, zsh's `[1]  + done   cmd` and
- * `[1]  + exit 1   cmd`, fish's `fish: Job 1, 'cmd' has ended` (a long `cmd` cut short with
- * `…`). bash prints its notice only after it reported the job gone (at its next prompt), so it is
- * told by what it says, not by when it comes.
- */
-export function noticeAbout(line: string, command: string): boolean {
-  const want = squashed(command);
-  if (!want) return false;
-  const text = line.trim();
-  const fish = /^fish: Job \d+, '(.*)' (?:has ended|has stopped|terminated by signal\b.*)$/.exec(
-    text,
-  );
-  if (fish) {
-    const said = fish[1] ?? '';
-    const cut = /(?:…|\.\.\.)$/.exec(said);
-    const got = squashed(cut ? said.slice(0, cut.index) : said);
-    return cut ? got.length > 0 && want.startsWith(got) : got === want;
-  }
-  // The job's number, the current (+) or previous (-) job's mark, its state, then its command.
-  const posix = /^\[\d+\]\s*[+-]?\s+(\S.*)$/.exec(text);
-  if (!posix) return false;
-  const rest = squashed(posix[1] ?? '');
-  return rest.length > want.length && rest.endsWith(want);
-}
-
-/** What a job's command line shows, without the `&` that sent it to the background. */
-export function jobLabel(job: Pick<Job, 'command'>): string {
-  return job.command.replace(/\s*&\s*$/, '').trim();
+  return [...cards, card];
 }
 
 export interface JobTracker {
-  /** The jobs still running, oldest first. */
+  /** The background blocks running, oldest first. */
   running: () => readonly Job[];
   /**
-   * A report of the jobs still running: jobs not known yet started (by `starter`, if given),
-   * known ones missing from it ended.
+   * One started (`blocks`: the terminal's command blocks, the newest first): its command block
+   * is the newest whose line sends its command; if none does (yet: the block may not be known
+   * when the event comes), the next one to finish (see [`blockFinished`]). One that came back
+   * with its terminal has none (its blocks are from before).
    */
-  report: (ids: string[], starter: JobStarter | null) => { started: Job[]; ended: Job[] };
-  /**
-   * A background block came: the job started last takes it, unless a job took it already (a
-   * block that grew), also one of the jobs that ended last (see [`ENDED_KEPT`]), or it starts
-   * with the shell's notice that a job ended (see [`noticeAbout`]): that job takes it. A job
-   * keeps `limit` lines of its blocks (the newest block whole). Returns the job that has it now,
-   * and whether it ended (`null`: none has it).
-   */
-  attach: (block: JobBlock, limit: number) => { job: Job; ended: boolean } | null;
-  /** What a running job wrote was fetched (PowerShell): the job, or `null` if not running. */
-  fetched: (id: string, text: string) => Job | null;
-  /** A signal was sent to a job. */
-  stopping: (key: number, signal: StopSignal) => void;
-  /** The session ended: every job with it. */
+  started: (info: JobInfo, screen: JobScreen, blocks: readonly CommandOf[]) => Job;
+  /** A command block started or finished: whether a running one is its now. */
+  blockStarted: (b: CommandOf) => boolean;
+  blockFinished: (b: CommandOf) => boolean;
+  /** One was asked to stop. */
+  stopping: (id: string, how: Stop) => Job | null;
+  /** One ended: no longer running (`null`: not known). */
+  ended: (id: string) => Job | null;
+  /** The session ended: every one with it. */
   endAll: () => Job[];
-}
-
-/** `job` with `block` (in place of the one it grew from), its oldest blocks over `limit` lines gone. */
-function withBlock(job: Job, block: JobBlock, limit: number): Job {
-  const at = job.blocks.findIndex((b) => b.key === block.key);
-  let blocks = at >= 0 ? job.blocks.map((b, i) => (i === at ? block : b)) : [...job.blocks, block];
-  let lines = blocks.reduce((n, b) => n + b.lines.length, 0);
-  while (blocks.length > 1 && lines > limit) {
-    lines -= blocks[0]?.lines.length ?? 0;
-    blocks = blocks.slice(1);
-  }
-  return { ...job, blocks };
 }
 
 export function createJobTracker(now: () => number = Date.now): JobTracker {
   let jobs: Job[] = [];
-  /** The jobs that ended last, oldest first (see [`ENDED_KEPT`]). */
-  let gone: Job[] = [];
-  /** The jobs (keys) whose notice that they ended came: a shell gives each one notice. */
-  const noticed = new Set<number>();
-  const keep = (ended: Job[]) => {
-    if (ended.length === 0) return;
-    gone = [...gone, ...ended].slice(-ENDED_KEPT);
-    for (const key of noticed) {
-      if (!gone.some((j) => j.key === key) && !jobs.some((j) => j.key === key)) {
-        noticed.delete(key);
-      }
-    }
-  };
+  /** Jobs whose command block is not known yet, by key. */
+  const waiting = new Set<number>();
   let nextKey = 1;
+  const assign = (b: CommandOf, fallback: boolean) => {
+    let changed = false;
+    jobs = jobs.map((j) => {
+      if (!waiting.has(j.key) || !(fallback || sends(b, j.command))) return j;
+      waiting.delete(j.key);
+      changed = true;
+      return { ...j, blockId: b.id };
+    });
+    return changed;
+  };
+  const remove = (keep: (j: Job) => boolean) => {
+    const gone = jobs.filter((j) => !keep(j));
+    jobs = jobs.filter(keep);
+    for (const j of gone) waiting.delete(j.key);
+    return gone;
+  };
   return {
     running: () => jobs,
-    report: (ids, starter) => {
-      const ended = jobs.filter((j) => !ids.includes(j.id));
-      keep(ended);
-      const known = new Set(jobs.map((j) => j.id));
-      const started: Job[] = ids
-        .filter((id) => !known.has(id))
-        .map((id) => ({
-          id,
-          key: nextKey++,
-          command: starter?.command ?? '',
-          blockId: starter?.blockId ?? null,
-          cwd: starter?.cwd ?? null,
-          startedAt: now(),
-          blocks: [],
-          stopping: null,
-        }));
-      if (ended.length > 0 || started.length > 0) {
-        jobs = [...jobs.filter((j) => ids.includes(j.id)), ...started];
-      }
-      return { started, ended };
-    },
-    attach: (block, limit) => {
-      const has = (j: Job) => j.blocks.some((b) => b.key === block.key);
-      let running = jobs.findIndex(has);
-      let ended = running < 0 ? gone.findIndex(has) : -1;
-      if (running < 0 && ended < 0) {
-        // A notice of the shell's that a job ended: that job's. bash's comes once the job was
-        // reported gone, zsh's and fish's before: of jobs with the same command, one that ended
-        // and had no notice yet, else one still running.
-        const first = block.text.split('\n').find((l) => l.trim()) ?? '';
-        const about = (j: Job) => !noticed.has(j.key) && noticeAbout(first, j.command);
-        ended = gone.findLastIndex(about);
-        if (ended < 0) running = jobs.findLastIndex(about);
-        const to = ended >= 0 ? gone[ended] : jobs[running];
-        if (to) noticed.add(to.key);
-      }
-      if (ended >= 0) {
-        const old = gone[ended];
-        if (!old) return null;
-        const job = withBlock(old, block, limit);
-        gone = gone.map((j, i) => (i === ended ? job : j));
-        return { job, ended: true };
-      }
-      const at = running >= 0 ? running : jobs.length - 1;
-      const old = jobs[at];
-      if (!old) return null;
-      const job = withBlock(old, block, limit);
-      jobs = jobs.map((j, i) => (i === at ? job : j));
-      return { job, ended: false };
-    },
-    fetched: (id, text) => {
-      const at = jobs.findIndex((j) => j.id === id);
-      const old = jobs[at];
-      if (!old) return null;
-      if (old.text === text) return old;
-      const job = { ...old, text };
-      jobs = jobs.map((j, i) => (i === at ? job : j));
+    started: (info, screen, blocks) => {
+      const from = info.reattached ? null : (blocks.find((b) => sends(b, info.command)) ?? null);
+      const job: Job = {
+        id: info.id,
+        key: nextKey++,
+        command: info.command,
+        cwd: info.cwd ?? null,
+        startedAt: info.startedAt ?? now(),
+        blockId: from?.id ?? null,
+        screen,
+        stopping: null,
+      };
+      // The core sends an id once; one sent again takes the place of the first.
+      remove((j) => j.id !== info.id).forEach((j) => j.screen.dispose());
+      jobs = [...jobs, job];
+      if (!from && !info.reattached) waiting.add(job.key);
       return job;
     },
-    stopping: (key, signal) => {
-      jobs = jobs.map((j) => (j.key === key ? { ...j, stopping: signal } : j));
+    blockStarted: (b) => assign(b, false),
+    blockFinished: (b) => assign(b, true),
+    stopping: (id, how) => {
+      const old = jobs.find((j) => j.id === id);
+      if (!old) return null;
+      const job = { ...old, stopping: how };
+      jobs = jobs.map((j) => (j === old ? job : j));
+      return job;
     },
-    endAll: () => {
-      const ended = jobs;
-      jobs = [];
-      keep(ended);
-      return ended;
-    },
+    ended: (id) => remove((j) => j.id !== id)[0] ?? null,
+    endAll: () => remove(() => false),
   };
 }

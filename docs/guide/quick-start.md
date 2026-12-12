@@ -74,7 +74,7 @@ Prefer hardware? Create a **FIDO2 security key** or a **device key** instead; se
 
 - Press <kbd>Mod</kbd>+<kbd>K</kbd> for the command palette (<kbd>Mod</kbd> is <kbd>⌘</kbd> on Apple devices and <kbd>Ctrl</kbd> elsewhere). All shortcuts are listed in [Keyboard shortcuts](/guide/keyboard-shortcuts).
 - <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click on macOS) a file name in the terminal, or run [`tw FILE`](/guide/opening-files), to open it in the [editor](/guide/editor) beside the terminal, on this device or on the server you are connected to.
-- End a long command with `&` to keep it running while you work: it is [pinned at the top right](/guide/background-jobs) of the terminal with a stop button.
+- End a long command with `&` to keep it running while you work: it runs in a hidden shell of its own, [pinned at the top right](/guide/background-jobs) of the terminal with its output and a stop button.
 - Show the [project explorer](/guide/files) with the **Project explorer** button at the left of the tab bar: it follows the folder the terminal is in, with search, git changes you can stage and commit, problems and an outline.
 - Organize hosts in [groups](/concepts/groups-and-inheritance) so they share settings such as the username or a jump host.
 - Open a **file explorer** tab (the **▾** next to **+**) to [transfer files](/guide/sftp).

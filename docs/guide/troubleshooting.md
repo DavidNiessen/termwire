@@ -49,13 +49,13 @@ Nobody can reset it, but you may still get in with a recovery code, another unlo
 
 On Windows and Linux these keys also mean something to shells and programs, so they go to the terminal while it has focus. Add <kbd>Shift</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) or change them in **Settings → Shortcuts**. See [Keyboard shortcuts](/guide/keyboard-shortcuts).
 
-## A background job isn't pinned, or stays pinned after it ended
+## A command with `&` isn't pinned
 
-- Only commands started with `&` (and, in PowerShell, its jobs) are pinned, and only with shell integration.
-- **bash** notices that a job ended at its next prompt: press <kbd>Enter</kbd> on an empty line. zsh and fish notice right away.
-- A job can be stopped while the prompt is shown, not while another command runs.
+- Background blocks need shell integration, and bash 5.1 or later, zsh, fish or PowerShell with PSReadLine. cmd, WSL, containers and Mosh run `&` as the shell always did.
+- Over SSH they need **Autocomplete** on: Termwire reads the shell's request over SFTP.
+- Only an `&` that ends a command of the line itself counts: not one in quotes, `$(…)`, a group, a loop or a function. In bash, a line with `!` runs as typed.
 
-See [Background jobs](/guide/background-jobs).
+See [Background blocks](/guide/background-jobs#where-it-works).
 
 ## The vault locks too often
 

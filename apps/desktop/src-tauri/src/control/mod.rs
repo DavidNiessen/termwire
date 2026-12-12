@@ -56,6 +56,8 @@ pub struct SessionControl {
     active: AtomicUsize,
     /// The connection id `tw` in this terminal calls the tools with (0: none yet).
     connection: AtomicU64,
+    /// Where the shell's commands sent to the background run (none: as its own jobs).
+    place: Mutex<Option<crate::sessions::jobs::Place>>,
 }
 
 struct Limits {
@@ -95,7 +97,18 @@ impl SessionControl {
             }),
             active: AtomicUsize::new(0),
             connection: AtomicU64::new(0),
+            place: Mutex::new(None),
         }
+    }
+
+    /// Where the shell's commands sent to the background run (see
+    /// [`crate::sessions::jobs`]): set before the shell gets its variables ([`Self::vars`]).
+    pub fn set_place(&self, place: Option<crate::sessions::jobs::Place>) {
+        *self.place.lock() = place;
+    }
+
+    pub fn place(&self) -> Option<crate::sessions::jobs::Place> {
+        self.place.lock().clone()
     }
 
     /// The variables the shell integration gets (see [`term_intel::scripts::Control`]).
@@ -104,6 +117,7 @@ impl SessionControl {
             key: &self.key,
             terminal: &self.id,
             link_key: None,
+            background: self.place.lock().is_some(),
         })
     }
 

@@ -56,18 +56,14 @@ interface FakeSession {
   resumes: boolean;
   /** A (stand-in) editor runs, full screen, until `:q`: it registered itself for resuming. */
   editor: boolean;
-  /** Background jobs still running, by process group id (their timer). */
-  jobs: Map<number, ReturnType<typeof setTimeout>>;
+  /** Background blocks running, by id (see [`startJob`]). */
+  jobs: Map<string, MockJob>;
   /**
-   * After a key that needs data (see `integrationKeys.ts`): what it does, how many data keys it
-   * needs (0: up to the key that runs the line) and the half bytes they stood for so far.
+   * After the key that empties the line in PowerShell (see `integrationKeys.ts`): the command
+   * put into it follows as data keys, up to the key that runs the line; the half bytes they
+   * stood for so far.
    */
-  pending: { what: 'stop' | 'out' | 'put'; need: number; got: number[] } | null;
-  /**
-   * What each job wrote, by id: PowerShell keeps it (also once the job ended) until the key
-   * that reports it asks for it.
-   */
-  jobText: Map<number, string>;
+  pending: { what: 'put'; got: number[] } | null;
   /** Played by a test (see [`mockScriptedShell`]): what is typed, unanswered. */
   scripted: string[] | null;
   /**
@@ -399,7 +395,7 @@ function drawPrompt(s: FakeSession) {
     // `?conpty=1`: the prompt mark after the empty line, as Windows' ConPTY can pass it on.
     const conpty = new URLSearchParams(window.location.search).get('conpty') === '1';
     // PowerShell's script names the shell again after the prompt mark (which forgets it).
-    const marks = `${mark(s, 'A')}${s.screen ? `${OSC('633;P;Shell=powershell')}${editorMark(s)}` : editorMark(s)}${jobsMark(s)}${lineMarks(s)}`;
+    const marks = `${mark(s, 'A')}${s.screen ? `${OSC('633;P;Shell=powershell')}${editorMark(s)}` : editorMark(s)}${lineMarks(s)}`;
     // What the chips show comes after the prompt mark (git takes a while): in PowerShell once
     // reading the line starts.
     const bash = s.screen ? '' : report;
@@ -418,44 +414,8 @@ function drawPrompt(s: FakeSession) {
   }
   out(
     s,
-    `${OSC(`7;file://${s.host}${path}`)}${mark(s, 'A')}${editorMark(s)}${jobsMark(s)}${lineMarks(s)}${drawMark(s)}${promptText(s)}`,
+    `${OSC(`7;file://${s.host}${path}`)}${mark(s, 'A')}${editorMark(s)}${lineMarks(s)}${drawMark(s)}${promptText(s)}`,
   );
-}
-
-/** The scripts' report of the background jobs still running. */
-function jobsMark(s: FakeSession): string {
-  return OSC(`633;P;Jobs=${[...s.jobs.keys()].join(',')}`);
-}
-
-/** A job id of 8 half bytes, the most significant first. */
-const idOf = (got: readonly number[]) => got.slice(0, 8).reduce((v, n) => v * 16 + n, 0);
-
-/** The key that stops a background job, with its id and signal: the job ends, reported. */
-function stopJob(s: FakeSession, got: readonly number[]) {
-  const pid = (got[8] ?? 15) <= 2 ? idOf(got) : NaN;
-  const timer = s.jobs.get(pid);
-  if (timer !== undefined) {
-    clearTimeout(timer);
-    s.jobs.delete(pid);
-  }
-  framed(s, () => out(s, jobsMark(s)));
-}
-
-/** PowerShell's key for what a job wrote, with its id: reported with the nonce, escaped. */
-function fetchJob(s: FakeSession, got: readonly number[]) {
-  const pid = idOf(got);
-  const text = s.jobText.get(pid);
-  if (text === undefined) return;
-  // As the script escapes it: past ASCII as \uHHHH (the console's code page may not have it).
-  // eslint-disable-next-line no-control-regex
-  const escaped = text.replace(/[\\;\x00-\x1f\x7f-\uffff]/g, (c) => {
-    const code = c.charCodeAt(0);
-    if (c === '\\') return '\\\\';
-    return code > 0x7f
-      ? `\\u${code.toString(16).padStart(4, '0')}`
-      : `\\x${code.toString(16).padStart(2, '0')}`;
-  });
-  framed(s, () => out(s, OSC(`633;P;JobOutput=${s.nonce};${String(pid)};${escaped}`)));
 }
 
 /** The prompt drawn again where the line starts, with the line (readline's redraw). */
@@ -517,21 +477,17 @@ function rowsUp(s: FakeSession): number {
 const ACCEPT_CHAR = '\uf8ff';
 
 /**
- * A data key came: its half byte goes to the key before it that needs data (none: it does
- * nothing), which does what it does once all of it came.
+ * A data key came: its half byte goes to the command put into the line (after the key that
+ * empties it; none: it does nothing).
  */
 function dataKey(s: FakeSession, n: number) {
   const p = s.pending;
   if (!p) return;
   p.got.push(n);
   // A command comes in parts of PUT_PART keys, each acknowledged (see `commandParts`).
-  if (p.what === 'put' && p.got.length % PUT_PART === 0) {
+  if (p.got.length % PUT_PART === 0) {
     out(s, OSC(`633;P;Got=${s.nonce};${String(p.got.length)}`));
   }
-  if (p.need === 0 || p.got.length < p.need) return;
-  s.pending = null;
-  if (p.what === 'stop') stopJob(s, p.got);
-  else fetchJob(s, p.got);
 }
 
 /**
@@ -631,57 +587,257 @@ const BASH_HELP = [
   ].map(([a = '', b = '']) => ` ${(a.length > 43 ? `${a.slice(0, 42)}>` : a).padEnd(44)}${b}`),
 ];
 
+/** A background block of the mock core: a command in a hidden shell (see [`startJob`]). */
+interface MockJob {
+  id: string;
+  command: string;
+  cwd: string;
+  startedAt: number;
+  /** What it wrote (the newest part): its screen, shown again on attaching to its terminal. */
+  written: string;
+  /** Its timers, cleared when it ends. */
+  timers: Set<ReturnType<typeof setTimeout>>;
+  interrupted: boolean;
+  /** It ignores Ctrl+C (`trap '' INT`): only a kill ends it. */
+  deaf: boolean;
+  interrupt: () => void;
+  kill: () => void;
+}
+
+let jobCount = 0;
+
+/**
+ * The commands of `line` sent to the background (each ending in a `&` of the line itself, not
+ * `&&`, a redirection or one in quotes or brackets), and what is left of it to run here.
+ */
+function splitBackground(line: string): { background: string[]; rest: string } {
+  const background: string[] = [];
+  let start = 0;
+  let quote = '';
+  let depth = 0;
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charAt(i);
+    if (quote) {
+      if (c === quote) quote = '';
+      continue;
+    }
+    if (c === "'" || c === '"') quote = c;
+    else if (c === '(' || c === '{') depth++;
+    else if (c === ')' || c === '}') depth = Math.max(0, depth - 1);
+    else if (c === '&' && depth === 0) {
+      if (line.charAt(i + 1) === '&') {
+        i++;
+        continue;
+      }
+      if (/[<>|]/.test(line.charAt(i - 1)) || line.charAt(i + 1) === '>') continue;
+      const part = line.slice(start, i).trim();
+      if (part) background.push(part);
+      start = i + 1;
+    }
+  }
+  return { background, rest: line.slice(start) };
+}
+
+/** What a background block's program does: it writes, waits and ends. */
+interface JobIo {
+  write: (text: string) => void;
+  after: (ms: number, f: () => void) => void;
+  end: (code: number) => void;
+  /** From now on Ctrl+C does nothing (`trap '' INT`). */
+  ignoreInterrupt: () => void;
+}
+
+/** A dev server (`pnpm dev`): Vite's banner, then a line now and then until it is stopped. */
+function devServer(io: JobIo, pnpm: boolean) {
+  const time = () => new Date().toTimeString().slice(0, 8);
+  if (pnpm) io.write('\r\n> web@0.4.2 dev /home/you/web\r\n> vite\r\n\r\n');
+  io.after(400, () => {
+    io.write(
+      '\r\n  \x1b[32m\x1b[1mVITE\x1b[22m v6.0.7\x1b[39m  \x1b[2mready in \x1b[0m\x1b[1m412\x1b[22m\x1b[2m ms\x1b[22m\r\n\r\n' +
+        '  \x1b[32m➜\x1b[39m  \x1b[1mLocal\x1b[22m:   \x1b[36mhttp://localhost:\x1b[1m5173\x1b[22m/\x1b[39m\r\n' +
+        '  \x1b[32m➜\x1b[39m  \x1b[1mNetwork\x1b[22m: \x1b[2muse \x1b[22m\x1b[1m--host\x1b[22m\x1b[2m to expose\x1b[22m\r\n',
+    );
+    const files = ['src/App.tsx', 'src/main.tsx', 'src/index.css', 'src/routes/home.tsx'];
+    let n = 0;
+    const tick = () => {
+      const file = files[n % files.length] ?? '';
+      n += 1;
+      io.write(
+        n % 5 === 0
+          ? `\x1b[2m${time()}\x1b[22m \x1b[36m\x1b[1m[vite]\x1b[22m\x1b[39m \x1b[33mpage reload \x1b[39m\x1b[2m${file}\x1b[22m\r\n`
+          : `\x1b[2m${time()}\x1b[22m \x1b[36m\x1b[1m[vite]\x1b[22m\x1b[39m \x1b[32mhmr update \x1b[39m\x1b[2m/${file}\x1b[22m\r\n`,
+      );
+      io.after(900, tick);
+    };
+    io.after(900, tick);
+  });
+}
+
+/** A build (`make build`): a progress bar drawn again in place, then its result. */
+function build(io: JobIo) {
+  io.write('\x1b[1mBuilding\x1b[22m termwire (release)\r\n');
+  let done = 0;
+  const step = () => {
+    done += 10;
+    const bar = `${'█'.repeat(done / 5)}${'░'.repeat(20 - done / 5)}`;
+    io.write(`\r\x1b[36m${bar}\x1b[39m ${String(done).padStart(3)}%`);
+    if (done < 100) io.after(150, step);
+    else {
+      io.write('\r\n\x1b[32m✓\x1b[39m built in \x1b[1m1.6s\x1b[22m\r\n');
+      io.end(0);
+    }
+  };
+  io.after(150, step);
+}
+
+/** Tests that fail (`npm test`). */
+function failingTests(io: JobIo) {
+  io.write('\x1b[1m RUN \x1b[22m v3.2.4 /home/you/web\r\n\r\n');
+  io.after(500, () => {
+    io.write(' \x1b[32m✓\x1b[39m src/format.test.ts \x1b[2m(12 tests)\x1b[22m\r\n');
+    io.write(
+      ' \x1b[31m❯\x1b[39m src/parse.test.ts \x1b[2m(4 tests | \x1b[22m\x1b[31m1 failed\x1b[39m\x1b[2m)\x1b[22m\r\n',
+    );
+    io.write(
+      '\r\n\x1b[31m\x1b[1m Test Files \x1b[22m 1 failed\x1b[39m | \x1b[32m1 passed\x1b[39m\r\n',
+    );
+    io.end(1);
+  });
+}
+
+/**
+ * Anything else: `;`-separated `sleep`, `echo`, `true`, `false`, `exit N` and `trap '' INT`,
+ * one after the other.
+ */
+function script(io: JobIo, command: string) {
+  const steps = command
+    .replace(/^\((.*)\)$/s, '$1')
+    .split(';')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  let code = 0;
+  const next = () => {
+    const step = steps.shift();
+    if (step === undefined) {
+      io.end(code);
+      return;
+    }
+    const [name = '', ...args] = step.split(/\s+/);
+    const rest = step.slice(name.length).trim();
+    if (name === 'sleep') {
+      io.after(Number(args[0] ?? '1') * 1000, next);
+      return;
+    }
+    if (name === 'echo') {
+      io.write(`${rest.replace(/^(['"])(.*)\1$/, '$2')}\r\n`);
+      code = 0;
+    } else if (name === 'true') code = 0;
+    else if (name === 'false') code = 1;
+    else if (name === 'trap' && /^''\s+INT$/.test(rest)) io.ignoreInterrupt();
+    else if (name === 'exit') {
+      io.end(Number(args[0] ?? '0'));
+      return;
+    } else {
+      io.write(`bash: ${name}: command not found\r\n`);
+      code = 127;
+    }
+    next();
+  };
+  next();
+}
+
+/**
+ * Starts `command` as the core starts a background block: in a hidden shell of its own, its
+ * output, end and stop sent to the tab as events (`jobStarted`, `jobOutput`, `jobEnded`).
+ */
+function startJob(s: FakeSession, command: string) {
+  jobCount += 1;
+  const id = `job-${String(jobCount)}`;
+  const live = () => s.jobs.get(id) === job;
+  const after = (ms: number, f: () => void) => {
+    const timer = setTimeout(() => {
+      job.timers.delete(timer);
+      if (live()) f();
+    }, ms);
+    job.timers.add(timer);
+  };
+  const end = (code: number | null, stopped = false) => {
+    if (!live()) return;
+    for (const t of job.timers) clearTimeout(t);
+    s.jobs.delete(id);
+    s.channel.onmessage({ type: 'jobEnded', id, code, stopped });
+  };
+  const write = (text: string) => {
+    if (!live()) return;
+    job.written = (job.written + text).slice(-TRANSCRIPT_MAX);
+    s.channel.onmessage({ type: 'jobOutput', id, data: b64(text) });
+  };
+  const job: MockJob = {
+    id,
+    command,
+    cwd: absolute(s, '.'),
+    startedAt: Date.now(),
+    written: '',
+    timers: new Set(),
+    interrupted: false,
+    deaf: false,
+    // Ctrl+C to its terminal: it echoes, and the program ends a moment later (unless it ignores
+    // it).
+    interrupt: () => {
+      write('^C');
+      if (job.interrupted || job.deaf) return;
+      job.interrupted = true;
+      after(400, () => {
+        write('\r\n');
+        end(130, true);
+      });
+    },
+    kill: () => end(null, true),
+  };
+  s.jobs.set(id, job);
+  s.channel.onmessage({
+    type: 'jobStarted',
+    job: { id, command, cwd: job.cwd, startedAt: job.startedAt, reattached: false },
+  });
+  const io: JobIo = {
+    write,
+    after,
+    end: (code) => end(code),
+    ignoreInterrupt: () => {
+      job.deaf = true;
+    },
+  };
+  const c = command.trim();
+  if (/^(dev-server|vite)$/.test(c)) devServer(io, false);
+  else if (/^(pnpm|npm run|yarn) dev$/.test(c)) devServer(io, true);
+  else if (/^make( build)?$/.test(c)) build(io);
+  else if (/^(pnpm|npm|yarn) (run )?test$/.test(c)) failingTests(io);
+  else script(io, c);
+}
+
+/** The session ended: its background blocks with it (the core kills them). */
+function endJobs(s: FakeSession) {
+  for (const job of s.jobs.values()) for (const t of job.timers) clearTimeout(t);
+  s.jobs.clear();
+}
+
+/** `job_stop`: interrupts or kills a background block of a session, at any time. */
+export function mockJobStop(args: Record<string, unknown>): null {
+  const job = sessions.get(args.id as string)?.jobs.get(args.job as string);
+  if (!job) throw { code: 'notFound', message: 'the background block has ended' };
+  if (args.how === 'kill') job.kill();
+  else job.interrupt();
+  return null;
+}
+
 /** Runs a command line; returns whether the session is still open and the exit status. */
 function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit: number } {
-  const bg = /^(.*?)\s*&$/.exec(cmd.trim());
-  if (bg) {
-    // A job in the background: its output comes later, at the prompt.
-    const pid = 4242 + s.jobs.size;
-    out(s, `[${String(s.jobs.size + 1)}] ${String(pid)}\r\n`);
-    const live = () => [...sessions.values()].includes(s) && s.jobs.has(pid);
-    // Through ConPTY, as a frame of its own.
-    const write = (text: string) => framed(s, () => out(s, text));
-    // What PowerShell keeps of it (see `fetchJob`).
-    const keep = (text: string) => s.jobText.set(pid, `${s.jobText.get(pid) ?? ''}${text}\n`);
-    s.jobText.set(pid, '');
-    if (bg[1]?.trim() === 'dev-server') {
-      // A dev server: a line now and then until it is stopped.
-      let n = 0;
-      const tick = () => {
-        if (!live()) return;
-        n += 1;
-        // In colour, dim and bold, as dev servers write.
-        const line =
-          n === 1
-            ? '\x1b[1;32mdev server\x1b[0m \x1b[2mready on\x1b[0m \x1b[32m➜\x1b[39m \x1b[36mhttp://localhost:\x1b[1m5173\x1b[22m/\x1b[39m'
-            : `\x1b[2mGET\x1b[0m /page/${String(n)} \x1b[32m200\x1b[0m`;
-        keep(line);
-        write(`${line}\r\n`);
-        s.jobs.set(pid, setTimeout(tick, 900));
-      };
-      s.jobs.set(pid, setTimeout(tick, 600));
-      return { alive: true, exit: 0 };
-    }
-    // `(sleep 1; echo done) &`: the commands after the sleep.
-    const parts = (bg[1] ?? '')
-      .replace(/^\(|\)$/g, '')
-      .split(';')
-      .map((p) => p.trim())
-      .filter((p) => p && !p.startsWith('sleep'));
-    s.jobs.set(
-      pid,
-      setTimeout(() => {
-        if (!live()) return;
-        framed(s, () => {
-          for (const p of parts) run(s, p, user);
-        });
-        for (const p of parts) if (p.startsWith('echo ')) keep(p.slice(5));
-        // As zsh and fish: the jobs are reported as soon as one ended.
-        s.jobs.delete(pid);
-        write(jobsMark(s));
-      }, 1500),
-    );
-    return { alive: true, exit: 0 };
+  // Commands sent to the background each run in a hidden shell of their own (see `startJob`);
+  // the rest of the line runs here.
+  const listed = splitBackground(cmd);
+  if (listed.background.length > 0) {
+    for (const c of listed.background) startJob(s, c);
+    return listed.rest.trim() ? run(s, listed.rest, user) : { alive: true, exit: 0 };
   }
   // `a && b`: b only if a succeeded.
   const chain = cmd.split(/\s+&&\s+/);
@@ -1053,7 +1209,6 @@ export function mockSessionOpen(
     editor: false,
     jobs: new Map(),
     pending: null,
-    jobText: new Map(),
     scripted: null,
     // A container's shell has no integration (its scripts are not loaded there).
     marks: !box && !PLAIN_SHELLS.includes(host),
@@ -1342,6 +1497,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         if (marked) out(s, mark(s, `D;${String(exit)}`));
         sessions.delete(args.id as string);
         if (s.hostedId) hosted.delete(s.hostedId);
+        endJobs(s);
         s.channel.onmessage({ type: 'closed', reason: null, error: false });
         return null;
       }
@@ -1358,16 +1514,13 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
         const key = `\x1b${s.seq}`;
         const bound = s.marks && s.prompted;
         const data = bound ? keys.data.indexOf(key) : -1;
-        // A data key, for the key before it; the keys that stop a background job and report what
-        // one wrote: its id (and signal) follow.
+        // A data key, for the command put into the line.
         if (data >= 0) dataKey(s, data);
-        else if (key === keys.stop && bound) s.pending = { what: 'stop', need: 9, got: [] };
-        else if (key === keys.output && bound) s.pending = { what: 'out', need: 8, got: [] };
         // The keys of editor mode: the line reported and emptied, or emptied (and, with put,
         // the command follows as data keys).
         else if (key === keys.take && s.marks && editorMode(s) && editing) takeLine(s);
         else if (key === keys.clear && s.marks && editorMode(s) && editing) {
-          if (keys.put) s.pending = { what: 'put', need: 0, got: [] };
+          if (keys.put) s.pending = { what: 'put', got: [] };
           if (s.line) {
             s.line = '';
             s.cursor = 0;
@@ -1501,8 +1654,9 @@ export function mockSessionClose(args: Record<string, unknown>): null {
   const s = sessions.get(args.id as string);
   if (s?.follow) clearInterval(s.follow);
   sessions.delete(args.id as string);
-  // Its tab closed: a terminal in the session host ends.
+  // Its tab closed: a terminal in the session host ends, the background blocks with it.
   if (s?.hostedId) hosted.delete(s.hostedId);
+  if (s) endJobs(s);
   return null;
 }
 
@@ -1598,6 +1752,15 @@ function attachHosted(
         }
       }, 60);
     }
+    // Its background blocks kept running there too: they come back, each with its screen.
+    for (const job of h.session.jobs.values()) {
+      const { id: jobId, command, cwd, startedAt } = job;
+      channel.onmessage({
+        type: 'jobStarted',
+        job: { id: jobId, command, cwd, startedAt, reattached: true },
+      });
+      if (job.written) channel.onmessage({ type: 'jobOutput', id: jobId, data: b64(job.written) });
+    }
   }, 150);
   return id;
 }
@@ -1640,6 +1803,7 @@ export function mockHostedEnd(owner: string, id: string): null {
   const h = hosted.get(id);
   if (h?.owner !== owner) throw { code: 'notFound', message: 'the terminal has ended' };
   hosted.delete(id);
+  endJobs(h.session);
   if (h.attached && sessions.get(h.attached) === h.session) {
     sessions.delete(h.attached);
     h.session.channel.onmessage({ type: 'closed', reason: null, error: false });

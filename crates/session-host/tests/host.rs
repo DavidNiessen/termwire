@@ -255,6 +255,74 @@ async fn sessions_keep_running_without_a_client_and_show_their_screen_again() {
     ));
 }
 
+/// Whether a process runs whose command line has `word` (Linux).
+#[cfg(target_os = "linux")]
+fn runs_with(word: &str) -> bool {
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+            let state = stat[stat.rfind(')')? + 1..].trim_start().chars().next()?;
+            let cmd = std::fs::read(e.path().join("cmdline")).ok()?;
+            (state != 'Z').then(|| String::from_utf8_lossy(&cmd).replace('\0', " "))
+        })
+        .any(|c| c.contains(word))
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn killing_a_session_ends_what_it_started() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let path = socket(&dir);
+    let _host = serve_here(&path, Duration::from_secs(30));
+    let client = connect(&path).await;
+    assert_eq!(client.welcome().version, proto::PROTOCOL_VERSION);
+    let (info, mut events) = client
+        .create(shell())
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    // A program in the background, handed to init by its subshell (the end of the shell does not
+    // end it), and one in the foreground.
+    let mark = format!("{}", 3_000_000 + std::process::id() % 100_000);
+    client
+        .input(
+            info.id,
+            format!("(sleep {mark}1 &); echo started; sleep {mark}2\r").as_bytes(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    output_until(&mut events, "started").await;
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while !(runs_with(&format!("sleep {mark}1")) && runs_with(&format!("sleep {mark}2"))) {
+        assert!(
+            std::time::Instant::now() < end,
+            "the programs did not start"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    client.kill(info.id).await.unwrap_or_else(|e| panic!("{e}"));
+    let exited = tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(ev) = events.recv().await {
+            if matches!(ev, HostEvent::Exited(_)) {
+                return true;
+            }
+        }
+        false
+    })
+    .await;
+    assert_eq!(exited, Ok(true));
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while runs_with(&format!("sleep {mark}")) {
+        assert!(
+            std::time::Instant::now() < end,
+            "a program outlived the kill"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test]
 async fn a_host_without_sessions_exits() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));

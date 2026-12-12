@@ -242,96 +242,69 @@ const JOB = `sh -c 'sleep 1; echo JO""B1; sleep 1; echo JO""B2; until [ -e end ]
 const NOTICE = /\[\d+\][+-]?\s+Done\b|\[\d+\]\s+[+-]?\s*done\b|has ended/;
 
 for (const shell of ['bash', 'zsh', 'fish']) {
-  for (const endedJobOutput of [false, true]) {
-    test(`${shell}: a job's output stays with the job (ended output ${endedJobOutput ? 'on' : 'off'})`, async ({
-      page,
-      isMobile,
-    }) => {
-      test.skip(isMobile, 'needs a hardware keyboard');
-      test.skip(!installed(shell), `${shell} is not installed`);
-      const log: ShellLog = [];
-      shellLog = log;
-      const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
-      let child: ChildProcessWithoutNullStreams | null = null;
-      try {
-        child = await realShell(
-          page,
-          shell,
-          dir,
-          log,
-          endedJobOutput ? { settings: { endedJobOutput } } : {},
+  // The bridge starts the shell without `TERMWIRE_BG`, as where Termwire cannot start hidden
+  // shells for background blocks: the shell runs the job itself, and what it writes comes at
+  // the prompt.
+  test(`${shell}: output of a job of the shell itself is a background block`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'needs a hardware keyboard');
+    test.skip(!installed(shell), `${shell} is not installed`);
+    const log: ShellLog = [];
+    shellLog = log;
+    const dir = mkdtempSync(join(tmpdir(), 'termwire-shell-'));
+    let child: ChildProcessWithoutNullStreams | null = null;
+    try {
+      child = await realShell(page, shell, dir, log, {});
+      const cards = page.getByTestId('block-card');
+      const kinds = () =>
+        cards.evaluateAll((els) =>
+          els.map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
         );
-        const cards = page.getByTestId('block-card');
-        const kinds = () =>
-          cards.evaluateAll((els) =>
-            els.map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
-          );
-        // The real shell's prompt, its chips drawn by Termwire.
-        await expect(
-          page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
-        ).toBeVisible({ timeout: 10_000 });
-        await page.keyboard.type(JOB);
-        await page.keyboard.press('Enter');
-        await expect(cards.filter({ hasText: 'echo JO""B1' })).toHaveCount(1);
-        const job = page.getByTestId('job');
-        await expect(job).toHaveCount(1);
-        await expect(job).toContainText(`sh -c 'sleep 1; echo JO""B1`);
-        await job.getByTestId('job-toggle').click();
-        await page.locator('.xterm-helper-textarea').first().focus();
-        // Typed while the job writes: the line stays.
-        await page.keyboard.type('echo hi');
-        await expect(job.getByTestId('job-output')).toContainText('JOB1', { timeout: 5000 });
-        await expect(job.getByTestId('job-output')).toContainText('JOB2', { timeout: 5000 });
-        await expect.poll(() => text(page)).toMatch(/echo hi\s*$/);
-        // Nothing of it between the blocks while it runs.
-        expect((await kinds()).filter((k) => k.includes('JOB1'))).toEqual([]);
-        await page.keyboard.press('Enter');
-        await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
-        await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('JOB');
-        // Still running: its row stays.
-        await expect(job).toHaveCount(1);
-        writeFileSync(join(dir, 'end'), '');
-        // Ended: zsh and fish tell at once, bash at the first prompt after it ended.
-        if (shell === 'bash') {
-          await expect
-            .poll(
-              async () => {
-                await page.keyboard.type('true');
-                await page.keyboard.press('Enter');
-                await page.waitForTimeout(300);
-                return job.count();
-              },
-              { timeout: 10_000 },
-            )
-            .toBe(0);
-        } else await expect(job).toHaveCount(0, { timeout: 5000 });
-        await page.keyboard.type('true');
-        await page.keyboard.press('Enter');
-        await expect(job).toHaveCount(0, { timeout: 5000 });
-        await page.waitForTimeout(800);
-        await page.screenshot({
-          path: `test-results/real-${shell}-ended-output-${endedJobOutput ? 'on' : 'off'}.png`,
-        });
-        // The job's blocks: what it wrote, or the shell's notice of its end.
-        const jobs = (await kinds()).filter(
-          (k) => k.startsWith('background:') && (k.includes('JOB1') || NOTICE.test(k)),
-        );
-        if (endedJobOutput) {
-          // One block: what it wrote and the shell's notice of its end, headed with the job.
-          expect(jobs).toHaveLength(1);
-          expect(jobs[0]).toMatch(/^background:sh -c .*Background outputJOB1JOB2.*/);
-          expect(jobs[0]).toMatch(NOTICE);
-        } else {
-          // Off by default: none of it, nor the notice, between the blocks.
-          expect(jobs).toEqual([]);
-          expect((await kinds()).filter((k) => k.includes('JOB1') || NOTICE.test(k))).toEqual([]);
-        }
-      } finally {
-        if (child) await stop(child);
-        rmSync(dir, { recursive: true, force: true });
+      // The real shell's prompt, its chips drawn by Termwire.
+      await expect(
+        page.locator('[data-testid="surface-chips"] [data-testid="prompt-chips"]').last(),
+      ).toBeVisible({ timeout: 10_000 });
+      await page.keyboard.type(JOB);
+      await page.keyboard.press('Enter');
+      await expect(cards.filter({ hasText: 'echo JO""B1' })).toHaveCount(1);
+      // No hidden shell runs it: no pinned row.
+      await expect(page.getByTestId('job')).toHaveCount(0);
+      // Typed while the job writes: the line stays.
+      await page.keyboard.type('echo hi');
+      const background = page.locator('[data-kind="background"]');
+      await expect(background.filter({ hasText: 'JOB1' })).toHaveCount(1, { timeout: 5000 });
+      await expect(background.filter({ hasText: 'JOB2' })).toHaveCount(1, { timeout: 5000 });
+      await expect.poll(() => text(page)).toMatch(/echo hi\s*$/);
+      await page.keyboard.press('Enter');
+      await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
+      await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('JOB');
+      writeFileSync(join(dir, 'end'), '');
+      // Ended: zsh and fish tell at once, bash at the first prompt after it ended.
+      await expect
+        .poll(
+          async () => {
+            if (shell === 'bash') {
+              await page.keyboard.type('true');
+              await page.keyboard.press('Enter');
+              await page.waitForTimeout(300);
+            }
+            return (await kinds()).filter((k) => NOTICE.test(k));
+          },
+          { timeout: 10_000 },
+        )
+        .toHaveLength(1);
+      await page.screenshot({ path: `test-results/real-${shell}-job-output.png` });
+      // What it wrote and the shell's notice are background blocks, none of it in a command's.
+      for (const k of await kinds()) {
+        if (/JOB[12]/.test(k) || NOTICE.test(k)) expect(k).toMatch(/^background:/);
       }
-    });
-  }
+    } finally {
+      if (child) await stop(child);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 }
 
 // As PowerShell's PSReadLine, which has none: the command edited at the prompt takes a paste
@@ -489,13 +462,11 @@ for (const shell of ['bash', 'zsh', 'fish']) {
       await page.keyboard.type(JOB);
       await page.keyboard.press('Enter');
       await expect(cards.filter({ hasText: 'echo JO""B1' })).toHaveCount(1);
-      const job = page.getByTestId('job');
-      await expect(job).toHaveCount(1);
-      await job.getByTestId('job-toggle').click();
-      await page.locator('.xterm-helper-textarea').first().focus();
+      // A job of the shell itself (the bridge starts it without `TERMWIRE_BG`): no pinned row.
+      await expect(page.getByTestId('job')).toHaveCount(0);
       // Typed while the job writes: the line stays, drawn by Termwire over the terminal.
       await page.keyboard.type('echo hi');
-      await expect(job.getByTestId('job-output')).toContainText('JOB2', { timeout: 5000 });
+      await expect.poll(() => text(page), { timeout: 5000 }).toMatch(/^JOB2$/m);
       // The shell drew its prompt again under it, asked to (ConPTY paints the screen: Termwire
       // cannot move the prompt itself).
       await expect
@@ -504,14 +475,12 @@ for (const shell of ['bash', 'zsh', 'fish']) {
       await expect(surface).toContainText('echo hi');
       await expect(page.locator('.terminal-host.vp-under-surface')).toHaveCount(1);
       await page.screenshot({ path: `test-results/real-${shell}-conpty-job.png` });
-      // Nothing of it between the blocks while it runs: it is the job's.
-      expect((await kinds()).filter((k) => k.includes('JOB1'))).toEqual([]);
       await page.keyboard.press('Enter');
       await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
       await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('JOB');
-      // Its output under it, the job's lines in neither.
+      // Its output under it; the job's lines in no command's block.
       await expect(cards.filter({ hasText: 'echo hi' })).toContainText(/echo hi.*hi/);
-      expect((await kinds()).filter((k) => k.includes('JOB'))).toEqual([]);
+      for (const k of await kinds()) if (/JOB[12]/.test(k)) expect(k).toMatch(/^background:/);
     } finally {
       writeFileSync(join(dir, 'end'), '');
       if (child) await stop(child);

@@ -94,8 +94,6 @@ export interface PromptEditorDeps {
     background: boolean,
     from?: { line: number; col: number },
   ) => void;
-  /** The shell's integration reported the keys it binds (`OSC 633;P;Keys=`). */
-  onKeys?: (keys: IntegrationKeys) => void;
   /**
    * Output of a process in the background is about to be written where the prompt is (it
    * moves under it, then `onPromptMoved` tells).
@@ -1182,10 +1180,7 @@ export function attachPromptEditor(term: Terminal, deps: PromptEditorDeps): Prom
         case 'keys': {
           // Reported with the nonce at each prompt (a shell started in this one reports its own).
           const reported = parseKeys(p.value, deps.nonce());
-          if (reported && reported !== keys) {
-            keys = reported;
-            deps.onKeys?.(reported);
-          }
+          if (reported) keys = reported;
           write(p.raw);
           break;
         }

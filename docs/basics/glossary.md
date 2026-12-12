@@ -12,7 +12,7 @@ The words you'll meet in Termwire, explained without jargon.
 - **Prompt**: The line where the shell waits for your next command, often ending in `$`, `%` or `>`.
 - **Command**: A line you type and run with <kbd>Enter</kbd>, such as `ls` (list files) or `cd photos` (go into the photos folder).
 - **Block**: In Termwire, one command together with what it printed. See [command blocks](/guide/command-blocks).
-- **Background job**: A command started with `&` at the end, which keeps running while you type other commands. See [background jobs](/guide/background-jobs).
+- **Background block**: A command started with `&` at the end. Termwire runs it in a hidden shell of its own and pins it with its output and a stop button while you type other commands. See [Background blocks](/guide/background-jobs).
 - **Server**: A computer you work on from a distance, over the network.
 - **Host**: A server saved in Termwire, with its address, user name and how to log in. See [Hosts & groups](/guide/hosts-and-groups).
 - **SSH**: _Secure Shell_, the standard, encrypted way to log in to another computer and run commands there.
@@ -27,7 +27,7 @@ The words you'll meet in Termwire, explained without jargon.
 - **Sync target**: Storage you own (a synced folder, WebDAV, S3 or a Git repository) through which your devices exchange their changes, encrypted.
 - **Backup**: A single encrypted `.termwire` file containing your whole vault, protected by its own passphrase.
 - **Snippet**: A saved command you can run again, optionally with blanks to fill in. See [Snippets](/guide/snippets).
-- **Shell integration**: A small script Termwire loads into the shell so it knows where each command starts and ends. It powers blocks, background jobs and the `tw` command. See [Shell integration](/guide/shell-integration).
+- **Shell integration**: A small script Termwire loads into the shell so it knows where each command starts and ends. It powers blocks, background blocks and the `tw` command. See [Shell integration](/guide/shell-integration).
 - **`tw`**: Termwire's command for opening files in its editor from the terminal: `tw notes.txt`. See [Opening files](/guide/opening-files).
 - **Command palette**: The search box that opens with <kbd>Mod</kbd>+<kbd>K</kbd> and finds hosts, tabs, snippets and actions.
 - **Pane**: One part of a tab that is split into several terminals, editors or file explorers. See [Split panes](/guide/workspaces).

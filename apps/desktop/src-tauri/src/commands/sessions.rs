@@ -101,7 +101,14 @@ fn open(
     });
     #[cfg(mobile)]
     let takeover = None;
-    let (id, input, sink) = manager.register(app, events, info, window, takeover);
+    let (id, input, sink) = manager.register(
+        app,
+        events,
+        info,
+        window,
+        takeover,
+        (request.cols, request.rows),
+    );
     let started = match found {
         #[cfg(desktop)]
         Some((client, hosted)) => {
@@ -257,6 +264,7 @@ pub async fn session_fill_password(
 #[specta::specta]
 pub fn session_resize(
     manager: State<'_, SessionManager>,
+    jobs: State<'_, sessions::jobs::Jobs>,
     id: String,
     cols: u16,
     rows: u16,
@@ -264,7 +272,23 @@ pub fn session_resize(
     if cols == 0 || rows == 0 || cols > 1000 || rows > 1000 {
         return Err(CmdError::invalid("invalid terminal size"));
     }
-    manager.send(&id, Input::Resize { cols, rows })
+    manager.send(&id, Input::Resize { cols, rows })?;
+    // Its background blocks' hidden terminals are as wide.
+    jobs.resized(&id, cols, rows);
+    Ok(())
+}
+
+/// Stops background block `job` of terminal `id`: interrupts it (Ctrl+C) or kills it with every
+/// process it started. Works at any time, whatever the terminal's shell is doing.
+#[tauri::command]
+#[specta::specta]
+pub fn job_stop(
+    jobs: State<'_, sessions::jobs::Jobs>,
+    id: String,
+    job: String,
+    how: sessions::jobs::Stop,
+) -> CmdResult<()> {
+    jobs.stop(&id, &job, how)
 }
 
 /// Closes a session.
@@ -364,10 +388,18 @@ pub async fn session_host_list(app: AppHandle) -> CmdResult<Vec<BackgroundTermin
         };
         let hosts = app.state::<crate::session_host::Hosts>();
         let own = env!("CARGO_PKG_VERSION");
-        let mut out: Vec<BackgroundTerminal> = hosts
-            .list(&owner)
-            .await
+        let all = hosts.list(&owner).await;
+        // A background block belongs to its terminal and comes back with it. One whose terminal
+        // ended is listed as a terminal of its own (it can be opened as a tab).
+        let ids: std::collections::HashSet<String> =
+            all.iter().map(|(_, info)| info.id.to_string()).collect();
+        let mut out: Vec<BackgroundTerminal> = all
             .into_iter()
+            .filter(|(_, info)| {
+                crate::session_host::Meta::read(info)
+                    .job
+                    .is_none_or(|j| !ids.contains(&j.parent))
+            })
             .map(|(client, info)| {
                 let meta = crate::session_host::Meta::read(&info);
                 BackgroundTerminal {

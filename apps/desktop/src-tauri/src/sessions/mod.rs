@@ -11,6 +11,7 @@ pub mod types;
 mod container;
 #[cfg(desktop)]
 pub(crate) mod hosted;
+pub mod jobs;
 #[cfg(desktop)]
 pub(crate) mod local;
 mod probe;
@@ -58,6 +59,10 @@ struct Handle {
     control: Arc<crate::control::SessionControl>,
     resume: ResumeSlot,
     keep: Arc<AtomicBool>,
+    /// The terminal's events (for its background blocks', see [`jobs`]).
+    sink: EventSink,
+    /// The terminal's size, which its background blocks get.
+    size: Arc<Mutex<(u16, u16)>>,
 }
 
 /// A random nonce for a new session (32 hex digits). The shell integration scripts append it
@@ -467,6 +472,22 @@ impl EventSink {
         let _ = self.channel.send(event);
     }
 
+    /// [`Self::event`]; `false` once the UI is gone.
+    pub fn try_event(&self, event: SessionEvent) -> bool {
+        self.channel.send(event).is_ok()
+    }
+
+    /// Where this terminal's background blocks run (see [`jobs`]): from now on, its shell
+    /// integration sends commands to the background there.
+    pub fn set_place(&self, place: jobs::Place) {
+        self.control.set_place(Some(place));
+    }
+
+    /// Where this terminal's background blocks run, if anywhere.
+    pub fn place(&self) -> Option<jobs::Place> {
+        self.control.place()
+    }
+
     pub fn status(&self, status: SessionPhase) {
         self.event(SessionEvent::Status { status });
     }
@@ -518,6 +539,7 @@ impl SessionManager {
         info: SessionInfo,
         window: &str,
         takeover: Option<Takeover>,
+        size: (u16, u16),
     ) -> (String, mpsc::UnboundedReceiver<Input>, EventSink) {
         let Takeover {
             id: old_id,
@@ -571,6 +593,8 @@ impl SessionManager {
                 control,
                 resume,
                 keep,
+                sink: sink.clone(),
+                size: Arc::new(Mutex::new(size)),
             },
         );
         (id, rx, sink)
@@ -645,11 +669,22 @@ impl SessionManager {
         self.sessions.lock().len()
     }
 
+    /// The events and size of terminal `id`, for a background block of it.
+    pub fn for_job(&self, id: &str) -> Option<(EventSink, (u16, u16))> {
+        self.sessions
+            .lock()
+            .get(id)
+            .map(|h| (h.sink.clone(), *h.size.lock()))
+    }
+
     pub fn send(&self, id: &str, input: Input) -> CmdResult<()> {
         let guard = self.sessions.lock();
         let h = guard
             .get(id)
             .ok_or_else(|| CmdError::new(ErrorCode::NotFound, "session not found"))?;
+        if let Input::Resize { cols, rows } = input {
+            *h.size.lock() = (cols, rows);
+        }
         h.input
             .send(input)
             .map_err(|_| CmdError::new(ErrorCode::NotFound, "session has ended"))
@@ -775,6 +810,16 @@ pub fn finish(app: &tauri::AppHandle, id: &str) {
     }
     if let Some(p) = app.try_state::<crate::commands::ports::PortsState>() {
         p.detach(app, id);
+    }
+    // Its background blocks end with it, unless it keeps running in the session host.
+    if let (Some(m), Some(j)) = (
+        app.try_state::<SessionManager>(),
+        app.try_state::<jobs::Jobs>(),
+    ) {
+        let kept = m.for_job(id).is_some_and(|(sink, _)| {
+            sink.keeps_running() && matches!(sink.place(), Some(p) if p.is_hosted())
+        });
+        j.terminal_ended(id, kept);
     }
     // Last: a session attaching to the same terminal of the session host may take the id over
     // once it is free (see [`Takeover`]).

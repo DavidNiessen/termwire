@@ -540,6 +540,14 @@ const BlockCard = memo(function BlockCard({
         <header className="vp-card-bghead" data-testid="job-card-head">
           <span className="truncate">{card.command.replace(/\s*&\s*$/, '')}</span>
           <span className="text-subtle flex-none">{t('terminal.blockView.background')}</span>
+          {showStatus && card.exit !== null ? (
+            <span
+              data-testid="block-card-status"
+              className={cn('vp-card-status ml-auto', failed ? 'text-danger' : 'text-success')}
+            >
+              {badgeText(card.exit, ms)}
+            </span>
+          ) : null}
         </header>
       ) : null}
       {filter !== undefined && !folded ? (
@@ -674,7 +682,7 @@ export function Elapsed({ since }: { since: number }) {
   return <>{formatDuration(Math.max(0, now - since))}</>;
 }
 
-/** What a background job wrote (its background blocks), as its pinned row shows it opened. */
+/** What a background block wrote, as its pinned row shows it opened. */
 export function JobOutput({
   lines,
   font,

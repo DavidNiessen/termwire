@@ -49,6 +49,7 @@ import {
   mockOnOutput,
   mockScriptedShell,
   mockSessionClose,
+  mockJobStop,
   mockSessionStatusSeen,
   mockHostedDetachAll,
   mockHostedEnd,
@@ -1199,6 +1200,7 @@ const handlers: Record<string, Handler> = {
   session_fill_password: mockFillPassword,
   session_resize: mockSessionResize,
   session_close: mockSessionClose,
+  job_stop: mockJobStop,
   session_status_seen: mockSessionStatusSeen,
   session_host_list: () => {
     if (!vault.active || vault.locked) throw { code: 'locked', message: 'the vault is locked' };

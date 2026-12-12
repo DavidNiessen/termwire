@@ -79,7 +79,7 @@ With **block rendering** (on by default), finished commands leave the terminal: 
 
 ### Background output
 
-In bash, zsh, fish and PowerShell 7 on Linux and macOS, output that arrives at the prompt while no command runs never lands in the middle of your prompt. What a background job (a command you started with `&`) writes stays with the job: running jobs are pinned at the top right of the pane, with what they wrote and a stop button, and once a job ended, what it wrote becomes a block above the prompt only if you turn on **Output of ended background jobs**. Other such output, for example from a process started with `nohup`, becomes a block of its own. See [Background jobs](/guide/background-jobs).
+In bash, zsh, fish and PowerShell 7 on Linux and macOS, output that arrives at the prompt while no command runs never lands in the middle of your prompt. A command you started with `&` runs as a background block in a hidden shell and writes nothing into the terminal: running ones are pinned at the top right of the pane, with what they wrote and a stop button, and once one ended, what it wrote becomes a block above the prompt only if you turn on **Output of ended background blocks**. Other such output, for example from a process started with `nohup`, becomes a block of its own. See [Background blocks](/guide/background-jobs).
 
 ### Clearing, themes and full-screen programs
 
@@ -116,4 +116,4 @@ Right-click a card or click its `⋮` (block rendering), or click a block's badg
 
 **Find within block**, **Filter block output**, **Bookmark** and **Collapse block** need block rendering.
 
-See also: [Background jobs](/guide/background-jobs) · [Prompt and history](/guide/prompt-and-history) · [Shell integration](/guide/shell-integration)
+See also: [Background blocks](/guide/background-jobs) · [Prompt and history](/guide/prompt-and-history) · [Shell integration](/guide/shell-integration)
