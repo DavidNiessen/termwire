@@ -739,7 +739,7 @@ mod tests {
             );
             assert!(!without.contains("__sshc_browser") && !without.contains("#!/bin/sh"));
             assert!(
-                without.len() < 9500,
+                without.len() < 10_000,
                 "keep scripts small: {sh:?} is {}",
                 without.len()
             );

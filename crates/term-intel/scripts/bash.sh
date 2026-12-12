@@ -202,12 +202,16 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   __sshc_data() {
     ((__sshc_left)) || return 0
     ((--__sshc_left)) && { ((__sshc_v = __sshc_v * 16 + $1)); return 0; }
-    local p=$__sshc_v j sig ok= i
+    local p=$__sshc_v j sig ok=
     case $1 in 0) sig=INT ;; 1) sig=TERM ;; 2) sig=KILL ;; *) return 0 ;; esac
     for j in $(jobs -p); do [[ $j == "$p" ]] && ok=1; done
     if [[ -n $ok ]]; then
       kill -s "$sig" -- "-$p" 2>/dev/null || kill -s "$sig" "$p" 2>/dev/null
-      for i in 1 2 3 4 5; do kill -0 "$p" 2>/dev/null || break; sleep 0.1 2>/dev/null || break; done
+      __sshc_wait "$p" 5 .1
+      # Git Bash and Cygwin cannot signal a Windows program (npm's node): their kill(1) with -f
+      # sends it Ctrl+C (INT) or ends it (KILL), and the programs it started, if it still runs.
+      [[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && kill -0 "$p" 2>/dev/null &&
+        /usr/bin/kill -f -s "$sig" "$p" >/dev/null 2>&1 && __sshc_wait "$p" 5 .1
       kill -0 "$p" 2>/dev/null && __sshc_watch "$p"
     fi
     __sshc_jobs
@@ -217,14 +221,19 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   # asked to stop and still run then; at most two minutes on). Started from a subshell, it is no
   # job of this shell's.
   __sshc_watch() {
-    local p=$1 all= j
-    for j in $(jobs -p); do [[ $j != "$p" ]] && all+=" $j"; done
+    local p=$1 a= j
+    for j in $(jobs -p); do [[ $j != "$p" ]] && a+=" $j"; done
     ( (
-      for ((i = 0; i < 600; i++)); do kill -0 "$p" 2>/dev/null || break; sleep 0.2 || break; done
-      q=
-      for j in $all $p; do kill -0 "$j" 2>/dev/null && q+=${q:+,}$j; done
-      printf '\e]633;P;Jobs=%s\a' "$q"
+      __sshc_wait "$p" 600 .2
+      p+=$a a=
+      for j in $p; do kill -0 "$j" 2>/dev/null && a+=${a:+,}$j; done
+      printf '\e]633;P;Jobs=%s\a' "$a"
     ) & ) 2>/dev/null
+  }
+  # Waits until process $1 ended, at most $2 times $3 seconds.
+  __sshc_wait() {
+    local i
+    for ((i = 0; i < $2; i++)); do kill -0 "$1" 2>/dev/null && sleep "$3" 2>/dev/null || return 0; done
   }
   # Where another program paints the screen (TERMWIRE_PAINTS: Windows' ConPTY, for Git Bash and
   # WSL), the terminal cannot start the prompt on a line of its own after output that did not
