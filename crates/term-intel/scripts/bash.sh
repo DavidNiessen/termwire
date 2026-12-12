@@ -308,7 +308,10 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
       done
       [[ $s ]] && head -c 65537 >"$d/i"
     fi
-    __sshc_esc "$d"
+    # Git Bash and Cygwin: Termwire reads the folder by its Windows path.
+    a=$d
+    [[ $OSTYPE == msys* || $OSTYPE == cygwin* ]] && a=$(cygpath -w "$d")
+    __sshc_esc "$a"
     printf '\e]633;P;TermwireCtl=%s;%s\a' "$__sshc_n" "$REPLY" 2>/dev/null >/dev/tty ||
       { rm -rf -- "$d"; echo 'tw: no terminal to reach Termwire through' >&2; return 2; }
     sh -c "$__sshc_w" sh "$d"

@@ -282,7 +282,10 @@ if [[ -o interactive && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]
       done
       [[ -n $s ]] && head -c 65537 >$d/i
     fi
-    a=${d//\\/\\\\}
+    # Cygwin and MSYS2: Termwire reads the folder by its Windows path.
+    a=$d
+    [[ $OSTYPE == (msys|cygwin)* ]] && a=$(cygpath -w $d)
+    a=${a//\\/\\\\}
     printf '\e]633;P;TermwireCtl=%s;%s\a' "${TERMWIRE_SHELL_INTEGRATION//[^A-Za-z0-9]/}" "${a//;/\\x3b}" 2>/dev/null >/dev/tty ||
       { rm -rf -- $d; print -u2 'tw: no terminal to reach Termwire through'; return 2 }
     sh -c "$__sshc_w" sh "$d"
