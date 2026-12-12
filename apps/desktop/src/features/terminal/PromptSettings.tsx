@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Settings → Terminal → Prompt: who draws the prompt (Termwire's context chips, or
- * the shell's own `PS1`), and which chips in which order, edited in a preview of the prompt:
- * chips are added with a click, removed with their ×, and moved by dragging (or with
- * Alt+←/→ on a focused chip).
+ * the shell's own `PS1`), and which chips in which order, edited in a preview of the prompt.
+ * Chips are dragged (see `promptChipDrag.ts`): within the prompt to move them, in from the
+ * chips below it to add one at that place, and back down to remove one. Without dragging: a
+ * click on a chip below adds it at the end, × removes one, Alt+←/→ moves a focused chip.
  */
 import { Plus, X } from 'lucide-react';
-import { useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
@@ -17,18 +19,22 @@ import { useTerminalFont } from '@/features/appearance/fonts';
 import { useActiveTheme } from '@/features/appearance/resolve';
 
 import { textPalette } from './blockView/snapshot';
+import {
+  insertionIndex,
+  moveChip,
+  placeChip,
+  useChipDrag,
+  type ChipDrag,
+  type ChipDrop,
+} from './promptChipDrag';
 import { Chip, chipColour } from './PromptChips';
 import { CHIP_IDS, chipText, DEFAULT_CHIPS, SAMPLE_CONTEXT, type ChipId } from './promptContext';
 import { colourScheme, terminalBackdrop } from './themes';
 
-/** `list` with the item at `from` moved to `to`. */
-export function moveChip(list: ChipId[], from: number, to: number): ChipId[] {
-  const next = [...list];
-  const [item] = next.splice(from, 1);
-  if (item === undefined) return list;
-  next.splice(Math.max(0, Math.min(next.length, to)), 0, item);
-  return next;
-}
+export { moveChip } from './promptChipDrag';
+
+/** How far (px) around the preview a chip still drops into the prompt. */
+const ROW_SLACK = 8;
 
 export function PromptSettings({
   prompt,
@@ -49,32 +55,90 @@ export function PromptSettings({
   const terminalFont = useTerminalFont();
   const colours = textPalette(colourScheme(theme, appTheme));
   const background = terminalBackdrop(theme, appTheme);
-  /** The chip being dragged, and the order shown meanwhile (saved on release). */
-  const [drag, setDrag] = useState<{
-    id: ChipId;
-    order: ChipId[];
-    x: number;
-    y: number;
-    moved: boolean;
-  } | null>(null);
+  const name = (id: ChipId) => t(`settings.promptChip.${id}`);
   const rowRef = useRef<HTMLDivElement>(null);
-  const shown = drag?.order ?? chips;
-  /** `order` with `id` moved to where the pointer is among the other chips. */
-  const reorderAt = (order: ChipId[], id: ChipId, x: number, y: number): ChipId[] => {
-    const items = [...(rowRef.current?.querySelectorAll<HTMLElement>('[data-chip-item]') ?? [])];
-    const others = order.filter((c) => c !== id);
-    // The chips before the pointer, in reading order (rows wrap).
-    const before = items.filter((el) => {
-      const c = el.dataset.chipItem;
-      if (!c || c === id) return false;
-      const r = el.getBoundingClientRect();
-      return r.bottom < y || (r.top <= y && x > r.left + r.width / 2);
-    }).length;
-    const next = [...others.slice(0, before), id, ...others.slice(before)];
-    return next.join() === order.join() ? order : next;
+  const previewRef = useRef<HTMLDivElement>(null);
+  const paletteRef = useRef<HTMLDivElement>(null);
+  /** What the last change did, for screen readers. */
+  const [announcement, setAnnouncement] = useState('');
+  /** The chip to focus once a change made with the keyboard is shown (its control is new). */
+  const focusNext = useRef<{ id: ChipId; in: 'row' | 'palette' } | null>(null);
+
+  const inside = (el: HTMLElement | null, x: number, y: number, slack = 0) => {
+    const r = el?.getBoundingClientRect();
+    return Boolean(
+      r &&
+      x >= r.left - slack &&
+      x <= r.right + slack &&
+      y >= r.top - slack &&
+      y <= r.bottom + slack,
+    );
   };
+  const { drag, begin, wasDrag, area } = useChipDrag({
+    chips,
+    zoneAt: (x, y) =>
+      inside(previewRef.current, x, y, ROW_SLACK)
+        ? 'row'
+        : inside(paletteRef.current, x, y)
+          ? 'palette'
+          : null,
+    orderAt: (id, x, y) => {
+      const others = [
+        ...(rowRef.current?.querySelectorAll<HTMLElement>('[data-chip-item]') ?? []),
+      ].filter((el) => el.dataset.chipItem !== id);
+      return placeChip(
+        chips,
+        id,
+        insertionIndex(
+          others.map((el) => el.getBoundingClientRect()),
+          x,
+          y,
+        ),
+      );
+    },
+    onDrop: (drop: ChipDrop) => {
+      if (drop.from === 'chosen' && drop.over === 'palette') remove(drop.id);
+      else if (drop.from === 'palette' && drop.over === 'row') change(drop.order, drop.id, 'added');
+      else if (drop.from === 'chosen' && drop.order.join() !== chips.join())
+        change(drop.order, drop.id, 'moved');
+    },
+  });
+  const shown = drag?.order ?? chips;
+
+  /** Saves `next` (with `id` added to or moved in it) and says where `id` went. */
+  const change = (next: ChipId[], id: ChipId, what: 'added' | 'moved') => {
+    onChips(next);
+    const at = { chip: name(id), position: next.indexOf(id) + 1, count: next.length };
+    setAnnouncement(t(what === 'added' ? 'settings.promptAdded' : 'settings.promptMoved', at));
+  };
+  const remove = (id: ChipId) => {
+    onChips(chips.filter((c) => c !== id));
+    setAnnouncement(t('settings.promptRemoved', { chip: name(id) }));
+  };
+
+  // Focus follows a chip added, moved or removed with the keyboard: its button was replaced.
+  useLayoutEffect(() => {
+    const next = focusNext.current;
+    if (!next) return;
+    focusNext.current = null;
+    const target =
+      next.in === 'row'
+        ? rowRef.current?.querySelector(`[data-chip-item="${next.id}"] [data-chip-handle]`)
+        : paletteRef.current?.querySelector(`[data-palette-chip="${next.id}"]`);
+    if (target instanceof HTMLElement) target.focus();
+  }, [chips]);
+
   const available = CHIP_IDS.filter((id) => !chips.includes(id));
   const font = { fontFamily: terminalFont } as CSSProperties;
+  const chip = (id: ChipId) => (
+    <Chip
+      id={id}
+      text={chipText(id, SAMPLE_CONTEXT, i18n.language) ?? id}
+      colour={chipColour(id, colours)}
+    />
+  );
+  /** Dragging a chip of the prompt: the chips below take it back. */
+  const removing = drag?.from === 'chosen';
   return (
     <Card title={t('settings.prompt')}>
       <Row label={t('settings.promptStyle')} description={t('settings.promptStyleHint')}>
@@ -89,7 +153,7 @@ export function PromptSettings({
         />
       </Row>
       {prompt === 'termwire' ? (
-        <div className="grid gap-3 pt-2" data-testid="prompt-editor">
+        <div ref={area} className="grid gap-3 pt-2" data-testid="prompt-editor">
           <div className="flex items-center justify-between gap-3">
             <span className="text-muted text-[12px]">{t('settings.promptEditHint')}</span>
             <Button size="sm" variant="ghost" onClick={() => onChips(DEFAULT_CHIPS)}>
@@ -98,7 +162,12 @@ export function PromptSettings({
           </div>
           {/* The prompt as it looks, in the terminal's theme: its chips are edited in place. */}
           <div
-            className="border-border grid gap-1.5 rounded-[var(--radius-control)] border px-3 py-2.5 text-[12.5px]"
+            ref={previewRef}
+            data-drop-target={drag?.over === 'row' ? '' : undefined}
+            className={cn(
+              'border-border grid gap-1.5 rounded-[var(--radius-control)] border px-3 py-2.5 text-[12.5px] transition-[border-color,box-shadow]',
+              drag?.over === 'row' && 'border-accent ring-accent/60 ring-1',
+            )}
             style={{ background, ...font }}
           >
             <div
@@ -107,111 +176,163 @@ export function PromptSettings({
               aria-label={t('settings.promptPreview')}
               className="flex min-h-7 flex-wrap items-center gap-1.5"
             >
-              {shown.length === 0 ? (
+              {shown.every((id) => drag?.leaving && drag.id === id) ? (
                 <span className="text-subtle font-sans text-[12px]">
                   {t('settings.promptEmpty')}
                 </span>
               ) : null}
-              {shown.map((id, i) => (
-                <span
-                  key={id}
-                  data-chip-item={id}
-                  className={cn(
-                    'inline-flex items-center gap-0.5',
-                    drag?.moved && drag.id === id && 'opacity-60',
-                  )}
-                >
-                  {/* Dragged to move (pointer events: the webview's drag and drop is the
-                      window's file drop); Alt+←/→ moves it with the keyboard. */}
-                  <button
-                    type="button"
-                    title={t('settings.promptMoveHint')}
-                    aria-label={t(`settings.promptChip.${id}`)}
-                    onPointerDown={(e) => {
-                      if (e.button !== 0) return;
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      setDrag({ id, order: chips, x: e.clientX, y: e.clientY, moved: false });
-                    }}
-                    onPointerMove={(e) => {
-                      if (drag?.id !== id) return;
-                      const moved =
-                        drag.moved ||
-                        Math.abs(e.clientX - drag.x) > 3 ||
-                        Math.abs(e.clientY - drag.y) > 3;
-                      if (!moved) return;
-                      const order = reorderAt(drag.order, id, e.clientX, e.clientY);
-                      if (order !== drag.order || !drag.moved) setDrag({ ...drag, order, moved });
-                    }}
-                    onPointerUp={() => {
-                      if (drag?.moved && drag.order.join() !== chips.join()) onChips(drag.order);
-                      setDrag(null);
-                    }}
-                    onPointerCancel={() => setDrag(null)}
-                    onKeyDown={(e) => {
-                      if (!e.altKey) return;
-                      if (e.key === 'ArrowLeft' && i > 0) {
-                        e.preventDefault();
-                        onChips(moveChip(chips, i, i - 1));
-                      } else if (e.key === 'ArrowRight' && i < chips.length - 1) {
-                        e.preventDefault();
-                        onChips(moveChip(chips, i, i + 1));
-                      }
-                    }}
+              {shown.map((id, i) => {
+                const dragged = drag?.id === id;
+                // A chip being dragged in from below shows where it would go; it isn't one yet.
+                const incoming = dragged && drag.from === 'palette';
+                return (
+                  <span
+                    key={id}
+                    data-chip-item={id}
+                    data-dragging={dragged ? '' : undefined}
                     className={cn(
-                      'focus-visible:ring-accent touch-none rounded-md outline-none select-none focus-visible:ring-2',
-                      drag?.moved ? 'cursor-grabbing' : 'cursor-grab',
+                      'inline-flex items-center gap-0.5 rounded-md',
+                      dragged && 'opacity-40 outline-1 outline-current outline-dashed',
+                      dragged && drag.leaving && 'hidden',
                     )}
                   >
-                    <Chip
-                      id={id}
-                      text={chipText(id, SAMPLE_CONTEXT, i18n.language) ?? id}
-                      colour={chipColour(id, colours)}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t('settings.promptRemove', {
-                      chip: t(`settings.promptChip.${id}`),
-                    })}
-                    onClick={() => onChips(chips.filter((c) => c !== id))}
-                    className="text-danger hover:bg-danger-soft grid size-6 place-items-center rounded-md"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                </span>
-              ))}
+                    {/* Dragged to move; Alt+←/→ moves it with the keyboard. */}
+                    <button
+                      type="button"
+                      data-chip-handle
+                      tabIndex={incoming ? -1 : undefined}
+                      title={t('settings.promptMoveHint')}
+                      aria-label={name(id)}
+                      onPointerDown={(e) => begin(e, id, 'chosen')}
+                      onKeyDown={(e) => {
+                        if (!e.altKey) return;
+                        const to =
+                          e.key === 'ArrowLeft' ? i - 1 : e.key === 'ArrowRight' ? i + 1 : -1;
+                        if (to < 0 || to >= chips.length) return;
+                        e.preventDefault();
+                        change(moveChip(chips, i, to), id, 'moved');
+                      }}
+                      className={cn(
+                        'focus-visible:ring-accent touch-manipulation rounded-md outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2',
+                        drag ? 'cursor-grabbing' : 'cursor-grab',
+                      )}
+                    >
+                      {chip(id)}
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={incoming ? -1 : undefined}
+                      aria-label={t('settings.promptRemove', { chip: name(id) })}
+                      onClick={() => {
+                        // Focus moves on to the next chip (or back), else to the chip below.
+                        const near = chips[i + 1] ?? chips[i - 1];
+                        focusNext.current = near ? { id: near, in: 'row' } : { id, in: 'palette' };
+                        remove(id);
+                      }}
+                      className={cn(
+                        'text-danger hover:bg-danger-soft grid size-6 place-items-center rounded-md',
+                        incoming && 'invisible',
+                      )}
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </span>
+                );
+              })}
             </div>
             <span className="opacity-50" style={{ color: colours[7] }}>
               {t('settings.promptRunCommands')}
             </span>
           </div>
-          {available.length > 0 ? (
+          {available.length > 0 || removing ? (
             <div className="grid gap-1.5">
               <span className="text-muted text-[12px] font-medium">
-                {t('settings.promptAvailable')}
+                {removing ? t('settings.promptDropToRemove') : t('settings.promptAvailable')}
               </span>
-              <div className="flex flex-wrap gap-1.5 text-[12.5px]" style={font}>
-                {available.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-label={t('settings.promptAdd', { chip: t(`settings.promptChip.${id}`) })}
-                    onClick={() => onChips([...chips, id])}
-                    className="hover:bg-surface-3 inline-flex items-center gap-1 rounded-md p-0.5 opacity-80 hover:opacity-100"
-                  >
-                    <Chip
-                      id={id}
-                      text={chipText(id, SAMPLE_CONTEXT, i18n.language) ?? id}
-                      colour={chipColour(id, colours)}
-                    />
-                    <Plus className="text-muted size-3.5" aria-hidden />
-                  </button>
-                ))}
+              <div
+                ref={paletteRef}
+                data-testid="prompt-available"
+                data-drop-target={removing && drag.over === 'palette' ? '' : undefined}
+                className={cn(
+                  // The same frame always, so the chips don't shift when it lights up.
+                  '-m-1.5 flex min-h-10 flex-wrap gap-1.5 rounded-[var(--radius-control)] border border-dashed border-transparent p-1.5 text-[12.5px] transition-colors',
+                  removing && 'border-border',
+                  removing && drag.over === 'palette' && 'border-accent bg-accent/[0.06]',
+                )}
+                style={font}
+              >
+                {available.map((id) => {
+                  const dragged = drag?.id === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      data-palette-chip={id}
+                      title={t('settings.promptAddHint')}
+                      aria-label={t('settings.promptAdd', { chip: name(id) })}
+                      onPointerDown={(e) => begin(e, id, 'palette')}
+                      onClick={() => {
+                        if (wasDrag()) return;
+                        focusNext.current = { id, in: 'row' };
+                        change([...chips, id], id, 'added');
+                      }}
+                      className={cn(
+                        'hover:bg-surface-3 focus-visible:ring-accent inline-flex touch-manipulation items-center gap-1 rounded-md p-0.5 opacity-80 outline-none select-none [-webkit-touch-callout:none] hover:opacity-100 focus-visible:ring-2',
+                        drag ? 'cursor-grabbing' : 'cursor-grab',
+                        dragged && 'opacity-40 hover:opacity-40',
+                      )}
+                    >
+                      {chip(id)}
+                      <Plus className="text-muted size-3.5" aria-hidden />
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : null}
+          <div className="sr-only" role="status" aria-live="polite">
+            {announcement}
+          </div>
+          {drag
+            ? createPortal(
+                <DragGhost drag={drag} background={background} font={font}>
+                  {chip(drag.id)}
+                </DragGhost>,
+                document.body,
+              )
+            : null}
         </div>
       ) : null}
     </Card>
+  );
+}
+
+/**
+ * The chip following the pointer. A mouse keeps holding it where it was grabbed; under a
+ * finger it floats above the fingertip, so that it stays in sight.
+ */
+function DragGhost({
+  drag,
+  background,
+  font,
+  children,
+}: {
+  drag: ChipDrag;
+  background: string;
+  font: CSSProperties;
+  children: ReactNode;
+}) {
+  const touch = drag.pointerType === 'touch';
+  const left = touch ? drag.x - drag.width / 2 : drag.x - drag.grabX;
+  const top = touch ? drag.y - drag.height - 28 : drag.y - drag.grabY;
+  return (
+    <div
+      aria-hidden
+      data-testid="prompt-chip-ghost"
+      className="border-border pointer-events-none fixed z-[70] inline-flex cursor-grabbing items-center rounded-md border p-0.5 text-[12.5px] shadow-lg"
+      style={{ left, top, background, ...font }}
+    >
+      {children}
+    </div>
   );
 }

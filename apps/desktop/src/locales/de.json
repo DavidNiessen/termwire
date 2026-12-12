@@ -1011,6 +1011,11 @@
     "promptAvailable": "Chip hinzufügen",
     "promptRemove": "{{chip}} entfernen",
     "promptAdd": "{{chip}} hinzufügen",
+    "promptAddHint": "Klicken fügt am Ende hinzu, oder in den Prompt ziehen",
+    "promptDropToRemove": "Zum Entfernen hier ablegen",
+    "promptAdded": "{{chip}} hinzugefügt, Position {{position}} von {{count}}",
+    "promptMoved": "{{chip}} auf Position {{position}} von {{count}} verschoben",
+    "promptRemoved": "{{chip}} entfernt",
     "promptChip": {
       "cwd": "Arbeitsverzeichnis",
       "git": "Git-Branch",
@@ -1034,7 +1039,7 @@
     "shortcutBackToPane": "Von der Tableiste oder Seitenleiste zurück zum Bereich",
     "shortcutSelectAll": "Befehlszeile markieren (Texteditor-Kürzel)",
     "shortcutDeleteWord": "Vorheriges / nächstes Wort löschen",
-    "promptEditHint": "Chips zum Sortieren ziehen, × entfernt einen.",
+    "promptEditHint": "Chips zum Sortieren ziehen, von unten an eine Stelle ziehen, oder zum Entfernen zurück nach unten. Auf Touchscreens einen Chip zum Aufnehmen gedrückt halten.",
     "editor": {
       "title": "Editor",
       "display": "Anzeige",

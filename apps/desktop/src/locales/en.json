@@ -1011,6 +1011,11 @@
     "promptAvailable": "Add a chip",
     "promptRemove": "Remove {{chip}}",
     "promptAdd": "Add {{chip}}",
+    "promptAddHint": "Click to add at the end, or drag into the prompt",
+    "promptDropToRemove": "Drop here to remove",
+    "promptAdded": "{{chip}} added, position {{position}} of {{count}}",
+    "promptMoved": "{{chip}} moved to position {{position}} of {{count}}",
+    "promptRemoved": "{{chip}} removed",
     "promptChip": {
       "cwd": "Working directory",
       "git": "Git branch",
@@ -1034,7 +1039,7 @@
     "shortcutBackToPane": "From the tab bar or side panel back to the pane",
     "shortcutSelectAll": "Select the command line (text editor shortcuts)",
     "shortcutDeleteWord": "Delete the previous / next word",
-    "promptEditHint": "Drag the chips to reorder them, × removes one.",
+    "promptEditHint": "Drag chips to reorder them, in from below to place one, or back down to remove it. On touch screens, hold a chip to pick it up.",
     "editor": {
       "title": "Editor",
       "display": "Display",
