@@ -3856,8 +3856,9 @@
         "Drag the bar at its top to move it, and its edges to resize it. It comes back where you left it.",
         "The screen it appears on and the shell it starts are in **Settings → Terminal → Quick terminal**."
       ],
-      "news": "New in the guide: the quick terminal, a terminal that appears over any app when you press a shortcut.",
-      "newsAction": "Set it up"
+      "news": "New: the quick terminal, a terminal that appears over any app when you press a shortcut.",
+      "newsKeys": "New: the quick terminal. Press {{keys}} in any app to open a terminal over it, and again to hide it.",
+      "newsAction": "Show me"
     },
     "shortcuts": {
       "short": "Shortcuts & tips",

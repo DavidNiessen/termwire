@@ -2,6 +2,9 @@
 /** The guide's chapters this device shows: the quick terminal's only where there is one. */
 import { useMemo } from 'react';
 
+import { usePlatform } from '@/lib/platform';
+
+import { hotkeyCaps } from '../quick/hotkey';
 import { useQuickAvailable, useQuickTerminal } from '../quick/status';
 import { GUIDE_CHAPTERS, type GuideChapter } from './store';
 
@@ -21,4 +24,17 @@ export function useGuideChapters(): GuideChapters {
     [hasQuick],
   );
   return { chapters, loading: possible && quick.isLoading };
+}
+
+/** The quick terminal's shortcut as text (`Ctrl+Alt+\``, `⌃⌥\``), if it works now. */
+export function useQuickKeys(): string | null {
+  const platform = usePlatform();
+  const quick = useQuickTerminal(useQuickAvailable());
+  const data = quick.data;
+  if (!data?.registered || !data.settings.hotkey) return null;
+  const apple = platform.kind === 'macos';
+  const kind = apple || platform.kind === 'windows' ? platform.kind : 'linux';
+  return hotkeyCaps(data.settings.hotkey, kind as 'macos' | 'windows' | 'linux').join(
+    apple ? '' : '+',
+  );
 }

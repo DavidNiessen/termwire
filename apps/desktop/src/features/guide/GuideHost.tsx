@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import { useHosts, useSettings } from '@/lib/queries';
 
 import { GuideDialog } from './GuideDialog';
-import { useGuideChapters } from './useChapters';
+import { useGuideChapters, useQuickKeys } from './useChapters';
 import {
   DEFAULT_GUIDE_SETTINGS,
   GUIDE_DOC,
@@ -36,6 +36,7 @@ export function GuideHost() {
   );
   const hosts = useHosts();
   const { chapters, loading: chaptersLoading } = useGuideChapters();
+  const quickKeys = useQuickKeys();
   const decided = useRef(false);
   const timer = useRef<number | undefined>(undefined);
 
@@ -58,13 +59,24 @@ export function GuideHost() {
       });
     } else if (action.kind === 'news') {
       const chapter = action.chapter;
-      toast(t(`guide.${chapter}.news`), {
+      const keys = chapter === 'quick' ? quickKeys : null;
+      toast(keys ? t('guide.quick.newsKeys', { keys }) : t(`guide.${chapter}.news`), {
         duration: 15_000,
         action: { label: t(`guide.${chapter}.newsAction`), onClick: () => openGuide(chapter) },
       });
     }
     useGuide.setState({ pending: false });
-  }, [loading, hosts.isLoading, hosts.data, chaptersLoading, chapters, settings, update, t]);
+  }, [
+    loading,
+    hosts.isLoading,
+    hosts.data,
+    chaptersLoading,
+    chapters,
+    quickKeys,
+    settings,
+    update,
+    t,
+  ]);
 
   // Locked or another vault: the next one decides again.
   useEffect(

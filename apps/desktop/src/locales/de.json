@@ -3856,8 +3856,9 @@
         "Zieh an der Leiste oben, um es zu verschieben, und an seinen Rändern, um seine Größe zu ändern. Es erscheint wieder dort, wo du es gelassen hast.",
         "Den Bildschirm, auf dem es erscheint, und die Shell, die es startet, findest du unter **Einstellungen → Terminal → Schnell-Terminal**."
       ],
-      "news": "Neu im Leitfaden: das Schnell-Terminal, ein Terminal, das auf Tastendruck über jeder App erscheint.",
-      "newsAction": "Einrichten"
+      "news": "Neu: das Schnell-Terminal, ein Terminal, das auf Tastendruck über jeder App erscheint.",
+      "newsKeys": "Neu: das Schnell-Terminal. Drücke {{keys}} in einer beliebigen App, um darüber ein Terminal zu öffnen, und noch einmal, um es auszublenden.",
+      "newsAction": "Zeig’s mir"
     },
     "shortcuts": {
       "short": "Kürzel & Tipps",
