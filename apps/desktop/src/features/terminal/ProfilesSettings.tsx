@@ -1,15 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Settings → Terminal → Profiles: the shells new tabs can start (desktop only). */
-import { ArrowDown, ArrowUp, Eye, EyeOff, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Eye,
+  EyeOff,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Star,
+  Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Badge, Select } from '@/components/ui/controls';
+import { Badge, Select, Tooltip, radioKeys } from '@/components/ui/controls';
 import { Field, Input, Textarea } from '@/components/ui/input';
 import { Card, Row } from '@/components/ui/misc';
-import { Dialog } from '@/components/ui/overlay';
+import { Dialog, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
 import { errorMessage, newId, type ProfileKind, type TerminalProfile } from '@/lib/ipc';
 import { formatShortcut, usePlatform } from '@/lib/platform';
@@ -24,6 +35,7 @@ import {
   joinArgs,
   moveProfile,
   removeProfile,
+  setDefault,
   splitArgs,
   toggleHidden,
   updateProfiles,
@@ -216,9 +228,178 @@ function ProfileDialog({
   );
 }
 
-export function ProfilesSettings() {
+/**
+ * A profile in the list: its star (the default profile's is filled; a hidden profile has none,
+ * as it cannot be the default), its name and command, and its actions. Where the list is narrow
+ * (a phone, a small window) the actions other than the star are in a menu.
+ */
+function ProfileRow({
+  profile: p,
+  place,
+  isDefault,
+  first,
+  last,
+  keys,
+  change,
+  onEdit,
+}: {
+  profile: TerminalProfile;
+  /** Its place among the visible profiles (from 1), 0 when hidden. */
+  place: number;
+  isDefault: boolean;
+  first: boolean;
+  last: boolean;
+  keys: ReturnType<typeof radioKeys<string>>;
+  change: (fn: (d: ProfilesDoc) => ProfilesDoc) => void;
+  onEdit: () => void;
+}) {
   const { t } = useTranslation();
   const platform = usePlatform();
+  const shortcut = place > 0 ? profileShortcut(place) : undefined;
+  const name = { name: p.name };
+  const hideLabel = t(p.hidden ? 'profiles.show' : 'profiles.hide', name);
+  const menu: MenuItemDef[] = [
+    {
+      label: t('common.moveUp'),
+      icon: <ArrowUp />,
+      disabled: first,
+      onSelect: () => change((d) => moveProfile(d, p.id, -1)),
+    },
+    {
+      label: t('common.moveDown'),
+      icon: <ArrowDown />,
+      disabled: last,
+      onSelect: () => change((d) => moveProfile(d, p.id, 1)),
+    },
+    { separator: true },
+    {
+      label: t(p.hidden ? 'profiles.showShort' : 'profiles.hideShort'),
+      icon: p.hidden ? <Eye /> : <EyeOff />,
+      onSelect: () => change((d) => toggleHidden(d, p.id)),
+    },
+    { label: t('common.edit'), icon: <Pencil />, onSelect: onEdit },
+    ...(p.detected
+      ? []
+      : ([
+          { separator: true },
+          {
+            label: t('common.remove'),
+            icon: <Trash2 />,
+            danger: true,
+            onSelect: () => change((d) => removeProfile(d, p.id)),
+          },
+        ] satisfies MenuItemDef[])),
+  ];
+  return (
+    <li
+      className={cn('flex min-w-0 items-center gap-3 py-2 pr-2 pl-3', p.hidden && 'opacity-55')}
+      data-profile={p.id}
+    >
+      <ProfileIcon kind={p.kind} className="text-muted" />
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium">
+          <span className="truncate">{p.name}</span>
+          {p.hidden ? <Badge>{t('profiles.hiddenBadge')}</Badge> : null}
+          {p.detected ? null : <Badge tone="info">{t('profiles.customBadge')}</Badge>}
+        </div>
+        <div className="text-subtle truncate font-mono text-[11.5px]" title={p.program}>
+          {[p.program, joinArgs(p.args)].filter(Boolean).join(' ')}
+        </div>
+      </div>
+      {shortcut ? (
+        <span className="text-subtle hidden text-[11px] whitespace-nowrap @xl:inline">
+          {formatShortcut(platform, shortcut)}
+        </span>
+      ) : null}
+      <div className="flex shrink-0 items-center">
+        {p.hidden ? (
+          <span aria-hidden className="size-7 shrink-0 pointer-coarse:size-11" />
+        ) : (
+          <Tooltip content={isDefault ? t('profiles.isDefault') : t('profiles.makeDefault')}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              role="radio"
+              aria-checked={isDefault}
+              aria-label={t('profiles.defaultRadio', name)}
+              tabIndex={keys.tabIndex(p.id)}
+              onKeyDown={keys.onKeyDown}
+              onClick={() => change((d) => setDefault(d, p.id))}
+              className={cn('pointer-coarse:size-11', isDefault && 'text-accent hover:text-accent')}
+            >
+              <Star className={cn('size-4', isDefault && 'fill-current')} />
+            </Button>
+          </Tooltip>
+        )}
+        <div className="hidden items-center @lg:flex">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('profiles.moveUp', name)}
+            disabled={first}
+            onClick={() => change((d) => moveProfile(d, p.id, -1))}
+          >
+            <ArrowUp className="size-4" />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('profiles.moveDown', name)}
+            disabled={last}
+            onClick={() => change((d) => moveProfile(d, p.id, 1))}
+          >
+            <ArrowDown className="size-4" />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={hideLabel}
+            title={hideLabel}
+            onClick={() => change((d) => toggleHidden(d, p.id))}
+          >
+            {p.hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('profiles.edit', name)}
+            onClick={onEdit}
+          >
+            <Pencil className="size-4" />
+          </Button>
+          {p.detected ? null : (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t('profiles.remove', name)}
+              onClick={() => change((d) => removeProfile(d, p.id))}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          )}
+        </div>
+        <div className="flex @lg:hidden">
+          <DropdownMenu
+            items={menu}
+            trigger={
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                className="pointer-coarse:size-11"
+                aria-label={t('profiles.more', name)}
+              >
+                <MoreHorizontal className="size-4" />
+              </Button>
+            }
+          />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+export function ProfilesSettings() {
+  const { t } = useTranslation();
   const doc = useProfiles();
   const [editing, setEditing] = useState<{ profile: TerminalProfile; isNew: boolean } | null>(null);
   const [detecting, setDetecting] = useState(false);
@@ -227,6 +408,11 @@ export function ProfilesSettings() {
   const change = (fn: (d: ProfilesDoc) => ProfilesDoc) => {
     void updateProfiles(fn).catch((e: unknown) => toast.error(errorMessage(e)));
   };
+  const keys = radioKeys(
+    visible.map((p) => p.id),
+    def?.id ?? '',
+    (id) => change((d) => setDefault(d, id)),
+  );
   const detect = () => {
     setDetecting(true);
     detectProfiles()
@@ -275,111 +461,37 @@ export function ProfilesSettings() {
           <option value="last">{t('profiles.newTabLast')}</option>
         </Select>
       </Row>
-      <Row label={t('profiles.default')}>
-        <Select
-          aria-label={t('profiles.default')}
-          className="w-48"
-          value={def?.id ?? ''}
-          disabled={visible.length === 0}
-          onChange={(e) => change((d) => ({ ...d, defaultProfile: e.target.value }))}
-        >
-          {visible.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </Select>
-      </Row>
       {doc.profiles.length === 0 ? (
         <p className="text-subtle py-3 text-[13px]">
           {detecting ? t('profiles.detecting') : t('profiles.empty')}
         </p>
       ) : (
-        <ul
-          className="border-border divide-border mt-2 flex flex-col divide-y rounded-[var(--radius-control)] border"
-          aria-label={t('profiles.title')}
+        // The stars choose the default: a radio group of the visible profiles, inside the list.
+        <div
+          role="radiogroup"
+          aria-label={t('profiles.default')}
+          className="@container mt-2"
+          data-profile-list
         >
-          {doc.profiles.map((p, i) => {
-            const n = visible.indexOf(p) + 1;
-            const keys = n > 0 ? profileShortcut(n) : undefined;
-            return (
-              <li
+          <ul
+            className="border-border divide-border flex flex-col divide-y rounded-[var(--radius-control)] border"
+            aria-label={t('profiles.title')}
+          >
+            {doc.profiles.map((p, i) => (
+              <ProfileRow
                 key={p.id}
-                className={cn(
-                  'flex min-w-0 items-center gap-3 px-3 py-2',
-                  p.hidden && 'opacity-55',
-                )}
-              >
-                <ProfileIcon kind={p.kind} className="text-muted" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[13px] font-medium">
-                    <span className="truncate">{p.name}</span>
-                    {def?.id === p.id ? (
-                      <Badge tone="accent">{t('profiles.defaultBadge')}</Badge>
-                    ) : null}
-                    {p.hidden ? <Badge>{t('profiles.hiddenBadge')}</Badge> : null}
-                    {p.detected ? null : <Badge tone="info">{t('profiles.customBadge')}</Badge>}
-                  </div>
-                  <div className="text-subtle truncate font-mono text-[11.5px]" title={p.program}>
-                    {[p.program, joinArgs(p.args)].filter(Boolean).join(' ')}
-                  </div>
-                </div>
-                {keys ? (
-                  <span className="text-subtle hidden text-[11px] sm:inline">
-                    {formatShortcut(platform, keys)}
-                  </span>
-                ) : null}
-                <div className="flex shrink-0 items-center">
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={t('profiles.moveUp', { name: p.name })}
-                    disabled={i === 0}
-                    onClick={() => change((d) => moveProfile(d, p.id, -1))}
-                  >
-                    <ArrowUp className="size-4" />
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={t('profiles.moveDown', { name: p.name })}
-                    disabled={i === doc.profiles.length - 1}
-                    onClick={() => change((d) => moveProfile(d, p.id, 1))}
-                  >
-                    <ArrowDown className="size-4" />
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={t(p.hidden ? 'profiles.show' : 'profiles.hide', { name: p.name })}
-                    title={t(p.hidden ? 'profiles.show' : 'profiles.hide', { name: p.name })}
-                    onClick={() => change((d) => toggleHidden(d, p.id))}
-                  >
-                    {p.hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={t('profiles.edit', { name: p.name })}
-                    onClick={() => setEditing({ profile: p, isNew: false })}
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
-                  {p.detected ? null : (
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label={t('profiles.remove', { name: p.name })}
-                      onClick={() => change((d) => removeProfile(d, p.id))}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                profile={p}
+                place={visible.indexOf(p) + 1}
+                isDefault={def?.id === p.id}
+                first={i === 0}
+                last={i === doc.profiles.length - 1}
+                keys={keys}
+                change={change}
+                onEdit={() => setEditing({ profile: p, isNew: false })}
+              />
+            ))}
+          </ul>
+        </div>
       )}
       {editing ? (
         <ProfileDialog

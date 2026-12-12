@@ -65,10 +65,11 @@ interface SegmentedProps<T extends string> {
 }
 
 /**
- * The keyboard of a radio group (`Segmented`, `IconSegmented`): one tab stop, the chosen option
- * (or the first), and the arrow keys, Home and End move to another option and choose it.
+ * The keyboard of a radio group (`Segmented`, `IconSegmented`, the default terminal profile): one
+ * tab stop, the chosen option (or the first), and the arrow keys, Home and End move to another
+ * option and choose it.
  */
-function radioKeys<T extends string>(values: T[], value: T, onChange: (v: T) => void) {
+export function radioKeys<T extends string>(values: T[], value: T, onChange: (v: T) => void) {
   const current = Math.max(0, values.indexOf(value));
   return {
     tabIndex: (v: T) => (values.indexOf(v) === current ? 0 : -1),
