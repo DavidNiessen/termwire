@@ -683,14 +683,15 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
 
   /**
    * ConPTY painted the screen again after a resize: the prompt is where the cursor is now
-   * (rows of its shape above it), and everything above it is cards as before.
+   * (rows of its shape above it), and everything above it is cards as before. Also without
+   * block rendering: the prompt's marks and Termwire's chips go where ConPTY painted it.
    */
   const reanchor = () => {
     const buf = term.buffer.active;
     const blocks = deps.tracker.blocks();
     const b = blocks[blocks.length - 1];
     if (!shape || shape.block !== b || b.output || b.prompt.isDisposed) return;
-    if (buf.type !== 'normal' || mode() !== 'blocks') return;
+    if (buf.type !== 'normal') return;
     const row = buf.baseY + buf.cursorY;
     const input = row - Math.floor(shape.offset / term.cols);
     const top = input - shape.depth;
@@ -702,7 +703,7 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
       inputAt?.dispose();
       inputAt = term.registerMarker(input - row);
     }
-    if (!floor || floor.isDisposed || floor.line !== top) {
+    if (mode() === 'blocks' && (!floor || floor.isDisposed || floor.line !== top)) {
       floor?.dispose();
       floor = term.registerMarker(top - row);
     }

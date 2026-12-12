@@ -389,6 +389,24 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $Global:__VpRedraw = ';redraw'
     } catch {}
   }
+  # The prompt starts on a line of its own (the fresh line of the prompt mark): after output that
+  # did not end its line (cmd's "Terminate batch job (Y/N)?" after Ctrl+C) and, with Termwire's
+  # prompt, whose chips go on the row it starts on, on a row with text at the cursor (a progress
+  # bar that left the cursor at the start of its line). Where the console paints the screen
+  # (Windows: ConPTY, also on an SSH server) the terminal cannot do it; elsewhere it does it at
+  # the mark.
+  function Global:__VpFreshLine {
+    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { return '' }
+    try {
+      if ([Console]::CursorLeft -gt 0) { return "`r`n" }
+      if ($env:TERMWIRE_PROMPT -ne '1') { return '' }
+      $raw = $Host.UI.RawUI
+      $y = $raw.CursorPosition.Y
+      $row = $raw.GetBufferContents([Management.Automation.Host.Rectangle]::new(0, $y, $raw.BufferSize.Width - 1, $y))
+      foreach ($c in $row) { if (-not [char]::IsWhiteSpace($c.Character) -and $c.Character -ne [char]0) { return "`r`n" } }
+    } catch {}
+    ''
+  }
   # `command &` runs it as a job in PowerShell 7. Windows PowerShell 5.1 does not know it: there
   # it runs as `Start-Job` in the current folder (history keeps the line as typed).
   function Global:__VpBackground([string]$line) {
@@ -419,7 +437,7 @@ if ($env:TERMWIRE_SHELL_INTEGRATION -and -not $Global:__VpSi -and $Host.Name -eq
       $global:LASTEXITCODE = $code
       return "$e]133;P;k=i$a$text$e]633;B$a"
     }
-    $out = ''
+    $out = __VpFreshLine
     # What the chips show (git takes a while on Windows) comes once the prompt is drawn, as
     # reading the line starts (`PSConsoleHostReadLine` below): the command that ran goes to its
     # block meanwhile. Without PSReadLine, first thing here (the list of commands below cannot

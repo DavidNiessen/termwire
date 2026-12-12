@@ -322,6 +322,10 @@ pub fn spawn(
         if !integration_env.is_empty() && prefs.block_rendering {
             integration_env.push((term_intel::scripts::EDITOR_VAR.to_owned(), "1".to_owned()));
         }
+        // ConPTY paints the screen: the scripts start each prompt on a line of its own.
+        if !integration_env.is_empty() && cfg!(windows) {
+            integration_env.push((term_intel::scripts::PAINTS_VAR.to_owned(), "1".to_owned()));
+        }
     }
     let label = profile.map_or_else(|| shell.program.clone(), |p| p.name);
     spawn_pty(

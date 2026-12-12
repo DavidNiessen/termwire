@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Which language server serves which file. A text document on this device in a language a
- * server handles is served by that server in the file's project folder (the nearest folder
- * with a marker such as `Cargo.toml` or `package.json`, within the editor tab's folder). A
+ * server handles is served by that server in the file's project folder (the workspace or
+ * project folder around it, such as a Cargo workspace or a pnpm monorepo, within its
+ * repository; see `projectRoot`), one server for all the files of that folder. A
  * server starts only in a folder the user trusted; otherwise the editor offers to start it.
  * Servers stop a minute after their last document closes, and when the vault locks.
  */
@@ -178,12 +179,58 @@ function tabRootOf(path: string): string | null {
   return best;
 }
 
+/** The home folder on this device (asked once). */
+let homeDir: Promise<string | null> | null = null;
+function localHome(): Promise<string | null> {
+  homeDir ??= commands
+    .fsList({ type: 'local' }, null)
+    .then((l) => l.path)
+    .catch(() => {
+      homeDir = null;
+      return null;
+    });
+  return homeDir;
+}
+
+/**
+ * What was read of the folders above files and their manifests, for a few seconds: a rename
+ * opens many files of one project at once, and each looks for its project folder.
+ */
+const READ_MS = 5_000;
+const recentReads = new Map<string, { at: number; value: Promise<unknown> }>();
+function readRecent<T>(key: string, read: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const hit = recentReads.get(key);
+  if (hit && now - hit.at < READ_MS) return hit.value as Promise<T>;
+  for (const [k, v] of recentReads) if (now - v.at >= READ_MS) recentReads.delete(k);
+  const value = read();
+  recentReads.set(key, { at: now, value });
+  return value;
+}
+
+/** Manifests longer than this are not read for their workspace (bytes). */
+const MANIFEST_BYTES = 256 * 1024;
+
 /** The project folder of `path` for `languageId`. */
 async function projectRoot(path: string, languageId: string): Promise<string> {
-  return findProjectRoot(path, languageId, tabRootOf(path), async (dir) => {
-    const listing = await commands.fsList({ type: 'local' }, dir).catch(() => null);
-    return listing?.entries.map((e) => e.name) ?? [];
-  });
+  const local = { type: 'local' } as const;
+  return findProjectRoot(
+    path,
+    languageId,
+    { tab: tabRootOf(path), home: await localHome() },
+    {
+      list: (dir) =>
+        readRecent(`list\n${dir}`, async () => {
+          const listing = await commands.fsList(local, dir).catch(() => null);
+          return listing?.entries.map((e) => e.name) ?? [];
+        }),
+      read: (file) =>
+        readRecent(`read\n${file}`, async () => {
+          const f = await commands.fsReadText(local, file, MANIFEST_BYTES).catch(() => null);
+          return f?.text ?? null;
+        }),
+    },
+  );
 }
 
 function trustedIn(prefs: LspPrefs, root: string): boolean {

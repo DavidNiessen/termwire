@@ -1274,10 +1274,12 @@ pub fn term_integration_bootstrap(
     sessions: State<'_, crate::sessions::SessionManager>,
     session_id: String,
 ) -> IntegrationBootstrap {
+    let kind = sessions.get(&session_id).map(|(info, _)| info.kind);
     // SSH sessions report directory listings, for completing file names without SFTP.
-    let ssh = sessions
-        .get(&session_id)
-        .is_some_and(|(info, _)| matches!(info.kind, "ssh" | "quick"));
+    let ssh = kind.is_some_and(|k| matches!(k, "ssh" | "quick"));
+    // A local terminal on Windows runs through ConPTY, which paints the screen (WSL's shell is
+    // loaded this way).
+    let paints = cfg!(windows) && kind == Some("local");
     let prefs: crate::prefs::TerminalPrefs = crate::prefs::load(&app, crate::prefs::TERMINAL);
     let prompt = prefs.prompt == crate::prefs::PromptStyle::Termwire;
     bootstrap(
@@ -1286,6 +1288,7 @@ pub fn term_integration_bootstrap(
             list: ssh,
             prompt,
             editor: prefs.block_rendering,
+            paints,
         },
     )
 }
@@ -1560,6 +1563,7 @@ mod tests {
                 list: false,
                 prompt: true,
                 editor: true,
+                paints: false,
             },
         );
         assert!(b.start.starts_with(' '));
@@ -1580,6 +1584,7 @@ mod tests {
                 list,
                 prompt: true,
                 editor: true,
+                paints: false,
             };
             let script = term_intel::scripts::script_for(shell, nonce, options);
             script.split_once('\n').unwrap_or_default().1.to_owned()

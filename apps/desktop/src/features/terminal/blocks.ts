@@ -39,6 +39,11 @@ export interface BlockEvents {
   onStarted?: (block: Block) => void;
   /** A command finished. */
   onFinished?: (block: Block) => void;
+  /**
+   * The prompt being typed at was put again where the shell drew it after the screen was erased
+   * under it (Ctrl+L, `clear` through ConPTY): `input` is the row (absolute) of its line typed on.
+   */
+  onPromptMoved?: (block: Block, input: number) => void;
   /** The badge of a block was clicked. */
   onBadge?: (block: Block, anchor: DOMRect) => void;
   /** Colours for the decorations (`#rrggbb`). */
@@ -119,6 +124,8 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
   let orphan: Block | null = null;
   /** The prompt block kept while the screen is erased under its marker (see the `J` handler). */
   let rescued: Block | null = null;
+  /** Rows from the current prompt's start to its line typed on, as last drawn. */
+  let depth = 0;
   let flash: IDecoration | null = null;
   const disposables: IDisposable[] = [];
 
@@ -329,6 +336,9 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
         inputMark?.marker.dispose();
         const marker = term.registerMarker(0);
         inputMark = { marker, col: term.buffer.active.cursorX };
+        if (current && !current.output && !current.prompt.isDisposed) {
+          depth = Math.max(0, marker.line - current.prompt.line);
+        }
         // Input never starts above its prompt. ConPTY sends the prompt mark of a redrawn
         // prompt (PSReadLine's Ctrl+L) before it moves the cursor to the top, so the prompt is
         // where its input starts.
@@ -422,7 +432,16 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
       erased = false;
       const kept = rescued;
       rescued = null;
-      if (kept?.prompt.isDisposed && blocks.includes(kept)) anchor(kept, term.registerMarker(0));
+      if (kept?.prompt.isDisposed && blocks.includes(kept)) {
+        // Where the shell drew it again: its line typed on is where input started since (bash
+        // draws the whole prompt again after Ctrl+L), else the cursor's (ConPTY paints it after
+        // passing the marks on), its rows above that.
+        const buf = term.buffer.active;
+        const cursor = buf.baseY + buf.cursorY;
+        const input = inputMark && !inputMark.marker.isDisposed ? inputMark.marker.line : cursor;
+        anchor(kept, term.registerMarker(Math.max(0, input - depth) - cursor));
+        ev.onPromptMoved?.(kept, input);
+      }
       for (const b of [...blocks]) {
         // A prompt being drawn has no output yet; its row may still be empty.
         if (b === current && !b.output) continue;

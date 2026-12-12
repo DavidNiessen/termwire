@@ -135,6 +135,7 @@ import {
 import { Composer } from './Composer';
 import { outputKeys, stopKeys, type IntegrationKeys } from './integrationKeys';
 import { attachPromptEditor, type PromptEditor } from './promptEditor';
+import { attachFreshLine } from './freshLine';
 import { selectKey } from './lineEditor';
 import { BootstrapMute, idleAtPrompt } from './bootstrapMute';
 import { EditBellFilter } from './bell';
@@ -1208,6 +1209,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     /** The block whose input start (OSC 133;B) was last seen. */
     let inputOf: Block | null = null;
     /**
+     * Where the line typed on starts (OSC 133;B) for `inputOf`: its chips go `CHIP_ROWS` lines
+     * above it. Not where the cursor is when what they show is reported: PowerShell reports it
+     * once its prompt is drawn (git takes a while), and a process in the background may have
+     * written meanwhile (the children of a command stopped with Ctrl+C), the cursor below that.
+     */
+    let inputRow: IMarker | null = null;
+    /** Draws the chips of `b`, the prompt being typed at, over its line typed on (`inputRow`). */
+    const placeChips = (b: Block) => {
+      if (!promptReported || b.prompt.isDisposed || !inputRow || inputRow.isDisposed) return;
+      snapshotContext(b, promptCtx);
+      // The prompt being typed at (its chips were not drawn at its mark: none reported yet).
+      if (!liveChips.has(b.id)) setLiveChips(b.id);
+      const row = inputRow.line - CHIP_ROWS;
+      if (row < 0 || chipDecos.get(b.id)?.marker.line === row) return;
+      const buf = term.buffer.active;
+      drawChips(b, term.registerMarker(row - (buf.baseY + buf.cursorY)));
+    };
+    /**
      * Where input starts (OSC 133;B): the chips are `CHIP_ROWS` lines above it. Windows' ConPTY can
      * pass the prompt mark on before the empty line it draws, which would put them elsewhere;
      * and PowerShell reports its directory only after the prompt mark.
@@ -1215,16 +1234,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const onInput = () => {
       const all = blocksRef.current?.blocks() ?? [];
       const b = all[all.length - 1];
-      if (!b || b.output || b.prompt.isDisposed) return;
+      if (!b || b.output) return;
       inputOf = b;
-      if (!promptReported) return;
-      snapshotContext(b, promptCtx);
-      // The prompt being typed at (its chips were not drawn at its mark: none reported yet).
-      if (!liveChips.has(b.id)) setLiveChips(b.id);
-      const buf = term.buffer.active;
-      const row = buf.baseY + buf.cursorY - CHIP_ROWS;
-      if (row < 0 || chipDecos.get(b.id)?.marker.line === row) return;
-      drawChips(b, term.registerMarker(-CHIP_ROWS));
+      inputRow?.dispose();
+      inputRow = term.registerMarker(0);
+      placeChips(b);
     };
     term.parser.registerOscHandler(633, (data) => {
       if (data === 'B' || data.startsWith('B;')) {
@@ -1243,9 +1257,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (key === 'User') promptReported = true;
       } else known = false;
       // Reported once input started (PowerShell works out its chips meanwhile, the prompt
-      // already drawn): the chips of the prompt being typed at show it.
+      // already drawn): the chips of the prompt being typed at show it, where its input starts.
       const all = blocksRef.current?.blocks() ?? [];
-      if (known && inputOf && inputOf === all[all.length - 1]) onInput();
+      if (known && inputOf && inputOf === all[all.length - 1] && !inputOf.output) {
+        placeChips(inputOf);
+      }
       return false;
     });
     term.parser.registerOscHandler(133, (data) => {
@@ -1267,12 +1283,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         return row ? new Map(m).set(b.id, { ...row, ctx }) : m;
       });
     };
-    /** The chips go with the prompt, `CHIP_ROWS` above the line typed on (as in `onInput`). */
+    /**
+     * The prompt was put again where the shell or ConPTY drew it (`input`: its line typed on):
+     * its chips go with it, `CHIP_ROWS` above that line (as in `placeChips`).
+     */
     const moveChips = (b: Block, input: number) => {
+      const buf = term.buffer.active;
+      if (b === inputOf && inputRow?.line !== input) {
+        inputRow?.dispose();
+        inputRow = term.registerMarker(input - (buf.baseY + buf.cursorY));
+      }
       if (!promptReported) return;
       const row = input - CHIP_ROWS;
       if (row < 0 || chipDecos.get(b.id)?.marker.line === row) return;
-      const buf = term.buffer.active;
       snapshotContext(b, promptCtx);
       drawChips(b, term.registerMarker(row - (buf.baseY + buf.cursorY)));
     };
@@ -1287,6 +1310,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setLiveChips(b.id);
         drawChips(b, b.prompt);
       },
+      // Drawn again after the screen was erased under it (Ctrl+L, Clear-Host).
+      onPromptMoved: (b, input) => moveChips(b, input),
       onStarted: (b) => {
         updateTab(tab.id, { activity: 'running', running: b.command || undefined });
         if (blockViewRef.current?.starting() === b) heldChips = b;
@@ -1806,6 +1831,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.parser.registerOscHandler(633, (data) => {
       if (data.startsWith('P;Cwd=')) scheduleContext();
       return false;
+    });
+    // After every other handler of the prompt marks, so it runs first: they see the prompt on
+    // the line it starts on.
+    attachFreshLine(term, {
+      // Where the PTY (ConPTY) or Mosh paints the screen, the scripts do it.
+      enabled: () => term.options.windowsPty?.backend !== 'conpty' && tab.protocol !== 'mosh',
+      ownPrompt: () => promptReported,
     });
     /** Pixels the sticky command header covers at the top of the terminal (`h-7`). */
     const STICKY_HEIGHT = 28;
