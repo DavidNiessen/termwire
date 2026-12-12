@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { initI18n } from './lib/i18n';
 import { isTauri } from './lib/ipc';
+import { isQuickWindow } from './lib/windowKind';
 
 async function bootstrap() {
   // Outside Tauri (browser dev server, Playwright, screenshots) use the in-memory backend.
@@ -17,9 +18,11 @@ async function bootstrap() {
   await initI18n();
   const el = document.getElementById('root');
   if (!el) throw new Error('missing #root');
+  // The quick terminal's window (see features/quick) shows only its terminal.
+  const Root = isQuickWindow() ? (await import('./features/quick/QuickApp')).QuickApp : App;
   createRoot(el).render(
     <StrictMode>
-      <App />
+      <Root />
     </StrictMode>,
   );
 }

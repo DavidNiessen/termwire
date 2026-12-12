@@ -18,6 +18,7 @@ pub mod keys;
 pub mod launch;
 pub mod logs;
 pub mod platform;
+pub mod quick;
 pub mod remote_sh;
 pub mod runbooks;
 pub mod search;

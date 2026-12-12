@@ -91,6 +91,8 @@ regex = "1"
 portable-pty = "0.9"
 tauri-plugin-window-state = "2"
 tauri-plugin-single-instance = "2"
+# The quick terminal's system-wide hotkey (quick/), registered from Rust only.
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "2"
 window-vibrancy = "0.8"
 # Installed font families for the appearance settings (commands/fonts.rs).
@@ -122,6 +124,8 @@ zbus = "5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
+# The quick terminal over full-screen apps (quick/macos.rs). Already in the build through tao.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow"] }
 
 # The agent relay checks who owns the socket before sending its token.
 [target.'cfg(unix)'.dependencies]

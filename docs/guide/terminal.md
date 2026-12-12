@@ -245,6 +245,31 @@ File names in the output (`ls` listings, `src/main.rs:12:5` in a compiler error,
 
 On desktop, other programs can open Termwire like any terminal: `termwire -e htop`, `termwire --working-directory ~/src`, `termwire ssh://me@server`, a second launch that opens a tab in the running app, "Open in Termwire" for folders on Windows, `xdg-terminal-exec` on Linux and shell scripts on macOS. Turn these on in **Settings → Terminal → Default terminal**; [Default terminal](/guide/default-terminal) describes each OS, including why Windows' own "Default terminal application" list cannot show Termwire.
 
+## Quick terminal
+
+On desktop, the quick terminal drops in from an edge of the screen when you press a shortcut, over whatever app you are in, and hides again when you press it once more. Its shell keeps running while it is hidden, so you come back to the same prompt, output and working directory. Turn it on in **Settings → Terminal → Quick terminal**:
+
+- **Shortcut**: press **Record shortcut**, then the keys. A shortcut that works in every app needs <kbd>Ctrl</kbd>, <kbd>Alt</kbd> or <kbd>⌘</kbd> / <kbd>Win</kbd> / <kbd>Super</kbd> with a key, such as <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>`</kbd>; a function key such as <kbd>F12</kbd> also works on its own. Keys every app needs (copy, paste, switching apps, quitting) are refused, and if another app or the system already has the shortcut, Termwire says so and keeps nothing registered. There is no default shortcut. If Termwire uses the same keys for one of its own actions, the setting tells you; while the quick terminal has them, they show and hide it instead.
+- **Screen edge**: top, bottom, left or right.
+- **Size**: how far it reaches into the screen, from 20 % to 100 %.
+- **Screen**: the one with the mouse pointer, or the main screen.
+- **Hide when it loses focus**: clicking another window hides it, as the shortcut does.
+- **Profile**: the [terminal profile](#terminal-profiles) it starts. A change applies the next time its shell starts.
+
+When the shell exits (`exit` or <kbd>Ctrl</kbd>+<kbd>D</kbd>), the quick terminal hides; the next time it opens, a new shell starts. When it hides, the app you were in gets the focus back. On macOS it also appears over apps in full screen.
+
+These settings belong to this device and are kept outside the vault, so the shortcut works while Termwire is locked: the quick terminal then shows **Unlock**, which opens the main window to unlock, and the shell starts once the vault is open. Locking the vault, by hand or with auto-lock, ends the quick terminal's shell like every other session. Typing in the quick terminal counts as activity for auto-lock.
+
+### Wayland and other launchers
+
+Wayland does not let an app listen for keys in other apps, so on a Wayland session Termwire cannot register the shortcut itself. Instead, add a custom shortcut in your desktop's settings that runs:
+
+```sh
+termwire --toggle-quick
+```
+
+In GNOME this is **Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts**; in KDE Plasma **System Settings → Shortcuts → Add New → Command or Script**. The settings card shows this command with a copy button. The same command works everywhere else too, for example from a launcher or a window manager's key bindings (on macOS: `open -n -a Termwire --args --toggle-quick`). It shows or hides the quick terminal in the running app, and starts Termwire if it is not running; the quick terminal must be turned on.
+
 ## Learn more
 
 - [Command blocks](/guide/command-blocks): every command and its output as a block, with its exit status, duration and menu.

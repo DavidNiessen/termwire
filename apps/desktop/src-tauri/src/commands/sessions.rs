@@ -21,13 +21,15 @@ const MAX_INPUT: usize = 1024 * 1024;
 #[specta::specta]
 pub async fn session_open(
     app: AppHandle,
+    window: tauri::Window,
     request: OpenSessionRequest,
     events: Channel<SessionEvent>,
 ) -> CmdResult<String> {
     if request.cols == 0 || request.rows == 0 || request.cols > 1000 || request.rows > 1000 {
         return Err(CmdError::invalid("invalid terminal size"));
     }
-    tauri::async_runtime::spawn_blocking(move || open(&app, request, events))
+    let window = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || open(&app, &window, request, events))
         .await
         .map_err(|e| CmdError::internal(e.to_string()))?
 }
@@ -35,6 +37,7 @@ pub async fn session_open(
 /// Opens a session (see [`session_open`]), on a thread that may block.
 fn open(
     app: &AppHandle,
+    window: &str,
     request: OpenSessionRequest,
     events: Channel<SessionEvent>,
 ) -> CmdResult<String> {
@@ -63,7 +66,7 @@ fn open(
     if let sessions::SessionTarget::Local { profile_id, .. } = &request.target {
         sessions::local::describe(app, profile_id.as_deref(), &mut info);
     }
-    let (id, input, sink) = manager.register(events, info);
+    let (id, input, sink) = manager.register(events, info, window);
     if let Err(e) = sessions::spawn(app, id.clone(), request, input, sink) {
         manager.remove(&id);
         return Err(e);

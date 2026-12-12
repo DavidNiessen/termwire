@@ -860,6 +860,19 @@ export const commands = {
 	fileAssociationsStatus: (options?: InvokeOptions) => __TAURI_INVOKE<FileAssociationsStatus_Serialize>("file_associations_status", undefined, options),
 	/**  Switches a file association on or off and returns the new state. */
 	fileAssociationsSet: (association: FileAssociation, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<FileAssociationsStatus_Serialize>("file_associations_set", { association, enabled }, options),
+	/**  The quick terminal's settings and whether its hotkey is registered. */
+	quickTerminalStatus: (options?: InvokeOptions) => __TAURI_INVOKE<QuickTerminalStatus_Serialize>("quick_terminal_status", undefined, options),
+	/**
+	 *  Saves the quick terminal's settings and registers its hotkey. A hotkey that cannot be used
+	 *  is not saved (`rejected` says why); one the OS refuses is saved (`problem` says so).
+	 */
+	quickTerminalSave: (settings: QuickTerminalSettings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<QuickTerminalStatus_Serialize>("quick_terminal_save", { settings }, options),
+	/**  Shows the quick terminal, or hides it if it has the focus. */
+	quickTerminalToggle: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quick_terminal_toggle", undefined, options),
+	/**  Hides the quick terminal (from its own window: its shell ended). */
+	quickTerminalHide: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quick_terminal_hide", undefined, options),
+	/**  Hides the quick terminal and shows the main window, to unlock the vault there. */
+	quickTerminalOpenMain: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quick_terminal_open_main", undefined, options),
 };
 
 /* Types */
@@ -3045,6 +3058,34 @@ export type Host_Serialize = {
 	lastConnectedAt: number | null,
 };
 
+/**  Why a hotkey cannot be used. */
+export type HotkeyProblem = 
+/**  Not a hotkey (empty parts, two keys, modifiers after the key, too long…). */
+"invalid" | 
+/**  A key the OS cannot register as a global shortcut. */
+"unsupportedKey" | 
+/**  Typing would trigger it: it needs Ctrl, Alt or ⌘/Super (function keys may go without). */
+"needsModifier" | 
+/**  A key everyone relies on (copy, paste, switching apps, quitting…). */
+"reserved" | 
+/**  The OS refused it: another app or the system has it. */
+"taken" | 
+/**  This desktop does not let apps register global shortcuts (Wayland). */
+"unavailable";
+
+/**  A hotkey the last save could not use (the previous one stays). */
+export type HotkeyRejection = {
+	hotkey: string,
+	problem: HotkeyProblem,
+};
+
+/**  Whether this desktop lets apps register system-wide hotkeys. */
+export type HotkeySupport = "available" | 
+/**  A Wayland session: only the desktop's own shortcut settings can start commands. */
+"wayland" | 
+/**  Phones and tablets. */
+"unsupported";
+
 /**  A reusable bundle of username + password + keys. */
 export type Identity = Identity_Serialize | Identity_Deserialize;
 
@@ -4689,6 +4730,84 @@ export type PullSummary_Serialize = {
 export type PullTemplate = {
 	filename: string,
 	body: string,
+};
+
+/**  The screen edge the quick terminal drops in from. */
+export type QuickTerminalEdge = "top" | "bottom" | "left" | "right";
+
+/**  Which screen the quick terminal shows on. */
+export type QuickTerminalScreen = 
+/**  The screen with the mouse pointer. */
+"cursor" | 
+/**  The main screen. */
+"primary";
+
+/**  Device-local quick terminal settings. */
+export type QuickTerminalSettings = QuickTerminalSettings_Serialize | QuickTerminalSettings_Deserialize;
+
+/**  Device-local quick terminal settings. */
+export type QuickTerminalSettings_Deserialize = {
+	enabled?: boolean,
+	/**  The hotkey (see [`hotkey`]); none until the user picks one. */
+	hotkey?: string | null,
+	edge?: QuickTerminalEdge,
+	/**  How deep it reaches into the screen, in percent of it ([`SIZE_RANGE`]). */
+	size?: number,
+	screen?: QuickTerminalScreen,
+	/**  Hide when another window gets the focus. */
+	hideOnBlur?: boolean,
+	/**  Terminal profile of its shell; none: the default profile. */
+	profileId?: string | null,
+};
+
+/**  Device-local quick terminal settings. */
+export type QuickTerminalSettings_Serialize = {
+	enabled: boolean,
+	/**  The hotkey (see [`hotkey`]); none until the user picks one. */
+	hotkey: string | null,
+	edge: QuickTerminalEdge,
+	/**  How deep it reaches into the screen, in percent of it ([`SIZE_RANGE`]). */
+	size: number,
+	screen: QuickTerminalScreen,
+	/**  Hide when another window gets the focus. */
+	hideOnBlur: boolean,
+	/**  Terminal profile of its shell; none: the default profile. */
+	profileId: string | null,
+};
+
+/**  The quick terminal's settings and state, for Settings → Terminal. */
+export type QuickTerminalStatus = QuickTerminalStatus_Serialize | QuickTerminalStatus_Deserialize;
+
+/**  The quick terminal's settings and state, for Settings → Terminal. */
+export type QuickTerminalStatus_Deserialize = {
+	/**  Whether this device has a quick terminal (desktop). */
+	supported: boolean,
+	hotkeys: HotkeySupport,
+	settings: QuickTerminalSettings_Deserialize,
+	/**  Whether the hotkey is registered with the OS right now. */
+	registered: boolean,
+	/**  Why the saved hotkey is not registered, if it is not. */
+	problem?: HotkeyProblem | null,
+	/**  Set by a save whose new hotkey could not be used. */
+	rejected?: HotkeyRejection | null,
+	/**  The command that shows or hides the quick terminal, to bind in the desktop's settings. */
+	toggleCommand: string,
+};
+
+/**  The quick terminal's settings and state, for Settings → Terminal. */
+export type QuickTerminalStatus_Serialize = {
+	/**  Whether this device has a quick terminal (desktop). */
+	supported: boolean,
+	hotkeys: HotkeySupport,
+	settings: QuickTerminalSettings_Serialize,
+	/**  Whether the hotkey is registered with the OS right now. */
+	registered: boolean,
+	/**  Why the saved hotkey is not registered, if it is not. */
+	problem: HotkeyProblem | null,
+	/**  Set by a save whose new hotkey could not be used. */
+	rejected: HotkeyRejection | null,
+	/**  The command that shows or hides the quick terminal, to bind in the desktop's settings. */
+	toggleCommand: string,
 };
 
 /**  Outcome of [`key_import_fido2_resident`]. */

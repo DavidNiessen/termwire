@@ -36,6 +36,7 @@ import {
   Network,
   PackageOpen,
   PanelLeft,
+  PanelTop,
   Pencil,
   Play,
   Plug,
@@ -71,6 +72,7 @@ import { OsIcon } from '@/components/OsIcon';
 import { Kbd } from '@/components/ui/controls';
 import { Dialog } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
+import { commands } from '@/lib/ipc';
 import { useHosts, useSnippets } from '@/lib/queries';
 import { EMPTY } from '@/lib/empty';
 import { formatShortcut, usePlatform } from '@/lib/platform';
@@ -130,6 +132,7 @@ import { askAi, explainAi } from '../editor/ai/session';
 import { EntryIcon } from '../files/fileIcons';
 import { ProfileIcon } from '../terminal/ProfileMenu';
 import { needsIntegrationLoader, useProfiles, visibleProfiles } from '../terminal/profiles';
+import { useQuickTerminal } from '../quick/status';
 import { useSessions } from '../terminal/sessions';
 import { useStatusShown } from '../terminal/NeedsYou';
 import {
@@ -211,6 +214,7 @@ function Palette({ onLock, onImport }: PaletteProps) {
   const snippets = useSnippets().data ?? EMPTY;
   const sessions = useSessions();
   const profiles = visibleProfiles(useProfiles());
+  const quickTerminal = useQuickTerminal(!platform.mobile && platform.localTerminal).data;
   const close = () => setPaletteOpen(false);
   const run = (fn: () => void) => () => {
     close();
@@ -912,6 +916,14 @@ function Palette({ onLock, onImport }: PaletteProps) {
                     () => openLocalTerminal(undefined, p.id),
                     ['local', 'shell', 'profile', p.kind],
                   ),
+                )
+              : null}
+            {quickTerminal?.supported && quickTerminal.settings.enabled
+              ? action(
+                  t('quickTerminal.paletteToggle'),
+                  <PanelTop />,
+                  () => void commands.quickTerminalToggle().catch(() => undefined),
+                  ['quick', 'dropdown', 'drop-down', 'hotkey', 'quake', 'shell'],
                 )
               : null}
             {action(

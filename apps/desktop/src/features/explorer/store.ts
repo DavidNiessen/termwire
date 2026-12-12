@@ -11,6 +11,7 @@ import { persist } from 'zustand/middleware';
 import type { FsSource } from '@/lib/ipc';
 import { clampWidth, type PanelLimits } from '@/stores/panelWidths';
 import type { FileRef } from '@/stores/app';
+import { uiStorage } from '@/lib/windowKind';
 
 export type ExplorerView = 'files' | 'git' | 'problems' | 'outline' | 'usages';
 
@@ -109,6 +110,7 @@ export const useExplorer = create<ExplorerState>()(
     }),
     {
       name: 'termwire-explorer',
+      storage: uiStorage<Pick<ExplorerState, 'open' | 'width' | 'view'>>(),
       version: 3,
       // Version 1 knew only the files and search views; up to version 2 search was a view of
       // its own (now the field above the files) and hidden files had a toggle here (now a

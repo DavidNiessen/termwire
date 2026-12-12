@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
+import { listen } from '@tauri-apps/api/event';
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Toaster, toast } from 'sonner';
 
@@ -14,6 +15,7 @@ import { useBreakpoint, usePlatform } from '@/lib/platform';
 import { queryClient, useSettings, useVaultEvents } from '@/lib/queries';
 import { clearTabs, useApp } from '@/stores/app';
 
+import { QUICK_ACTIVITY_EVENT } from '../features/quick/status';
 import { DEFAULT_SECURITY_SETTINGS, type SecuritySettings } from '../features/settings/security';
 import {
   LockScreen,
@@ -61,7 +63,8 @@ function useDocumentTheme() {
 
 /**
  * Locks the vault after inactivity and when the app goes to the background (mobile). Locking
- * on sleep and when the screen locks happens in the core (`sleep.rs`).
+ * on sleep and when the screen locks happens in the core (`sleep.rs`). Use of the quick
+ * terminal's window counts as activity.
  */
 function useAutoLock(enabled: boolean, lock: () => void) {
   const { settings } = useSettings<SecuritySettings>('security', DEFAULT_SECURITY_SETTINGS);
@@ -86,7 +89,18 @@ function useAutoLock(enabled: boolean, lock: () => void) {
       if (document.hidden && platform.mobile && settings.lockOnBackground) lock();
     };
     document.addEventListener('visibilitychange', onVisibility);
+    // Typing in the quick terminal's window is activity too.
+    let offQuick: (() => void) | undefined;
+    let gone = false;
+    if (!platform.mobile) {
+      void listen(QUICK_ACTIVITY_EVENT, bump).then((u) => {
+        if (gone) u();
+        else offQuick = u;
+      });
+    }
     return () => {
+      gone = true;
+      offQuick?.();
       events.forEach((e) => window.removeEventListener(e, bump));
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
