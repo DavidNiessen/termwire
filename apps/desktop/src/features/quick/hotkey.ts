@@ -8,7 +8,7 @@
  */
 import type { HotkeyProblem } from '@/lib/ipc/bindings';
 
-import { SHORTCUTS, type Keymap, type ShortcutId } from '../palette/shortcuts';
+import { SHORTCUTS, sameBinding, type Keymap, type ShortcutId } from '../palette/shortcuts';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((c) => `Key${c}`);
 const DIGITS = '0123456789'.split('').map((d) => `Digit${d}`);
@@ -234,9 +234,11 @@ export function asAppBinding(text: string, apple: boolean): string | null {
  * the system takes those keys before Termwire's windows see them.
  */
 export function shadowedShortcuts(text: string, keymap: Keymap, apple: boolean): ShortcutId[] {
-  const binding = asAppBinding(text, apple)?.toLowerCase();
+  const binding = asAppBinding(text, apple);
   if (!binding) return [];
-  return SHORTCUTS.filter((s) => keymap[s.id].some((k) => k.toLowerCase() === binding)).map(
+  // Compared as keys, not as text: `Mod+Space` and `Ctrl+Space` are the same keys outside Apple
+  // platforms.
+  return SHORTCUTS.filter((s) => keymap[s.id].some((k) => sameBinding(k, binding, apple))).map(
     (s) => s.id,
   );
 }
