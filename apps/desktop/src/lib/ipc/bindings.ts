@@ -3238,6 +3238,15 @@ export type Host_Serialize = {
 	lastConnectedAt: number | null,
 };
 
+/**  The quick terminal's hotkey, as the user chose it. */
+export type HotkeyChoice = 
+/**  This platform's default ([`default_hotkey`]), whichever it is in this version. */
+{ kind: "default" } | 
+/**  No hotkey: the quick terminal opens from the command palette or `--toggle-quick`. */
+{ kind: "none" } | 
+/**  Keys the user recorded (see [`hotkey`]). */
+{ kind: "custom"; keys: string };
+
 /**  Why a hotkey cannot be used. */
 export type HotkeyProblem = 
 /**  Not a hotkey (empty parts, two keys, modifiers after the key, too long…). */
@@ -5073,8 +5082,8 @@ export type QuickTerminalSettings = QuickTerminalSettings_Serialize | QuickTermi
 export type QuickTerminalSettings_Deserialize = {
 	/**  On for new installs; a saved choice is kept. */
 	enabled?: boolean,
-	/**  The hotkey (see [`hotkey`]); [`DEFAULT_HOTKEY`] until the user picks another or none. */
-	hotkey?: string | null,
+	/**  The hotkey: the default one until the user picks another or none. */
+	hotkey?: HotkeyChoice,
 	/**
 	 *  Where it shows. Its place and size on that screen are the user's: they move and resize
 	 *  the window itself (older files' `edge` and `size` are ignored).
@@ -5090,8 +5099,8 @@ export type QuickTerminalSettings_Deserialize = {
 export type QuickTerminalSettings_Serialize = {
 	/**  On for new installs; a saved choice is kept. */
 	enabled: boolean,
-	/**  The hotkey (see [`hotkey`]); [`DEFAULT_HOTKEY`] until the user picks another or none. */
-	hotkey: string | null,
+	/**  The hotkey: the default one until the user picks another or none. */
+	hotkey: HotkeyChoice,
 	/**
 	 *  Where it shows. Its place and size on that screen are the user's: they move and resize
 	 *  the window itself (older files' `edge` and `size` are ignored).
@@ -5112,6 +5121,10 @@ export type QuickTerminalStatus_Deserialize = {
 	supported: boolean,
 	hotkeys: HotkeySupport,
 	settings: QuickTerminalSettings_Deserialize,
+	/**  The hotkey the settings stand for (the default one, keys the user chose, or none). */
+	hotkey?: string | null,
+	/**  This platform's default hotkey, which "Reset to default" goes back to. */
+	defaultHotkey: string,
 	/**  Whether the hotkey is registered with the OS right now. */
 	registered: boolean,
 	/**  Why the saved hotkey is not registered, if it is not. */
@@ -5135,6 +5148,10 @@ export type QuickTerminalStatus_Serialize = {
 	supported: boolean,
 	hotkeys: HotkeySupport,
 	settings: QuickTerminalSettings_Serialize,
+	/**  The hotkey the settings stand for (the default one, keys the user chose, or none). */
+	hotkey: string | null,
+	/**  This platform's default hotkey, which "Reset to default" goes back to. */
+	defaultHotkey: string,
 	/**  Whether the hotkey is registered with the OS right now. */
 	registered: boolean,
 	/**  Why the saved hotkey is not registered, if it is not. */

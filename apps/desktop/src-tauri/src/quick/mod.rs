@@ -43,11 +43,41 @@ pub const TOGGLE_FLAG: &str = "--toggle-quick";
 pub const SETTINGS_FILE: &str = "quick-terminal.json";
 /// File where the user left the window is kept, in the app data folder.
 pub const PLACEMENT_FILE: &str = "quick-terminal-window.json";
-/// The hotkey a new install starts with: Ctrl+Alt+` (⌃⌥` on a Mac), the key below Escape.
-/// No OS, desktop or common app uses it (unlike Ctrl+` in editors, Win+` in Windows Terminal,
-/// Alt+` in GNOME, Ctrl+Alt+T on Linux or F12 in browsers), and it is the same physical key on
-/// every layout. If another app has it anyway, the settings say so and offer to change it.
-pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Backquote";
+/// Version of the settings file this build writes (its `version` field).
+///
+/// Version 1 files (no `version`; Termwire 0.12 to 0.14) stored the hotkey in effect, so a
+/// default nobody chose was frozen in as if it were a choice: through 0.13 that was no hotkey at
+/// all, in 0.14 `Ctrl+Alt+Backquote`. Version 2 stores whether the hotkey is the default one (see
+/// [`HotkeyChoice`]), so a new default reaches everyone who never picked one.
+pub const SETTINGS_VERSION: u64 = 2;
+/// The hotkey a new install starts with on Windows: Ctrl+Space, a Space chord like the one that
+/// opens a launcher. Alt+Space opens the window menu there and Win+Space switches the keyboard
+/// layout; Ctrl+Space is free unless a Chinese input method turns itself on and off with it (the
+/// settings then say another app has it). Editors complete words with it, and so does Termwire's
+/// own suggestion list, which keeps Tab.
+pub const WINDOWS_DEFAULT_HOTKEY: &str = "Ctrl+Space";
+/// The hotkey a new install starts with on macOS and Linux: Ctrl+Shift+Space (⌃⇧Space on a Mac),
+/// the Space chord no OS or desktop uses. On macOS ⌘Space is Spotlight, ⌃Space and ⌃⌥Space switch
+/// the input source, ⌃⌘Space shows the character viewer, ⌥⌘Space searches in Finder, ⇧⌘Space
+/// asks Siri (macOS 27) and ⌥Space is the usual launcher key (Raycast, ChatGPT) and types a
+/// non-breaking space. On Linux Super+Space and Ctrl+Space switch or start input methods (GNOME,
+/// IBus, Fcitx) and Alt+Space opens the window menu. Editors give it to parameter hints or
+/// completion, office apps to a non-breaking space.
+pub const OTHER_DEFAULT_HOTKEY: &str = "Ctrl+Shift+Space";
+/// The default hotkey of Termwire 0.14 on every platform, as version 1 files hold it.
+const V1_DEFAULT_HOTKEY: &str = "Ctrl+Alt+Backquote";
+
+/// The hotkey a new install starts with on this platform (see [`WINDOWS_DEFAULT_HOTKEY`] and
+/// [`OTHER_DEFAULT_HOTKEY`]). If another app has it anyway, the settings say so and offer to
+/// change it.
+pub fn default_hotkey() -> &'static str {
+    if cfg!(windows) {
+        WINDOWS_DEFAULT_HOTKEY
+    } else {
+        OTHER_DEFAULT_HOTKEY
+    }
+}
+
 /// Longest terminal profile id kept.
 const MAX_PROFILE_ID: usize = 128;
 
@@ -64,14 +94,38 @@ pub enum QuickTerminalScreen {
     Primary,
 }
 
+/// The quick terminal's hotkey, as the user chose it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", content = "keys", rename_all = "camelCase")]
+pub enum HotkeyChoice {
+    /// This platform's default ([`default_hotkey`]), whichever it is in this version.
+    #[default]
+    Default,
+    /// No hotkey: the quick terminal opens from the command palette or `--toggle-quick`.
+    None,
+    /// Keys the user recorded (see [`hotkey`]).
+    Custom(String),
+}
+
+impl HotkeyChoice {
+    /// The hotkey this choice stands for.
+    pub fn keys(&self) -> Option<&str> {
+        match self {
+            Self::Default => Some(default_hotkey()),
+            Self::None => None,
+            Self::Custom(keys) => Some(keys),
+        }
+    }
+}
+
 /// Device-local quick terminal settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct QuickTerminalSettings {
     /// On for new installs; a saved choice is kept.
     pub enabled: bool,
-    /// The hotkey (see [`hotkey`]); [`DEFAULT_HOTKEY`] until the user picks another or none.
-    pub hotkey: Option<String>,
+    /// The hotkey: the default one until the user picks another or none.
+    pub hotkey: HotkeyChoice,
     /// Where it shows. Its place and size on that screen are the user's: they move and resize
     /// the window itself (older files' `edge` and `size` are ignored).
     pub screen: QuickTerminalScreen,
@@ -85,7 +139,7 @@ impl Default for QuickTerminalSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            hotkey: Some(DEFAULT_HOTKEY.to_owned()),
+            hotkey: HotkeyChoice::Default,
             screen: QuickTerminalScreen::Last,
             hide_on_blur: true,
             profile_id: None,
@@ -120,6 +174,10 @@ pub struct QuickTerminalStatus {
     pub supported: bool,
     pub hotkeys: HotkeySupport,
     pub settings: QuickTerminalSettings,
+    /// The hotkey the settings stand for (the default one, keys the user chose, or none).
+    pub hotkey: Option<String>,
+    /// This platform's default hotkey, which "Reset to default" goes back to.
+    pub default_hotkey: String,
     /// Whether the hotkey is registered with the OS right now.
     pub registered: bool,
     /// Why the saved hotkey is not registered, if it is not.
@@ -144,31 +202,84 @@ impl QuickTerminalSettings {
             .map(|p| p.trim().to_owned())
             .filter(|p| !p.is_empty() && p.len() <= MAX_PROFILE_ID && !p.contains('\0'));
         let mut result = Ok(());
-        self.hotkey = match self.hotkey.as_deref().map(str::trim) {
-            None | Some("") => None,
-            Some(text) => match Hotkey::parse(text, apple) {
-                Ok(h) => Some(h.to_string()),
-                Err(problem) => {
-                    result = Err(HotkeyRejection {
-                        hotkey: text.chars().take(hotkey::MAX_LEN).collect(),
-                        problem,
-                    });
-                    None
+        if let HotkeyChoice::Custom(text) = &self.hotkey {
+            let text = text.trim();
+            self.hotkey = if text.is_empty() {
+                HotkeyChoice::None
+            } else {
+                match Hotkey::parse(text, apple) {
+                    // Recording the default keys is going back to the default.
+                    Ok(h) if h.to_string() == default_hotkey() => HotkeyChoice::Default,
+                    Ok(h) => HotkeyChoice::Custom(h.to_string()),
+                    Err(problem) => {
+                        result = Err(HotkeyRejection {
+                            hotkey: text.chars().take(hotkey::MAX_LEN).collect(),
+                            problem,
+                        });
+                        HotkeyChoice::None
+                    }
                 }
-            },
-        };
+            };
+        }
         (self, result)
     }
 
-    /// Reads the saved settings (defaults for a missing or unreadable file). A saved hotkey
-    /// that is no longer valid is dropped.
+    /// Reads the saved settings (defaults for a missing or unreadable file), brought up to the
+    /// current version (see [`SETTINGS_VERSION`]). A saved hotkey that is no longer valid is
+    /// dropped.
     pub fn from_json(bytes: Option<&[u8]>, apple: bool) -> Self {
         bytes
-            .and_then(|b| serde_json::from_slice::<Self>(b).ok())
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok())
+            .and_then(|v| match v {
+                serde_json::Value::Object(map) => Some(map),
+                _ => None,
+            })
+            .map(migrate)
+            .and_then(|map| serde_json::from_value::<Self>(serde_json::Value::Object(map)).ok())
             .unwrap_or_default()
             .sanitized(apple)
             .0
     }
+
+    /// The settings file's contents (with its [`SETTINGS_VERSION`]).
+    pub fn to_json(&self) -> serde_json::Result<Vec<u8>> {
+        let mut value = serde_json::to_value(self)?;
+        if let serde_json::Value::Object(map) = &mut value {
+            map.insert("version".into(), SETTINGS_VERSION.into());
+        }
+        serde_json::to_vec_pretty(&value)
+    }
+}
+
+/// Brings a settings file of an older version up to [`SETTINGS_VERSION`].
+fn migrate(
+    mut map: serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Map<String, serde_json::Value> {
+    use serde_json::{Value, json};
+    let version = map.get("version").and_then(Value::as_u64).unwrap_or(1);
+    if version < 2 {
+        // Version 1 held the hotkey in effect. No hotkey was the default until 0.14 (turning the
+        // quick terminal on did not ask for one), and 0.14's default is frozen into every file
+        // it saved: both are "the default" now. Other keys were recorded by the user.
+        let hotkey = match map.get("hotkey") {
+            Some(Value::String(keys))
+                if !keys.trim().is_empty()
+                    && !Hotkey::parse(keys, false)
+                        .is_ok_and(|h| h.to_string() == V1_DEFAULT_HOTKEY) =>
+            {
+                json!({ "kind": "custom", "keys": keys })
+            }
+            _ => json!({ "kind": "default" }),
+        };
+        map.insert("hotkey".into(), hotkey);
+        // The screen with the pointer was the default until 0.14 (frozen in the same way); the
+        // screen it was last moved to is now.
+        if map.get("screen").and_then(Value::as_str) == Some("cursor") {
+            map.insert("screen".into(), json!("last"));
+        }
+    }
+    map.insert("version".into(), SETTINGS_VERSION.into());
+    map
 }
 
 /// Whether this platform is an Apple one (⌘ is the main modifier).
@@ -250,78 +361,146 @@ pub fn toggle_command() -> String {
 mod tests {
     use super::*;
 
+    fn load(json: &str) -> QuickTerminalSettings {
+        QuickTerminalSettings::from_json(Some(json.as_bytes()), false)
+    }
+
+    fn custom(keys: &str) -> HotkeyChoice {
+        HotkeyChoice::Custom(keys.to_owned())
+    }
+
     #[test]
     fn new_installs_have_it_on_with_the_default_hotkey() {
         let s = QuickTerminalSettings::from_json(None, false);
         assert!(s.enabled);
-        assert_eq!(s.hotkey.as_deref(), Some(DEFAULT_HOTKEY));
-        // The default is a usable hotkey everywhere, in its canonical spelling.
-        for apple in [false, true] {
-            assert_eq!(
-                hotkey::Hotkey::parse(DEFAULT_HOTKEY, apple).map(|h| h.to_string()),
-                Ok(DEFAULT_HOTKEY.to_owned())
-            );
+        assert_eq!(s.hotkey, HotkeyChoice::Default);
+        assert_eq!(s.hotkey.keys(), Some(default_hotkey()));
+        // The defaults are usable hotkeys everywhere, in their canonical spelling.
+        for keys in [WINDOWS_DEFAULT_HOTKEY, OTHER_DEFAULT_HOTKEY] {
+            for apple in [false, true] {
+                assert_eq!(
+                    hotkey::Hotkey::parse(keys, apple).map(|h| h.to_string()),
+                    Ok(keys.to_owned())
+                );
+            }
         }
         assert_eq!(s.screen, QuickTerminalScreen::Last);
         assert!(s.hide_on_blur);
+        assert_eq!(load("not json"), QuickTerminalSettings::default());
+        assert_eq!(load("[]"), QuickTerminalSettings::default());
+    }
+
+    #[test]
+    fn windows_starts_on_ctrl_space() {
+        let expected = if cfg!(windows) {
+            "Ctrl+Space"
+        } else {
+            "Ctrl+Shift+Space"
+        };
+        assert_eq!(default_hotkey(), expected);
+    }
+
+    #[test]
+    fn saved_files_round_trip_with_their_version() {
+        for hotkey in [HotkeyChoice::Default, HotkeyChoice::None, custom("Alt+F12")] {
+            let s = QuickTerminalSettings {
+                hotkey,
+                screen: QuickTerminalScreen::Cursor,
+                hide_on_blur: false,
+                profile_id: Some("pwsh".into()),
+                ..QuickTerminalSettings::default()
+            };
+            let bytes = s.to_json().expect("settings serialize");
+            let value: serde_json::Value =
+                serde_json::from_slice(&bytes).expect("settings are JSON");
+            assert_eq!(value["version"], SETTINGS_VERSION);
+            assert_eq!(QuickTerminalSettings::from_json(Some(&bytes), false), s);
+        }
+    }
+
+    #[test]
+    fn a_saved_choice_to_turn_it_off_or_drop_the_hotkey_is_kept() {
+        let s = load(r#"{"version":2,"enabled":false,"hotkey":{"kind":"default"}}"#);
+        assert!(!s.enabled);
+        assert_eq!(s.hotkey, HotkeyChoice::Default);
+        let s = load(r#"{"version":2,"enabled":true,"hotkey":{"kind":"none"}}"#);
+        assert!(s.enabled);
+        assert_eq!(s.hotkey, HotkeyChoice::None);
+        assert_eq!(s.hotkey.keys(), None);
+        // Version 1 files: turning it off was a choice (0.14 kept it).
+        assert!(!load(r#"{"enabled":false,"hotkey":null}"#).enabled);
+    }
+
+    #[test]
+    fn version_1_files_get_the_default_hotkey_nobody_chose() {
+        // Through 0.13 the quick terminal had no hotkey until one was recorded: turning it on
+        // saved none. 0.14 read that as a choice, so it stayed without one.
+        let s = load(
+            r#"{"enabled":true,"hotkey":null,"screen":"cursor","hideOnBlur":true,"profileId":null}"#,
+        );
+        assert!(s.enabled);
+        assert_eq!(s.hotkey, HotkeyChoice::Default);
+        assert_eq!(s.hotkey.keys(), Some(default_hotkey()));
+        // 0.14's default, frozen in by any save, follows the default too.
+        let s = load(r#"{"enabled":true,"hotkey":"Ctrl+Alt+Backquote","screen":"last"}"#);
+        assert_eq!(s.hotkey, HotkeyChoice::Default);
+        let s = load(r#"{"enabled":true,"hotkey":"alt+ctrl+backquote"}"#);
+        assert_eq!(s.hotkey, HotkeyChoice::Default);
+        // Keys the user recorded are kept.
+        let s = load(r#"{"enabled":true,"hotkey":"alt+backquote","screen":"primary"}"#);
+        assert_eq!(s.hotkey, custom("Alt+Backquote"));
+        assert_eq!(s.screen, QuickTerminalScreen::Primary);
+    }
+
+    #[test]
+    fn version_1_files_get_the_screen_default_nobody_chose() {
+        // The screen with the pointer was the default through 0.13.
         assert_eq!(
-            QuickTerminalSettings::from_json(Some(b"not json"), false),
+            load(r#"{"screen":"cursor"}"#).screen,
+            QuickTerminalScreen::Last
+        );
+        // Chosen now, it is kept.
+        assert_eq!(
+            load(r#"{"version":2,"screen":"cursor"}"#).screen,
+            QuickTerminalScreen::Cursor
+        );
+    }
+
+    #[test]
+    fn saved_files_keep_other_defaults_and_drop_bad_values() {
+        let s = load(r#"{"version":2,"hotkey":{"kind":"custom","keys":"KeyT"}}"#);
+        assert_eq!(s.hotkey, HotkeyChoice::None);
+        let s = load(r#"{"enabled":false,"hotkey":"KeyT"}"#);
+        assert_eq!(s.hotkey, HotkeyChoice::None);
+        assert!(s.hide_on_blur);
+        // An unknown screen makes the file unreadable: defaults.
+        assert_eq!(
+            load(r#"{"version":2,"screen":"middle"}"#),
             QuickTerminalSettings::default()
         );
     }
 
     #[test]
-    fn a_saved_choice_to_turn_it_off_is_kept() {
-        // Files are only written by saving the settings, which writes every field.
-        let s =
-            QuickTerminalSettings::from_json(Some(br#"{"enabled":false,"hotkey":null}"#), false);
-        assert!(!s.enabled);
-        assert_eq!(s.hotkey, None);
-        let s = QuickTerminalSettings::from_json(Some(br#"{"enabled":true,"hotkey":null}"#), false);
-        assert!(s.enabled);
-        assert_eq!(s.hotkey, None);
-    }
-
-    #[test]
-    fn saved_files_keep_other_defaults_and_drop_bad_values() {
-        let s = QuickTerminalSettings::from_json(
-            Some(br#"{"enabled":true,"hotkey":"alt+backquote","screen":"primary"}"#),
-            false,
-        );
-        assert!(s.enabled);
-        assert_eq!(s.hotkey.as_deref(), Some("Alt+Backquote"));
-        assert_eq!(s.screen, QuickTerminalScreen::Primary);
-        assert!(s.hide_on_blur);
-        let s =
-            QuickTerminalSettings::from_json(Some(br#"{"enabled":false,"hotkey":"KeyT"}"#), false);
-        assert_eq!(s.hotkey, None);
-        // An unknown screen makes the file unreadable: defaults.
-        let s = QuickTerminalSettings::from_json(Some(br#"{"screen":"middle"}"#), false);
-        assert_eq!(s, QuickTerminalSettings::default());
-    }
-
-    #[test]
     fn files_from_before_the_window_could_be_moved_still_load() {
         // Edge and size were settings; the window is placed by hand now.
-        let s = QuickTerminalSettings::from_json(
-            Some(br#"{"enabled":true,"hotkey":"F12","edge":"left","size":40,"screen":"cursor","hideOnBlur":false}"#),
-            false,
+        let s = load(
+            r#"{"enabled":true,"hotkey":"F12","edge":"left","size":40,"screen":"primary","hideOnBlur":false}"#,
         );
         assert!(s.enabled);
-        assert_eq!(s.hotkey.as_deref(), Some("F12"));
-        assert_eq!(s.screen, QuickTerminalScreen::Cursor);
+        assert_eq!(s.hotkey, custom("F12"));
+        assert_eq!(s.screen, QuickTerminalScreen::Primary);
         assert!(!s.hide_on_blur);
     }
 
     #[test]
     fn sanitizing_reports_the_rejected_hotkey() {
         let (s, r) = QuickTerminalSettings {
-            hotkey: Some("Shift+KeyQ".into()),
+            hotkey: custom("Shift+KeyQ"),
             profile_id: Some("  ".into()),
             ..QuickTerminalSettings::default()
         }
         .sanitized(false);
-        assert_eq!(s.hotkey, None);
+        assert_eq!(s.hotkey, HotkeyChoice::None);
         assert_eq!(s.profile_id, None);
         assert_eq!(
             r,
@@ -331,18 +510,37 @@ mod tests {
             })
         );
         let (s, r) = QuickTerminalSettings {
-            hotkey: Some(" ".into()),
+            hotkey: custom(" "),
             profile_id: Some("x".repeat(MAX_PROFILE_ID + 1)),
             ..QuickTerminalSettings::default()
         }
         .sanitized(false);
-        assert_eq!((s.hotkey, s.profile_id, r), (None, None, Ok(())));
+        assert_eq!(
+            (s.hotkey, s.profile_id, r),
+            (HotkeyChoice::None, None, Ok(()))
+        );
         let (s, _) = QuickTerminalSettings {
             profile_id: Some(" pwsh ".into()),
             ..QuickTerminalSettings::default()
         }
         .sanitized(false);
         assert_eq!(s.profile_id.as_deref(), Some("pwsh"));
+    }
+
+    #[test]
+    fn recording_the_default_keys_goes_back_to_the_default() {
+        let (s, r) = QuickTerminalSettings {
+            hotkey: custom(&default_hotkey().to_lowercase()),
+            ..QuickTerminalSettings::default()
+        }
+        .sanitized(false);
+        assert_eq!((s.hotkey, r), (HotkeyChoice::Default, Ok(())));
+        let (s, _) = QuickTerminalSettings {
+            hotkey: custom("ctrl+alt+keyq"),
+            ..QuickTerminalSettings::default()
+        }
+        .sanitized(false);
+        assert_eq!(s.hotkey, custom("Ctrl+Alt+KeyQ"));
     }
 
     #[test]
