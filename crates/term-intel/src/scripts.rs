@@ -718,6 +718,7 @@ mod tests {
                     key: &test_key(),
                     terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
                     link_key: Some(&format!("L{}", &test_key()[1..])),
+                    background: false,
                 }),
             );
             assert!(typed.contains(crate::control::KEY_VAR));
@@ -741,6 +742,7 @@ mod tests {
                     key: &test_key(),
                     terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
                     link_key: None,
+                    background: false,
                 }),
             );
             assert!(!without.contains("__sshc_browser") && !without.contains("#!/bin/sh"));
@@ -1407,6 +1409,7 @@ mod tests {
                 key: &key,
                 terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
                 link_key: Some(&link_key),
+                background: false,
             };
             let text = script_with_control(sh, nonce, ScriptOptions::default(), Some(control));
             std::fs::write(&path, text).unwrap();
