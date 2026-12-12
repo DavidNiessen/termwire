@@ -9,11 +9,13 @@
  * and `opacity`, so a frame costs a handful of `getBoundingClientRect` calls and style writes:
  * no reactive state, no re-rendering, nothing for the layout engine but compositing.
  *
- * Progress modes, for an element `el` and a viewport of height `vh`:
+ * Progress modes, for an element `el` and a viewport of height `vh` (the small viewport, see
+ * {@link viewportHeight}):
  * - `through`: 0 when the top of `el` meets the bottom of the viewport, 1 when its bottom meets
  *   the top (parallax).
  * - `pin`: across the scroll distance of a tall section whose inner element is `position:
- *   sticky` (0 when the section reaches the top, 1 when its end leaves the bottom).
+ *   sticky` and 100svh high (0 when the section reaches the top, 1 when the pinned frame starts
+ *   to scroll away with the section's end).
  * - `enter`: 0 when the top of `el` meets the bottom of the viewport, 1 when it reaches
  *   `enterEnd` (default 35%) of the viewport from the top (scrubbed entrances).
  * - `line`: the share of `el` that has crossed a line at `enterEnd` of the viewport height
@@ -93,6 +95,46 @@ let velocity = 0;
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
+/* ------------------------------------------------------- viewport height */
+
+/*
+ * Scenes are measured against the small viewport (100svh: the screen with the browser's toolbars
+ * shown), never against `innerHeight`. On phones the toolbars shrink and grow back as the page
+ * scrolls (Safari's address bar most of all), and `innerHeight` follows them, firing `resize`
+ * on the way: every scene measured against it would lurch while the toolbar animates, the pinned
+ * hero most of all, as its whole timeline is divided by it. The small viewport only changes on a
+ * real resize (a rotation, a resized window), and it is what the pinned frames are sized by, so a
+ * pin's scroll distance is exact: the section's height less its 100svh frame.
+ *
+ * A probe element as high as the small viewport reports it through a `ResizeObserver`, so it is
+ * never read in a frame. Browsers without `svh` lay the probe out at 100vh, as they do the pins.
+ */
+let smallVh = 0;
+let probe: HTMLElement | null = null;
+
+/** The small viewport's height in pixels: what scenes are measured against. */
+export function viewportHeight(): number {
+  return smallVh || window.innerHeight;
+}
+
+function observeViewport() {
+  if (probe || typeof ResizeObserver === 'undefined') return;
+  probe = document.createElement('div');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.dataset.viewportProbe = '';
+  probe.style.cssText =
+    'position:absolute;top:0;left:0;width:0;height:100vh;height:100svh;' +
+    'visibility:hidden;pointer-events:none;contain:strict';
+  document.body.append(probe);
+  smallVh = probe.offsetHeight;
+  new ResizeObserver(([entry]) => {
+    const h = entry?.contentRect.height ?? 0;
+    if (!h || h === smallVh) return;
+    smallVh = h;
+    wake();
+  }).observe(probe);
+}
+
 function measure(s: Scene, vh: number): number {
   const r = s.el.getBoundingClientRect();
   switch (s.mode) {
@@ -132,7 +174,7 @@ function tick(time: number) {
   if (dirty) {
     dirty = false;
     // Read every position first, then write: interleaving them would force a layout per scene.
-    const vh = window.innerHeight;
+    const vh = viewportHeight();
     const list = [...active];
     const values = list.map((s) => measure(s, vh));
     list.forEach((s, i) => apply(s, values[i] ?? 0));
@@ -159,7 +201,10 @@ let listening = false;
 function listen() {
   if (listening || typeof window === 'undefined') return;
   listening = true;
+  observeViewport();
   window.addEventListener('scroll', wake, { passive: true });
+  // A narrower or wider window moves things on the page. A toolbar sliding in or out changes
+  // nothing that scenes are measured against: the frame this wakes finds every scene where it was.
   window.addEventListener('resize', wake, { passive: true });
   // Fonts and images change heights after the first measurement.
   void document.fonts?.ready.then(wake);
