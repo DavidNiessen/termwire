@@ -15,21 +15,15 @@ fn diag() {
     let script = r#"
 exec >"$DIAG_OUT" 2>&1
 set -m
-echo OSTYPE=$OSTYPE; type -a kill; ls -la /usr/bin/kill* 2>&1
 ping -n 3000 ::1 >/dev/null & p=$!
-sleep 1; echo winpid=$(cat /proc/$p/winpid) pgid=$(cat /proc/$p/pgid)
-kill -INT -- -$p; echo builtin-rc=$?; sleep 1; kill -0 $p && echo ping-alive-after-builtin-int
-/usr/bin/kill -f -s INT $p; echo f-int-rc=$?; sleep 1; kill -0 $p && echo ping-alive-after-f-int
-/usr/bin/kill -f -s QUIT $p; echo f-quit-rc=$?; sleep 1; kill -0 $p && echo ping-alive-after-f-quit
-/usr/bin/kill -f -s TERM $p; echo f-term-rc=$?; sleep 1; kill -0 $p && echo ping-alive-after-f-term
-/usr/bin/kill -f -s KILL $p; sleep 1; kill -0 $p && echo ping-alive-after-f-kill
-node -e "setTimeout(()=>{},1e6)" & q=$!
-sleep 2; /usr/bin/kill -f -s INT $q; sleep 1; kill -0 $q && echo node-alive-after-f-int
-/usr/bin/kill -f -s QUIT $q; sleep 1; kill -0 $q && echo node-alive-after-f-quit
-/usr/bin/kill -f -s KILL $q
-cmd //c "ping -n 3000 ::1 >nul" & r=$!
-sleep 1; /usr/bin/kill -f -s INT $r; sleep 1; kill -0 $r && echo cmd-alive-after-f-int
-/usr/bin/kill -f -s KILL $r; sleep 1; kill -0 $r && echo cmd-alive-after-f-kill
+sh -c 'trap "" INT; sleep 3001' & s=$!
+cmd //c "ping -n 3002 ::1 >nul" & c=$!
+sleep 1
+for x in $p $s $c; do echo "== $x exename=$(cat /proc/$x/exename) winexename=$(cat /proc/$x/winexename 2>&1) winpid=$(cat /proc/$x/winpid) ppid=$(cat /proc/$x/ppid) pgid=$(cat /proc/$x/pgid) status=$(tr '\n' ' ' < /proc/$x/status 2>&1 | head -c 300)"; done
+ps -l
+/usr/bin/kill -f -s QUIT $s; sleep 1; kill -0 $s && echo sh-alive-after-f-quit
+taskkill //F //T //PID $(cat /proc/$c/winpid); sleep 1; kill -0 $c && echo cmd-alive-after-taskkill
+/usr/bin/kill -f -s TERM $p; /usr/bin/kill -KILL $s
 tasklist | grep -i -E "ping|node" ; echo DONE
 "#;
     let pair = native_pty_system()
