@@ -258,9 +258,15 @@ test('the settings show the resume options with reopening tabs', async ({ page, 
     .getByRole('navigation', { name: 'Settings' })
     .getByRole('button', { name: 'General' })
     .click();
-  await expect(page.getByRole('switch', { name: 'Resume programs' })).toHaveCount(0);
-  await page.getByRole('switch', { name: 'Reopen tabs on start' }).click();
+  // Tabs reopen by default, with their programs resumed.
+  const reopen = page.getByRole('switch', { name: 'Reopen tabs on start' });
+  await expect(reopen).toBeChecked();
   const resume = page.getByRole('switch', { name: 'Resume programs' });
+  await expect(resume).toBeChecked();
+  // Not reopening tabs leaves nothing to resume.
+  await reopen.click();
+  await expect(resume).toHaveCount(0);
+  await reopen.click();
   await expect(resume).toBeChecked();
   await expect(page.getByRole('switch', { name: 'Ask before resuming' })).not.toBeChecked();
   await resume.click();
