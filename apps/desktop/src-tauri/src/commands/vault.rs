@@ -978,6 +978,9 @@ async fn lock_inner(app: &tauri::AppHandle) {
     app.state::<crate::commands::forwarding::ForwardManager>()
         .stop_all()
         .await;
+    app.state::<crate::commands::ports::PortsState>()
+        .clear()
+        .await;
     app.state::<crate::net::ConnectionPool>().close_all().await;
     app.state::<std::sync::Arc<crate::agent::AgentState>>()
         .on_vault_locked();

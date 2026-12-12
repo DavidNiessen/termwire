@@ -43,6 +43,7 @@ pub mod generators;
 pub mod history;
 pub mod listing;
 pub mod password_prompt;
+pub mod ports;
 pub mod redact;
 pub mod risk;
 pub mod scripts;

@@ -90,6 +90,10 @@ import { blockMenuItems, type BlockInfo, type BlockMenuState } from './blockView
 import { hideCaretWhen } from './blockView/caret';
 import { JobsBar } from './JobsBar';
 import { keepClosedOutput, takeClosedOutput } from './closedOutput';
+import { PortNotice } from '../ports/PortNotice';
+import { portsReach } from '../ports/actions';
+import { findPorts } from '../ports/detect';
+import { terminalPorts, usePorts } from '../ports/store';
 import { logDoc, logOf, restoredCards, savedAt } from './savedLog';
 import {
   createJobTracker,
@@ -487,6 +491,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const contextRef = useRef<() => void>(() => undefined);
   /** A password prompt is showing and the host has a saved password to offer. */
   const [passwordOffer, setPasswordOffer] = useState(false);
+  // A port a program in the terminal started listening on, offered in a notice.
+  const portNotice = usePorts(
+    (s) => terminalPorts(s.terminals, tab.id, tab.sessionId)?.notice ?? null,
+  );
   /** Whether the session's host has a saved password (`null`: not known yet). */
   const hasPasswordRef = useRef<boolean | null>(null);
   /** The row of a password prompt the user dismissed the offer for. */
@@ -1972,14 +1980,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         updateTab(tab.id, { activity: 'bell' });
       }
     });
-    // Triggers: complete lines of output are matched once, after they are written. A marker
-    // remembers where the next unchecked line starts (rows shift when the scrollback is full).
+    // Triggers and detected ports: complete lines of output are matched once, after they are
+    // written. A marker remembers where the next unchecked line starts (rows shift when the
+    // scrollback is full).
     let scanFrom: IMarker | null = null;
     const fired = new Map<number, number>();
+    // Only terminals whose ports can be reached (not Telnet or serial) look for them.
+    const portsReachable = portsReach(tab) !== null;
     const scanTriggers = () => {
       const triggers = triggersRef.current;
+      const ports = portsReachable && settingsRef.current.detectPorts;
       const buf = term.buffer.active;
-      if (triggers.length === 0 || buf.type !== 'normal') {
+      if ((triggers.length === 0 && !ports) || buf.type !== 'normal') {
         scanFrom?.dispose();
         scanFrom = null;
         return;
@@ -1996,6 +2008,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           for (let r = y; r < end; r++) text += buf.getLine(r)?.translateToString(true) ?? '';
           for (const hit of matchLine(triggers, text, Date.now(), fired)) {
             triggerHitRef.current(hit);
+          }
+          if (ports) {
+            const found = findPorts(text);
+            if (found.length > 0) {
+              usePorts
+                .getState()
+                .found(tab.id, sessionRef.current, found, settingsRef.current.notifyPorts);
+            }
           }
         }
         y = end;
@@ -2631,6 +2651,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       acRef.current = null;
       terminalRegistry.delete(tab.id);
       forgetTerminalCwd(tab.id);
+      usePorts.getState().forget(tab.id);
       // The terminal is out of the page and its session is closing: disposing the instance
       // (and its WebGL context with it) waits until the window has painted the tab gone.
       // Its element leaves the container now (StrictMode mounts the effect again in it).
@@ -5330,7 +5351,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             onFetch={integrationKeys?.output ? fetchJob : undefined}
             onLinkClick={openLinkAt}
             offset={searchOpen ? 44 : 0}
-          />
+          >
+            {portNotice !== null && settings.detectPorts && settings.notifyPorts && !tmux ? (
+              <PortNotice tab={tab} port={portNotice} />
+            ) : null}
+          </JobsBar>
           {tmux ? (
             <TmuxView
               client={tmux.client}

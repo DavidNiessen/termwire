@@ -449,6 +449,9 @@ function useShortcuts(onLock: () => void) {
         case 'sidePanel':
           s.setSidePanelOpen(!s.sidePanelOpen);
           break;
+        case 'ports':
+          s.showSidePanel('ports');
+          break;
         case 'lock':
           onLock();
           break;

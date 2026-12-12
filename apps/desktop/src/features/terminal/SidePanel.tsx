@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Terminal side panel: snippets, command history, themes and the local AI prompt. It is laid
- * out like the host inspector (same surface, header and cards), so both side columns match.
+ * Terminal side panel: snippets, command history, themes, the local AI prompt and the ports
+ * its programs listen on. It is laid out like the host inspector (same surface, header and
+ * cards), so both side columns match.
  */
 import { useQuery } from '@tanstack/react-query';
-import { Code2, History, Palette, Play, Sparkles, X } from 'lucide-react';
+import { Code2, EthernetPort, History, Palette, Play, Sparkles, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -17,9 +18,11 @@ import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import { commands, errorMessage } from '@/lib/ipc';
 import { useGroups, useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
-import { useApp, type TerminalTab } from '@/stores/app';
+import { useApp, type SidePanelView, type TerminalTab } from '@/stores/app';
 
 import { DEFAULT_AI_SETTINGS, type AiSettings } from '../ai/settings';
+import { PortsPanel } from '../ports/PortsPanel';
+import { portsReach } from '../ports/actions';
 import { arrowFocus } from '../focus/arrowFocus';
 import { inheritedTerminal } from '../hosts/model';
 import { renderSnippet, snippetVariables } from '../snippets/SnippetsView';
@@ -27,8 +30,6 @@ import { setProfileTheme, tabProfile, useProfiles } from './profiles';
 import { terminalRegistry, typeText } from './registry';
 import { DEFAULT_TERMINAL_SETTINGS, type TerminalSettings } from './settings';
 import { TERMINAL_THEMES, findTheme, themePreviewBackground } from './themes';
-
-type Panel = 'snippets' | 'history' | 'themes' | 'ai';
 
 export function TerminalSidePanel({
   tabId,
@@ -49,14 +50,23 @@ export function TerminalSidePanel({
     s.tabs.find((x): x is TerminalTab => x.id === tabId && x.kind === 'terminal'),
   );
   const hostId = tab ? tab.hostId : givenHostId;
-  const [panel, setPanel] = useState<Panel>('snippets');
+  const panel = useApp((s) => s.sidePanelView);
+  const setPanel = useApp((s) => s.setSidePanelView);
   const setSidePanelOpen = useApp((s) => s.setSidePanelOpen);
   const { settings: ai } = useSettings<AiSettings>('ai', DEFAULT_AI_SETTINGS);
-  const tabs: { id: Panel; icon: ReactNode; label: string }[] = [
+  const { settings: terminal } = useSettings<TerminalSettings>(
+    'terminal',
+    DEFAULT_TERMINAL_SETTINGS,
+  );
+  const reach = tab ? portsReach(tab) : null;
+  const tabs: { id: SidePanelView; icon: ReactNode; label: string }[] = [
     { id: 'snippets', icon: <Code2 />, label: t('nav.snippets') },
     { id: 'history', icon: <History />, label: t('terminal.history.title') },
     { id: 'themes', icon: <Palette />, label: t('terminal.themes') },
     ...(ai.enabled ? [{ id: 'ai' as const, icon: <Sparkles />, label: t('ai.short') }] : []),
+    ...(reach && terminal.detectPorts
+      ? [{ id: 'ports' as const, icon: <EthernetPort />, label: t('ports.title') }]
+      : []),
   ];
   const current = tabs.find((x) => x.id === panel) ?? tabs[0];
   return (
@@ -94,12 +104,12 @@ export function TerminalSidePanel({
               key={x.id}
               type="button"
               aria-label={x.label}
-              aria-pressed={panel === x.id}
+              aria-pressed={current?.id === x.id}
               title={x.label}
               onClick={() => setPanel(x.id)}
               className={cn(
                 'flex h-7 min-w-0 flex-1 items-center justify-center rounded-[6px] transition-colors pointer-coarse:h-10 [&>svg]:size-4',
-                panel === x.id
+                current?.id === x.id
                   ? 'bg-text/[0.08] text-accent-text'
                   : 'text-muted hover:bg-text/[0.05] hover:text-text',
               )}
@@ -110,10 +120,13 @@ export function TerminalSidePanel({
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4">
-        {panel === 'snippets' && <SnippetList tabId={tabId} />}
-        {panel === 'history' && <HistoryList tabId={tabId} hostId={hostId} />}
-        {panel === 'themes' && <ThemeList tab={tab} hostId={hostId} />}
-        {panel === 'ai' && <AiPrompt tabId={tabId} />}
+        {current?.id === 'snippets' && <SnippetList tabId={tabId} />}
+        {current?.id === 'history' && <HistoryList tabId={tabId} hostId={hostId} />}
+        {current?.id === 'themes' && <ThemeList tab={tab} hostId={hostId} />}
+        {current?.id === 'ai' && <AiPrompt tabId={tabId} />}
+        {current?.id === 'ports' && tab && reach ? (
+          <PortsPanel tab={tab} reach={reach} settings={terminal} />
+        ) : null}
       </div>
     </aside>
   );

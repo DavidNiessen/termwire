@@ -178,6 +178,10 @@ The password goes from the vault straight to the session: it never reaches the a
 
 Turn the offer off with **Offer saved passwords at password prompts** in **Settings → Terminal → Behaviour**.
 
+## Detected ports
+
+When a program in the terminal says it listens on a port (`http://localhost:5173/`, `listening on port 3000`), a notice offers to forward it through the session's connection and open it in your browser, in one click; a local terminal's port is just opened. The **Ports** view of the side panel lists every port found, and on Linux SSH hosts the ports the host listens on, read from `/proc/net/tcp` over SFTP. See [Ports detected in a terminal](/guide/port-forwarding#ports-detected-in-a-terminal).
+
 ## Triggers
 
 A trigger watches the output of your terminals for a regular expression and acts on a matching line. Add them under **Settings → Terminal → Triggers**, with one of these actions:

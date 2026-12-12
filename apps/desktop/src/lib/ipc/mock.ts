@@ -65,6 +65,7 @@ import {
 } from './mockFs';
 import { mockEditorTool, respondMockEditor } from './mockAgentEditor';
 import { containerHandlers } from './mockContainers';
+import { mockPortsHandlers } from './mockPorts';
 import { logHandlers } from './mockLogs';
 import { lspHandlers } from './mockLsp';
 import { mockQuick, quickHandlers } from './mockQuick';
@@ -745,6 +746,7 @@ function trustedFolders(): string[] {
 const handlers: Record<string, Handler> = {
   ...fsHandlers,
   ...containerHandlers,
+  ...mockPortsHandlers((id) => db.forwards.get(id)),
   ...logHandlers(emit),
   platform_info: () => platform(),
   vault_status: () => vaultState(),
@@ -1168,7 +1170,6 @@ const handlers: Record<string, Handler> = {
     mockPromptRespond(a.promptId as string, a.response);
     return null;
   },
-  forward_status: () => [],
   sync_list_targets: () => [...db.syncTargets.values()],
   sync_add_target: (a) => {
     const target = {

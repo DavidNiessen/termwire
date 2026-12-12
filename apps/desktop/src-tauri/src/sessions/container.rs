@@ -214,6 +214,11 @@ async fn on_host(
         sink.nonce(),
     );
     s.started(sink, place, found);
+    // Detected ports are forwarded through the host's connection (its `/proc/net` is the
+    // host's, not the container's: not read).
+    s.app
+        .state::<crate::commands::ports::PortsState>()
+        .attach(s.id, &conn, false);
     let shell = super::ssh::Shell {
         handle,
         events,

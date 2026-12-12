@@ -110,6 +110,9 @@ async fn run(
         );
     }
     super::probe::spawn(app, &conn, plan.host_id, &prefs);
+    // Detected ports are forwarded through this connection, and read from its machine.
+    app.state::<crate::commands::ports::PortsState>()
+        .attach(id, &conn, true);
     if prefs.autocomplete {
         attach_files(app, id, &conn);
     }
