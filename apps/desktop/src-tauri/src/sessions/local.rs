@@ -311,6 +311,20 @@ pub fn spawn(
         Some(p) => p.shell(),
         None => Shell::from_path(&shell.program),
     };
+    let hosting = prefs.keeps_running() && sink.may_keep_running();
+    // Commands sent to the background run in hidden shells next to this one: in the session
+    // host with it, or on this computer. Not for WSL's shells, whose files (the runner, the
+    // request) are not on this computer's disk.
+    let wsl = profile
+        .as_ref()
+        .is_some_and(super::profiles::TerminalProfile::is_wsl);
+    if !wsl {
+        sink.set_place(if hosting {
+            super::jobs::Place::Hosted(std::sync::Arc::default())
+        } else {
+            super::jobs::Place::Local
+        });
+    }
     let mut integration_env = Vec::new();
     if prefs.shell_integration
         && let Some(kind) = kind
@@ -331,7 +345,7 @@ pub fn spawn(
     }
     integration_env.extend(resume_env(&prefs, &sink));
     let label = profile.map_or_else(|| shell.program.clone(), |p| p.name);
-    if prefs.keeps_running() && sink.may_keep_running() {
+    if hosting {
         let cmd = command(&shell, &integration_env);
         log_start(&cmd);
         match super::hosted::create(app, &id, &cmd, &label, profile_id, (cols, rows), &sink) {
@@ -339,7 +353,13 @@ pub fn spawn(
                 super::hosted::run(app, id, hosted, &label, input, sink);
                 return Ok(());
             }
-            Err(e) => log::warn!("the terminal runs without the session host: {e}"),
+            Err(e) => {
+                log::warn!("the terminal runs without the session host: {e}");
+                // So do its background blocks.
+                if !wsl {
+                    sink.set_place(super::jobs::Place::Local);
+                }
+            }
         }
     }
     spawn_pty(

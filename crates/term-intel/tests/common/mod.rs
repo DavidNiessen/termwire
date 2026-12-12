@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use term_intel::scripts::{EDITOR_VAR, PROMPT_VAR, Shell, local_launch};
+use term_intel::scripts::{Control, EDITOR_VAR, PROMPT_VAR, Shell, local_launch_with};
 
 pub const COLS: u16 = 80;
 pub const ROWS: u16 = 30;
@@ -21,8 +21,6 @@ pub struct Keys {
     pub clear: &'static str,
     pub accept: &'static str,
     pub redraw: &'static str,
-    /// Stops a background job: its id (8 data keys) and the signal (one) follow.
-    pub stop: &'static str,
     /// The command goes as data keys (PowerShell).
     pub put: bool,
     /// Its data keys are `ESC [2440~` to `ESC [2455~` (else [`data_key`]'s).
@@ -44,7 +42,6 @@ pub const CSI: Keys = Keys {
     clear: "\x1b[2430~",
     accept: "\x1b[2432~",
     redraw: "\x1b[2431~",
-    stop: "\x1b[2428~",
     put: false,
     csi_data: true,
 };
@@ -52,7 +49,6 @@ pub const FN: Keys = Keys {
     clear: "\x1b[21;8~",
     accept: "\x1b[24;8~",
     redraw: "\x1b[18;8~",
-    stop: "\x1b[23;8~",
     put: false,
     csi_data: false,
 };
@@ -203,20 +199,81 @@ pub struct Term {
     child: Box<dyn Child + Send + Sync>,
     /// Kept: the pseudo-terminal closes with it.
     _master: Box<dyn MasterPty + Send>,
-    /// The shell's home and startup files.
-    tmp: PathBuf,
+    /// The shell's home and startup files (deleted with it).
+    tmp: Option<PathBuf>,
 }
 
 impl Drop for Term {
     fn drop(&mut self) {
         let _ = self.child.kill();
-        let _ = std::fs::remove_dir_all(&self.tmp);
+        if let Some(tmp) = &self.tmp {
+            let _ = std::fs::remove_dir_all(tmp);
+        }
     }
 }
 
 impl Term {
+    /// Starts `cmd` in a pseudo-terminal of its own; `tmp` is deleted with it.
+    pub fn spawn(cmd: CommandBuilder, tmp: Option<PathBuf>) -> Self {
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: ROWS,
+                cols: COLS,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let out = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&out);
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                sink.lock().unwrap().extend_from_slice(&buf[..n]);
+            }
+        });
+        Self {
+            out,
+            writer: pair.master.take_writer().unwrap(),
+            answered: 0,
+            child,
+            _master: pair.master,
+            tmp,
+        }
+    }
+
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.out.lock().unwrap()).into_owned()
+    }
+
+    /// What came from `from` (a byte offset) on.
+    pub fn since(&self, from: usize) -> String {
+        let all = self.out.lock().unwrap();
+        String::from_utf8_lossy(&all[from.min(all.len())..]).into_owned()
+    }
+
+    /// The bytes that came, as they came.
+    pub fn bytes(&self) -> Vec<u8> {
+        self.out.lock().unwrap().clone()
+    }
+
+    /// The shell's home (its working directory at the start).
+    pub fn home(&self) -> PathBuf {
+        self.tmp.as_ref().unwrap().join("home")
+    }
+
+    /// Whether the program ended (and how, if it did).
+    pub fn exited(&mut self) -> Option<u32> {
+        self.child
+            .try_wait()
+            .ok()
+            .flatten()
+            .map(|status| status.exit_code())
     }
 
     pub fn len(&self) -> usize {
@@ -306,6 +363,41 @@ pub fn nonce() -> String {
 /// Starts `case`'s shell with its integration (Termwire edits the line), with Termwire's prompt
 /// or the user's, in a pseudo-terminal.
 pub fn start(case: &Case, termwire_prompt: bool, nonce: &str, tag: &str) -> Term {
+    start_with(
+        case,
+        &Launch {
+            termwire_prompt,
+            ..Launch::default()
+        },
+        nonce,
+        tag,
+    )
+}
+
+/// How a shell is started (see [`start_with`]).
+pub struct Launch<'a> {
+    pub termwire_prompt: bool,
+    /// Termwire edits the line.
+    pub editor: bool,
+    /// Terminal control (`tw`), and hidden shells for background commands.
+    pub control: Option<Control<'a>>,
+    /// More environment variables.
+    pub env: Vec<(&'a str, &'a str)>,
+}
+
+impl Default for Launch<'_> {
+    fn default() -> Self {
+        Self {
+            termwire_prompt: false,
+            editor: true,
+            control: None,
+            env: Vec::new(),
+        }
+    }
+}
+
+/// Starts `case`'s shell with its integration as `launch` says, in a pseudo-terminal.
+pub fn start_with(case: &Case, launch: &Launch<'_>, nonce: &str, tag: &str) -> Term {
     let tmp = std::env::temp_dir().join(format!(
         "termwire-shell-{}-{}-{tag}",
         std::process::id(),
@@ -315,54 +407,29 @@ pub fn start(case: &Case, termwire_prompt: bool, nonce: &str, tag: &str) -> Term
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&dir).unwrap();
     user_prompt(case.shell, &home);
-    let launch = local_launch(case.shell, &dir, None, nonce);
-    for (path, body) in &launch.files {
+    let files = local_launch_with(case.shell, &dir, None, nonce, launch.control);
+    for (path, body) in &files.files {
         std::fs::write(path, body).unwrap();
     }
     let mut cmd = CommandBuilder::new(&case.program);
-    cmd.args(&launch.args);
-    for (k, v) in &launch.env {
+    cmd.args(&files.args);
+    for (k, v) in &files.env {
         cmd.env(k, v);
     }
-    cmd.env(EDITOR_VAR, "1");
-    if termwire_prompt {
+    if launch.editor {
+        cmd.env(EDITOR_VAR, "1");
+    }
+    if launch.termwire_prompt {
         cmd.env(PROMPT_VAR, "1");
     }
     cmd.env("TERM", "xterm-256color");
     cmd.env("HOME", &home);
     cmd.env("XDG_CONFIG_HOME", home.join(".config"));
-    cmd.cwd(&home);
-
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: ROWS,
-            cols: COLS,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .unwrap();
-    let child = pair.slave.spawn_command(cmd).unwrap();
-    drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader().unwrap();
-    let out = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::clone(&out);
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 8192];
-        while let Ok(n) = reader.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            sink.lock().unwrap().extend_from_slice(&buf[..n]);
-        }
-    });
-    Term {
-        out,
-        writer: pair.master.take_writer().unwrap(),
-        answered: 0,
-        child,
-        _master: pair.master,
-        tmp,
+    for (k, v) in &launch.env {
+        cmd.env(k, v);
     }
+    cmd.cwd(&home);
+    Term::spawn(cmd, Some(tmp))
 }
 
 pub fn has_input_mark(t: &str) -> bool {

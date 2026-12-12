@@ -1567,178 +1567,280 @@ test('a saved host keeps the answer about shell integration', async ({ page, isM
   await expect(dialog).toHaveCount(0);
 });
 
-for (const endedJobOutput of [false, true]) {
-  test(`output of a background job stays with the job, a block once it ended only if asked for (ended output ${endedJobOutput ? 'on' : 'off'})`, async ({
-    page,
-    isMobile,
-  }) => {
-    test.skip(isMobile, 'needs a hardware keyboard');
-    await openRouter(page, endedJobOutput ? { endedJobOutput } : undefined);
-    const cards = page.getByTestId('block-card');
-    await page.keyboard.type('(sleep 1; echo build finished) &\r');
-    await expect(cards.filter({ hasText: '(sleep 1; echo build finished) &' })).toHaveCount(1);
-    await expect(page.getByTestId('job')).toHaveCount(1);
-    // Typed before the job prints: the line stays at the prompt.
-    await page.keyboard.type('git st');
-    // The job ended (it is no longer pinned).
-    await expect(page.getByTestId('job')).toHaveCount(0, { timeout: 8000 });
-    const background = page.locator('[data-kind="background"]');
-    if (endedJobOutput) {
-      // What it wrote is a block of its own, headed with the job.
-      await expect(background).toHaveText(/build finished$/);
-      await expect(background.getByTestId('job-card-head')).toContainText(
-        '(sleep 1; echo build finished)',
-      );
-    }
-    // The prompt was drawn again under the job's output (in the terminal, where the job's
-    // rows are hidden), with the line typed.
-    await expect.poll(() => text(page)).toMatch(/build finished\n\S*deploy@router:~\$ git st\s*$/);
-    if (!endedJobOutput) {
-      // Off by default: none of what the job wrote is added between the blocks.
-      await page.waitForTimeout(500);
-      await expect(background).toHaveCount(0);
-    }
-    await page.screenshot({
-      path: `test-results/background-block-${endedJobOutput ? 'on' : 'off'}.png`,
-    });
-    await page.keyboard.type('atus\r');
-    const command = cards.filter({ hasText: 'git status' });
-    await expect(command).toHaveCount(1);
-    await expect(command).toContainText('git: command not found');
-    await expect(command).not.toContainText('build finished');
-    // In order: the job's command, its output (if asked for), then the command typed meanwhile.
-    const kinds = await cards.evaluateAll((els) =>
-      els.slice(-3).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
+/** The kind and text of the last `n` blocks, in order. */
+const lastCards = (page: Page, n: number) =>
+  page
+    .getByTestId('block-card')
+    .evaluateAll(
+      (els, n) => els.slice(-n).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
+      n,
     );
-    if (endedJobOutput) {
-      expect(kinds[0]).toMatch(/^command:.*echo build finished/);
-      expect(kinds[1]).toBe(
-        'background:(sleep 1; echo build finished)Background outputbuild finished',
-      );
-    } else {
-      expect(kinds[1]).toMatch(/^command:.*echo build finished/);
-    }
-    expect(kinds[2]).toMatch(/^command:.*git status/);
-  });
-}
-
-for (const endedJobOutput of [false, true]) {
-  test(`PowerShell shows output of a background job where it comes, as a terminal does (ended output ${endedJobOutput ? 'on' : 'off'})`, async ({
-    page,
-    isMobile,
-  }) => {
-    test.skip(isMobile, 'needs a hardware keyboard');
-    await openPowerShell(page, endedJobOutput ? { endedJobOutput } : undefined);
-    const cards = page.getByTestId('block-card');
-    await page.keyboard.type('(sleep 1; echo build finished) &\r');
-    await expect(cards.filter({ hasText: 'echo build finished' })).toHaveCount(1);
-    await expect.poll(() => text(page)).toContain('build finished');
-    // It shows: the terminal, not the prompt drawn on its own over it.
-    await expect(page.getByTestId('prompt-surface')).toHaveCount(0);
-    await expect(page.locator('.vp-under-surface')).toHaveCount(0);
-    await page.keyboard.type('git status\r');
-    await expect(cards.filter({ hasText: 'git status' })).toHaveCount(1);
-    const background = page.locator('[data-kind="background"]');
-    if (!endedJobOutput) {
-      // Off by default: what an ended job wrote is not added to the terminal.
-      await page.keyboard.type('git status\r');
-      await expect(cards.filter({ hasText: 'git status' })).toHaveCount(2);
-      await expect(background).toHaveCount(0);
-      return;
-    }
-    // PowerShell keeps what a job writes: once it ended, that is asked for and becomes a
-    // background block, headed with the job's command.
-    await expect(background).toHaveCount(1);
-    await expect(background.getByTestId('job-card-head')).toContainText(
-      '(sleep 1; echo build finished)',
-    );
-    await expect(background).toContainText('build finished');
-  });
-}
 
 for (const platform of ['linux', 'windows'] as const) {
-  test(`a running background job is pinned and can be stopped (${platform})`, async ({
-    page,
-    isMobile,
-  }) => {
-    test.skip(isMobile, 'needs a hardware keyboard');
-    if (platform === 'windows') await openPowerShell(page);
-    else await openRouter(page);
-    const cards = page.getByTestId('block-card');
-    await page.keyboard.type('dev-server &\r');
-    const job = page.getByTestId('job');
-    await expect(job).toHaveCount(1);
-    await expect(job).toContainText('dev-server');
-    await expect.poll(() => text(page), { intervals: [20] }).toContain('dev server ready');
-    if (platform === 'linux') {
-      // What it writes, also a line written while a command is typed, stays with the job: none
-      // of it between the blocks, nor in the command's block.
-      await page.waitForTimeout(300);
-      await page.keyboard.type('echo');
-      await expect(job.getByTestId('job-output')).toHaveCount(0);
-      await job.getByTestId('job-toggle').click();
-      await expect(job.getByTestId('job-output')).toContainText('GET /page/2 200');
-      await page.locator('.xterm-helper-textarea').first().focus();
-      await page.keyboard.type(' hi\r');
-      await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
-      await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('GET /page');
-      await expect(page.locator('[data-kind="background"]')).toHaveCount(0);
-      const kinds = await cards.evaluateAll((els) =>
-        els.map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
-      );
-      const at = kinds.findIndex((k) => /^command:.*dev-server &/.test(k));
-      expect(at).toBeGreaterThanOrEqual(0);
-      expect(kinds[at + 1]).toMatch(/^command:.*echo hi/);
-      // The pinned job shows what it wrote, before and after that command.
-      await expect(job.getByTestId('job-output')).toContainText(
-        'dev server ready on ➜ http://localhost:5173/',
-      );
-      await expect(job.getByTestId('job-output')).toContainText('GET /page/2 200');
-      await expect(job.getByTestId('job-output')).toContainText('GET /page/4 200', {
-        timeout: 8000,
-      });
-      await job.getByTestId('job-toggle').click();
-      await expect(job.getByTestId('job-output')).toHaveCount(0);
-      await page.locator('.xterm-helper-textarea').first().focus();
-    }
-    if (platform === 'windows') {
-      // PowerShell keeps what the job writes: asked for while its row is open.
-      await job.getByTestId('job-toggle').click();
-      await expect(job.getByTestId('job-output')).toContainText(
-        'dev server ready on ➜ http://localhost:5173/',
-      );
-      await expect(job.getByTestId('job-output')).toContainText('GET /page/3 200', {
-        timeout: 8000,
-      });
-      await page.locator('.xterm-helper-textarea').first().focus();
-    }
-    // Its link is one link, the port in bold too, and opens (asked first) with Ctrl+click.
-    if (platform === 'linux') await job.getByTestId('job-toggle').click();
-    const link = job.locator('[data-testid="job-output"] [data-url="http://localhost:5173/"]');
-    await expect(link).toHaveCount(1);
-    await expect(link).toHaveText('http://localhost:5173/');
-    await link.click();
-    await expect(page.getByText('Open this link in your browser?')).toHaveCount(0);
-    await link.click({ modifiers: ['ControlOrMeta'] });
-    await expect(page.getByText('Open this link in your browser?')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByText('Open this link in your browser?')).toHaveCount(0);
-    await page.locator('.xterm-helper-textarea').first().focus();
-    await page.screenshot({ path: `test-results/background-job-${platform}.png` });
-    // Stopped: no longer pinned.
-    await job.getByTestId('job-stop').click();
-    await expect(job).toHaveCount(0);
-    await page.keyboard.type('echo done\r');
-    await expect(cards.filter({ hasText: 'echo done' })).toHaveCount(1);
-  });
+  for (const endedJobOutput of [false, true]) {
+    test(`a background block's output stays in its row, a block once it ended only if asked for (${platform}, ended output ${endedJobOutput ? 'on' : 'off'})`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, 'needs a hardware keyboard');
+      const settings = endedJobOutput ? { endedJobOutput } : undefined;
+      if (platform === 'windows') await openPowerShell(page, settings);
+      else await openRouter(page, settings);
+      const cards = page.getByTestId('block-card');
+      await page.keyboard.type('(sleep 1; echo build finished) &\r');
+      await expect(cards.filter({ hasText: '(sleep 1; echo build finished) &' })).toHaveCount(1);
+      const job = page.getByTestId('job');
+      await expect(job).toHaveCount(1);
+      await expect(job).toContainText('(sleep 1; echo build finished)');
+      // Its line's block.
+      const block = await cards
+        .filter({ hasText: '(sleep 1; echo build finished) &' })
+        .getAttribute('data-block');
+      await expect(job).toHaveAttribute('data-block', block ?? 'none');
+      // Typed while it runs: the line stays at the prompt.
+      await page.keyboard.type('git st');
+      // It ended: no longer pinned.
+      await expect(job).toHaveCount(0, { timeout: 8000 });
+      const background = page.locator('[data-kind="background"]');
+      if (endedJobOutput) {
+        // What it wrote is a block of its own, headed with its command and its status.
+        await expect(background).toHaveCount(1);
+        await expect(background.getByTestId('job-card-head')).toContainText(
+          '(sleep 1; echo build finished)',
+        );
+        await expect(background).toContainText('build finished');
+      } else {
+        await page.waitForTimeout(500);
+        await expect(background).toHaveCount(0);
+        // None of it went into the terminal.
+        expect(await text(page)).not.toMatch(/^build finished$/m);
+      }
+      await page.keyboard.type('atus\r');
+      const command = cards.filter({ hasText: 'git status' });
+      await expect(command).toHaveCount(1);
+      await expect(command).not.toContainText('build finished');
+      // In order: its command, its output (if asked for), then the command typed meanwhile.
+      const kinds = await lastCards(page, 3);
+      if (endedJobOutput) {
+        expect(kinds[0]).toMatch(/^command:.*echo build finished/);
+        expect(kinds[1]).toMatch(
+          /^background:\(sleep 1; echo build finished\)Background output.*build finished$/,
+        );
+      } else {
+        expect(kinds[1]).toMatch(/^command:.*echo build finished/);
+      }
+      expect(kinds[2]).toMatch(/^command:.*git status/);
+    });
+  }
 }
+
+test('a background block shows its output live, in colour, with links that open', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('pnpm dev &\r');
+  const job = page.getByTestId('job');
+  await expect(job).toHaveCount(1);
+  await expect(job.getByTestId('job-toggle')).toContainText('pnpm dev');
+  // Its command's block ended at once, with nothing of its output.
+  await expect(cards.filter({ hasText: 'pnpm dev &' })).toHaveCount(1);
+  await expect(job.getByTestId('job-output')).toHaveCount(0);
+  await job.getByTestId('job-toggle').click();
+  const output = job.getByTestId('job-output');
+  await expect(output).toContainText('VITE v6.0.7');
+  await expect(output).toContainText('➜  Local:   http://localhost:5173/');
+  // In its colours: VITE green and bold, as the terminal would show it.
+  const vite = output.getByText('VITE', { exact: true });
+  const colours = await vite.evaluate((el) => ({
+    own: getComputedStyle(el).color,
+    well: getComputedStyle(el.closest('[data-testid="job-output"]') ?? el).color,
+    weight: getComputedStyle(el).fontWeight,
+  }));
+  expect(colours.own).not.toBe(colours.well);
+  expect(Number(colours.weight)).toBeGreaterThanOrEqual(600);
+  // Live: what it writes next shows too.
+  await expect(output).toContainText('hmr update', { timeout: 5000 });
+  // Typed meanwhile: a command's block has nothing of it, nor does any block.
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.type('echo hi\r');
+  await expect(cards.filter({ hasText: 'echo hi' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'echo hi' })).not.toContainText('vite');
+  await expect(page.locator('[data-kind="background"]')).toHaveCount(0);
+  expect(await text(page)).not.toContain('hmr update');
+  // Its link is one link, the port in bold too, and opens (asked first) with Ctrl+click.
+  const link = output.locator('[data-url="http://localhost:5173/"]');
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveText('http://localhost:5173/');
+  await link.click();
+  await expect(page.getByText('Open this link in your browser?')).toHaveCount(0);
+  await link.click({ modifiers: ['ControlOrMeta'] });
+  await expect(page.getByText('Open this link in your browser?')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Open this link in your browser?')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/background-block-output.png' });
+  // Closed: its output goes.
+  await job.getByTestId('job-toggle').click();
+  await expect(output).toHaveCount(0);
+});
+
+test('a background block can be stopped while another command runs, and force quit', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type("pnpm dev & (trap '' INT; sleep 60) &\r");
+  const jobs = page.getByTestId('job');
+  await expect(jobs).toHaveCount(2);
+  const dev = jobs.filter({ hasText: 'pnpm dev' });
+  const deaf = jobs.filter({ hasText: 'sleep 60' });
+  // A command runs in the foreground: the buttons still stop them.
+  await page.keyboard.type('tail -f /var/log/syslog\r');
+  await expect.poll(() => text(page)).toContain('log line 2');
+  const stop = dev.getByTestId('job-stop');
+  await expect(stop).toBeEnabled();
+  await expect(stop).toHaveAttribute('title', 'Interrupt (Ctrl+C)');
+  await stop.click();
+  // Interrupted: stopping, the button a force quit now, until it ended.
+  await expect(dev).toHaveAttribute('data-stopping', 'interrupt');
+  await expect(dev.getByTestId('job-elapsed')).toHaveText('Stopping…');
+  await expect(stop).toHaveAttribute('title', 'Force quit');
+  await expect(stop).toHaveAttribute('data-stop', 'kill');
+  await expect(dev).toHaveCount(0, { timeout: 5000 });
+  // One that ignores Ctrl+C stays, until force quit.
+  await deaf.getByTestId('job-stop').click();
+  await expect(deaf.getByTestId('job-stop')).toHaveAttribute('title', 'Force quit');
+  await page.waitForTimeout(800);
+  await expect(deaf).toHaveCount(1);
+  await deaf.getByTestId('job-toggle').click();
+  await expect(deaf.getByTestId('job-output')).toContainText('^C');
+  await page.screenshot({ path: 'test-results/background-block-stopping.png' });
+  await deaf.getByTestId('job-stop').click();
+  await expect(jobs).toHaveCount(0);
+  // The foreground command ran all along.
+  await page.locator('.xterm-helper-textarea').first().focus();
+  const before = (await text(page)).match(/log line \d+/g)?.length ?? 0;
+  await expect
+    .poll(async () => (await text(page)).match(/log line \d+/g)?.length ?? 0)
+    .toBeGreaterThan(before);
+  await page.keyboard.press('Control+c');
+});
+
+test('a failed background block’s output shows its exit status', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page, { endedJobOutput: true, blockStatus: true });
+  await page.keyboard.type('npm test &\r');
+  await expect(page.getByTestId('job')).toHaveCount(1);
+  await expect(page.getByTestId('job')).toHaveCount(0, { timeout: 5000 });
+  const background = page.locator('[data-kind="background"]');
+  await expect(background).toHaveCount(1);
+  await expect(background).toHaveAttribute('data-failed', 'true');
+  await expect(background.getByTestId('block-card-status')).toHaveText(/^✗ 1/);
+  await expect(background).toContainText('Test Files  1 failed | 1 passed');
+});
+
+test('running background blocks are pinned whatever the terminal shows', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('make build & sleep 60 &\r');
+  const jobs = page.getByTestId('job');
+  await expect(jobs).toHaveCount(2);
+  const sleep = jobs.filter({ hasText: 'sleep 60' });
+  const scroll = page.getByTestId('terminal-scroll');
+  // A full-screen program: still pinned over it, and they can be opened and stopped.
+  await page.keyboard.type('vim notes.txt\r');
+  await expect(scroll).toHaveAttribute('data-view', 'fullscreen');
+  await expect(sleep).toBeVisible();
+  const make = jobs.filter({ hasText: 'make build' });
+  if ((await make.count()) > 0) {
+    await make.getByTestId('job-toggle').click();
+    await expect(make.getByTestId('job-output')).toContainText('Building');
+  }
+  // Something on top of every row: it can be clicked.
+  const box = await sleep.getByTestId('job-stop').boundingBox();
+  expect(box).not.toBeNull();
+  const top = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-testid="job-stop"]') !== null,
+    { x: (box?.x ?? 0) + (box?.width ?? 0) / 2, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 },
+  );
+  expect(top).toBe(true);
+  await page.screenshot({ path: 'test-results/background-block-fullscreen.png' });
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.type(':q\r');
+  await expect(scroll).toHaveAttribute('data-view', 'blocks');
+  // The build ended meanwhile (a progress bar drawn in place, then its result).
+  await expect(make).toHaveCount(0, { timeout: 5000 });
+  // With the find bar open: under it.
+  await page.keyboard.press('Control+f');
+  const find = page.getByRole('textbox', { name: 'Search output' });
+  await expect(find).toBeVisible();
+  await expect(sleep).toBeVisible();
+  const findBox = await find.boundingBox();
+  const rowBox = await sleep.boundingBox();
+  expect((rowBox?.y ?? 0) + 1).toBeGreaterThan((findBox?.y ?? 0) + (findBox?.height ?? 0));
+  await page.keyboard.press('Escape');
+  await sleep.getByTestId('job-stop').click();
+  await expect(jobs).toHaveCount(0, { timeout: 5000 });
+});
+
+test('running background blocks are pinned in the classic terminal too', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page, { blockRendering: false });
+  const scroll = page.getByTestId('terminal-scroll');
+  await expect(scroll).toHaveAttribute('data-view', 'classic');
+  await page.keyboard.type('pnpm dev &\r');
+  const job = page.getByTestId('job');
+  await expect(job).toBeVisible();
+  await job.getByTestId('job-toggle').click();
+  await expect(job.getByTestId('job-output')).toContainText('http://localhost:5173/');
+  // Nothing of it in the terminal.
+  expect(await text(page)).not.toContain('VITE');
+  await job.getByTestId('job-stop').click();
+  await expect(job).toHaveCount(0, { timeout: 5000 });
+});
+
+test('a terminal’s tab shows how many background blocks run in it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await openRouter(page);
+  await page.keyboard.type('sleep 30 & sleep 40 &\r');
+  await expect(page.getByTestId('job')).toHaveCount(2);
+  const tabs = page.getByRole('tablist', { name: 'Tabs' });
+  const router = tabs.getByRole('tab', { name: /router/ });
+  const mark = router.getByTestId('jobs-mark');
+  await expect(mark).toHaveAttribute('data-count', '2');
+  await expect(mark).toHaveAttribute('title', '2 background blocks running');
+  // Another tab active: still shown on this one's.
+  await page.keyboard.press('Control+Shift+t');
+  await expect(router).toHaveAttribute('aria-selected', 'false');
+  await expect(mark).toBeVisible();
+  await expect(mark).toHaveText(/2$/);
+  await page.screenshot({ path: 'test-results/background-blocks-tab.png' });
+  // One stopped: one left; none, no mark.
+  await router.click();
+  const first = page.getByTestId('job').first();
+  await first.getByTestId('job-stop').click();
+  await expect(mark).toHaveAttribute('data-count', '1', { timeout: 5000 });
+  await expect(mark).toHaveAttribute('title', '1 background block running');
+  await page.getByTestId('job').getByTestId('job-stop').click();
+  await expect(mark).toHaveCount(0, { timeout: 5000 });
+});
 
 /**
  * Plays zsh with Termwire's scripts (`crates/term-intel/scripts/zsh.zsh`), which the fake shell
  * does not imitate, in a local terminal on macOS, in editor mode: its prompt (empty lines, then
- * the line typed on, each drawing marked), the keys the app sends, and `pnpm dev &`, whose job
- * prints while the next prompt is still being worked out, again at that prompt, and then ends,
- * reported by zsh's notice with the prompt drawn again under it.
+ * the line typed on, each drawing marked), the keys the app sends, and `pnpm dev &` run as a job
+ * of zsh itself (where Termwire cannot start a hidden shell for it), which prints while the next
+ * prompt is still being worked out, again at that prompt, and then ends, reported by zsh's
+ * notice with the prompt drawn again under it.
  */
 async function playZsh(page: Page, settings?: Record<string, unknown>) {
   await page.goto('/?platform=macos&prompt=termwire');
@@ -1773,14 +1875,14 @@ async function playZsh(page: Page, settings?: Record<string, unknown>) {
     const { keys, write, nonce } = shell;
     const ESC = '\x1b';
     const OSC = (body: string) => `${ESC}]${body}\x07`;
-    let jobs = '';
+    let sleeping = false;
     // The prompt: Termwire's (two empty lines for its chips), drawn with `ESC[J` from its start,
     // each drawing marked.
     const ps1 = () => `\r${ESC}[0m${ESC}[J${OSC('133;P;k=i')}\r\n\r\n${OSC('133;B')}${ESC}[K`;
     // precmd: the end of the command and the prompt's marks; the context (git) comes last, and
     // takes a while in a large repository.
     const precmd = (exit?: number) =>
-      `${exit === undefined ? '' : OSC(`133;D;${String(exit)}`)}${OSC('7;file://localhost/Users/you')}${OSC('133;A')}${OSC(`633;P;Keys=${nonce};csi`)}${OSC(`633;P;Editor=${nonce}`)}${OSC('633;P;Newline=key')}${OSC(`633;P;Jobs=${jobs}`)}${OSC('633;P;Shell=zsh')}`;
+      `${exit === undefined ? '' : OSC(`133;D;${String(exit)}`)}${OSC('7;file://localhost/Users/you')}${OSC('133;A')}${OSC(`633;P;Keys=${nonce};csi`)}${OSC(`633;P;Editor=${nonce}`)}${OSC('633;P;Newline=key')}${OSC('633;P;Shell=zsh')}`;
     const context = OSC('633;P;Git=main');
     write(`\r\n${precmd()}${context}${ps1()}`);
     let line = '';
@@ -1793,11 +1895,11 @@ async function playZsh(page: Page, settings?: Record<string, unknown>) {
         if (key === '\x1b[2430~') {
           // The scripts' key that empties the line (nothing to draw: it is empty here).
           line = '';
-          if (jobs === '4343') {
+          if (sleeping) {
             // `sleep 1 &` ends as the command comes, before zsh read it: its notice, and the
             // prompt drawn again under it, after Enter.
-            jobs = '';
-            write(`\r\r\n[1]  + done       sleep 1\r\n${ps1().slice(1)}${OSC('633;P;Jobs=')}`);
+            sleeping = false;
+            write(`\r\r\n[1]  + done       sleep 1\r\n${ps1().slice(1)}`);
           }
         } else if (key === '\x1b[2429~') {
           // The line reported and emptied, the prompt drawn again.
@@ -1812,22 +1914,16 @@ async function playZsh(page: Page, settings?: Record<string, unknown>) {
           line = '';
           write(`\r\n${OSC(`633;E;${cmd}`)}${OSC('133;C')}`);
           if (cmd === 'pnpm dev &') {
-            jobs = '4242';
             write('[1] 4242\r\n');
             // The job prints before the prompt is done (between its start and the line typed on).
             write(precmd(0));
             later(240, '> turbo dev\r\n');
             later(290, `${context}${ps1()}`);
-            // Then at the prompt, and it ends: zsh's notice, the prompt drawn again under it,
-            // then (from TRAPCHLD) the jobs left.
+            // Then at the prompt, and it ends: zsh's notice, the prompt drawn again under it.
             later(860, ' ERROR  run failed: command exited (1)\r\n');
-            setTimeout(() => {
-              jobs = '';
-              write(`\r\r\n[1]  + exit 1     pnpm dev\r\n${ps1().slice(1)}`);
-              write(OSC('633;P;Jobs='));
-            }, 861);
+            later(861, `\r\r\n[1]  + exit 1     pnpm dev\r\n${ps1().slice(1)}`);
           } else if (cmd === 'sleep 1 &') {
-            jobs = '4343';
+            sleeping = true;
             write('[1] 4343\r\n');
             write(`${precmd(0)}${context}${ps1()}`);
           } else {
@@ -1846,85 +1942,55 @@ async function playZsh(page: Page, settings?: Record<string, unknown>) {
   ).toBeVisible();
 }
 
-for (const endedJobOutput of [false, true]) {
-  test(`output of a background job in zsh stays with the job, its end report too (ended output ${endedJobOutput ? 'on' : 'off'})`, async ({
-    page,
-    isMobile,
-  }) => {
-    test.skip(isMobile, 'needs a hardware keyboard');
-    await playZsh(page, endedJobOutput ? { endedJobOutput } : undefined);
-    const cards = page.getByTestId('block-card');
-    await page.keyboard.type('pnpm dev &');
-    await page.waitForTimeout(300);
-    const stop = await sampleLive(page, 'pnpm dev &', 'turbo dev|ERROR|exit 1');
-    await page.keyboard.press('Enter');
-    await expect(cards.filter({ hasText: 'pnpm dev &' })).toHaveCount(1);
-    const background = page.locator('[data-kind="background"]');
-    if (endedJobOutput) {
-      // Once it ended: what it wrote, and zsh's notice of its end (written after zsh reported
-      // the job gone), one block headed with the job.
-      await expect(background).toHaveCount(1);
-      await expect(background.getByTestId('job-card-head')).toContainText('pnpm dev');
-      await expect(background).toContainText('> turbo dev');
-      await expect(background).toContainText('ERROR  run failed');
-      await expect(background).toContainText('[1]  + exit 1     pnpm dev');
-    }
-    await page.waitForTimeout(500);
-    // None of it ever showed at the prompt.
-    const samples = await stop();
-    expect(samples.filter((s) => s.unseen)).toEqual([]);
-    // Ended: no longer pinned.
-    await expect(page.getByTestId('job')).toHaveCount(0);
-    // Off by default: none of it is added between the blocks.
-    if (!endedJobOutput) await expect(background).toHaveCount(0);
-    // The next command's block comes after the job's.
-    await page.keyboard.type('ls\r');
-    await expect(cards.filter({ hasText: 'file-a' })).toHaveCount(1);
-    const kinds = await cards.evaluateAll((els) =>
-      els.slice(-3).map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
-    );
-    if (endedJobOutput) {
-      expect(kinds[0]).toMatch(/^command:.*pnpm dev &/);
-      expect(kinds[1]).toMatch(/^background:.*> turbo dev.*ERROR {2}run failed.*exit 1/);
-    } else {
-      expect(kinds[1]).toMatch(/^command:.*pnpm dev &/);
-    }
-    expect(kinds[2]).toMatch(/^command:.*ls.*file-a {2}file-b/);
-  });
-}
+test('output of a job of zsh itself is a background block, its end notice too', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await playZsh(page);
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('pnpm dev &');
+  await page.waitForTimeout(300);
+  const stop = await sampleLive(page, 'pnpm dev &', 'turbo dev|ERROR|exit 1');
+  await page.keyboard.press('Enter');
+  await expect(cards.filter({ hasText: 'pnpm dev &' })).toHaveCount(1);
+  // No hidden shell ran it: no pinned row.
+  await expect(page.getByTestId('job')).toHaveCount(0);
+  const background = page.locator('[data-kind="background"]');
+  await expect(background.filter({ hasText: 'exit 1' })).toHaveCount(1);
+  await page.waitForTimeout(500);
+  // None of it ever showed at the prompt.
+  const samples = await stop();
+  expect(samples.filter((s) => s.unseen)).toEqual([]);
+  await page.keyboard.type('ls\r');
+  await expect(cards.filter({ hasText: 'file-a' })).toHaveCount(1);
+  // Its command, what the job wrote with zsh's notice of its end, then the next command.
+  const kinds = await lastCards(page, 3);
+  expect(kinds[0]).toMatch(/^command:.*pnpm dev &\[1\] 4242$/);
+  expect(kinds[1]).toMatch(
+    /^background:> turbo dev.*ERROR {2}run failed.*\[1\] {2}\+ exit 1 {5}pnpm dev$/,
+  );
+  expect(kinds[2]).toMatch(/^command:.*ls.*file-a {2}file-b/);
+});
 
-for (const endedJobOutput of [false, true]) {
-  test(`a job's end report that comes after Enter, before zsh read the command, is not the command's (ended output ${endedJobOutput ? 'on' : 'off'})`, async ({
-    page,
-    isMobile,
-  }) => {
-    test.skip(isMobile, 'needs a hardware keyboard');
-    await playZsh(page, endedJobOutput ? { endedJobOutput } : undefined);
-    const cards = page.getByTestId('block-card');
-    await page.keyboard.type('sleep 1 &\r');
-    await expect(page.getByTestId('job')).toHaveCount(1);
-    await page.keyboard.type('ls\r');
-    await expect(cards.filter({ hasText: 'file-a' })).toHaveCount(1);
-    await expect(page.getByTestId('job')).toHaveCount(0);
-    const kinds = await cards.evaluateAll((els) =>
-      els.map((e) => `${e.getAttribute('data-kind') ?? ''}:${e.textContent}`),
-    );
-    // The command's block has its prompt and output, not the report above them.
-    const ls = kinds.filter((k) => k.includes('file-a'));
-    expect(ls).toHaveLength(1);
-    expect(ls[0]).toMatch(/^command:/);
-    expect(ls[0]).not.toContain('done');
-    const reports = kinds.filter((k) => k.includes('[1]  + done'));
-    if (endedJobOutput) {
-      // The job's block, headed with it.
-      expect(reports).toHaveLength(1);
-      expect(reports[0]).toMatch(/^background:sleep 1.*\[1\] {2}\+ done {7}sleep 1/);
-    } else {
-      // Off by default: not between the blocks.
-      expect(reports).toEqual([]);
-    }
-  });
-}
+test('a job’s end notice that comes after Enter, before zsh read the command, is not the command’s', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'needs a hardware keyboard');
+  await playZsh(page);
+  const cards = page.getByTestId('block-card');
+  await page.keyboard.type('sleep 1 &\r');
+  await expect(cards.filter({ hasText: 'sleep 1 &' })).toHaveCount(1);
+  await page.keyboard.type('ls\r');
+  await expect(cards.filter({ hasText: 'file-a' })).toHaveCount(1);
+  // The command's block has its prompt and output, not the notice above them, which is a
+  // background block of its own.
+  const kinds = await lastCards(page, 3);
+  expect(kinds[0]).toMatch(/^command:.*sleep 1 &\[1\] 4343$/);
+  expect(kinds[1]).toBe('background:[1]  + done       sleep 1');
+  expect(kinds[2]).toMatch(/^command:.*ls.*file-a {2}file-b$/);
+});
 
 /**
  * Plays PowerShell 7 on Linux with Termwire's script (`crates/term-intel/scripts/powershell.ps1`)
@@ -1962,7 +2028,7 @@ async function playPwsh(page: Page) {
         c === '\\' ? '\\\\' : `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`,
       );
     const prompt = (exit: number | null) =>
-      `${exit === null ? '' : OSC(`633;D;${String(exit)}`)}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${OSC('633;P;Newline=alt')}${OSC('633;P;Jobs=')}${OSC(`633;P;Keys=${nonce};ps`)}${OSC(`633;P;Editor=${nonce}`)}${OSC('133;P;k=i')}${OSC('633;P;Continuation=')}${OSC('633;P;Cwd=/home/you')}\r\n\r\n${OSC('633;B')}`;
+      `${exit === null ? '' : OSC(`633;D;${String(exit)}`)}${OSC('633;A')}${OSC('633;P;Shell=powershell')}${OSC('633;P;Newline=alt')}${OSC(`633;P;Keys=${nonce};ps`)}${OSC(`633;P;Editor=${nonce}`)}${OSC('133;P;k=i')}${OSC('633;P;Continuation=')}${OSC('633;P;Cwd=/home/you')}\r\n\r\n${OSC('633;B')}`;
     // Once reading the line starts: what the chips show, then where the cursor is.
     const reading = `${OSC('633;P;User=you')}${OSC('633;P;Git=main')}${ESC}[6n`;
     write(`\r\n${prompt(null)}${reading}`);

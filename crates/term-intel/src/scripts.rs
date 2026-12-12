@@ -81,6 +81,9 @@ pub struct Control<'a> {
     /// [`crate::control::LINK_KEY_VAR`]). Only for SSH sessions: on this device, programs
     /// open the browser themselves.
     pub link_key: Option<&'a str>,
+    /// Termwire can start hidden shells next to this one: the scripts run a line's commands
+    /// that end in `&` there ([`crate::background::BG_VAR`]).
+    pub background: bool,
 }
 
 impl Control<'_> {
@@ -105,6 +108,9 @@ impl Control<'_> {
         {
             vars.push((crate::control::LINK_KEY_VAR, k));
             vars.push((crate::control::BROWSER_VAR, "1"));
+        }
+        if self.background {
+            vars.push((crate::background::BG_VAR, "1"));
         }
         Some(vars)
     }
@@ -134,16 +140,15 @@ pub fn script_with_control(
     if let Some(c) = control.as_ref().and_then(Control::vars) {
         vars.extend(c);
     }
-    // Without $BROWSER, the part that writes termwire-browser is not typed.
-    let browser = vars.iter().any(|(k, _)| *k == crate::control::BROWSER_VAR);
+    // Without $BROWSER, the part that writes termwire-browser is not typed; without hidden
+    // shells, the part that sends commands to them.
+    let has = |var: &str| vars.iter().any(|(k, _)| *k == var);
     let mut script = std::borrow::Cow::Borrowed(script);
-    if !browser {
+    if !has(crate::control::BROWSER_VAR) {
         script = std::borrow::Cow::Owned(without_part(&script, "termwire-browser"));
     }
-    // What only Git Bash and Cygwin need, where ConPTY paints (local terminals on Windows):
-    // not typed into shells over SSH.
-    if !options.paints {
-        script = std::borrow::Cow::Owned(without_part(&script, "windows"));
+    if !has(crate::background::BG_VAR) {
+        script = std::borrow::Cow::Owned(without_part(&script, "termwire-bg"));
     }
     if options.list {
         vars.push((LIST_VAR, "1"));
@@ -703,8 +708,14 @@ mod tests {
             assert!(s.contains("]133;A"));
             // Typed into the shell (base64) when loaded over SSH: kept small (each byte is about
             // 1.3 keys typed before the prompt shows). This is the most there is: with
-            // termwire-browser for $BROWSER, which only SSH sessions get (and without what only
-            // Windows' local terminals get).
+            // termwire-browser for $BROWSER, which only SSH sessions get. fish's is larger: it
+            // reads a line's jobs for the background itself (fish has no parser a script can ask,
+            // see __sshc_route) and writes the runner of a hidden shell.
+            let (most, most_without) = if sh == Shell::Fish {
+                (17_500, 16_000)
+            } else {
+                (11_200, 10_000)
+            };
             let typed = script_with_control(
                 sh,
                 crate::test_nonce(),
@@ -718,12 +729,13 @@ mod tests {
                     key: &test_key(),
                     terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
                     link_key: Some(&format!("L{}", &test_key()[1..])),
+                    background: false,
                 }),
             );
             assert!(typed.contains(crate::control::KEY_VAR));
             assert!(typed.contains("__sshc_browser"));
             assert!(
-                typed.len() < 11_200,
+                typed.len() < most,
                 "keep scripts small: {sh:?} is {}",
                 typed.len()
             );
@@ -741,16 +753,46 @@ mod tests {
                     key: &test_key(),
                     terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
                     link_key: None,
+                    background: false,
                 }),
             );
             assert!(!without.contains("__sshc_browser") && !without.contains("#!/bin/sh"));
             assert!(
-                without.len() < 10_000,
+                without.len() < most_without,
                 "keep scripts small: {sh:?} is {}",
                 without.len()
             );
             assert_eq!(s.matches("# termwire-browser {").count(), 1);
             assert_eq!(s.matches("# termwire-browser }").count(), 1);
+            if sh == Shell::Fish {
+                continue;
+            }
+            // Where Termwire starts hidden shells, the part that sends commands there.
+            assert!(!without.contains("__sshc_bglex"));
+            assert_eq!(s.matches("# termwire-bg {").count(), 1);
+            assert_eq!(s.matches("# termwire-bg }").count(), 1);
+            let bg = script_with_control(
+                sh,
+                crate::test_nonce(),
+                ScriptOptions {
+                    list: true,
+                    prompt: true,
+                    editor: true,
+                    paints: true,
+                },
+                Some(Control {
+                    key: &test_key(),
+                    terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
+                    link_key: Some(&format!("L{}", &test_key()[1..])),
+                    background: true,
+                }),
+            );
+            assert!(bg.contains("__sshc_bglex"));
+            assert!(
+                bg.len() < 22_000,
+                "keep scripts small: {sh:?} with hidden shells is {}",
+                bg.len()
+            );
         }
     }
 
@@ -775,7 +817,7 @@ mod tests {
                 crate::test_nonce(),
                 compact(&without_part(
                     &without_part(BASH, "termwire-browser"),
-                    "windows"
+                    "termwire-bg"
                 ))
             )
         );
@@ -806,7 +848,10 @@ mod tests {
             format!(
                 "export {ENABLE_VAR}={n} {LIST_VAR}=1 {PROMPT_VAR}=1 {EDITOR_VAR}=1 {PAINTS_VAR}=1
 {}",
-                compact(&without_part(BASH, "termwire-browser"))
+                compact(&without_part(
+                    &without_part(BASH, "termwire-browser"),
+                    "termwire-bg"
+                ))
             )
         );
         assert!(script_for(Shell::Fish, n, all).starts_with(&format!(
@@ -1410,6 +1455,7 @@ mod tests {
                 key: &key,
                 terminal: "0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b",
                 link_key: Some(&link_key),
+                background: false,
             };
             let text = script_with_control(sh, nonce, ScriptOptions::default(), Some(control));
             std::fs::write(&path, text).unwrap();

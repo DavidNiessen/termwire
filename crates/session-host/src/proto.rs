@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// The protocol version this build speaks best.
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
 /// The oldest protocol version this build still speaks.
 pub const MIN_PROTOCOL_VERSION: u16 = 1;
 
@@ -303,6 +303,11 @@ pub enum Op {
     },
     /// The sessions the host runs.
     List,
+    /// Ends the session and every process its program started (protocol version 2): how a
+    /// background block is force quit.
+    Kill {
+        id: SessionId,
+    },
 }
 
 /// A request: an operation and its number (echoed in the reply).
@@ -802,6 +807,8 @@ mod tests {
     #[test]
     fn versions_are_negotiated() {
         assert_eq!(negotiate(1, 1), Some(1));
+        // An older client: Kill is not asked for then.
+        assert_eq!(negotiate(1, 2), Some(2));
         // A newer client that still speaks this version.
         assert_eq!(negotiate(1, 7), Some(PROTOCOL_VERSION));
         // One that no longer does, or nonsense ranges.

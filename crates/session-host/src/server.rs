@@ -539,6 +539,20 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
             };
             let _ = tx.send(reply(body)).await;
         }
+        Op::Kill { id } => {
+            let body = match host.get(id) {
+                Some(s) => {
+                    if let Some(pid) = s.pid {
+                        let _ =
+                            tokio::task::spawn_blocking(move || proc_tree::kill_tree(pid)).await;
+                    }
+                    let _ = s.killer.lock().kill();
+                    ReplyBody::Done
+                }
+                None => not_found(),
+            };
+            let _ = tx.send(reply(body)).await;
+        }
         Op::Resize { id, cols, rows } => {
             let body = match host.get(id) {
                 Some(_) if !proto::valid_size(cols, rows) => {

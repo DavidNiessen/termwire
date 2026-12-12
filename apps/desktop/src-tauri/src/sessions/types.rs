@@ -208,6 +208,23 @@ pub enum SessionEvent {
         version: u32,
         records: Vec<ProgramStatusRecord>,
     },
+    /// A command sent to the background started in a hidden shell of its own, next to this
+    /// terminal's (see `sessions::jobs`).
+    JobStarted {
+        job: super::jobs::JobInfo,
+    },
+    /// What a background block wrote, base64 encoded (batched): the output of its own hidden
+    /// terminal, which is the size of this one.
+    JobOutput {
+        id: String,
+        data: String,
+    },
+    /// A background block ended, with its exit status if known (`stopped`: it was asked to).
+    JobEnded {
+        id: String,
+        code: Option<i32>,
+        stopped: bool,
+    },
     /// The session ended. `reason` is `"network"` for recoverable network failures.
     Closed {
         reason: Option<String>,

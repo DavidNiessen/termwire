@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Background jobs still running, pinned over the top of the terminal: each with its command,
- * how long it runs, what it wrote (opened on a click: its background blocks, or what PowerShell
- * keeps of it) and a button that stops it (an interrupt first, as Ctrl+C, then a kill). See
- * `jobs.ts`.
+ * Background blocks still running, pinned over the top of the terminal whatever it shows (blocks,
+ * the classic terminal, a full-screen program): each with its command, how long it runs, what it
+ * wrote (opened on a click, live, from the terminal of its own, see `jobs.ts`) and a button that
+ * stops it at any time, an interrupt first (Ctrl+C), then a force quit. A row stays until the
+ * core says the block ended.
  */
 import { ChevronDown, ChevronUp, Square, X } from 'lucide-react';
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent,
   type ReactNode,
 } from 'react';
@@ -20,54 +23,60 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/cn';
 
 import { Elapsed, JobOutput, type BlockFont } from './blockView/BlockList';
-import type { ColourScheme } from './blockView/snapshot';
-import { jobLabel, nextSignal, textLines, writtenLines, type Job } from './jobs';
+import type { ColourScheme, StyledLine } from './blockView/snapshot';
+import { jobLabel, type Job, type JobScreen, type Stop } from './jobs';
 
-/** How often what a PowerShell job wrote is asked for again, while its row is open. */
-const FETCH_MS = 2000;
+/** How often an open row takes in what its block wrote, at most. */
+const SNAPSHOT_MS = 100;
+
+/** What `screen` shows while `on`, taken again after it changed (at most every [`SNAPSHOT_MS`]). */
+function useScreenLines(screen: JobScreen, on: boolean): StyledLine[] {
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!on) return () => undefined;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const off = screen.subscribe(() => {
+        timer ??= setTimeout(() => {
+          timer = null;
+          notify();
+        }, SNAPSHOT_MS);
+      });
+      return () => {
+        off();
+        if (timer !== null) clearTimeout(timer);
+      };
+    },
+    [screen, on],
+  );
+  const version = useSyncExternalStore(subscribe, screen.version);
+  // Taken again for each version (the screen itself changes in place).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => (on ? screen.lines() : []), [screen, on, version]);
+}
 
 function JobRow({
   job,
   font,
   scheme,
-  canStop,
   onStop,
-  onFetch,
   onLinkClick,
 }: {
   job: Job;
   font: BlockFont;
   scheme: ColourScheme;
-  canStop: boolean;
-  onStop: (job: Job) => void;
-  onFetch: ((job: Job) => void) | undefined;
+  onStop: (job: Job, how: Stop) => void;
   onLinkClick: ((e: MouseEvent) => void) | undefined;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const outputRef = useRef<HTMLDivElement>(null);
-  // Opened, it follows what the job writes (unless scrolled back).
+  // Opened, it follows what the block writes (unless scrolled back).
   const followRef = useRef(true);
-  // PowerShell keeps what a job writes: asked for when opened, and again now and then, while
-  // the shell waits at its prompt (the key would go to a command else).
-  const ask = open && canStop ? onFetch : undefined;
-  useEffect(() => {
-    if (!ask) return;
-    ask(job);
-    const timer = setInterval(() => ask(job), FETCH_MS);
-    return () => clearInterval(timer);
-    // The job's id is what is asked for: not its other fields, which change as it runs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ask, job.id]);
-  const output = useMemo(() => {
-    if (!open) return [];
-    if (job.text !== undefined) return textLines(job.text);
-    return writtenLines(job);
-  }, [open, job]);
+  const output = useScreenLines(job.screen, open);
   useLayoutEffect(() => {
     const el = outputRef.current?.firstElementChild;
     if (el && followRef.current) el.scrollTop = el.scrollHeight;
-  }, [open, output.length]);
+  }, [open, output]);
   const written = output.length > 0;
   useEffect(() => {
     const el = outputRef.current?.firstElementChild;
@@ -79,17 +88,16 @@ function JobRow({
     return () => el.removeEventListener('scroll', onScroll);
   }, [open, written]);
   const label = jobLabel(job) || t('terminal.jobs.running');
-  const force = nextSignal(job) === 'KILL';
-  const stopTitle = !canStop
-    ? t('terminal.jobs.atPrompt')
-    : force
-      ? t('terminal.jobs.forceQuit')
-      : t('terminal.jobs.interrupt');
+  // Interrupted once: the next click force quits it.
+  const force = job.stopping !== null;
+  const stopTitle = force ? t('terminal.jobs.forceQuit') : t('terminal.jobs.interrupt');
   return (
     <div
       data-testid="job"
       data-job={job.id}
+      data-block={job.blockId ?? undefined}
       data-open={open || undefined}
+      data-stopping={job.stopping ?? undefined}
       className="vp-job glass-pop border shadow-sm"
     >
       <div className="vp-job-head">
@@ -99,12 +107,15 @@ function JobRow({
           data-testid="job-toggle"
           aria-expanded={open}
           title={open ? t('terminal.jobs.close') : t('terminal.jobs.open')}
-          onClick={() => setOpen((o) => !o)}
-          className="text-text flex min-w-0 flex-1 items-center gap-2 text-left"
+          onClick={() => {
+            followRef.current = true;
+            setOpen((o) => !o);
+          }}
+          className="text-text flex h-full min-w-0 flex-1 items-center gap-2 text-left"
         >
           <span className="min-w-0 truncate font-mono">{label}</span>
-          <span className="text-subtle flex-none tabular-nums">
-            <Elapsed since={job.startedAt} />
+          <span className="text-subtle flex-none tabular-nums" data-testid="job-elapsed">
+            {job.stopping ? t('terminal.jobs.stopping') : <Elapsed since={job.startedAt} />}
           </span>
           {open ? (
             <ChevronUp className="text-muted size-3.5 flex-none" aria-hidden />
@@ -115,15 +126,15 @@ function JobRow({
         <button
           type="button"
           data-testid="job-stop"
-          data-signal={force ? 'KILL' : 'INT'}
-          disabled={!canStop}
+          data-stop={force ? 'kill' : 'interrupt'}
           title={stopTitle}
           aria-label={stopTitle}
-          onClick={() => onStop(job)}
+          onClick={() => onStop(job, force ? 'kill' : 'interrupt')}
           className={cn(
-            'flex size-6 flex-none items-center justify-center rounded-md',
-            canStop ? 'hover:bg-surface-3 text-muted hover:text-danger' : 'text-subtle opacity-50',
-            force && canStop && 'text-danger',
+            'flex size-6 flex-none items-center justify-center rounded-[var(--radius-control)] pointer-coarse:size-11',
+            force
+              ? 'text-danger hover:bg-danger-soft'
+              : 'text-muted hover:text-danger hover:bg-text/[0.05]',
           )}
         >
           {force ? <X className="size-3.5" /> : <Square className="size-3" fill="currentColor" />}
@@ -150,9 +161,7 @@ export function JobsBar({
   jobs,
   font,
   scheme,
-  canStop,
   onStop,
-  onFetch,
   onLinkClick,
   offset,
   children,
@@ -160,16 +169,12 @@ export function JobsBar({
   jobs: readonly Job[];
   font: BlockFont;
   scheme: ColourScheme;
-  /** The shell waits at its prompt (the key that stops a job would go to a command else). */
-  canStop: boolean;
-  onStop: (job: Job) => void;
-  /** Asks the shell for what a job wrote (PowerShell, which keeps it; see `jobs.ts`). */
-  onFetch?: (job: Job) => void;
-  /** A click in a job's output: links and file names open as in the blocks. */
+  onStop: (job: Job, how: Stop) => void;
+  /** A click in a block's output: links and file names open as in the blocks. */
   onLinkClick?: (e: MouseEvent) => void;
-  /** Moved down by this much (under the find bar). */
+  /** Moved down by this much (under the find bar, or the command stuck to the top). */
   offset: number;
-  /** Notices shown under the jobs, in the same corner (a port that started listening). */
+  /** Notices shown under the rows, in the same corner (a port that started listening). */
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -188,9 +193,7 @@ export function JobsBar({
           job={j}
           font={font}
           scheme={scheme}
-          canStop={canStop}
           onStop={onStop}
-          onFetch={onFetch}
           onLinkClick={onLinkClick}
         />
       ))}

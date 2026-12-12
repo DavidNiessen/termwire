@@ -86,6 +86,7 @@ pub(crate) fn create(
         wsl_distro: described.wsl_distro,
         terminal: Some(id.to_owned()),
         control_key: sink.control().map(|c| c.key.to_owned()),
+        job: None,
     };
     let spec = spec_of(cmd, cols, rows, sink.nonce(), &meta);
     if let Err(e) = spec.check() {
@@ -176,6 +177,41 @@ pub(crate) fn run(
     let hid = info.id;
     // The host keeps the programs registered for resuming (it saw them while detached).
     sink.disable_resume();
+    // Its background blocks run there too. A terminal attached to again gets the place its
+    // shell was started with (its integration knows whether to send commands there), and the
+    // blocks that ran meanwhile come back with it.
+    let owner = crate::session_host::owner(app).unwrap_or_default();
+    let parent = super::jobs::HostedParent {
+        client: client.clone(),
+        id: hid,
+        owner,
+    };
+    match sink.place() {
+        Some(super::jobs::Place::Hosted(slot)) => {
+            let _ = slot.set(parent);
+        }
+        None if reattached && Meta::read(&info).wsl_distro.is_none() => {
+            let slot = std::sync::Arc::new(std::sync::OnceLock::new());
+            let _ = slot.set(parent);
+            sink.set_place(super::jobs::Place::Hosted(slot));
+        }
+        Some(_) | None => {}
+    }
+    if reattached
+        && let Some(super::jobs::Place::Hosted(slot)) = sink.place()
+        && let Some(parent) = slot.get()
+    {
+        let (app, id, sink) = (app.clone(), id.clone(), sink.clone());
+        let parent = super::jobs::HostedParent {
+            client: parent.client.clone(),
+            id: parent.id,
+            owner: parent.owner.clone(),
+        };
+        let size = (info.cols, info.rows);
+        tauri::async_runtime::spawn(async move {
+            super::jobs::reattach(&app, &id, sink, &parent, size).await;
+        });
+    }
     sink.event(SessionEvent::Hosted {
         hosted_id: hid.to_string(),
         reattached,

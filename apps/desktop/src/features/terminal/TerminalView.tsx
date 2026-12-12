@@ -99,19 +99,14 @@ import { ResumeNote, type ResumeNoteState } from './ResumeNote';
 import { readResumeProgram, resumeDecision, resumeLine, type ResumeProgram } from './resume';
 import { logDoc, logOf, restoredCards, savedAt } from './savedLog';
 import {
+  createJobScreen,
   createJobTracker,
-  ENDED_KEPT,
-  nextSignal,
-  parseJobOutput,
-  parseJobs,
-  plainText,
-  textLines,
   withEndedJob,
-  writtenLines,
-  writtenText,
+  type CommandOf,
   type Job,
-  type JobStarter,
+  type Stop,
 } from './jobs';
+import { useRunningJobs } from './runningJobs';
 import {
   BlockList,
   HeldPrompt,
@@ -141,7 +136,6 @@ import {
   type BlockTracker,
 } from './blocks';
 import { Composer } from './Composer';
-import { outputKeys, stopKeys, type IntegrationKeys } from './integrationKeys';
 import { attachPromptEditor, type PromptEditor } from './promptEditor';
 import { attachFreshLine } from './freshLine';
 import { selectKey } from './lineEditor';
@@ -575,51 +569,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const layoutRef = useRef<ViewMode>('classic');
   const [cards, setCards] = useState<Card[]>([]);
   const cardsRef = useRef<Card[]>([]);
-  /** Background jobs the shell reports (see `jobs.ts`), pinned while they run. */
+  /**
+   * Background blocks (`cmd &`, run by the core in hidden shells of their own; see `jobs.ts`),
+   * pinned while they run.
+   */
   const jobTrackerRef = useRef(createJobTracker());
   const [jobs, setJobs] = useState<readonly Job[]>([]);
-  /** The command that finished last, until the next report of the jobs (it may start one). */
-  const jobStarterRef = useRef<JobStarter | null>(null);
-  /** The shell reports its jobs, so it binds the key that stops one. */
-  const jobsReportedRef = useRef(false);
-  /**
-   * The keys the shell's integration binds (see `integrationKeys.ts`), as the prompt editor
-   * read them from its reports: the job buttons send them.
-   */
-  const [integrationKeys, setIntegrationKeys] = useState<IntegrationKeys | null>(null);
-  /** Jobs that ended, asked for what they wrote (PowerShell keeps it): a background block. */
-  const jobsEndingRef = useRef(new Map<string, Job>());
-  /**
-   * Keys of the background blocks made of what ended jobs wrote (the block view's are
-   * positive), by the job's key: more of it after its end goes into the same block.
-   */
+  /** Keys of the cards made of what ended background blocks wrote (the block view's are positive). */
   const jobCardKeyRef = useRef(0);
-  const endedJobCardsRef = useRef(new Map<number, number>());
-  /**
-   * `list` with what an ended job wrote as a block above the prompt (`endedJobOutput`; see
-   * `withEndedJob`): what it wrote to the terminal, or `kept`, what PowerShell kept of it.
-   */
-  const endedJobBlock = useCallback((list: Card[], job: Job, kept?: string): Card[] => {
-    const output =
-      kept === undefined
-        ? { lines: writtenLines(job), text: writtenText(job) }
-        : { lines: textLines(kept), text: plainText(kept) };
-    if (output.lines.length === 0) return list;
-    const known = endedJobCardsRef.current;
-    let key = known.get(job.key);
-    if (key === undefined) {
-      jobCardKeyRef.current -= 1;
-      key = jobCardKeyRef.current;
-      known.set(job.key, key);
-      // Only the jobs that ended last get more of what they wrote (see `jobs.ts`).
-      for (const old of known.keys()) {
-        if (known.size <= ENDED_KEPT) break;
-        known.delete(old);
-      }
-    }
-    return withEndedJob(list, key, job, output, Date.now());
-  }, []);
-  const [jobsReported, setJobsReported] = useState(false);
   /** The selected card (click, or Ctrl/⌘+Shift+↑/↓), which the keyboard acts on. */
   const [selectedCard, setSelectedCard] = useState<number | null>(null);
   const selectedCardRef = useRef<number | null>(null);
@@ -1364,9 +1321,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         // As it was when the command ran (PowerShell reports its directory after the prompt).
         const ctx = promptContextsRef.current.get(b.id);
         if (ctx) snapshotContext(b, ctx);
+        // The line of a background block that started before its block was known.
+        if (jobTrackerRef.current.blockStarted(b)) setJobs(jobTrackerRef.current.running());
       },
       onFinished: (b) => {
-        jobStarterRef.current = { command: b.command, blockId: b.id, cwd: b.cwd };
+        if (jobTrackerRef.current.blockFinished(b)) setJobs(jobTrackerRef.current.running());
         blockViewRef.current?.finished(b);
         blockFinishedRef.current(b);
       },
@@ -1569,23 +1528,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const context = c.blockId === null ? undefined : promptContextsRef.current.get(c.blockId);
           return context ? { ...c, context } : c;
         };
-        // Background output while jobs run is the job started last's (see `jobs.ts`): the job
-        // keeps it, and its pinned row shows it. Not where the shell keeps what its jobs write
-        // (PowerShell): such output is a process's of its own.
-        const tracker = jobTrackerRef.current;
-        const jobsBefore = tracker.running();
-        const jobsWrite = !promptEditorRef.current?.keys()?.output;
-        const taken = new Set<number>();
-        const endedOwners: Job[] = [];
-        const shown = captured.filter((c) => {
-          if (c.kind !== 'background' || !jobsWrite) return true;
-          const owner = tracker.attach({ key: c.key, lines: c.output, text: c.outputText }, limit);
-          if (!owner) return true;
-          taken.add(c.key);
-          if (owner.ended) endedOwners.push(owner.job);
-          return false;
-        });
-        const added = shown.map(withContext).map((c) =>
+        const added = captured.map(withContext).map((c) =>
           c.kind === 'command' && settingsRef.current.syntaxHighlight
             ? {
                 ...c,
@@ -1596,16 +1539,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }
             : { ...c, branch },
         );
-        let next = cardsRef.current.filter((c) => !taken.has(c.key));
+        let next = [...cardsRef.current];
         // A card captured again (background output that grew) replaces the one it was.
         for (const c of added) {
           const at = next.findIndex((x) => x.key === c.key);
           if (at >= 0) next[at] = c;
           else next.push(c);
-        }
-        // More of what a job wrote after it ended (zsh's notice of its end): its block.
-        if (settingsRef.current.endedJobOutput) {
-          for (const job of endedOwners) next = endedJobBlock(next, job);
         }
         // The cards keep as many lines as the terminal's scrollback would.
         let lines = next.reduce((n, c) => n + c.output.length + c.prompt.length, 0);
@@ -1615,12 +1554,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           next = rest;
         }
         cardsRef.current = next;
-        const jobsNow = jobTrackerRef.current.running();
         // In place before the terminal draws the prompt under them (see `onRender` above).
-        flushSync(() => {
-          setCards(next);
-          if (jobsNow !== jobsBefore) setJobs(jobsNow);
-        });
+        flushSync(() => setCards(next));
       },
       onClear: () => {
         cardsRef.current = [];
@@ -1661,7 +1596,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const promptEditor = attachPromptEditor(term, {
       send: sendRaw,
       nonce: () => nonceRef.current,
-      onKeys: setIntegrationKeys,
       history: () => {
         // The commands of the cards, then those of blocks not cards yet.
         const carded = new Set<number>();
@@ -1789,65 +1723,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const open = 'P;TermwireOpen=';
       if (data.startsWith(open)) {
         handleOpenReport(tab.id, data.slice(open.length), nonceRef.current);
-        return true;
-      }
-      const jobsReport = 'P;Jobs=';
-      if (data.startsWith(jobsReport)) {
-        if (!jobsReportedRef.current) {
-          jobsReportedRef.current = true;
-          setJobsReported(true);
-        }
-        const tracker = jobTrackerRef.current;
-        const { started, ended } = tracker.report(
-          parseJobs(data.slice(jobsReport.length)),
-          jobStarterRef.current,
-        );
-        jobStarterRef.current = null;
-        if (started.length > 0 || ended.length > 0) setJobs(tracker.running());
-        // What an ended job wrote is a block above the prompt, if the setting says so: what it
-        // wrote to the terminal, or, as PowerShell keeps it, asked for at the prompt (this
-        // report's).
-        if (ended.length > 0 && settingsRef.current.endedJobOutput) {
-          const session = sessionRef.current;
-          const bound = promptEditorRef.current?.keys();
-          let next = cardsRef.current;
-          for (const job of ended) {
-            if (job.blocks.length > 0) {
-              next = endedJobBlock(next, job);
-              continue;
-            }
-            const keys = bound ? outputKeys(bound, job.id) : null;
-            if (keys === null || !session) continue;
-            jobsEndingRef.current.set(job.id, job);
-            void commands.sessionWrite(session, keys).catch(() => undefined);
-          }
-          if (next !== cardsRef.current) {
-            cardsRef.current = next;
-            setCards(next);
-          }
-        }
-        return true;
-      }
-      const jobOutput = 'P;JobOutput=';
-      if (data.startsWith(jobOutput)) {
-        // Only the script knows the nonce: anything else is dropped.
-        const report = parseJobOutput(data.slice(jobOutput.length), nonceRef.current);
-        if (!report) return true;
-        const tracker = jobTrackerRef.current;
-        if (tracker.fetched(report.id, report.text)) {
-          setJobs(tracker.running());
-          return true;
-        }
-        const ended = jobsEndingRef.current.get(report.id);
-        jobsEndingRef.current.delete(report.id);
-        // A job that ended: what it wrote is a background block, headed with its command.
-        if (ended && layoutRef.current === 'blocks') {
-          const next = endedJobBlock(cardsRef.current, ended, report.text);
-          if (next !== cardsRef.current) {
-            cardsRef.current = next;
-            setCards(next);
-          }
-        }
         return true;
       }
       const ready = 'P;TermwireReady=';
@@ -1985,6 +1860,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onResize(({ cols, rows }) => {
       const id = sessionRef.current;
       if (id) void commands.sessionResize(id, cols, rows).catch(() => undefined);
+      // The core resizes the hidden terminals of its background blocks with it.
+      for (const job of jobTrackerRef.current.running()) job.screen.resize(cols, rows);
     });
     let lastBell = 0;
     term.onBell(() => {
@@ -3192,27 +3069,65 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     [tab.id],
   );
 
-  /** Asks PowerShell for what a job wrote so far (see `jobs.ts`), at the prompt. */
-  const fetchJob = useCallback((job: Job) => {
+  /**
+   * Stops a background block (see `jobs.ts`): at any time, whatever runs in the terminal. Its
+   * row stays until the core says it ended.
+   */
+  const stopJob = useCallback((job: Job, how: Stop) => {
     const id = sessionRef.current;
-    const bound = promptEditorRef.current?.keys();
-    const keys = bound ? outputKeys(bound, job.id) : null;
-    if (!id || keys === null) return;
-    void commands.sessionWrite(id, keys).catch(() => undefined);
+    if (!id) return;
+    const tracker = jobTrackerRef.current;
+    if (!tracker.stopping(job.id, how)) return;
+    setJobs(tracker.running());
+    void commands.jobStop(id, job.id, how).catch(() => undefined);
   }, []);
 
-  /** Stops a background job: an interrupt first, then a kill (see `jobs.ts`). */
-  const stopJob = useCallback((job: Job) => {
-    const id = sessionRef.current;
-    const bound = promptEditorRef.current?.keys();
-    if (!id || !jobsReportedRef.current || !bound) return;
-    const signal = nextSignal(job);
-    const keys = stopKeys(bound, job.id, signal);
-    if (keys === null) return;
-    void commands.sessionWrite(id, keys).catch(() => undefined);
-    jobTrackerRef.current.stopping(job.key, signal);
-    setJobs(jobTrackerRef.current.running());
+  /**
+   * A background block ended: its row goes. What it wrote is a background block above the
+   * prompt, headed with its command and its exit status, if the setting says so (and the
+   * terminal shows blocks), once all of it was taken in.
+   */
+  const endJob = useCallback((id: string, code: number | null) => {
+    const tracker = jobTrackerRef.current;
+    const job = tracker.ended(id);
+    if (!job) return;
+    setJobs(tracker.running());
+    const keep = settingsRef.current.endedJobOutput && blockViewRef.current?.mode() !== 'classic';
+    void job.screen.settled().then(() => {
+      if (keep) {
+        jobCardKeyRef.current -= 1;
+        const list = cardsRef.current;
+        const next = withEndedJob(
+          list,
+          jobCardKeyRef.current,
+          job,
+          job.screen.lines(),
+          code,
+          Date.now(),
+        );
+        if (next !== list) {
+          cardsRef.current = next;
+          setCards(next);
+        }
+      }
+      job.screen.dispose();
+    });
   }, []);
+
+  // Each terminal's tab and pane header show how many run in it; a closed one has none.
+  useEffect(() => {
+    useRunningJobs.getState().set(tab.id, jobs.length);
+  }, [tab.id, jobs.length]);
+  useEffect(() => {
+    const tracker = jobTrackerRef.current;
+    return () => {
+      for (const job of tracker.endAll()) job.screen.dispose();
+      useRunningJobs.getState().set(tab.id, 0);
+    };
+  }, [tab.id]);
+  useEffect(() => {
+    for (const job of jobs) job.screen.setScrollback(settings.scrollback);
+  }, [jobs, settings.scrollback]);
 
   const copyCard = (card: Card) => {
     const text =
@@ -4190,6 +4105,29 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         case 'shellNonce':
           nonceRef.current = ev.nonce || null;
           break;
+        case 'jobStarted': {
+          // In a terminal of its own, the size of this one (see `jobs.ts`).
+          const screen = createJobScreen({
+            cols: term.cols,
+            rows: term.rows,
+            scrollback: settingsRef.current.scrollback,
+            options: () => ({ brightBold: settingsRef.current.brightBold }),
+          });
+          const blocks: CommandOf[] = [...(blocksRef.current?.blocks() ?? [])].reverse();
+          const tracker = jobTrackerRef.current;
+          tracker.started(ev.job, screen, blocks);
+          setJobs(tracker.running());
+          break;
+        }
+        case 'jobOutput':
+          jobTrackerRef.current
+            .running()
+            .find((j) => j.id === ev.id)
+            ?.screen.write(decodeBase64(ev.data));
+          break;
+        case 'jobEnded':
+          endJob(ev.id, ev.code);
+          break;
         case 'hosted':
           // Kept with the open tabs, to attach to it again after a restart or unlock.
           updateTab(tab.id, { hosted: ev.hostedId });
@@ -4248,23 +4186,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             // Ended, or taken over by another tab: reconnecting starts a new shell.
             hosted: undefined,
           });
-          // Its jobs ended with it: what they wrote to the terminal is a block above the prompt,
-          // if the setting says so (what PowerShell kept of theirs went with the session).
+          // Its background blocks ended with it (the core ends them): their rows go.
           {
             const ended = jobTrackerRef.current.endAll();
+            for (const job of ended) job.screen.dispose();
             if (ended.length > 0) setJobs([]);
-            if (settingsRef.current.endedJobOutput) {
-              const next = ended.reduce((list, job) => endedJobBlock(list, job), cardsRef.current);
-              if (next !== cardsRef.current) {
-                cardsRef.current = next;
-                setCards(next);
-              }
-            }
           }
-          jobsReportedRef.current = false;
-          setIntegrationKeys(null);
-          jobsEndingRef.current.clear();
-          setJobsReported(false);
           setClosedReason(ev.reason ?? null);
           {
             // Block rendering closes off what the session printed.
@@ -5146,7 +5073,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     requestAnimationFrame(() => termRef.current?.focus());
   };
   /**
-   * A click on a link in a block or a job's output: a URL opens with Ctrl/⌘ (as in the terminal),
+   * A click on a link in a block or a background block's output: a URL opens with Ctrl/⌘ (as in the terminal),
    * a file name in the editor, relative to the block's directory.
    */
   const openLinkAt = (e: ReactMouseEvent) => {
@@ -5554,11 +5481,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             jobs={jobs}
             font={cardFont}
             scheme={cardScheme}
-            canStop={atPrompt && jobsReported && integrationKeys !== null}
             onStop={stopJob}
-            onFetch={integrationKeys?.output ? fetchJob : undefined}
             onLinkClick={openLinkAt}
-            offset={searchOpen ? 44 : 0}
+            offset={searchOpen ? 44 : sticky ? 28 : 0}
           >
             {portNotice !== null && settings.detectPorts && settings.notifyPorts && !tmux ? (
               <PortNotice tab={tab} port={portNotice} />

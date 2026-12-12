@@ -51,6 +51,7 @@ import { shortenHome } from '../terminal/ContextBar';
 import { terminalCwd, useTerminalCwd } from '../terminal/cwdStore';
 import { useStatusShown } from '../terminal/NeedsYou';
 import { mostUrgent, recordsOf, useProgramStatus } from '../terminal/programStatus';
+import { PaneJobsMark } from '../terminal/JobsMark';
 import { StatusIndicator } from '../terminal/StatusIndicator';
 import { useTabTooltip } from '../terminal/tabTitle';
 import { MIN_PANE, requestClose, splitPane } from '../terminal/tabActions';
@@ -200,7 +201,10 @@ function PaneHeader({
             </span>
           ) : null}
           {pane.kind === 'terminal' ? (
-            <PaneStatus id={pane.id} title={pane.title} focused={ws.focused === pane.id} />
+            <>
+              <PaneJobsMark id={pane.id} />
+              <PaneStatus id={pane.id} title={pane.title} focused={ws.focused === pane.id} />
+            </>
           ) : null}
           {pane.kind === 'terminal' && (pane.unread || pane.status !== 'connected') ? (
             <span
@@ -606,7 +610,10 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
               )}
               <span className="max-w-40 truncate">{p.title}</span>
               {p.kind === 'terminal' ? (
-                <PaneStatus id={p.id} title={p.title} focused={selected} />
+                <>
+                  <PaneJobsMark id={p.id} />
+                  <PaneStatus id={p.id} title={p.title} focused={selected} />
+                </>
               ) : null}
             </button>
             {selected ? (
