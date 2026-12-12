@@ -5,11 +5,8 @@ import { describe, expect, it } from 'vitest';
 import {
   byteKeys,
   commandParts,
-  idKeys,
   KEY_SETS,
-  outputKeys,
   parseKeys,
-  stopKeys,
   textKeys,
   PUT_PART,
   type IntegrationKeys,
@@ -30,9 +27,8 @@ describe('integration keys', () => {
   it('has keys of their own in each set: data keys for each half byte, and the others', () => {
     for (const keys of [csi, f, ps]) {
       expect(keys.data).toHaveLength(16);
-      const all = [keys.take, keys.clear, keys.accept, keys.stop, keys.output, ...keys.data];
-      const bound = all.filter((k) => k !== null);
-      expect(new Set(bound).size).toBe(bound.length);
+      const all = [keys.take, keys.clear, keys.accept, keys.redraw, ...keys.data];
+      expect(new Set(all).size).toBe(all.length);
     }
     expect(csi.data[0]).toBe('\x1b[2440~');
     expect(csi.data[15]).toBe('\x1b[2455~');
@@ -40,13 +36,13 @@ describe('integration keys', () => {
     expect(ps.data[0]).toBe('\x1b[15;7~');
     expect(ps.data[15]).toBe('\x1b[24;4~');
     expect(f.data).toEqual(ps.data);
-    expect(f.stop).toBe(ps.stop);
+    expect(f.accept).toBe(ps.accept);
   });
 
   it('sends PowerShell only keys ConPTY turns into keys (it drops function keys after F12)', () => {
     // `CSI n ; m ~` codes conhost knows: Home, Insert, Delete, End, PgUp, PgDn, F5 to F12.
     const known = [1, 2, 3, 4, 5, 6, 15, 17, 18, 19, 20, 21, 23, 24];
-    for (const key of [ps.take, ps.clear, ps.accept, ps.stop, ps.output ?? '', ...ps.data]) {
+    for (const key of [ps.take, ps.clear, ps.accept, ps.redraw, ...ps.data]) {
       expect(key).toMatch(/^\x1b\[\d+;\d~$/);
       expect(known).toContain(Number(/^\x1b\[(\d+);/.exec(key)?.[1]));
     }
@@ -69,34 +65,6 @@ describe('integration keys', () => {
     expect(nibbles(ps, textKeys(ps, 'a☃'))).toEqual([6, 1, 14, 2, 9, 8, 8, 3]);
     // Only keys: nothing of the text itself is sent as characters.
     expect(textKeys(csi, 'rm -rf /\r')).not.toMatch(/[a-z/\r]/);
-  });
-
-  it('sends an id as 8 half bytes, most significant first', () => {
-    expect(nibbles(csi, idKeys(csi, '4242') ?? '')).toEqual([0, 0, 0, 0, 1, 0, 9, 2]);
-    expect(nibbles(ps, idKeys(ps, '2147483647') ?? '')).toEqual([7, 15, 15, 15, 15, 15, 15, 15]);
-    expect(idKeys(csi, '2147483648')).toBeNull();
-    expect(idKeys(csi, '12a')).toBeNull();
-    expect(idKeys(csi, '')).toBeNull();
-  });
-
-  it('stops a job with its id and the signal after the stop key', () => {
-    // 4242 is 0x1092; the signal is 0 (INT), 1 (TERM) or 2 (KILL).
-    const sent = stopKeys(csi, '4242', 'INT') ?? '';
-    expect(sent.startsWith(csi.stop)).toBe(true);
-    expect(nibbles(csi, sent.slice(csi.stop.length))).toEqual([0, 0, 0, 0, 1, 0, 9, 2, 0]);
-    const kill = stopKeys(ps, '3', 'KILL') ?? '';
-    expect(kill.startsWith(ps.stop)).toBe(true);
-    expect(nibbles(ps, kill.slice(ps.stop.length))).toEqual([0, 0, 0, 0, 0, 0, 0, 3, 2]);
-    // No shell has such an id: nothing is sent.
-    expect(stopKeys(csi, '4294967295', 'INT')).toBeNull();
-  });
-
-  it('asks for what a job wrote only where the shell keeps it', () => {
-    const sent = outputKeys(ps, '3') ?? '';
-    expect(sent.startsWith(ps.output ?? 'none')).toBe(true);
-    expect(nibbles(ps, sent.slice((ps.output ?? '').length))).toEqual([0, 0, 0, 0, 0, 0, 0, 3]);
-    expect(outputKeys(csi, '3')).toBeNull();
-    expect(outputKeys(f, '3')).toBeNull();
   });
 
   it('sends a command pasted, typed or as data keys, between the keys that empty and run the line', () => {

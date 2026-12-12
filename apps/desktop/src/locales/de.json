@@ -992,8 +992,8 @@
     "blockRenderingHint": "Fertige Befehle wandern aus dem Terminal in Blöcke über dem Prompt, jeder mit seinem Prompt als Kopfzeile, die beim Scrollen oben bleibt, zum Einklappen und mit einem Menü. Vollbildprogramme bekommen weiterhin das ganze Terminal. Braucht die Shell-Integration; in cmd aus.",
     "blockStatus": "Exit-Status und Dauer an Blöcken",
     "blockStatusHint": "Zeigt rechts am Block, wie ein Befehl endete und wie lange er lief. Fehlgeschlagene Befehle sind so oder so rot hinterlegt.",
-    "endedJobOutput": "Ausgabe beendeter Hintergrundjobs",
-    "endedJobOutputHint": "Wenn ein Hintergrundjob endet, wird seine Ausgabe als Block über dem Prompt angezeigt. Solange er läuft, siehst du sie, wenn du seine angeheftete Zeile öffnest.",
+    "endedJobOutput": "Ausgabe beendeter Hintergrundblöcke",
+    "endedJobOutputHint": "Wenn ein Hintergrundblock endet, wird seine Ausgabe als Block über dem Prompt angezeigt. Solange er läuft, siehst du sie, wenn du seine angeheftete Zeile öffnest.",
     "inputPosition": "Eingabeposition",
     "inputPositionHint": "Wo der Prompt in der Blockdarstellung steht. Unten fixiert: am unteren Rand, die Blöcke darüber. Oben fixiert: am oberen Rand, der neueste Block direkt darunter. Klassisch: beginnt oben und wandert mit der Ausgabe nach unten, wie in einem normalen Terminal. Vollbildprogramme bekommen immer den ganzen Bereich.",
     "inputPositionBottom": "Unten fixiert",
@@ -1745,14 +1745,14 @@
       "background": "Ausgabe im Hintergrund"
     },
     "jobs": {
-      "label": "Hintergrundjobs",
+      "label": "Hintergrundblöcke",
       "running": "Läuft im Hintergrund",
       "open": "Ausgabe anzeigen",
       "close": "Ausgabe ausblenden",
       "noOutput": "Noch keine Ausgabe",
       "interrupt": "Unterbrechen (Strg+C)",
       "forceQuit": "Beenden erzwingen",
-      "atPrompt": "Lässt sich anhalten, sobald der Prompt wieder da ist"
+      "stopping": "Wird beendet…"
     },
     "blockMenu": {
       "copy": "Kopieren",
@@ -3819,15 +3819,15 @@
       ]
     },
     "background": {
-      "short": "Hintergrund-Jobs",
+      "short": "Hintergrundblöcke",
       "title": "Befehle im Hintergrund laufen lassen",
       "summary": "Beende einen Befehl mit &, damit er weiterläuft, während du weiterarbeitest.",
       "lead": "Setze `&` ans Ende eines Befehls, und er läuft im Hintergrund weiter, während du andere Befehle ausführst.",
       "points": [
         "Zum Beispiel `./backup.sh &` oder `npm run build &`.",
-        "Laufende Jobs werden oben rechts im Terminal angeheftet, mit ihrer bisherigen Laufzeit. Klicke einen an, um zu sehen, was er ausgibt: Seine Ausgabe bleibt dort, so gerät nichts zwischen deine Befehle oder in das, was du gerade tippst.",
-        "Die Stopp-Schaltfläche beendet einen Job. Hält er nicht an, wird daraus **Beenden erzwingen**.",
-        "Um die Ausgabe eines Jobs zu behalten, wenn er fertig ist, schalte in den Einstellungen **Ausgabe beendeter Hintergrundjobs** ein: Sie wird dann zu einem Block zwischen deinen anderen Befehlen."
+        "Jeder läuft in einem eigenen Terminal und wird oben rechts im Terminal angeheftet, mit seiner bisherigen Laufzeit; sein Tab zeigt, wie viele laufen. Klicke einen an, um seine Ausgabe zu sehen, live und in Farbe: Sie bleibt dort, so gerät nichts zwischen deine Befehle oder in das, was du gerade tippst.",
+        "Die Stopp-Schaltfläche unterbricht ihn wie Strg+C, auch während ein anderer Befehl läuft. Hält er nicht an, wird daraus **Beenden erzwingen**.",
+        "Um die Ausgabe zu behalten, wenn er fertig ist, schalte in den Einstellungen **Ausgabe beendeter Hintergrundblöcke** ein: Sie wird dann zu einem Block zwischen deinen anderen Befehlen."
       ],
       "desktopPoints": [
         "Ganze Terminals auf diesem Computer laufen auch weiter, wenn du Termwire schließt: Ein Build oder ein Coding-Agent macht weiter, und sein Tab kommt beim nächsten Start von Termwire so zurück, wie er war."
