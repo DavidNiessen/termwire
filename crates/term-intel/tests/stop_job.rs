@@ -145,12 +145,26 @@ fn jobs(case: &Case, base: u32, dir: &Path) -> Vec<Job> {
         takes: Takes::Not,
     });
     if cfg!(windows) {
-        // A Windows program, not one of Git Bash's.
+        // A Windows program under a script of Git Bash's (as `npm run dev &` runs node): Git Bash
+        // cannot signal it, and a job's Ctrl+C is off in Windows; node stops on Ctrl+Break.
+        if on_path("node").is_some() {
+            out.push(Job {
+                name: "windows program under a script",
+                command: sh_job(
+                    dir,
+                    "node",
+                    &format!("node -e 'setTimeout(() => {{}}, {}000)'\n", m(5)),
+                ),
+                marks: vec![m(5)],
+                takes: Takes::Stops,
+            });
+        }
+        // ping goes on after Ctrl+Break: the kill ends it.
         out.push(Job {
             name: "windows program",
-            command: format!("ping -n {} ::1 > /dev/null &", m(5)),
-            marks: vec![m(5)],
-            takes: Takes::Stops,
+            command: format!("ping -n {} ::1 > /dev/null &", m(6)),
+            marks: vec![m(6)],
+            takes: Takes::Not,
         });
     }
     out
