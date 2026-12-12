@@ -217,47 +217,6 @@ export const vTilt: Directive<HTMLElement, number | undefined> = {
   },
 };
 
-/* ------------------------------------------------------- scroll progress */
-
-/**
- * Progress of an element through the viewport: 0 when its top meets the bottom of the viewport,
- * 1 when its bottom meets the top (or, with `mode: 'pin'`, across its own scrollable height,
- * for sticky sections taller than the viewport).
- */
-export function useScrollProgress(
-  target: Ref<HTMLElement | null | undefined>,
-  mode: 'through' | 'pin' = 'through',
-): Ref<number> {
-  const progress = ref(0);
-  let frame = 0;
-  const update = () => {
-    frame = 0;
-    const el = target.value;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const vh = window.innerHeight;
-    const p =
-      mode === 'pin'
-        ? -r.top / Math.max(1, r.height - vh)
-        : (vh - r.top) / Math.max(1, r.height + vh);
-    progress.value = Math.min(1, Math.max(0, p));
-  };
-  const onScroll = () => {
-    if (!frame) frame = requestAnimationFrame(update);
-  };
-  onMounted(() => {
-    update();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll, { passive: true });
-  });
-  onBeforeUnmount(() => {
-    cancelAnimationFrame(frame);
-    window.removeEventListener('scroll', onScroll);
-    window.removeEventListener('resize', onScroll);
-  });
-  return progress;
-}
-
 /** True while the element is (nearly) on screen, to pause animation loops off screen. */
 export function useInView(
   target: Ref<HTMLElement | null | undefined>,
