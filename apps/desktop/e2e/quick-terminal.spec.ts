@@ -51,7 +51,6 @@ interface Status {
     screen: string;
     hideOnBlur: boolean;
     hideOnEscape: boolean;
-    profileId: string | null;
   };
 }
 
@@ -197,8 +196,18 @@ test('sets up the quick terminal and its shortcut', async ({ page, isMobile }) =
       screen: 'primary',
       hideOnBlur: false,
       hideOnEscape: true,
-      profileId: second,
     });
+  // The profile is the vault's (with its profiles), not a setting of the device.
+  await expect
+    .poll(
+      async () =>
+        (
+          (await invoke(page, 'get_settings', { name: 'terminalProfiles' })) as {
+            quickProfile?: string | null;
+          } | null
+        )?.quickProfile,
+    )
+    .toBe(second);
   const status = (await invoke(page, 'quick_terminal_status')) as Status;
   expect(status.registered).toBe(true);
 

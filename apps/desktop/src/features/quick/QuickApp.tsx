@@ -371,7 +371,8 @@ function QuickTerminal({ visible, onEnded }: { visible: boolean; onEnded: () => 
   useAppearanceFollow();
   useTerminalKeymap();
   const tab = useApp((s) => s.tabs.find((x): x is TerminalTab => x.kind === 'terminal'));
-  const profileId = quick.data?.settings.profileId ?? undefined;
+  // Settings → Terminal → Quick terminal; the default profile until one is chosen.
+  const profileId = profiles.quickProfile ?? undefined;
   const ready = quick.isSuccess;
   const hideOnEscape = quick.data?.settings.hideOnEscape ?? true;
 

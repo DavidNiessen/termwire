@@ -48,8 +48,13 @@ pub const PLACEMENT_FILE: &str = "quick-terminal-window.json";
 /// Version 1 files (no `version`; Termwire 0.12 to 0.14) stored the hotkey in effect, so a
 /// default nobody chose was frozen in as if it were a choice: through 0.13 that was no hotkey at
 /// all, in 0.14 `Ctrl+Alt+Backquote`. Version 2 stores whether the hotkey is the default one (see
-/// [`HotkeyChoice`]), so a new default reaches everyone who never picked one.
-pub const SETTINGS_VERSION: u64 = 2;
+/// [`HotkeyChoice`]), so a new default reaches everyone who never picked one. Version 3 no longer
+/// holds the terminal profile of its shell: profiles belong to a vault, so the choice is
+/// `quickProfile` in the vault's device-only `terminalProfiles` document. A `profileId` still in
+/// the file is one that no vault took over yet (see [`pending_profile`]).
+pub const SETTINGS_VERSION: u64 = 3;
+/// The key of the file that holds a profile no vault took over yet.
+const PENDING_PROFILE_KEY: &str = "profileId";
 /// The hotkey a new install starts with on Windows: Ctrl+Space, a Space chord like the one that
 /// opens a launcher. Alt+Space opens the window menu there and Win+Space switches the keyboard
 /// layout; Ctrl+Space is free unless a Chinese input method turns itself on and off with it (the
@@ -133,8 +138,6 @@ pub struct QuickTerminalSettings {
     pub hide_on_blur: bool,
     /// Hide on Esc at an empty shell prompt (Esc still goes to programs and typed commands).
     pub hide_on_escape: bool,
-    /// Terminal profile of its shell; none: the default profile.
-    pub profile_id: Option<String>,
 }
 
 impl Default for QuickTerminalSettings {
@@ -145,7 +148,6 @@ impl Default for QuickTerminalSettings {
             screen: QuickTerminalScreen::Last,
             hide_on_blur: true,
             hide_on_escape: true,
-            profile_id: None,
         }
     }
 }
@@ -200,10 +202,6 @@ impl QuickTerminalSettings {
     /// Brings every value into range, and the hotkey into its canonical spelling. A hotkey that
     /// cannot be used is returned as an error, with the settings otherwise cleaned.
     pub fn sanitized(mut self, apple: bool) -> (Self, Result<(), HotkeyRejection>) {
-        self.profile_id = self
-            .profile_id
-            .map(|p| p.trim().to_owned())
-            .filter(|p| !p.is_empty() && p.len() <= MAX_PROFILE_ID && !p.contains('\0'));
         let mut result = Ok(());
         if let HotkeyChoice::Custom(text) = &self.hotkey {
             let text = text.trim();
@@ -244,14 +242,51 @@ impl QuickTerminalSettings {
             .0
     }
 
-    /// The settings file's contents (with its [`SETTINGS_VERSION`]).
-    pub fn to_json(&self) -> serde_json::Result<Vec<u8>> {
+    /// The settings file's contents (with its [`SETTINGS_VERSION`]), and the profile of an older
+    /// version that no vault took over yet, if there is one ([`pending_profile`]).
+    pub fn to_json(&self, pending_profile: Option<&str>) -> serde_json::Result<Vec<u8>> {
         let mut value = serde_json::to_value(self)?;
         if let serde_json::Value::Object(map) = &mut value {
             map.insert("version".into(), SETTINGS_VERSION.into());
+            if let Some(p) = pending_profile {
+                map.insert(PENDING_PROFILE_KEY.into(), p.into());
+            }
         }
         serde_json::to_vec_pretty(&value)
     }
+}
+
+/// The terminal profile an older version kept in the settings file (up to version 2), which
+/// the first vault unlocked that has the profile takes over (see [`SETTINGS_VERSION`]).
+pub fn pending_profile(bytes: Option<&[u8]>) -> Option<String> {
+    let value = serde_json::from_slice::<serde_json::Value>(bytes?).ok()?;
+    clean_profile_id(value.get(PENDING_PROFILE_KEY)?.as_str()?)
+}
+
+/// `id` as a profile id ([`MAX_PROFILE_ID`] at most), if it can be one.
+fn clean_profile_id(id: &str) -> Option<String> {
+    let id = id.trim();
+    (!id.is_empty() && id.len() <= MAX_PROFILE_ID && !id.contains('\0')).then(|| id.to_owned())
+}
+
+/// The device-only vault document `doc` (`terminalProfiles`) with `profile` as the quick
+/// terminal's profile, if this vault can take it: it has that profile and no choice of its own.
+pub fn adopt_profile(doc: &serde_json::Value, profile: &str) -> Option<serde_json::Value> {
+    let map = doc.as_object()?;
+    if map.get("quickProfile").is_some_and(|p| !p.is_null()) {
+        return None;
+    }
+    let has = map
+        .get("profiles")?
+        .as_array()?
+        .iter()
+        .any(|p| p.get("id").and_then(serde_json::Value::as_str) == Some(profile));
+    if !has {
+        return None;
+    }
+    let mut map = map.clone();
+    map.insert("quickProfile".into(), profile.into());
+    Some(serde_json::Value::Object(map))
 }
 
 /// Brings a settings file of an older version up to [`SETTINGS_VERSION`].
@@ -414,15 +449,62 @@ mod tests {
                 hotkey,
                 screen: QuickTerminalScreen::Cursor,
                 hide_on_blur: false,
-                profile_id: Some("pwsh".into()),
                 ..QuickTerminalSettings::default()
             };
-            let bytes = s.to_json().expect("settings serialize");
+            let bytes = s.to_json(None).expect("settings serialize");
             let value: serde_json::Value =
                 serde_json::from_slice(&bytes).expect("settings are JSON");
             assert_eq!(value["version"], SETTINGS_VERSION);
             assert_eq!(QuickTerminalSettings::from_json(Some(&bytes), false), s);
+            assert_eq!(pending_profile(Some(&bytes)), None);
         }
+    }
+
+    #[test]
+    fn the_profile_of_an_older_file_waits_for_a_vault() {
+        let old =
+            br#"{"version":2,"enabled":true,"hotkey":{"kind":"default"},"profileId":" pwsh "}"#;
+        let s = QuickTerminalSettings::from_json(Some(old), false);
+        assert!(s.enabled);
+        assert_eq!(pending_profile(Some(old)).as_deref(), Some("pwsh"));
+        // Kept in the file until a vault takes it over.
+        let bytes = s.to_json(Some("pwsh")).expect("settings serialize");
+        assert_eq!(pending_profile(Some(&bytes)).as_deref(), Some("pwsh"));
+        assert_eq!(QuickTerminalSettings::from_json(Some(&bytes), false), s);
+        // Version 1 files had it too; ids that cannot be profiles are dropped.
+        let v1 = br#"{"enabled":true,"hotkey":null,"profileId":"wsl-ubuntu"}"#;
+        assert_eq!(pending_profile(Some(v1)).as_deref(), Some("wsl-ubuntu"));
+        for bad in [
+            r#"{"profileId":null}"#.to_owned(),
+            r#"{"profileId":"  "}"#.to_owned(),
+            format!(r#"{{"profileId":"{}"}}"#, "x".repeat(MAX_PROFILE_ID + 1)),
+            "not json".to_owned(),
+        ] {
+            assert_eq!(pending_profile(Some(bad.as_bytes())), None, "{bad}");
+        }
+        assert_eq!(pending_profile(None), None);
+    }
+
+    #[test]
+    fn a_vault_takes_the_profile_only_if_it_has_it_and_chose_none() {
+        use serde_json::json;
+        let doc = json!({
+            "profiles": [{ "id": "pwsh", "name": "PowerShell", "program": "pwsh.exe" }],
+            "defaultProfile": null,
+            "detected": true,
+        });
+        let adopted = adopt_profile(&doc, "pwsh").expect("the vault has the profile");
+        assert_eq!(adopted["quickProfile"], "pwsh");
+        // Everything else of the document is kept.
+        assert_eq!(adopted["profiles"], doc["profiles"]);
+        assert_eq!(adopted["detected"], true);
+        assert_eq!(adopt_profile(&doc, "cmd"), None);
+        assert_eq!(adopt_profile(&adopted, "pwsh"), None);
+        let mut chose_default = doc.clone();
+        chose_default["quickProfile"] = serde_json::Value::Null;
+        assert!(adopt_profile(&chose_default, "pwsh").is_some());
+        assert_eq!(adopt_profile(&json!({}), "pwsh"), None);
+        assert_eq!(adopt_profile(&json!([]), "pwsh"), None);
     }
 
     #[test]
@@ -503,12 +585,10 @@ mod tests {
     fn sanitizing_reports_the_rejected_hotkey() {
         let (s, r) = QuickTerminalSettings {
             hotkey: custom("Shift+KeyQ"),
-            profile_id: Some("  ".into()),
             ..QuickTerminalSettings::default()
         }
         .sanitized(false);
         assert_eq!(s.hotkey, HotkeyChoice::None);
-        assert_eq!(s.profile_id, None);
         assert_eq!(
             r,
             Err(HotkeyRejection {
@@ -518,20 +598,10 @@ mod tests {
         );
         let (s, r) = QuickTerminalSettings {
             hotkey: custom(" "),
-            profile_id: Some("x".repeat(MAX_PROFILE_ID + 1)),
             ..QuickTerminalSettings::default()
         }
         .sanitized(false);
-        assert_eq!(
-            (s.hotkey, s.profile_id, r),
-            (HotkeyChoice::None, None, Ok(()))
-        );
-        let (s, _) = QuickTerminalSettings {
-            profile_id: Some(" pwsh ".into()),
-            ..QuickTerminalSettings::default()
-        }
-        .sanitized(false);
-        assert_eq!(s.profile_id.as_deref(), Some("pwsh"));
+        assert_eq!((s.hotkey, r), (HotkeyChoice::None, Ok(())));
     }
 
     #[test]

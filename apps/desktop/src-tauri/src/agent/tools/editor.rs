@@ -1701,7 +1701,7 @@ mod tests {
     #[test]
     fn editor_answers_reach_the_waiting_call_and_locking_drops_them() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let state = AgentState::new(dir.path());
+        let state = AgentState::new(dir.path(), std::sync::Arc::default());
         let (tx, mut rx) = oneshot::channel();
         state.editor.lock().insert("a".into(), (1, tx));
         assert!(state.respond_editor("a", AgentEditorResponse::Opened));

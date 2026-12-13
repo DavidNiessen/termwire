@@ -4,7 +4,7 @@
     "description": "Let AI tools such as Claude Code, Claude Desktop, Cursor or VS Code work with your servers through Termwire using the Model Context Protocol (MCP). Everything stays on this device: agents connect locally, never see your passwords or keys, and you approve what they do.",
     "desktopOnly": "AI agents connect to Termwire on your computer. Turn this on in the desktop app.",
     "enable": "Allow AI agents",
-    "enableHint": "Off: no agent can connect",
+    "enableHint": "For this vault on this device. Off: no agent can connect while it is open",
     "terminalControl": "Allow tw in terminals",
     "terminalControlHint": "Lets tw run, read and control terminals from the command line, with the same approvals, read-only mode and activity log as agents. Off: tw only opens files.",
     "listening": "On: agents on this computer can connect",

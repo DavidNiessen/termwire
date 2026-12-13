@@ -295,18 +295,22 @@ async fn status(state: &AppState) -> CmdResult<VaultStatus> {
     })
 }
 
-/// Records a successful unlock (or a new vault) in the registry.
-pub fn record_opened(state: &AppState, name: &str, id: Uuid) {
-    record_opened_by(state, name, id, false);
+/// Records a successful unlock (or a new vault) in the registry, and applies the vault's
+/// settings of this device that the core keeps (agent access, the quick terminal's profile).
+pub fn record_opened(app: &tauri::AppHandle, state: &AppState, name: &str, id: Uuid) {
+    record_opened_by(app, state, name, id, false);
 }
 
 /// [`record_opened`], for an unlock that may (`by_auto`: auto-unlock) not count as an unlock
 /// with another method.
-fn record_opened_by(state: &AppState, name: &str, id: Uuid, by_auto: bool) {
+fn record_opened_by(app: &tauri::AppHandle, state: &AppState, name: &str, id: Uuid, by_auto: bool) {
     if let Err(e) = state.update_registry(|r| r.opened(name, id, now_ms())) {
         tracing::warn!(error = %e, "could not update the vault registry");
     }
     start_session(state, name, id, by_auto);
+    crate::agent::vault_opened(app, true);
+    #[cfg(desktop)]
+    crate::quick::vault_opened(app);
 }
 
 /// Remembers that vault `id` was unlocked in this process (see [`AppState::sessions`]) and
@@ -396,14 +400,14 @@ fn request_pin(request: &UnlockRequest) -> Zeroizing<String> {
 }
 
 /// Records the currently open vault in the registry (after a restore or pairing).
-pub fn record_current(state: &AppState) {
+pub fn record_current(app: &tauri::AppHandle, state: &AppState) {
     let current = state
         .vault
         .lock()
         .as_ref()
         .map(|o| (o.name.clone(), o.vault.vault_id()));
     if let Some((name, id)) = current {
-        record_opened(state, &name, id);
+        record_opened(app, state, &name, id);
     }
 }
 
@@ -574,7 +578,12 @@ pub async fn vault_create(
         name: request.name.clone(),
         vault,
     });
-    record_opened(&state, &request.name, id);
+    if let Err(e) = state.update_registry(|r| r.opened(&request.name, id, now_ms())) {
+        tracing::warn!(error = %e, "could not update the vault registry");
+    }
+    start_session(&state, &request.name, id, false);
+    // A new vault: the agent settings an older version kept for the device are another's.
+    crate::agent::vault_opened(&app, false);
     status(&state).await
 }
 
@@ -674,7 +683,7 @@ async fn unlock_with_recovery_code(
         return Ok(());
     };
     *state.recovered.lock() = Some(name.to_owned());
-    record_opened(state, name, vault_id);
+    record_opened(app, state, name, vault_id);
     Ok(())
 }
 
@@ -751,7 +760,7 @@ async fn unlock_with(
             }
         }
     }
-    record_opened_by(state, name, vault_id, matches!(request, Method::Auto));
+    record_opened_by(app, state, name, vault_id, matches!(request, Method::Auto));
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         crate::commands::forwarding::autostart(&app2).await;
@@ -898,6 +907,7 @@ pub async fn vault_delete(
         }
     }
     state.sessions.lock().remove(&(name.clone(), vault_id));
+    crate::agent::forget_vault(&app, vault_id);
     if state.recovered.lock().as_deref() == Some(name.as_str()) {
         *state.recovered.lock() = None;
     }
@@ -982,8 +992,7 @@ async fn lock_inner(app: &tauri::AppHandle) {
         .clear()
         .await;
     app.state::<crate::net::ConnectionPool>().close_all().await;
-    app.state::<std::sync::Arc<crate::agent::AgentState>>()
-        .on_vault_locked();
+    crate::agent::vault_locked(app);
     app.state::<crate::commands::files::FilesState>()
         .reset()
         .await;
@@ -1756,7 +1765,9 @@ pub async fn vault_rotate_key(
         .sessions
         .lock()
         .remove(&(name.clone(), rotated.old_vault_id));
-    record_opened(&state, &name, new_id);
+    // The vault has a new id: the device's record of agent access moves to it.
+    crate::agent::forget_vault(&app, rotated.old_vault_id);
+    record_opened(&app, &state, &name, new_id);
     Ok(RotationResult {
         status: status(&state).await?,
         recovery_codes: rotated

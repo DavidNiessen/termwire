@@ -484,7 +484,10 @@ pub fn run() {
         complete::watch_vault(app.handle());
         app.manage(ai::AiManager::new(&app.path().app_data_dir()?));
         mobile::init(app.handle());
-        app.manage(std::sync::Arc::new(agent::AgentState::new(&data_dir)));
+        app.manage(std::sync::Arc::new(agent::AgentState::new(
+            &data_dir,
+            app.state::<AppState>().vault.clone(),
+        )));
         agent::start(app.handle());
         #[cfg(desktop)]
         {

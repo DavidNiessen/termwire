@@ -7,7 +7,7 @@
  */
 import { create } from 'zustand';
 
-import type { FsSource } from '@/lib/ipc';
+import { commands, type FsSource } from '@/lib/ipc';
 
 /** Where a clone goes, as the dialog opens. */
 export interface CloneRequest {
@@ -27,26 +27,58 @@ export function openClone(req: CloneRequest): void {
   useClone.setState({ req });
 }
 
-const LAST_PARENT = 'termwire.git.cloneParent';
+/**
+ * The device-only vault settings document with the folder the last clone on this device went
+ * to: a folder of this computer, so it is neither synced nor kept outside the vault.
+ */
+export const CLONE_DOC = 'gitClone';
 
-/** The folder the last clone on `source` went to (on this device only). */
-export function lastCloneParent(source: FsSource): string | null {
-  if (source.type !== 'local') return null;
+/** Where versions up to 0.15 kept the folder, for the whole device (moved into the vault). */
+export const LEGACY_PARENT_KEY = 'termwire.git.cloneParent';
+
+interface CloneDoc {
+  lastParent?: string;
+}
+
+function parentOf(doc: unknown): string | null {
+  if (typeof doc !== 'object' || doc === null) return null;
+  const parent = (doc as CloneDoc).lastParent;
+  return typeof parent === 'string' && parent !== '' ? parent : null;
+}
+
+/** The folder an older version remembered in the browser storage, taking it out of there. */
+function takeLegacyParent(): string | null {
   try {
-    return localStorage.getItem(LAST_PARENT);
+    const parent = localStorage.getItem(LEGACY_PARENT_KEY);
+    localStorage.removeItem(LEGACY_PARENT_KEY);
+    return parent === '' ? null : parent;
   } catch {
     return null;
   }
 }
 
+/**
+ * The folder the last clone on `source` went to (on this device only). The first vault to ask
+ * takes over the folder an older version remembered for the whole device.
+ */
+export async function lastCloneParent(source: FsSource): Promise<string | null> {
+  if (source.type !== 'local') return null;
+  const saved = parentOf(await commands.getSettings(CLONE_DOC).catch(() => null));
+  if (saved) return saved;
+  const legacy = takeLegacyParent();
+  if (legacy) await saveParent(legacy);
+  return legacy;
+}
+
+async function saveParent(parent: string): Promise<void> {
+  const doc: CloneDoc = { lastParent: parent };
+  await commands.saveSettings(CLONE_DOC, doc, true).catch(() => undefined);
+}
+
 /** Remembers `parent` as the folder of the last clone on `source`. */
-export function rememberCloneParent(source: FsSource, parent: string): void {
+export async function rememberCloneParent(source: FsSource, parent: string): Promise<void> {
   if (source.type !== 'local') return;
-  try {
-    localStorage.setItem(LAST_PARENT, parent);
-  } catch {
-    // Private mode: nothing to remember.
-  }
+  await saveParent(parent);
 }
 
 /** Whether `name` is a folder name the core takes (see `check_folder_name`). */

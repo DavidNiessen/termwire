@@ -99,6 +99,12 @@ describe('terminal profiles', () => {
     expect(themed.profiles[0]?.theme).toBe('dracula');
   });
 
+  it("keeps the quick terminal's profile, which the core may have moved in", () => {
+    expect(DEFAULT_PROFILES_DOC.quickProfile).toBeNull();
+    expect(normalizeProfiles({ quickProfile: 'pwsh' }).quickProfile).toBe('pwsh');
+    expect(normalizeProfiles({ quickProfile: 3 }).quickProfile).toBeNull();
+  });
+
   it('finds the profile of a local tab', () => {
     const doc = normalizeProfiles({
       profiles: [

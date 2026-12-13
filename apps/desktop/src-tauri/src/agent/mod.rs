@@ -15,7 +15,12 @@
 //!   recorded in the audit log.
 //! * Agents see the files open in the built-in editor under the same rules, and only propose
 //!   changes there: the user accepts or rejects each one.
+//! * The settings belong to a vault (a device-only settings document, [`SETTINGS_DOC`]):
+//!   allowing agents in one vault allows nothing in another. While no vault is unlocked, the
+//!   app listens only if some vault on this device allows agents ([`access`]), and agents learn
+//!   that the vault is locked.
 
+pub mod access;
 pub mod endpoint;
 #[cfg(desktop)]
 mod listener;
@@ -36,7 +41,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{oneshot, watch};
 
-use crate::error::{CmdError, CmdResult};
+use crate::error::{CmdError, CmdResult, ErrorCode};
+use crate::state::OpenVault;
 
 /// Event asking the UI to approve an agent action.
 pub const APPROVAL_EVENT: &str = "agent://approval";
@@ -62,6 +68,9 @@ const MAX_PENDING_PER_CONNECTION: usize = 4;
 const LINK_BURST: f64 = 4.0;
 /// Links a second it may open without asking after that (one every 5 seconds).
 const LINK_RATE: f64 = 0.2;
+/// The device-only vault settings document with the agent settings ([`AgentSettings`]). The
+/// core owns it: the UI changes it only through `agent_save_settings`.
+pub const SETTINGS_DOC: &str = "agentAccess";
 
 /// When the user is asked before an agent acts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -74,7 +83,8 @@ pub enum ApprovalPolicy {
     ChangesOnly,
 }
 
-/// Device-local agent settings (never synced: granting an agent access is a per-device choice).
+/// Agent settings of a vault on this device (never synced: granting an agent access is a
+/// per-device choice), in its document [`SETTINGS_DOC`].
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AgentSettings {
@@ -110,6 +120,26 @@ impl Default for AgentSettings {
             terminal_control: true,
             open_links: true,
             set_browser: true,
+            link_hosts: Vec::new(),
+        }
+    }
+}
+
+impl AgentSettings {
+    /// What applies while no vault is unlocked: nothing is allowed (agents are told that the
+    /// vault is locked).
+    #[must_use]
+    pub fn locked() -> Self {
+        Self {
+            enabled: false,
+            approval: ApprovalPolicy::Always,
+            read_only: true,
+            all_hosts: false,
+            hosts: Vec::new(),
+            redact_secrets: true,
+            terminal_control: false,
+            open_links: false,
+            set_browser: false,
             link_hosts: Vec::new(),
         }
     }
@@ -281,7 +311,10 @@ pub struct AuditEntry {
 /// Shared agent state (managed by Tauri).
 pub struct AgentState {
     data_dir: PathBuf,
-    settings: Mutex<AgentSettings>,
+    /// The app's vault slot ([`crate::state::AppState::vault`]), where the settings are kept.
+    vault: Arc<Mutex<Option<OpenVault>>>,
+    /// The settings of the unlocked vault; `None` while no vault is unlocked.
+    settings: Mutex<Option<AgentSettings>>,
     audit: Mutex<VecDeque<AuditEntry>>,
     /// Open approval requests by id, with the connection that asked.
     pending: Mutex<HashMap<String, (u64, oneshot::Sender<AgentDecision>)>>,
@@ -340,14 +373,13 @@ fn now_ms() -> f64 {
 }
 
 impl AgentState {
-    pub fn new(data_dir: &Path) -> Self {
-        let settings = std::fs::read(data_dir.join(endpoint::SETTINGS_FILE))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+    /// The agent state of an app whose data directory is `data_dir` and whose vault slot is
+    /// `vault`. Settings are read once a vault is unlocked ([`vault_opened`]).
+    pub fn new(data_dir: &Path, vault: Arc<Mutex<Option<OpenVault>>>) -> Self {
         Self {
             data_dir: data_dir.to_owned(),
-            settings: Mutex::new(settings),
+            vault,
+            settings: Mutex::new(None),
             audit: Mutex::default(),
             pending: Mutex::default(),
             grants: Mutex::default(),
@@ -363,14 +395,78 @@ impl AgentState {
         }
     }
 
+    /// The settings of the unlocked vault ([`AgentSettings::locked`] while none is).
     pub fn settings(&self) -> AgentSettings {
-        self.settings.lock().clone()
+        self.settings
+            .lock()
+            .clone()
+            .unwrap_or_else(AgentSettings::locked)
     }
 
+    /// Runs `f` with the unlocked vault.
+    fn with_vault<T>(&self, f: impl FnOnce(&mut vault::Vault) -> CmdResult<T>) -> CmdResult<T> {
+        let mut guard = self.vault.lock();
+        let open = guard
+            .as_mut()
+            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
+        if open.vault.is_locked() {
+            return Err(CmdError::new(ErrorCode::Locked, "the vault is locked"));
+        }
+        f(&mut open.vault)
+    }
+
+    /// Saves `s` as the settings of the unlocked vault, and whether it allows agents for
+    /// this device ([`access`]).
     fn save_settings(&self, s: &AgentSettings) -> CmdResult<()> {
-        let bytes = serde_json::to_vec_pretty(s).map_err(|e| CmdError::internal(e.to_string()))?;
-        endpoint::write_private(&self.data_dir.join(endpoint::SETTINGS_FILE), &bytes)
+        let value = serde_json::to_value(s).map_err(|e| CmdError::internal(e.to_string()))?;
+        let id = self.with_vault(|v| {
+            v.put_settings(SETTINGS_DOC, &value, true)?;
+            Ok(v.vault_id())
+        })?;
+        access::set_allowed(&self.data_dir, id, s.enabled)
             .map_err(|e| CmdError::internal(e.to_string()))
+    }
+
+    /// Reads the settings of the vault that was just unlocked. A vault without any takes
+    /// over those an older version kept for the whole device, if they can be its own
+    /// (`adopt_legacy`, see [`access::adopt_legacy`]).
+    fn load_settings(&self, adopt_legacy: bool) -> CmdResult<AgentSettings> {
+        let (id, adopted) = self.with_vault(|v| {
+            if let Some(doc) = v.get_device_settings(SETTINGS_DOC)? {
+                return Ok((v.vault_id(), Ok(crate::prefs::parse(Some(doc)))));
+            }
+            let legacy = access::read_legacy(&self.data_dir).filter(|_| adopt_legacy);
+            let adopted = legacy.and_then(|legacy| {
+                let hosts = v.list::<core_model::Host>().ok()?;
+                let hosts: HashSet<String> = hosts.iter().map(|h| h.id.to_string()).collect();
+                access::adopt_legacy(&legacy, &hosts)
+            });
+            if let Some(s) = &adopted {
+                let value =
+                    serde_json::to_value(s).map_err(|e| CmdError::internal(e.to_string()))?;
+                v.put_settings(SETTINGS_DOC, &value, true)?;
+            }
+            Ok((v.vault_id(), Err(adopted)))
+        })?;
+        let settings = match adopted {
+            Ok(saved) => saved,
+            Err(None) => AgentSettings::default(),
+            Err(Some(adopted)) => {
+                // Recorded for the device before the old file goes, so that `termwire mcp`
+                // never finds neither.
+                access::set_allowed(&self.data_dir, id, adopted.enabled)
+                    .and_then(|()| access::remove_legacy(&self.data_dir))
+                    .map_err(|e| CmdError::internal(e.to_string()))?;
+                log::info!("moved the agent settings of this device into the unlocked vault");
+                adopted
+            }
+        };
+        // Kept in step with the document (an older version, or a failed write, may have
+        // left the device record behind).
+        if let Err(e) = access::set_allowed(&self.data_dir, id, settings.enabled) {
+            log::warn!("could not record agent access for this device: {e}");
+        }
+        Ok(settings)
     }
 
     /// Drops every agent connection and pending request.
@@ -510,7 +606,9 @@ impl AgentState {
         }
         settings.link_hosts.push(host_id.to_owned());
         self.save_settings(&settings)?;
-        self.settings.lock().link_hosts = settings.link_hosts;
+        if let Some(s) = self.settings.lock().as_mut() {
+            s.link_hosts = settings.link_hosts;
+        }
         Ok(())
     }
 
@@ -636,12 +734,12 @@ impl Drop for PendingGuard<'_> {
     }
 }
 
-/// Applies new settings: saves them and starts or stops the listener.
+/// Applies new settings to the unlocked vault: saves them and starts or stops the listener.
 pub fn update_settings(app: &AppHandle, settings: AgentSettings) -> CmdResult<()> {
     let state = app.state::<Arc<AgentState>>();
     let was_enabled = state.settings().enabled;
     state.save_settings(&settings)?;
-    *state.settings.lock() = settings.clone();
+    *state.settings.lock() = Some(settings.clone());
     if was_enabled && !settings.enabled {
         stop(app);
     } else if settings.enabled {
@@ -650,12 +748,74 @@ pub fn update_settings(app: &AppHandle, settings: AgentSettings) -> CmdResult<()
     Ok(())
 }
 
-/// Starts listening if agent access is enabled (idempotent).
+/// A vault was unlocked (or created, imported or paired: `adopt_legacy` is `false` for a new
+/// vault, which cannot be where the settings of an older version belong): its settings apply
+/// from now on, and the listener runs only if it allows agents.
+pub fn vault_opened(app: &AppHandle, adopt_legacy: bool) {
+    let state = app.state::<Arc<AgentState>>();
+    let settings = state.load_settings(adopt_legacy).unwrap_or_else(|e| {
+        log::warn!("could not read the agent settings of the vault: {e}");
+        AgentSettings::default()
+    });
+    let enabled = settings.enabled;
+    *state.settings.lock() = Some(settings);
+    if enabled {
+        start(app);
+    } else if is_listening(&state) {
+        stop(app);
+    }
+}
+
+/// The vault was locked (or closed): nothing it allowed stays allowed. The listener keeps
+/// running (to tell agents that the vault is locked) only if some vault on this device allows
+/// agents.
+pub fn vault_locked(app: &AppHandle) {
+    let state = app.state::<Arc<AgentState>>();
+    *state.settings.lock() = None;
+    state.on_vault_locked();
+    if access::allowed_anywhere(&state.data_dir) {
+        start(app);
+    } else if is_listening(&state) {
+        stop(app);
+    }
+}
+
+/// Vault `id` is gone from this device (deleted, or given a new id by a key rotation): the
+/// device no longer counts it as allowing agents.
+pub fn forget_vault(app: &AppHandle, id: uuid::Uuid) {
+    let state = app.state::<Arc<AgentState>>();
+    if let Err(e) = access::set_allowed(&state.data_dir, id, false) {
+        log::warn!("could not forget agent access of a deleted vault: {e}");
+    }
+    if state.settings.lock().is_none() && !access::allowed_anywhere(&state.data_dir) {
+        stop(app);
+    }
+}
+
+/// Whether the app should listen: the unlocked vault allows agents or, while none is
+/// unlocked, some vault on this device does.
+fn should_listen(state: &AgentState) -> bool {
+    match &*state.settings.lock() {
+        Some(s) => s.enabled,
+        None => access::allowed_anywhere(&state.data_dir),
+    }
+}
+
+fn is_listening(state: &AgentState) -> bool {
+    state
+        .listener
+        .lock()
+        .task
+        .as_ref()
+        .is_some_and(|t| !t.inner().is_finished())
+}
+
+/// Starts listening if agent access is allowed (see [`should_listen`]; idempotent).
 pub fn start(app: &AppHandle) {
     #[cfg(desktop)]
     {
         let state = app.state::<Arc<AgentState>>().inner().clone();
-        if !state.settings().enabled {
+        if !should_listen(&state) {
             return;
         }
         let mut l = state.listener.lock();
@@ -693,13 +853,8 @@ pub fn status(app: &AppHandle) -> AgentStatus {
     let state = app.state::<Arc<AgentState>>();
     let command =
         std::env::current_exe().map_or_else(|_| "termwire".to_owned(), |p| p.display().to_string());
-    let (listening, error) = {
-        let l = state.listener.lock();
-        (
-            l.task.as_ref().is_some_and(|t| !t.inner().is_finished()),
-            l.error.clone(),
-        )
-    };
+    let listening = is_listening(&state);
+    let error = state.listener.lock().error.clone();
     let mut clients: Vec<_> = state.clients.lock().values().cloned().collect();
     clients.sort_by(|a, b| a.connected_at.total_cmp(&b.connected_at));
     AgentStatus {
@@ -726,7 +881,7 @@ mod tests {
     #[test]
     fn pending_approvals_are_capped_per_connection_and_denied_on_lock() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let state = AgentState::new(dir.path());
+        let state = AgentState::new(dir.path(), Arc::default());
         let mut waiting: Vec<_> = (0..MAX_PENDING_PER_CONNECTION)
             .map(|_| state.add_pending(1).map(|(_, rx)| rx))
             .collect::<Option<_>>()
@@ -753,7 +908,7 @@ mod tests {
     #[test]
     fn links_open_without_asking_at_a_bounded_rate() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let state = AgentState::new(dir.path());
+        let state = AgentState::new(dir.path(), Arc::default());
         assert!(state.take_links("h", 3));
         assert!(state.take_links("h", 1));
         // The burst is used up: the next asks first.
@@ -765,10 +920,66 @@ mod tests {
         assert!(state.take_links("h", 4));
     }
 
+    /// A vault slot holding a new unlocked vault, and the vault's id.
+    fn unlocked_vault(dir: &Path, name: &str) -> (Arc<Mutex<Option<OpenVault>>>, uuid::Uuid) {
+        // A random password per run (not a hard-coded credential).
+        let password = uuid::Uuid::new_v4().simple().to_string();
+        let vault = vault::Vault::create(
+            dir.join(format!("{name}.vault")),
+            &vault::CreateOptions::with_password(
+                password.as_bytes(),
+                vault::KdfParams::insecure_for_tests(),
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let id = vault.vault_id();
+        let open = OpenVault {
+            name: name.to_owned(),
+            vault,
+        };
+        (Arc::new(Mutex::new(Some(open))), id)
+    }
+
+    fn add_host(slot: &Mutex<Option<OpenVault>>, label: &str) -> String {
+        let host = core_model::Host::new(label, "example.com");
+        let mut guard = slot.lock();
+        let open = guard.as_mut().unwrap_or_else(|| panic!("open"));
+        open.vault.put(&host).unwrap_or_else(|e| panic!("{e}"));
+        host.id.to_string()
+    }
+
+    /// The state after vault `slot` was unlocked (what [`vault_opened`] does, without the
+    /// listener).
+    fn opened(dir: &Path, slot: &Arc<Mutex<Option<OpenVault>>>, adopt: bool) -> AgentState {
+        let state = AgentState::new(dir, slot.clone());
+        let settings = state
+            .load_settings(adopt)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        *state.settings.lock() = Some(settings);
+        state
+    }
+
+    fn write_legacy(dir: &Path, s: &AgentSettings) {
+        let bytes = serde_json::to_vec(s).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(dir.join(access::LEGACY_FILE), bytes).unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    #[test]
+    fn nothing_is_allowed_while_no_vault_is_unlocked() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let state = AgentState::new(dir.path(), Arc::default());
+        let s = state.settings();
+        assert!(!s.enabled && s.read_only && !s.all_hosts);
+        assert!(!s.terminal_control && !s.open_links && !s.set_browser);
+        assert!(state.allow_links_always("h").is_err());
+        assert!(state.save_settings(&AgentSettings::default()).is_err());
+    }
+
     #[test]
     fn hosts_allowed_to_open_links_are_kept() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let state = AgentState::new(dir.path());
+        let (slot, _) = unlocked_vault(dir.path(), "a");
+        let state = opened(dir.path(), &slot, true);
         assert!(state.settings().open_links && state.settings().set_browser);
         state
             .allow_links_always("host-1")
@@ -777,10 +988,96 @@ mod tests {
             .allow_links_always("host-1")
             .unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(state.settings().link_hosts, ["host-1"]);
-        // Saved: read again after a restart.
+        // Saved in the vault: read again after the next unlock.
         assert_eq!(
-            AgentState::new(dir.path()).settings().link_hosts,
+            opened(dir.path(), &slot, true).settings().link_hosts,
             ["host-1"]
         );
+    }
+
+    #[test]
+    fn each_vault_has_its_own_agent_settings() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let (a, _) = unlocked_vault(dir.path(), "a");
+        let (b, _) = unlocked_vault(dir.path(), "b");
+        let state = opened(dir.path(), &a, true);
+        state
+            .save_settings(&AgentSettings {
+                enabled: true,
+                ..AgentSettings::default()
+            })
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(opened(dir.path(), &a, true).settings().enabled);
+        // Another vault on the device allows nothing.
+        assert!(!opened(dir.path(), &b, true).settings().enabled);
+        // Before unlocking, the device knows only that some vault allows agents.
+        assert!(access::allowed_anywhere(dir.path()));
+        let state_b = opened(dir.path(), &b, true);
+        state_b
+            .save_settings(&AgentSettings {
+                enabled: true,
+                ..AgentSettings::default()
+            })
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        state
+            .save_settings(&AgentSettings::default())
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(access::allowed_anywhere(dir.path()));
+        state_b
+            .save_settings(&AgentSettings::default())
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(!access::allowed_anywhere(dir.path()));
+        // The document is the vault's own, on this device only.
+        let guard = a.lock();
+        let v = &guard.as_ref().unwrap_or_else(|| panic!("open")).vault;
+        assert!(
+            v.get_device_settings(SETTINGS_DOC)
+                .unwrap_or_else(|e| panic!("{e}"))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn the_old_device_settings_move_into_the_vault_they_belong_to() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let (other, _) = unlocked_vault(dir.path(), "other");
+        add_host(&other, "unrelated");
+        let (mine, _) = unlocked_vault(dir.path(), "mine");
+        let web = add_host(&mine, "web");
+        write_legacy(
+            dir.path(),
+            &AgentSettings {
+                enabled: true,
+                all_hosts: false,
+                hosts: vec![web.clone(), "deleted-host".into()],
+                link_hosts: vec![web.clone()],
+                read_only: true,
+                ..AgentSettings::default()
+            },
+        );
+        // Not unlocked yet: agents may still be allowed on this device.
+        assert!(access::allowed_anywhere(dir.path()));
+        // A vault without its hosts does not take them, and the old file stays.
+        assert!(!opened(dir.path(), &other, true).settings().enabled);
+        assert!(access::read_legacy(dir.path()).is_some());
+        // Nor does a new vault.
+        let (new, _) = unlocked_vault(dir.path(), "new");
+        assert!(!opened(dir.path(), &new, false).settings().enabled);
+        assert!(access::read_legacy(dir.path()).is_some());
+        // The vault with its hosts takes them over, and the old file is gone.
+        let s = opened(dir.path(), &mine, true).settings();
+        assert!(s.enabled && s.read_only && !s.all_hosts);
+        assert_eq!(s.hosts, std::slice::from_ref(&web));
+        assert_eq!(s.link_hosts, [web]);
+        assert!(access::read_legacy(dir.path()).is_none());
+        assert!(access::allowed_anywhere(dir.path()));
+        // Kept in the vault from now on; the other vault still allows nothing.
+        assert!(opened(dir.path(), &mine, true).settings().enabled);
+        assert!(!opened(dir.path(), &other, true).settings().enabled);
+        // Turned off there: no vault on the device allows agents.
+        opened(dir.path(), &mine, true)
+            .save_settings(&AgentSettings::default())
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(!access::allowed_anywhere(dir.path()));
     }
 }

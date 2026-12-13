@@ -1039,10 +1039,16 @@ export type AgentEditorResponse_Deserialize = { kind: "error"; message: string }
 /**  The editor's answer. */
 export type AgentEditorResponse_Serialize = { kind: "error"; message: string } | { kind: "docs"; docs: EditorDocInfo_Serialize[] } | { kind: "text"; text: EditorText_Serialize } | { kind: "opened" } | { kind: "proposal"; outcome: ProposalOutcome; saved: boolean } | { kind: "diagnostics"; files: EditorFileProblems_Serialize[] };
 
-/**  Device-local agent settings (never synced: granting an agent access is a per-device choice). */
+/**
+ *  Agent settings of a vault on this device (never synced: granting an agent access is a
+ *  per-device choice), in its document [`SETTINGS_DOC`].
+ */
 export type AgentSettings = AgentSettings_Serialize | AgentSettings_Deserialize;
 
-/**  Device-local agent settings (never synced: granting an agent access is a per-device choice). */
+/**
+ *  Agent settings of a vault on this device (never synced: granting an agent access is a
+ *  per-device choice), in its document [`SETTINGS_DOC`].
+ */
 export type AgentSettings_Deserialize = {
 	enabled?: boolean,
 	approval?: ApprovalPolicy,
@@ -1066,7 +1072,10 @@ export type AgentSettings_Deserialize = {
 	linkHosts?: string[],
 };
 
-/**  Device-local agent settings (never synced: granting an agent access is a per-device choice). */
+/**
+ *  Agent settings of a vault on this device (never synced: granting an agent access is a
+ *  per-device choice), in its document [`SETTINGS_DOC`].
+ */
 export type AgentSettings_Serialize = {
 	enabled: boolean,
 	approval: ApprovalPolicy,
@@ -5093,8 +5102,6 @@ export type QuickTerminalSettings_Deserialize = {
 	hideOnBlur?: boolean,
 	/**  Hide on Esc at an empty shell prompt (Esc still goes to programs and typed commands). */
 	hideOnEscape?: boolean,
-	/**  Terminal profile of its shell; none: the default profile. */
-	profileId?: string | null,
 };
 
 /**  Device-local quick terminal settings. */
@@ -5112,8 +5119,6 @@ export type QuickTerminalSettings_Serialize = {
 	hideOnBlur: boolean,
 	/**  Hide on Esc at an empty shell prompt (Esc still goes to programs and typed commands). */
 	hideOnEscape: boolean,
-	/**  Terminal profile of its shell; none: the default profile. */
-	profileId: string | null,
 };
 
 /**  The quick terminal's settings and state, for Settings → Terminal. */

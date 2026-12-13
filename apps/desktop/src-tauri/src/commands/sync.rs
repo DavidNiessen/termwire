@@ -591,6 +591,7 @@ fn ensure_no_unlocked_vault(state: &AppState) -> CmdResult<()> {
 #[tauri::command]
 #[specta::specta]
 pub async fn sync_import_file(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     path: String,
     passphrase: String,
@@ -628,7 +629,7 @@ pub async fn sync_import_file(
     })
     .await
     .map_err(|e| CmdError::internal(e.to_string()))??;
-    crate::commands::vault::record_current(&state);
+    crate::commands::vault::record_current(&app, &state);
     Ok(n)
 }
 
@@ -942,6 +943,7 @@ fn adopt_paired_target(
 #[tauri::command]
 #[specta::specta]
 pub async fn sync_accept_pairing(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     payload: String,
     code: String,
@@ -992,7 +994,7 @@ pub async fn sync_accept_pairing(
     })
     .await
     .map_err(|e| CmdError::internal(e.to_string()))??;
-    crate::commands::vault::record_current(&state);
+    crate::commands::vault::record_current(&app, &state);
     Ok(())
 }
 

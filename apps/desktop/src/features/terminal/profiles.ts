@@ -31,6 +31,12 @@ export interface ProfilesDoc {
   lastUsed: string | null;
   /** Detection ran on this device (it runs once by itself, then on request). */
   detected: boolean;
+  /**
+   * Id of the profile the quick terminal's shell starts with; `null`: the default profile. Kept
+   * here, not with the quick terminal's other settings (which work before the vault is
+   * unlocked), because profiles belong to the vault.
+   */
+  quickProfile: string | null;
 }
 
 export const DEFAULT_PROFILES_DOC: ProfilesDoc = {
@@ -40,6 +46,7 @@ export const DEFAULT_PROFILES_DOC: ProfilesDoc = {
   newTabChosen: false,
   lastUsed: null,
   detected: false,
+  quickProfile: null,
 };
 
 const KEY = ['settings', PROFILES_DOC];
@@ -106,6 +113,7 @@ export function normalizeProfiles(value: unknown): ProfilesDoc {
     newTabChosen: v.newTabChosen === true,
     lastUsed: str(v.lastUsed),
     detected: v.detected === true,
+    quickProfile: str(v.quickProfile),
   };
 }
 
