@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.15.0](https://github.com/DavidNiessen/termwire/compare/v0.14.0...v0.15.0) (2026-12-13)
+
+
+### Features
+
+* **agents:** keep agent access settings in each vault ([3edf9ce](https://github.com/DavidNiessen/termwire/commit/3edf9ce2145469be5c06c37f151aac7d91ef2b27))
+* **git:** remember the last clone folder in the vault ([0e0f4fb](https://github.com/DavidNiessen/termwire/commit/0e0f4fb96a5a4b333963d64f21e838faba87dcaf))
+* keep vault-owned settings of this device in the vault ([adb9c97](https://github.com/DavidNiessen/termwire/commit/adb9c9732bb6a9d151e291fde383dc9cb1f052bb))
+* **profiles:** choose the default profile with a star on its row ([208ea7e](https://github.com/DavidNiessen/termwire/commit/208ea7e50a4f9912400968ac603e54df82bd3e84))
+* **profiles:** choose the default profile with a star on its row ([2c37229](https://github.com/DavidNiessen/termwire/commit/2c372299271a7487b59bf8ebce9d9001c82f3200))
+* **prompt:** drag chips into the prompt editor and back out ([#172](https://github.com/DavidNiessen/termwire/issues/172)) ([b33f9b6](https://github.com/DavidNiessen/termwire/commit/b33f9b6d5f1ea8caf8b2782b07d31ac4eb2d4a81))
+* **quick:** hide the quick terminal with Esc at an empty prompt ([fc68a3e](https://github.com/DavidNiessen/termwire/commit/fc68a3ef3ca0d3501fcea9acd2d4592a10a4da41))
+* **quick:** hide the quick terminal with Esc at an empty prompt ([aafb7a0](https://github.com/DavidNiessen/termwire/commit/aafb7a0d75c128f5f0cd2179f5ed0930dd7f695f))
+* **quick:** keep the quick terminal's profile with the vault's profiles ([91135c2](https://github.com/DavidNiessen/termwire/commit/91135c241c91f40a06b5b775289a03f5ec16ce5d))
+* **settings:** change the quick terminal's shortcut in Settings → Shortcuts, with reset to default ([3153685](https://github.com/DavidNiessen/termwire/commit/31536856b68f5d93194d9619031a70c75a57f362))
+* **terminal:** reopen tabs on start by default ([340a164](https://github.com/DavidNiessen/termwire/commit/340a164a83bcfdf11702132567793c9858fa62b5))
+* **ui:** derive nested corner radii from their containers ([dc6c857](https://github.com/DavidNiessen/termwire/commit/dc6c8570baca32d95a102cf35b093ad323b26ff7))
+
+
+### Bug Fixes
+
+* **appearance:** show background images clearly behind terminals and let images be deleted ([#174](https://github.com/DavidNiessen/termwire/issues/174)) ([0c4bd8e](https://github.com/DavidNiessen/termwire/commit/0c4bd8e93cf04e791a8c39d4425efcc6f6a58303))
+* **docs:** measure scroll scenes against the small viewport, not innerHeight ([7ee3a4a](https://github.com/DavidNiessen/termwire/commit/7ee3a4a6a822ca8eb37ed14349bfce760d403005))
+* **docs:** stop the landing page lurching when Safari's toolbar collapses ([e90d3af](https://github.com/DavidNiessen/termwire/commit/e90d3af1076f0d141b4f2c107075d3229c2aa792))
+* **editor:** fit the status line's controls to the pane's bottom corners ([0b24358](https://github.com/DavidNiessen/termwire/commit/0b243584a7c55bd4e8a76f0fe6009d6fac6a09ba))
+* **explorer:** inset the view tabs evenly so they follow the pane's corners ([39e570f](https://github.com/DavidNiessen/termwire/commit/39e570fd76c0e939f12b9c2e973436236f8cabda))
+* **hosts:** inset the layout switch's options evenly ([e1420d8](https://github.com/DavidNiessen/termwire/commit/e1420d86362607a9a63bda2b3f0e890ef2993037))
+* **panes:** keep pane header buttons 4px from every edge ([1105a9d](https://github.com/DavidNiessen/termwire/commit/1105a9df62acc557954de0204d3d14b279e49a0e))
+* **quick:** default shortcut for everyone who never picked one, set in Settings → Shortcuts ([0d869d9](https://github.com/DavidNiessen/termwire/commit/0d869d9f8a0fce3a325c027e6a768bf6e54f5872))
+* **quick:** find the app's own shortcuts on the hotkey's keys when written with Ctrl ([4f16d99](https://github.com/DavidNiessen/termwire/commit/4f16d99af7e37f1bd4b3697aa8814fdbce92d549))
+* **quick:** give everyone who never picked a hotkey the default one ([a4d0961](https://github.com/DavidNiessen/termwire/commit/a4d09614a5fd8de4234621232391997532236f90))
+* **terminal:** no touch key bar in a narrow window on a desktop ([6a52f27](https://github.com/DavidNiessen/termwire/commit/6a52f27c129e58956f4f923f1a8aa33d29b84671))
+* **terminal:** no touch key bar in a small quick terminal on desktop ([ac5641d](https://github.com/DavidNiessen/termwire/commit/ac5641d796a22fcbcf8622ba31b6f1e7df914b12))
+* **titlebar:** round a tab's close button to fit the tab ([55772c0](https://github.com/DavidNiessen/termwire/commit/55772c0912f757b5cd09b73046fd2ac37beb253d))
+* **ui:** fit icon buttons and rows to the corners around them ([a41ea42](https://github.com/DavidNiessen/termwire/commit/a41ea4282cd5ed10fbef4a313c34596afa368309))
+* **ui:** round menu and popup rows to fit inside their container ([9033b31](https://github.com/DavidNiessen/termwire/commit/9033b31109162e4ed30bbafdcff647a6611699e1))
+
+
+### Documentation
+
+* **quick:** hide it with Esc at an empty prompt ([3a45f18](https://github.com/DavidNiessen/termwire/commit/3a45f18f832e11ed1853cb76d1e207d59e5f4bac))
+* **quick:** the new default shortcuts, where to change and reset them, and reopened tabs by default ([795a9b7](https://github.com/DavidNiessen/termwire/commit/795a9b76663bb2c66d936d7f59ed8f060902a421))
+
 ## [0.14.0](https://github.com/DavidNiessen/termwire/compare/v0.13.0...v0.14.0) (2026-12-12)
 
 
