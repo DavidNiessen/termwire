@@ -98,7 +98,7 @@ test('a port taken on this device is forwarded to another one, and can become a 
   page,
 }) => {
   await openRouter(page);
-  await run(page, 'echo Example app listening on port 8080');
+  await run(page, 'serve Example app listening on port 8080');
   const notice = page.getByTestId('port-notice');
   await expect(notice).toContainText('Port 8080 is listening', { timeout: 10_000 });
   // The label opens the Ports panel.
@@ -120,20 +120,22 @@ test('a port taken on this device is forwarded to another one, and can become a 
 
 test('a dismissed port is not offered again, nor a port in a failure', async ({ page }) => {
   await openRouter(page);
-  await run(page, 'echo Listening on http://127.0.0.1:4000/app');
+  await run(page, 'serve Listening on http://127.0.0.1:4000/app');
   const notice = page.getByTestId('port-notice');
   await expect(notice).toContainText('Port 4000 is listening', { timeout: 10_000 });
   await notice.getByRole('button', { name: 'Dismiss port 4000' }).click();
   await expect(notice).toHaveCount(0);
   // The same port again is not offered again.
-  await run(page, 'echo Listening on http://127.0.0.1:4000/app');
+  await page.keyboard.press('Control+c');
+  await run(page, 'serve Listening on http://127.0.0.1:4000/app');
   await expect
     .poll(async () => (await text(page)).split('127.0.0.1:4000/app').length - 1)
     .toBeGreaterThanOrEqual(3);
   await page.waitForTimeout(300);
   await expect(notice).toHaveCount(0);
   // Failures are not ports that listen.
-  await run(page, 'echo Error: listen EADDRINUSE: address already in use :::4100');
+  await page.keyboard.press('Control+c');
+  await run(page, 'serve Error: listen EADDRINUSE: address already in use :::4100');
   await expect.poll(() => text(page)).toContain('EADDRINUSE');
   await page.waitForTimeout(300);
   await expect(notice).toHaveCount(0);
@@ -144,7 +146,7 @@ test('notices can be turned off, and the panel still lists the ports', async ({
   isMobile,
 }) => {
   await openRouter(page, { notifyPorts: false });
-  await run(page, 'echo Listening on http://localhost:4200/');
+  await run(page, 'serve Listening on http://localhost:4200/');
   await expect.poll(() => text(page)).toContain('localhost:4200');
   await page.waitForTimeout(300);
   await expect(page.getByTestId('port-notice')).toHaveCount(0);
@@ -152,12 +154,68 @@ test('notices can be turned off, and the panel still lists the ports', async ({
   await expect(page.locator('[data-testid="port-row"][data-port="4200"]')).toBeVisible();
 });
 
+test('a port goes with the server that said it, once it stops (#182)', async ({
+  page,
+  isMobile,
+}) => {
+  await openRouter(page);
+  await run(page, 'serve Example app listening on port 8080');
+  const notice = page.getByTestId('port-notice');
+  await expect(notice).toContainText('Port 8080 is listening', { timeout: 10_000 });
+  // Stopped: the notice goes, and the panel no longer lists it (the host does not listen on
+  // it).
+  await page.keyboard.press('Control+c');
+  await expect(notice).toHaveCount(0);
+  await showPorts(page, isMobile);
+  await expect(page.getByTestId('ports-panel')).toBeVisible();
+  await expect(page.locator('[data-testid="port-row"][data-port="8080"]')).toHaveCount(0);
+  // On phones the panel covers the terminal.
+  if (isMobile) return;
+  // A command that only prints an address (that ended at once) offers nothing.
+  await run(page, 'echo Listening on http://localhost:4300/');
+  await expect.poll(() => text(page)).toContain('localhost:4300');
+  await page.waitForTimeout(300);
+  await expect(notice).toHaveCount(0);
+});
+
+test('a port its stopped server left running stays listed until it stops too', async ({
+  page,
+  isMobile,
+}) => {
+  // The router listens on 5173 (the mock host's own list) after the command ends.
+  await openRouter(page);
+  await run(page, 'serve Local: http://localhost:5173/');
+  const notice = page.getByTestId('port-notice');
+  await expect(notice).toContainText('Port 5173 is listening', { timeout: 10_000 });
+  await page.keyboard.press('Control+c');
+  await expect(notice).toHaveCount(0);
+  await showPorts(page, isMobile);
+  const panel = page.getByTestId('ports-panel');
+  await expect(
+    panel.getByRole('region', { name: 'This terminal' }).locator('[data-port="5173"]'),
+  ).toBeVisible();
+});
+
+test('a local server’s port goes when it stops', async ({ page }) => {
+  await page.goto('/?platform=linux');
+  await page.getByLabel('Master password').fill('password');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('button', { name: /router/ }).first()).toBeVisible();
+  await page.keyboard.press('Control+Shift+t');
+  await expect.poll(() => text(page), { timeout: 10_000 }).toContain('Welcome to localhost');
+  await run(page, 'serve Server running at http://localhost:3000/');
+  const notice = page.getByTestId('port-notice');
+  await expect(notice).toContainText('Port 3000 is listening', { timeout: 10_000 });
+  await page.keyboard.press('Control+c');
+  await expect(notice).toHaveCount(0);
+});
+
 test.describe('in the dark', () => {
   test.use({ colorScheme: 'dark' });
 
   test('the notice and the panel read in a dark theme', async ({ page }, info) => {
     await openRouter(page);
-    await run(page, 'echo Server running at http://localhost:3000/');
+    await run(page, 'serve Server running at http://localhost:3000/');
     const notice = page.getByTestId('port-notice');
     await expect(notice).toContainText('Port 3000 is listening', { timeout: 10_000 });
     await page.screenshot({ path: `test-results/ports-notice-dark-${info.project.name}.png` });

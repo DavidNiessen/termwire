@@ -13,6 +13,9 @@ const LISTENING: ListeningPort[] = [
   { port: 5432, host: '127.0.0.1' },
 ];
 
+/** Ports the servers of the mock's local shells listen on, while they run. */
+export const servingHere = new Set<number>();
+
 /** Local ports already in use on the mock device: forwards of these get another one. */
 const TAKEN_HERE = new Set([8080]);
 
@@ -46,6 +49,8 @@ export const mockPortsHandlers = (
     return null;
   },
   ports_listening: () => LISTENING,
+  // This device: the ports of the mock shells' servers that run (`serve`, `dev-server`).
+  ports_local_listening: () => [...servingHere].map((port) => ({ port, host: 'localhost' })),
   ports_forward: (a) => {
     const req = a.req as { sessionId: string; remoteHost: string; remotePort: number };
     const existing = [...forwards.values()].find(

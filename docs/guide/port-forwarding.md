@@ -54,6 +54,13 @@ When a program in a terminal starts listening on a port, for example a dev serve
 
 A new port shows a small notice in the corner of the terminal: **Port 5173 is listening · Forward & open**. It does not take the keyboard from the terminal; **×** dismisses it, and a dismissed port is not offered again in that session. Click the text of the notice to see every port.
 
+A port stays only while something still listens on it:
+
+- **With [shell integration](/guide/hosts-and-groups#shell-integration-os-detection-and-history-import)** Termwire knows which command printed a port. When that command ends (you stop the dev server with <kbd>Ctrl</kbd>+<kbd>C</kbd>, or it crashes), its notice goes away, and the port goes from the panel too, unless the machine still listens on it (a server the command left running in the background). A command that only prints an address and ends (`docker ps`, `cat server.log`) offers nothing.
+- **Without it**, a port stays while the machine lists it as listening, checked every few seconds once the program had a moment to start.
+
+The machine's listening ports are those of your device for a local terminal (read from the system, nothing is connected to), and those read from `/proc` on a Linux SSH host (see above). Where they can't be read (other hosts, Mosh, containers on a host), a port goes when its command ends, or stays for the session when no command is known.
+
 ### The Ports panel
 
 Open it from the **Ports** view of the side panel (<kbd>Mod</kbd>+<kbd>.</kbd>), with **Show ports** in the command palette (a key for it can be set under **Settings → Shortcuts**), or from the notice. It lists the ports found in the terminal's output, newest first, then the other ports the host listens on, and for each one:

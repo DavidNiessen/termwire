@@ -3,6 +3,7 @@
  * A tiny fake shell used by the browser mock backend so terminal UI can be developed, tested
  * and screenshotted without a real server. It is never part of the Tauri runtime path.
  */
+import { findPorts } from '../../features/ports/detect';
 import { KEY_SETS, PUT_PART, type IntegrationKeys } from '../../features/terminal/integrationKeys';
 import type { ContainerPlace, ContainerRef, SessionEvent } from './index';
 import { ConPtyScreen } from './mockConpty';
@@ -17,6 +18,7 @@ import {
   type MockFsSource,
 } from './mockFs';
 import { mockStatusOutput, mockStatusSeen } from './mockStatus';
+import { servingHere } from './mockPorts';
 import { MockTmux } from './mockTmux';
 
 interface MockChannel {
@@ -49,6 +51,8 @@ interface FakeSession {
   tmux: MockTmux | null;
   /** `tail -f` printing a line now and then until Ctrl+C. */
   follow: ReturnType<typeof setInterval> | null;
+  /** Ports the server running in a local shell listens on until it stops (`serve`). */
+  serving: number[];
   /**
    * The session offers programs to register how to resume them (`OSC 7577`; the core gives the
    * shell a token when the settings say so).
@@ -203,6 +207,13 @@ function plain(text: string): string {
       .replace(/\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z~]|\x1b./g, '')
       .replace(/\r/g, '')
   );
+}
+
+/** The ports a local shell's server listens on from now on (none: it stopped). */
+function serveHere(s: FakeSession, ports: number[]) {
+  for (const p of s.serving) servingHere.delete(p);
+  s.serving = ports;
+  for (const p of ports) servingHere.add(p);
 }
 
 /** A `tw` control command (`tw run`, `tw capture`, …) typed in a mock shell. */
@@ -1000,12 +1011,26 @@ function run(s: FakeSession, cmd: string, user = s.user): { alive: boolean; exit
     case 'dev-server':
       // As a dev server in a terminal (vite): it clears the screen (what was there goes into the
       // scrollback, the command's prompt with it), writes where it serves and runs until Ctrl+C.
+      if (s.files.type === 'local') serveHere(s, [5173]);
       out(
         s,
         `${'\r\n'.repeat(60)}\x1b[H\x1b[J\r\n  \x1b[1;32mdev server\x1b[0m  \x1b[2mready in\x1b[0m \x1b[1m215\x1b[22m ms\r\n\r\n  \x1b[32m➜\x1b[39m  \x1b[1mLocal\x1b[22m:   \x1b[36mhttp://localhost:\x1b[1m5173\x1b[22m/\x1b[39m\r\n\x1b[2m  ➜  press \x1b[22m\x1b[1mh + enter\x1b[22m\x1b[2m to show help\x1b[22m\r\n`,
       );
       s.follow = setInterval(() => undefined, 60_000);
       break;
+    case 'serve': {
+      // A server: says what it says (`serve Listening on port 8080`) and runs until Ctrl+C; in a
+      // local shell, this device listens on the ports it names meanwhile.
+      const said = args.join(' ');
+      out(s, `${said}\r\n`);
+      if (s.files.type === 'local')
+        serveHere(
+          s,
+          findPorts(said).map((p) => p.port),
+        );
+      s.follow = setInterval(() => undefined, 60_000);
+      break;
+    }
     case 'tail': {
       // `tail -f`: a line every 100 ms until Ctrl+C (the command keeps running).
       if (!args.includes('-f')) break;
@@ -1205,6 +1230,7 @@ export function mockSessionOpen(
     sudo: null,
     tmux: null,
     follow: null,
+    serving: [],
     resumes: resumes(req.target.type === 'local' ? null : (req.target.hostId ?? '')),
     editor: false,
     jobs: new Map(),
@@ -1565,6 +1591,7 @@ export function mockSessionWrite(args: Record<string, unknown>): null {
     } else if (ch === '\x03' && s.follow) {
       clearInterval(s.follow);
       s.follow = null;
+      serveHere(s, []);
       out(s, `^C\r\n${mark(s, 'D;130')}`);
       prompt(s);
     } else if (ch === '\x03') {
@@ -1653,6 +1680,7 @@ export function mockSessionStatusSeen(args: Record<string, unknown>) {
 export function mockSessionClose(args: Record<string, unknown>): null {
   const s = sessions.get(args.id as string);
   if (s?.follow) clearInterval(s.follow);
+  if (s) serveHere(s, []);
   sessions.delete(args.id as string);
   // Its tab closed: a terminal in the session host ends, the background blocks with it.
   if (s?.hostedId) hosted.delete(s.hostedId);
@@ -1832,6 +1860,7 @@ export const MOCK_COMMAND_NAMES = [
   'date',
   'dev-server',
   'echo',
+  'serve',
   'exit',
   'false',
   'help',
