@@ -24,7 +24,7 @@ gix = { version = "0.91", default-features = false, features = ["sha1"] }
 # Indexing received packs (the same version gix uses; `streaming-input` adds the writer).
 gix-pack = { version = "0.78", default-features = false, features = ["sha1", "streaming-input"] }
 hex = "0.4"
-hkdf = "0.12"
+hkdf = "0.13"
 # Local-network addresses offered for pairing.
 if-addrs = "0.15"
 percent-encoding = "2"
