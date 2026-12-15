@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.16.0](https://github.com/DavidNiessen/termwire/compare/v0.15.0...v0.16.0) (2026-12-15)
+
+
+### Features
+
+* **ports:** read the ports this device listens on ([d9f17de](https://github.com/DavidNiessen/termwire/commit/d9f17de1c0318916e0579ce50a768ff8c61a2487)), closes [#182](https://github.com/DavidNiessen/termwire/issues/182)
+
+
+### Bug Fixes
+
+* drop ports when their server stops; start Eclipse JDT on a Java it can run on ([849bbe8](https://github.com/DavidNiessen/termwire/commit/849bbe80aea69ae999efbc4361242e4501e1489c))
+* **lsp:** start Eclipse JDT with a Java it can run on ([8c8a6b0](https://github.com/DavidNiessen/termwire/commit/8c8a6b040d04132fd3dc1b5b0d6d4130f6f7d2ce)), closes [#183](https://github.com/DavidNiessen/termwire/issues/183)
+* **ports:** drop a detected port once nothing listens on it ([69a54bd](https://github.com/DavidNiessen/termwire/commit/69a54bd0c61512f7869ff75643b47eef2252f922)), closes [#182](https://github.com/DavidNiessen/termwire/issues/182)
+
+
+### Documentation
+
+* **editor:** say which Java Eclipse JDT starts with ([8529efa](https://github.com/DavidNiessen/termwire/commit/8529efa3d1d2eae6eb11c69751ca3f3f257fd50b)), closes [#183](https://github.com/DavidNiessen/termwire/issues/183)
+
 ## [0.15.0](https://github.com/DavidNiessen/termwire/compare/v0.14.0...v0.15.0) (2026-12-13)
 
 
