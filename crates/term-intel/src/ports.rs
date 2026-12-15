@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! TCP ports a Linux machine listens on, from the socket tables the kernel keeps under
-//! `/proc/net`.
+//! `/proc/net` (and, for this device on macOS and Windows, from `netstat`'s output).
 //!
 //! The tables are read over the session's SFTP channel like any other file, so nothing is run
 //! on the server. They are untrusted input: every line is checked, the number of lines looked
@@ -89,6 +89,103 @@ pub fn merge(v4: &[Listener], v6: &[Listener]) -> Vec<Listener> {
     all.dedup_by_key(|l| l.port);
     all.truncate(MAX_PORTS);
     all
+}
+
+/// The ports listened on, from the output of BSD's and macOS' `netstat -an -p tcp`, on
+/// loopback or every interface only, in the order listed, without repeats:
+///
+/// ```text
+/// Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)
+/// tcp4       0      0  127.0.0.1.5173         *.*                    LISTEN
+/// tcp46      0      0  *.3000                 *.*                    LISTEN
+/// tcp6       0      0  ::1.5173               *.*                    LISTEN
+/// ```
+#[must_use]
+pub fn netstat_bsd(output: &str) -> Vec<Listener> {
+    collect(output.lines().filter_map(|line| {
+        let cols: Vec<&str> = line.split_ascii_whitespace().collect();
+        let [proto, _, _, local, foreign, state, ..] = cols.as_slice() else {
+            return None;
+        };
+        if !proto.starts_with("tcp") || *foreign != "*.*" || *state != "LISTEN" {
+            return None;
+        }
+        // The port follows the address' last dot.
+        let (addr, port) = local.rsplit_once('.')?;
+        let port = decimal_port(port)?;
+        let addr = if addr == "*" {
+            if proto.ends_with('6') && !proto.ends_with("46") {
+                IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+            } else {
+                IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+            }
+        } else {
+            // `fe80::1%lo0`: a scoped address, never loopback or unspecified.
+            addr.parse().ok()?
+        };
+        reachable(addr, port)
+    }))
+}
+
+/// The ports listened on, from the output of Windows' `netstat -an -p TCP` (or `-p TCPv6`),
+/// on loopback or every interface only, in the order listed, without repeats. The state
+/// column is in the system's language: a listening socket is told by its foreign address,
+/// whose port is 0.
+///
+/// ```text
+///   Proto  Local Address          Foreign Address        State
+///   TCP    0.0.0.0:135            0.0.0.0:0              LISTENING
+///   TCP    [::1]:5173             [::]:0                 LISTENING
+/// ```
+#[must_use]
+pub fn netstat_windows(output: &str) -> Vec<Listener> {
+    collect(output.lines().filter_map(|line| {
+        let mut cols = line.split_ascii_whitespace();
+        if !cols.next()?.eq_ignore_ascii_case("tcp") {
+            return None;
+        }
+        let local = cols.next()?;
+        let foreign = cols.next()?;
+        if !foreign.ends_with(":0") {
+            return None;
+        }
+        let (addr, port) = local.rsplit_once(':')?;
+        let port = decimal_port(port)?;
+        let addr = addr.trim_start_matches('[').trim_end_matches(']');
+        reachable(addr.parse().ok()?, port)
+    }))
+}
+
+/// Up to [`MAX_PORTS`] listeners without repeats, from at most [`MAX_LINES`] lines.
+fn collect(found: impl Iterator<Item = Listener>) -> Vec<Listener> {
+    let mut out: Vec<Listener> = Vec::new();
+    for l in found.take(MAX_LINES) {
+        if !out.contains(&l) {
+            out.push(l);
+            if out.len() >= MAX_PORTS {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// A port of 1 to 5 decimal digits, not 0.
+fn decimal_port(s: &str) -> Option<u16> {
+    if s.is_empty() || s.len() > 5 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok().filter(|p| *p != 0)
+}
+
+/// A listener on `addr`, when that is loopback or every interface (an IPv4 loopback address on
+/// an IPv6 socket counts as the IPv4 one).
+fn reachable(addr: IpAddr, port: u16) -> Option<Listener> {
+    let addr = match addr {
+        IpAddr::V6(a) => a.to_ipv4_mapped().map_or(IpAddr::V6(a), IpAddr::V4),
+        a @ IpAddr::V4(_) => a,
+    };
+    (addr.is_loopback() || addr.is_unspecified()).then_some(Listener { port, addr })
 }
 
 /// One line of a table: a listening socket on loopback or every interface.
@@ -186,6 +283,58 @@ mod tests {
             port,
             addr: addr.parse().expect("address"),
         }
+    }
+
+    #[test]
+    fn reads_listening_sockets_from_bsd_netstat() {
+        let out = "Active Internet connections (including servers)
+Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)
+tcp4       0      0  192.168.1.10.52344     17.57.146.20.5223      ESTABLISHED
+tcp4       0      0  127.0.0.1.5173         *.*                    LISTEN
+tcp46      0      0  *.3000                 *.*                    LISTEN
+tcp6       0      0  ::1.5173               *.*                    LISTEN
+tcp6       0      0  *.4000                 *.*                    LISTEN
+tcp6       0      0  fe80::1%lo0.631        *.*                    LISTEN
+tcp4       0      0  192.168.1.10.8080      *.*                    LISTEN
+tcp4       0      0  127.0.0.1.5173         127.0.0.1.50000        ESTABLISHED
+tcp4       0      0  127.0.0.1.9000         *.*                    CLOSED
+udp4       0      0  *.5353                 *.*
+";
+        assert_eq!(
+            netstat_bsd(out),
+            vec![
+                l(5173, "127.0.0.1"),
+                l(3000, "0.0.0.0"),
+                l(5173, "::1"),
+                l(4000, "::")
+            ]
+        );
+        assert_eq!(netstat_bsd(""), vec![]);
+    }
+
+    #[test]
+    fn reads_listening_sockets_from_windows_netstat_in_any_language() {
+        let out = "
+Aktive Verbindungen
+
+  Proto  Lokale Adresse         Remoteadresse          Status
+  TCP    0.0.0.0:135            0.0.0.0:0              ABHÖREN
+  TCP    127.0.0.1:5173         0.0.0.0:0              ABHÖREN
+  TCP    127.0.0.1:5173         127.0.0.1:50000        HERGESTELLT
+  TCP    192.168.1.10:139       0.0.0.0:0              ABHÖREN
+  TCP    [::]:445               [::]:0                 ABHÖREN
+  TCP    [::1]:4000             [::]:0                 ABHÖREN
+  UDP    0.0.0.0:5353           *:*
+";
+        assert_eq!(
+            netstat_windows(out),
+            vec![
+                l(135, "0.0.0.0"),
+                l(5173, "127.0.0.1"),
+                l(445, "::"),
+                l(4000, "::1")
+            ]
+        );
     }
 
     #[test]

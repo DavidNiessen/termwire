@@ -206,6 +206,113 @@ pub async fn ports_listening(
     ))
 }
 
+/// The ports this device listens on (loopback or every interface), for telling whether a
+/// port found in a local terminal's output is still listened on: the kernel's socket tables on
+/// Linux, `netstat` on macOS and Windows. `None` when they cannot be read (and on phones).
+#[tauri::command]
+#[specta::specta]
+pub async fn ports_local_listening() -> CmdResult<Option<Vec<ListeningPort>>> {
+    let found = tauri::async_runtime::spawn_blocking(local_listeners)
+        .await
+        .map_err(|e| CmdError::internal(e.to_string()))?;
+    Ok(found.map(|v| {
+        v.into_iter()
+            .map(|l| ListeningPort {
+                port: l.port,
+                host: l.connect_host(),
+            })
+            .collect()
+    }))
+}
+
+#[cfg(target_os = "linux")]
+fn local_listeners() -> Option<Vec<proc_ports::Listener>> {
+    let read = |p: &str| std::fs::read_to_string(p).ok();
+    let (v4, v6) = (read(proc_ports::TCP), read(proc_ports::TCP6));
+    if v4.is_none() && v6.is_none() {
+        return None;
+    }
+    let v4 = v4
+        .map(|t| proc_ports::listeners(&t, false))
+        .unwrap_or_default();
+    let v6 = v6
+        .map(|t| proc_ports::listeners(&t, true))
+        .unwrap_or_default();
+    Some(proc_ports::merge(&v4, &v6))
+}
+
+#[cfg(target_os = "macos")]
+fn local_listeners() -> Option<Vec<proc_ports::Listener>> {
+    let out = netstat("/usr/sbin/netstat", &["-an", "-p", "tcp"])?;
+    Some(proc_ports::merge(&proc_ports::netstat_bsd(&out), &[]))
+}
+
+#[cfg(windows)]
+fn local_listeners() -> Option<Vec<proc_ports::Listener>> {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
+    let program = format!(r"{root}\System32\netstat.exe");
+    let v4 = netstat(&program, &["-an", "-p", "TCP"]);
+    let v6 = netstat(&program, &["-an", "-p", "TCPv6"]);
+    if v4.is_none() && v6.is_none() {
+        return None;
+    }
+    let v4 = v4
+        .map(|t| proc_ports::netstat_windows(&t))
+        .unwrap_or_default();
+    let v6 = v6
+        .map(|t| proc_ports::netstat_windows(&t))
+        .unwrap_or_default();
+    Some(proc_ports::merge(&v4, &v6))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn local_listeners() -> Option<Vec<proc_ports::Listener>> {
+    None
+}
+
+/// The output of `netstat` (`program`, by its full path) with `args`, if it ran in time.
+#[cfg(any(target_os = "macos", windows))]
+fn netstat(program: &str, args: &[&str]) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window flashing up.
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    // Read on a thread so a hung netstat is given up on (and killed) after the time limit.
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        stdout
+            .by_ref()
+            .take(8 * 1024 * 1024)
+            .read_to_string(&mut text)
+            .ok()
+            .map(|_| text)
+    });
+    let deadline = std::time::Instant::now() + READ_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return reader.join().ok().flatten(),
+            Ok(Some(_)) | Err(_) => return None,
+            Ok(None) if std::time::Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PortForwardRequest {

@@ -283,6 +283,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             forwarding::forward_start,
             forwarding::forward_stop,
             ports::ports_listening,
+            ports::ports_local_listening,
             ports::ports_forward,
             ports::ports_forwards,
             ports::ports_stop,
