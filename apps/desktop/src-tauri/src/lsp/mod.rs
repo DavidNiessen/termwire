@@ -1131,11 +1131,7 @@ type Env = Vec<(String, String)>;
 /// The environment of a server that runs on the user's Java (`program`, named `name`): `env`
 /// as it is when the Java it would use is new enough, else with a JDK that is, and a line for
 /// the server's log saying which. An error when none is installed.
-fn java_env(
-    program: &Path,
-    name: &str,
-    mut env: Env,
-) -> CmdResult<(Env, Option<String>)> {
+fn java_env(program: &Path, name: &str, mut env: Env) -> CmdResult<(Env, Option<String>)> {
     let needs = java::required(program);
     // The server also inherits Termwire's own environment, under the shell's.
     let current = java::current(|k| {
