@@ -67,7 +67,8 @@ test('tw runs a command in a new pane, after approval, and captures it', async (
   // `tw capture` reads it: asked first, then (allowed for this session) not again.
   // Alt+← moves back to the first pane, which takes the keyboard on the next frame.
   await page.keyboard.press('Alt+ArrowLeft');
-  await expect(page.locator('.xterm-helper-textarea:focus')).toHaveCount(1);
+  // Its own input, not just any terminal's: keys typed before then would go astray.
+  await expect(page.locator(`[data-terminal-box="${first}"] .xterm-helper-textarea`)).toBeFocused();
   await page.keyboard.type('tw capture -t build --lines 3\r');
   await expect(dialog).toContainText('Read terminal output');
   await expect(details).toContainText('“build”');

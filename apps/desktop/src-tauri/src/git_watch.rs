@@ -691,6 +691,9 @@ mod tests {
             // Nothing (more) within a while.
             rx.recv_timeout(Duration::from_millis(1500)).ok()
         };
+        // macOS' FSEvents may still report the commit above, made just before watching
+        // started (its stream begins a little in the past): what comes now is not this test's.
+        while quiet().is_some() {}
 
         // A file written by another program: the status.
         std::fs::write(d.join("a.txt"), "changed").expect("write");
