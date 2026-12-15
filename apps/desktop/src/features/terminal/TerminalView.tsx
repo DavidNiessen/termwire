@@ -101,6 +101,7 @@ import { keepClosedOutput, takeClosedOutput } from './closedOutput';
 import { PortNotice } from '../ports/PortNotice';
 import { portsReach } from '../ports/actions';
 import { findPorts } from '../ports/detect';
+import { listeningSource, usePortsLiveness } from '../ports/liveness';
 import { terminalPorts, usePorts } from '../ports/store';
 import { ResumeNote, type ResumeNoteState } from './ResumeNote';
 import { readResumeProgram, resumeDecision, resumeLine, type ResumeProgram } from './resume';
@@ -780,6 +781,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     DEFAULT_TERMINAL_SETTINGS,
   );
   const settingsRef = useRef(settings);
+  // Ports no running command accounts for are kept to those the machine still listens on.
+  usePortsLiveness(tab, settings);
+  /** Whether the machine's listening ports can tell which found ports are still there. */
+  const portsCheckedRef = useRef<() => boolean>(() => false);
+  useEffect(() => {
+    portsCheckedRef.current = () =>
+      listeningSource(portsReach(tab), sessionRef.current, settingsRef.current) !== null;
+  }, [tab]);
   /** Triggers that apply to this terminal, compiled (see `triggers.ts`). */
   const triggersRef = useRef<CompiledTrigger[]>([]);
   /** Runs what a trigger does (kept current by an effect). */
@@ -1334,6 +1343,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
       onFinished: (b) => {
         if (jobTrackerRef.current.blockFinished(b)) setJobs(jobTrackerRef.current.running());
+        // What it said it listens on may end with it.
+        usePorts
+          .getState()
+          .commandEnded(tab.id, sessionRef.current, b.id, portsCheckedRef.current());
         blockViewRef.current?.finished(b);
         blockFinishedRef.current(b);
       },
@@ -1924,9 +1937,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           if (ports) {
             const found = findPorts(text);
             if (found.length > 0) {
-              usePorts
-                .getState()
-                .found(tab.id, sessionRef.current, found, settingsRef.current.notifyPorts);
+              // The command whose output it is: its ports go when it ends (see ports/store).
+              const b = blocksRef.current?.at(y);
+              const command = b?.output && b.command ? b : null;
+              const checked = portsCheckedRef.current();
+              // A command that already ended said it: kept only while the machine confirms.
+              if (!command?.end || checked) {
+                usePorts
+                  .getState()
+                  .found(tab.id, sessionRef.current, found, settingsRef.current.notifyPorts, {
+                    command: command?.id ?? null,
+                    ended: Boolean(command?.end),
+                  });
+              }
             }
           }
         }

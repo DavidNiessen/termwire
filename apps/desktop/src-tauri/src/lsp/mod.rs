@@ -30,6 +30,7 @@ use tokio::sync::mpsc;
 pub mod catalog;
 pub mod extract;
 pub mod install;
+pub mod java;
 
 use install::{InstallError, Installer, LspInstallProgress, ManagedCommand, NODE_ID};
 
@@ -1013,12 +1014,26 @@ pub async fn lsp_start(
     })
     .await
     .map_err(|e| CmdError::internal(e.to_string()))?;
-    let Resolved { program, args, .. } = resolved.ok_or_else(|| {
+    let Resolved {
+        program,
+        args,
+        source,
+    } = resolved.ok_or_else(|| {
         CmdError::not_found(format!(
             "{} is not installed (not found on PATH)",
             server.command
         ))
     })?;
+    // A server on the user's Java gets one it can run on (see `java`).
+    let (env, java_note) =
+        if java::SERVERS.contains(&server.id.as_str()) && source != LspSource::Managed {
+            let (program, name) = (program.clone(), server.name.clone());
+            tauri::async_runtime::spawn_blocking(move || java_env(&program, &name, env))
+                .await
+                .map_err(|e| CmdError::internal(e.to_string()))??
+        } else {
+            (env, None)
+        };
     let mut cmd = if cfg!(windows)
         && program
             .extension()
@@ -1074,6 +1089,9 @@ pub async fn lsp_start(
             }
         }
     });
+    if let Some(line) = java_note {
+        let _ = channel.send(LspEvent::Log { line });
+    }
     let log = channel.clone();
     let errors = tauri::async_runtime::spawn(async move {
         let mut lines = BufReader::new(stderr).lines();
@@ -1105,6 +1123,36 @@ pub async fn lsp_start(
         let _ = channel.send(LspEvent::Exit { code });
     });
     Ok(id)
+}
+
+/// Variables of a server's environment, over Termwire's own.
+type Env = Vec<(String, String)>;
+
+/// The environment of a server that runs on the user's Java (`program`, named `name`): `env`
+/// as it is when the Java it would use is new enough, else with a JDK that is, and a line for
+/// the server's log saying which. An error when none is installed.
+fn java_env(program: &Path, name: &str, mut env: Env) -> CmdResult<(Env, Option<String>)> {
+    let needs = java::required(program);
+    // The server also inherits Termwire's own environment, under the shell's.
+    let current = java::current(|k| {
+        env.iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.clone())
+            .or_else(|| std::env::var(k).ok())
+    });
+    match java::plan(needs, &current, &java::installed()) {
+        Ok(java::Plan::Keep) => Ok((env, None)),
+        Ok(java::Plan::Use(jdk)) => {
+            java::with_jdk(&mut env, &jdk);
+            let note = format!(
+                "Termwire: {name} needs Java {needs} or newer; starting it with Java {} from {}",
+                jdk.version,
+                jdk.home.display()
+            );
+            Ok((env, Some(note)))
+        }
+        Err(too_old) => Err(CmdError::new(ErrorCode::NotFound, too_old.message(name))),
+    }
 }
 
 /// Sends a JSON-RPC message to server session `session`.

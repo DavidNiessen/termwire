@@ -7,7 +7,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { BookmarkPlus, Copy, EthernetPort, ExternalLink, RefreshCw, Square } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
@@ -50,7 +50,9 @@ export function PortsPanel({
   const remote = reach.kind === 'remote' ? reach : null;
   const connected = tab.status === 'connected' && tab.sessionId !== null;
   const sessionId = tab.sessionId;
-  const found = usePorts((s) => terminalPorts(s.terminals, tab.id, sessionId))?.ports ?? EMPTY;
+  const kept = usePorts((s) => terminalPorts(s.terminals, tab.id, sessionId))?.ports ?? EMPTY;
+  // Not those of a command that ended until the machine says they are still listened on.
+  const found = useMemo(() => kept.filter((p) => p.ended === null), [kept]);
   const readsHost = Boolean(remote?.readsHost && settings.hostPorts && connected);
   const listening = useQuery({
     queryKey: ['portsListening', sessionId],

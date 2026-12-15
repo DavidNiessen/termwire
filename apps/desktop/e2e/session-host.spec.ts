@@ -158,17 +158,20 @@ test('the screen drawn again on attaching reports no port, but new output does',
   isMobile,
 }) => {
   test.skip(isMobile, 'needs a hardware keyboard');
-  await openLocal(page, 'Local: http://localhost:5173/');
+  await openLocal(page, 'started');
+  // A server that keeps running in the session host while Termwire is closed.
+  await page.keyboard.type('serve Local: http://localhost:5173/\r');
   const notice = page.getByTestId('port-notice');
   await expect(notice).toContainText('Port 5173 is listening', { timeout: 10_000 });
   await restart(page);
   await page.getByRole('tablist', { name: 'Tabs' }).getByRole('tab', { name: /^Bash/ }).click();
   await expect.poll(() => text(page)).toMatch(/^Local: http:\/\/localhost:5173\/$/m);
   await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await page.keyboard.press('Control+c');
   await page.keyboard.type('echo attached-again\r');
   await expect.poll(() => text(page)).toMatch(/^attached-again$/m);
   await expect(notice).toHaveCount(0);
-  await page.keyboard.type('echo Example app listening on port 8080\r');
+  await page.keyboard.type('serve Example app listening on port 8080\r');
   await expect(notice).toContainText('Port 8080 is listening', { timeout: 10_000 });
 });
 

@@ -802,6 +802,12 @@ export const commands = {
 	 */
 	portsListening: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ListeningPort[] | null>("ports_listening", { sessionId }, options),
 	/**
+	 *  The ports this device listens on (loopback or every interface), for telling whether a
+	 *  port found in a local terminal's output is still listened on: the kernel's socket tables on
+	 *  Linux, `netstat` on macOS and Windows. `None` when they cannot be read (and on phones).
+	 */
+	portsLocalListening: (options?: InvokeOptions) => __TAURI_INVOKE<ListeningPort[] | null>("ports_local_listening", undefined, options),
+	/**
 	 *  Forwards a port of a terminal session's machine to this device: the same port number on
 	 *  `127.0.0.1` when it is free, else one the system picks. Forwarding a port that already is
 	 *  returns that forward.
