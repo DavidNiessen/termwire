@@ -574,7 +574,11 @@ mod tests {
         std::fs::create_dir_all(keg.join("libexec/plugins/folder.bundle/META-INF"))?;
         std::fs::write(keg.join("bin/jdtls"), b"#!/bin/sh\n")?;
         let plugins = keg.join("libexec/plugins");
-        assert_eq!(plugins_dir(&keg.join("bin/jdtls")), Some(plugins.clone()));
+        // As found from the wrapper's real path (macOS' temporary folder is behind a link).
+        assert_eq!(
+            plugins_dir(&keg.join("bin/jdtls")),
+            Some(dunce::canonicalize(&plugins)?)
+        );
         let jar = |name: &str, manifest: &str| -> std::io::Result<()> {
             let file = std::fs::File::create(plugins.join(name))?;
             let mut w = zip::ZipWriter::new(file);
