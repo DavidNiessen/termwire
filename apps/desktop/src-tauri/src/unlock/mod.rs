@@ -539,13 +539,54 @@ pub async fn passkey_input(
 /// Unlocks the vault with gathered inputs. Cleans up after a wiped PIN slot and re-keys a
 /// legacy (format version 1) key-store wrap.
 pub fn apply_unlock(vault: &mut Vault, inputs: &Inputs, ks: &dyn KeyStore) -> CmdResult<()> {
-    let vault_id = vault.vault_id();
-    let slot = vault
+    // Looked up first: a PIN slot that is wiped is gone afterwards.
+    let slot = slot_of(vault, inputs);
+    let result = vault.unlock(inputs.slot_id, &inputs.secret());
+    finish_unlock(vault, slot, result, ks)
+}
+
+fn slot_of(vault: &Vault, inputs: &Inputs) -> Option<Slot> {
+    vault
         .slots()
         .iter()
         .find(|s| s.id == inputs.slot_id)
-        .cloned();
-    match vault.unlock(inputs.slot_id, &inputs.secret()) {
+        .cloned()
+}
+
+/// Opens the vault key for `inputs` from a copy of the slots, without the vault handle: the
+/// Argon2id of a password takes a while, and nobody else should wait for the vault lock
+/// meanwhile. `None` for a PIN slot, whose attempts are counted in the file: it is unlocked
+/// with [`apply_unlock`] under the lock.
+pub fn open_detached(
+    vault_id: Uuid,
+    slots: &[Slot],
+    inputs: &Inputs,
+) -> Option<Result<vault::OpenedKey, VaultError>> {
+    let slot = slots.iter().find(|s| s.id == inputs.slot_id)?;
+    (slot.kind != SlotKind::Pin)
+        .then(|| vault::OpenedKey::from_slot(vault_id, slots, inputs.slot_id, &inputs.secret()))
+}
+
+/// [`apply_unlock`] with a key from [`open_detached`].
+pub fn apply_opened(
+    vault: &mut Vault,
+    opened: vault::OpenedKey,
+    inputs: &Inputs,
+    ks: &dyn KeyStore,
+) -> CmdResult<()> {
+    let slot = slot_of(vault, inputs);
+    let result = vault.unlock_opened(opened, &inputs.secret());
+    finish_unlock(vault, slot, result, ks)
+}
+
+fn finish_unlock(
+    vault: &mut Vault,
+    slot: Option<Slot>,
+    result: Result<UnlockOutcome, VaultError>,
+    ks: &dyn KeyStore,
+) -> CmdResult<()> {
+    let vault_id = vault.vault_id();
+    match result {
         Ok(UnlockOutcome::LegacyAutoUnlock(id)) => {
             // Move the old Credential Manager / Keychain key to a fresh auto-unlock slot.
             let prepared = prepare_auto_unlock(ks, vault_id)?;
@@ -610,23 +651,41 @@ pub fn apply_proof(vault: &mut Vault, inputs: &Inputs, ks: &dyn KeyStore) -> Cmd
 }
 
 /// Adds a prepared slot (the vault must be unlocked), undoing key-store writes on failure.
-/// `replace`: replace these slots instead (the first is replaced, the rest removed).
+/// `replace`: replace these slots instead (the first is replaced, the rest removed). The app
+/// seals outside the vault lock and calls [`apply_add_sealed`]; this is the one-step form.
+#[cfg(test)]
 pub fn apply_add(
     vault: &mut Vault,
     prepared: &Prepared,
     replace: &[Uuid],
     ks: &dyn KeyStore,
 ) -> CmdResult<Uuid> {
+    match vault.sealer().and_then(|s| s.seal(&prepared.as_new())) {
+        Ok(sealed) => apply_add_sealed(vault, sealed, prepared, replace, ks),
+        Err(e) => {
+            prepared.discard(ks);
+            Err(e.into())
+        }
+    }
+}
+
+/// [`apply_add`] with the slot of `prepared` sealed beforehand, without the vault lock (see
+/// [`vault::SlotSealer`]).
+pub fn apply_add_sealed(
+    vault: &mut Vault,
+    sealed: vault::SealedSlot,
+    prepared: &Prepared,
+    replace: &[Uuid],
+    ks: &dyn KeyStore,
+) -> CmdResult<Uuid> {
     let result = match replace.split_first() {
-        None => vault.add_slot(&prepared.as_new()),
-        Some((first, rest)) => vault
-            .replace_slot(*first, &prepared.as_new())
-            .and_then(|id| {
-                for r in rest {
-                    vault.remove_slot(*r)?;
-                }
-                Ok(id)
-            }),
+        None => vault.add_sealed(sealed),
+        Some((first, rest)) => vault.replace_sealed(*first, sealed).and_then(|id| {
+            for r in rest {
+                vault.remove_slot(*r)?;
+            }
+            Ok(id)
+        }),
     };
     result.map_err(|e| {
         prepared.discard(ks);

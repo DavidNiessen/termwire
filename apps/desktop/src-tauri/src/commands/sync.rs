@@ -577,11 +577,16 @@ pub async fn sync_export_file(
     };
     let slot = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<bool> {
-        let guard = slot.lock();
-        let open = guard
-            .as_ref()
-            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
-        let bytes = sync::export_file(&open.vault, passphrase.as_bytes()).map_err(map_sync)?;
+        // Argon2id first, and the file written afterwards: the vault lock, which every other
+        // command waits for, is held only to read the vault.
+        let key = sync::ExportKey::derive(passphrase.as_bytes()).map_err(map_sync)?;
+        let bytes = {
+            let guard = slot.lock();
+            let open = guard
+                .as_ref()
+                .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
+            sync::export_file_keyed(&open.vault, &key).map_err(map_sync)?
+        };
         std::fs::write(&path, bytes)?;
         Ok(true)
     })
