@@ -1693,72 +1693,96 @@ impl Vault {
         let vault_id = self.header.vault_id;
         let key = self.unlocked()?.key.clone();
         let mut decoded = Vec::with_capacity(ops.len());
-        for sealed in ops {
-            let exists: bool = self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM ops WHERE id = ?1)",
-                [sealed.id.to_string()],
-                |r| r.get(0),
-            )?;
-            if exists {
-                continue;
+        let mut seen = std::collections::HashSet::with_capacity(ops.len());
+        {
+            let mut exists = self
+                .conn
+                .prepare_cached("SELECT EXISTS(SELECT 1 FROM ops WHERE id = ?1)")?;
+            for sealed in ops {
+                // The same op twice in one batch is applied once.
+                if !seen.insert(sealed.id)
+                    || exists.query_row([sealed.id.to_string()], |r| r.get(0))?
+                {
+                    continue;
+                }
+                let plain = key.open(op_aad(vault_id, sealed.id).as_bytes(), &sealed.blob)?;
+                let op: Op = serde_json::from_slice(&plain)?;
+                if op.id != sealed.id {
+                    return Err(VaultError::Corrupt("op id mismatch".into()));
+                }
+                if self.clock.is_too_far_ahead(op.hlc) {
+                    return Err(VaultError::Corrupt(format!(
+                        "op {} is dated too far in the future",
+                        op.id
+                    )));
+                }
+                decoded.push((sealed, op));
             }
-            let plain = key.open(op_aad(vault_id, sealed.id).as_bytes(), &sealed.blob)?;
-            let op: Op = serde_json::from_slice(&plain)?;
-            if op.id != sealed.id {
-                return Err(VaultError::Corrupt("op id mismatch".into()));
-            }
-            if self.clock.is_too_far_ahead(op.hlc) {
-                return Err(VaultError::Corrupt(format!(
-                    "op {} is dated too far in the future",
-                    op.id
-                )));
-            }
-            decoded.push((sealed, op));
         }
+        // Every op is applied to its record's document in memory; each document is then
+        // sealed and written once, however many ops it got.
         let mut events = Vec::new();
+        let mut touched: Vec<(String, Doc)> = Vec::new();
+        let mut index: HashMap<String, usize> = HashMap::new();
         let tx = self.conn.unchecked_transaction()?;
-        for (sealed, op) in decoded {
-            self.clock.observe(op.hlc);
-            let mut doc = match self.state.as_ref().and_then(|s| s.docs.get(&op.record)) {
-                Some(d) => d.clone(),
-                None => read_doc_raw(&tx, &key, vault_id, &op.record)?
-                    .unwrap_or_else(|| Doc::new(op.kind.clone())),
-            };
-            tx.execute(
+        {
+            let mut insert_op = tx.prepare_cached(
                 "INSERT INTO ops (id, local, remote, blob) VALUES (?1, 0, 1, ?2)",
-                params![sealed.id.to_string(), sealed.blob],
             )?;
-            // This device's own records (its sync targets and state, consent lists, local
-            // secrets) are never synced, so no other device may write them.
-            if doc.local {
-                continue;
+            for (sealed, op) in decoded {
+                self.clock.observe(op.hlc);
+                let i = if let Some(i) = index.get(&op.record) {
+                    *i
+                } else {
+                    let cached = self.state.as_ref().and_then(|s| s.docs.get(&op.record));
+                    let doc = if let Some(d) = cached {
+                        d.clone()
+                    } else {
+                        read_doc_raw(&tx, &key, vault_id, &op.record)?
+                            .unwrap_or_else(|| Doc::new(op.kind.clone()))
+                    };
+                    index.insert(op.record.clone(), touched.len());
+                    touched.push((op.record.clone(), doc));
+                    touched.len() - 1
+                };
+                insert_op.execute(params![sealed.id.to_string(), sealed.blob])?;
+                let doc = &mut touched[i].1;
+                // This device's own records (its sync targets and state, consent lists, local
+                // secrets) are never synced, so no other device may write them.
+                if doc.local {
+                    continue;
+                }
+                let before = doc.to_value();
+                doc.apply(op.hlc, &op.change);
+                let after = doc.to_value();
+                if before != after {
+                    events.push(ChangeEvent {
+                        kind: doc.kind.clone(),
+                        record: op.record.clone(),
+                        deleted: after.is_none(),
+                    });
+                }
             }
-            let before = doc.to_value();
-            doc.apply(op.hlc, &op.change);
-            let blob = key.seal(
-                doc_aad(vault_id, &op.record).as_bytes(),
-                &serde_json::to_vec(&doc)?,
-            )?;
-            tx.execute(
-                "INSERT INTO docs (record, blob) VALUES (?1, ?2)
-                 ON CONFLICT(record) DO UPDATE SET blob = excluded.blob",
-                params![op.record, blob],
-            )?;
-            let after = doc.to_value();
-            if before != after {
-                events.push(ChangeEvent {
-                    kind: doc.kind.clone(),
-                    record: op.record.clone(),
-                    deleted: after.is_none(),
-                });
-            }
-            if !op.record.starts_with("secret:")
-                && let Some(state) = self.state.as_mut()
-            {
-                state.docs.insert(op.record.clone(), doc);
+            let mut write_doc = tx.prepare_cached(UPSERT_DOC)?;
+            for (record, doc) in &touched {
+                if doc.local {
+                    continue;
+                }
+                let blob = key.seal(
+                    doc_aad(vault_id, record).as_bytes(),
+                    &serde_json::to_vec(doc)?,
+                )?;
+                write_doc.execute(params![record, blob])?;
             }
         }
         tx.commit()?;
+        if let Some(state) = self.state.as_mut() {
+            for (record, doc) in touched {
+                if !doc.local && !record.starts_with("secret:") {
+                    state.docs.insert(record, doc);
+                }
+            }
+        }
         Ok(events)
     }
 
@@ -2061,9 +2085,8 @@ fn read_doc_raw(
     record: &str,
 ) -> Result<Option<Doc>, VaultError> {
     let blob: Option<Vec<u8>> = conn
-        .query_row("SELECT blob FROM docs WHERE record = ?1", [record], |r| {
-            r.get(0)
-        })
+        .prepare_cached("SELECT blob FROM docs WHERE record = ?1")?
+        .query_row([record], |r| r.get(0))
         .optional()?;
     match blob {
         None => Ok(None),

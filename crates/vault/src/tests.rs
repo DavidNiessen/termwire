@@ -1590,3 +1590,49 @@ fn batches_commit_together_or_not_at_all() {
     hosts.sort_by(|x, y| x.label.cmp(&y.label));
     assert_eq!(hosts, vec![a, b, changed]);
 }
+
+#[test]
+fn many_remote_ops_on_one_record_apply_like_one_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = Vault::create(dir.path().join("a.db"), &opts(PW.as_bytes())).unwrap();
+    let mut host = Host::new("web", "10.0.0.1");
+    a.put(&host).unwrap();
+    for port in 1..=5 {
+        host.config.ssh.port = Some(port);
+        host.tags.push(format!("t{port}"));
+        a.put(&host).unwrap();
+    }
+    let other = Host::new("db", "10.0.0.2");
+    a.put(&other).unwrap();
+    a.delete::<Host>(&other.id.to_string()).unwrap();
+    let (ops, _) = a.local_ops_since(0).unwrap();
+
+    let transfer = SymmetricKey::generate().unwrap();
+    let wrapped = a.export_wrapped_key(&transfer).unwrap();
+    let vk = unwrap_exported_key(&transfer, &wrapped, a.vault_id()).unwrap();
+    let replica = |name: &str| {
+        Vault::create_replica(dir.path().join(name), a.vault_id(), &vk, &opts(b"pw-b")).unwrap()
+    };
+    // All at once (with an op repeated) and one op at a time give the same documents and
+    // the same events.
+    let mut all = replica("b.db");
+    let mut doubled = ops.clone();
+    doubled.push(ops[0].clone());
+    let events = all.apply_remote(&doubled).unwrap();
+    let mut single = replica("c.db");
+    let mut single_events = Vec::new();
+    for op in &ops {
+        single_events.extend(single.apply_remote(std::slice::from_ref(op)).unwrap());
+    }
+    assert_eq!(events, single_events);
+    assert_eq!(all.list::<Host>().unwrap(), vec![host.clone()]);
+    assert_eq!(single.list::<Host>().unwrap(), vec![host.clone()]);
+    assert!(all.apply_remote(&ops).unwrap().is_empty());
+
+    // What was written is what a fresh handle reads.
+    let path = all.path().to_path_buf();
+    drop(all);
+    let mut reopened = Vault::open(&path).unwrap();
+    reopened.unlock_with_password(b"pw-b").unwrap();
+    assert_eq!(reopened.list::<Host>().unwrap(), vec![host]);
+}
