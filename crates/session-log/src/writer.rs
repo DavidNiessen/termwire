@@ -36,6 +36,10 @@ impl Default for WriterOptions {
 /// Output is split into events of at most this many bytes, bounding chunk sizes.
 const MAX_EVENT_BYTES: usize = 16 * 1024;
 
+/// How hard chunks are compressed. Terminal output is repetitive enough that the fastest
+/// level gets most of the gain at a fraction of the time; readers do not depend on it.
+const COMPRESSION_LEVEL: u8 = 1;
+
 /// Writes an encrypted asciicast v2 recording to `W`.
 ///
 /// Events are buffered and sealed into chunks every [`WriterOptions::flush_bytes`] bytes or
@@ -131,7 +135,8 @@ impl<W: Write> LogWriter<W> {
         self.sensitive
     }
 
-    /// Whether input is currently suppressed (sensitive mode or a detected password prompt).
+    /// Whether input is currently suppressed (sensitive mode or a detected password prompt;
+    /// prompts are only looked for while input is recorded).
     #[must_use]
     pub fn input_suppressed(&self) -> bool {
         self.sensitive || self.prompt.password_prompt_active()
@@ -146,6 +151,10 @@ impl<W: Write> LogWriter<W> {
 
     /// Turns input recording on or off.
     pub fn set_record_input(&mut self, record: bool) {
+        if record && !self.opts.record_input {
+            // What it saw before is stale.
+            self.prompt = ShellIntegrationParser::new();
+        }
         self.opts.record_input = record;
     }
 
@@ -156,7 +165,10 @@ impl<W: Write> LogWriter<W> {
 
     /// Records terminal output at `t` since the start (clamped to be monotonic).
     pub fn output_at(&mut self, t: Duration, data: &[u8]) -> Result<(), LogError> {
-        self.prompt.feed_with(data, |_| {});
+        // Password prompts only matter to input, which is not recorded by default.
+        if self.opts.record_input {
+            self.prompt.feed_with(data, |_| {});
+        }
         self.visible.feed(data);
         for piece in data.chunks(MAX_EVENT_BYTES) {
             let text = self.out_utf8.decode(piece);
@@ -260,7 +272,7 @@ impl<W: Write> LogWriter<W> {
         if self.buf.is_empty() {
             return Ok(());
         }
-        let compressed = miniz_oxide::deflate::compress_to_vec(&self.buf, 6);
+        let compressed = miniz_oxide::deflate::compress_to_vec(&self.buf, COMPRESSION_LEVEL);
         let rec = seal_chunk(&self.key, &self.id, self.next_index, KIND_DATA, &compressed)?;
         out.write_all(&rec)?;
         out.flush()?;

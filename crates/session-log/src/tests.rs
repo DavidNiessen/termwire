@@ -481,3 +481,29 @@ fn logs_tell_whether_they_showed_anything() {
     drop(w);
     assert!(reads(&crashed, id));
 }
+
+#[test]
+fn logs_compressed_at_any_level_read_back() {
+    use crate::format::{KIND_DATA, open_chunk, seal_chunk};
+    // Logs written before the compression level changed: the data chunks recompressed at
+    // the old level read back the same.
+    let id = LogId::new();
+    let file = sample(id);
+    let (pre, recs) = records(&file);
+    let recs: Vec<Vec<u8>> = recs
+        .iter()
+        .enumerate()
+        .map(|(i, rec)| {
+            let index = i as u64;
+            let (kind, body) = open_chunk(&key(), &id, index, &rec[4..]).unwrap();
+            if kind != KIND_DATA {
+                return rec.clone();
+            }
+            let plain = miniz_oxide::inflate::decompress_to_vec(&body).unwrap();
+            let old = miniz_oxide::deflate::compress_to_vec(&plain, 6);
+            seal_chunk(&key(), &id, index, kind, &old).unwrap()
+        })
+        .collect();
+    let old = join(&pre, &recs);
+    assert_eq!(read_all(&old, id).unwrap(), read_all(&file, id).unwrap());
+}
