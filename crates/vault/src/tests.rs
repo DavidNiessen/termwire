@@ -1787,7 +1787,13 @@ fn many_remote_ops_on_one_record_apply_like_one_at_a_time() {
     let wrapped = a.export_wrapped_key(&transfer).unwrap();
     let vk = unwrap_exported_key(&transfer, &wrapped, a.vault_id()).unwrap();
     let replica = |name: &str| {
-        Vault::create_replica(dir.path().join(name), a.vault_id(), &vk, &opts(b"pw-b")).unwrap()
+        Vault::create_replica(
+            dir.path().join(name),
+            a.vault_id(),
+            &vk,
+            &opts(PW.as_bytes()),
+        )
+        .unwrap()
     };
     // All at once (with an op repeated) and one op at a time give the same documents and
     // the same events.
@@ -1809,6 +1815,6 @@ fn many_remote_ops_on_one_record_apply_like_one_at_a_time() {
     let path = all.path().to_path_buf();
     drop(all);
     let mut reopened = Vault::open(&path).unwrap();
-    reopened.unlock_with_password(b"pw-b").unwrap();
+    reopened.unlock_with_password(PW.as_bytes()).unwrap();
     assert_eq!(reopened.list::<Host>().unwrap(), vec![host]);
 }
