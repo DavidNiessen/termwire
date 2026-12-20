@@ -5,13 +5,13 @@
  * the log viewer opens. The PowerShell log is resized while it runs, and ConPTY then paints the whole screen
  * again at absolute positions at the new size, as the real one does.
  */
-import type { LogContent, LogInfo } from './index';
+import type { LogContent, LogEventDto, LogInfo, LogReadEvent } from './index';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
 interface MockLog {
   info: LogInfo;
-  content: Omit<LogContent, 'recording'>;
+  content: Omit<LogContent, 'recording'> & { events: LogEventDto[] };
 }
 
 const HOUR = 3_600_000;
@@ -225,7 +225,11 @@ export function logHandlers(emit: (kind: string) => void): Record<string, Handle
     log_read: (a) => {
       const l = logs.get(a.id as string);
       if (!l) throw { code: 'notFound', message: 'the log file is missing' };
-      return { ...l.content, recording: l.info.recording };
+      const channel = a.events as { onmessage: (m: LogReadEvent) => void };
+      const { events, ...summary } = l.content;
+      channel.onmessage({ type: 'events', events });
+      channel.onmessage({ type: 'end', content: { ...summary, recording: l.info.recording } });
+      return null;
     },
     log_bookmark: (a) => {
       const l = logs.get(a.id as string);

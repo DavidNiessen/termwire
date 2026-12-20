@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Encrypted session logs (asciicast v2) and command history.
 
+use crate::commands::blocking;
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::AppState;
 use parking_lot::Mutex;
@@ -9,7 +10,8 @@ use session_log::{LogId, LogMetadata, LogReader, SessionKind};
 use specta::Type;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager as _, State};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager as _};
 
 pub const LOG_INDEX: &str = "logIndex";
 pub const LOG_KEY_PURPOSE: &str = "session-log";
@@ -305,8 +307,21 @@ pub struct LogContent {
     pub complete: bool,
     /// The session is still running: what was recorded until now.
     pub recording: bool,
-    pub events: Vec<LogEventDto>,
 }
+
+/// What [`log_read`] sends: the events in order, a few at a time, then the summary.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum LogReadEvent {
+    Events { events: Vec<LogEventDto> },
+    End { content: LogContent },
+}
+
+/// Events sent to the log viewer at most (a longer log shows its start).
+const MAX_READ_EVENTS: usize = 500_000;
+/// Bytes of event data per [`LogReadEvent::Events`] message: one message of a whole long
+/// log would hold up both ends of the IPC while it is encoded and parsed.
+const READ_CHUNK_BYTES: usize = 1 << 20;
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -368,24 +383,83 @@ fn parse_id(id: &str) -> CmdResult<LogId> {
 /// get their end, and logs missing from the index are added first.
 #[tauri::command]
 #[specta::specta]
-pub fn list_logs(state: State<'_, AppState>, logs: State<'_, LogState>) -> CmdResult<Vec<LogInfo>> {
-    let dir = logs_dir(&state);
-    state.with_vault(|v| {
-        // Taken with the vault held: a recording that starts now is not in the index yet.
-        let recording = logs.recording();
-        let mut idx = load_index(v)?;
-        let key = if logs.first_scan(v.vault_id()) {
-            Some(v.derive_subkey(LOG_KEY_PURPOSE)?)
-        } else {
-            None
-        };
-        if reconcile_index(&mut idx, &dir, &recording, key.as_ref(), &device_name()) {
-            save_index(v, &idx)?;
-        }
-        let mut list: Vec<LogInfo> = idx.logs.iter().map(|m| info(m, &recording)).collect();
-        list.sort_by(|a, b| b.started_at.total_cmp(&a.started_at));
-        Ok(list)
+pub async fn list_logs(app: AppHandle) -> CmdResult<Vec<LogInfo>> {
+    blocking(app.clone(), move |state| {
+        let logs = app.state::<LogState>();
+        let dir = logs_dir(state);
+        let (before, key) = state.with_vault(|v| {
+            let key = if logs.first_scan(v.vault_id()) {
+                Some(v.derive_subkey(LOG_KEY_PURPOSE)?)
+            } else {
+                None
+            };
+            Ok((load_index(v)?, key))
+        })?;
+        // The files are read (and decrypted) without the vault lock, which every other
+        // command waits for; what changed is merged into the index as it is then.
+        let mut after = before.clone();
+        let changed = reconcile_index(
+            &mut after,
+            &dir,
+            &logs.recording(),
+            key.as_ref(),
+            &device_name(),
+        );
+        state.with_vault(|v| {
+            // Taken with the vault held: a recording that starts now is not in the index yet.
+            let recording = logs.recording();
+            let mut idx = load_index(v)?;
+            if changed && merge_reconciled(&mut idx, &before, &after, &recording) {
+                save_index(v, &idx)?;
+            }
+            let mut list: Vec<LogInfo> = idx.logs.iter().map(|m| info(m, &recording)).collect();
+            list.sort_by(|a, b| b.started_at.total_cmp(&a.started_at));
+            Ok(list)
+        })
     })
+    .await
+}
+
+/// Applies what [`reconcile_index`] changed from `before` to `after` to `index`, the index
+/// as it is now (sessions may have started, ended or been deleted meanwhile). Logs being
+/// recorded now are left alone. Returns whether `index` changed.
+fn merge_reconciled(
+    index: &mut LogIndex,
+    before: &LogIndex,
+    after: &LogIndex,
+    recording: &HashSet<LogId>,
+) -> bool {
+    let mut changed = false;
+    let reconciled: std::collections::HashMap<LogId, &LogMetadata> =
+        after.logs.iter().map(|m| (m.id, m)).collect();
+    let listed: HashSet<LogId> = before.logs.iter().map(|m| m.id).collect();
+    index.logs.retain_mut(|m| {
+        // Only logs still left unended as they were found are repaired.
+        if m.ended_at.is_some() || recording.contains(&m.id) || !listed.contains(&m.id) {
+            return true;
+        }
+        match reconciled.get(&m.id) {
+            None => {
+                changed = true;
+                false
+            }
+            Some(r) if r.ended_at.is_some() => {
+                m.ended_at = r.ended_at;
+                m.bytes = r.bytes;
+                changed = true;
+                true
+            }
+            Some(_) => true,
+        }
+    });
+    let known: HashSet<LogId> = index.logs.iter().map(|m| m.id).collect();
+    for m in &after.logs {
+        if !listed.contains(&m.id) && !known.contains(&m.id) && !recording.contains(&m.id) {
+            index.logs.push(m.clone());
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Bookmarks (keeps) a log, optionally with a comment.
@@ -501,50 +575,67 @@ fn open_reader(
         .map_err(|e| CmdError::new(ErrorCode::Authentication, e.to_string()))
 }
 
-/// Runs `f` on a blocking thread: decrypting or exporting a whole log takes a while, and
-/// the main thread (which draws the window) must not wait for it.
-async fn blocking<T: Send + 'static>(
-    app: AppHandle,
-    f: impl FnOnce(&AppState) -> CmdResult<T> + Send + 'static,
-) -> CmdResult<T> {
-    tauri::async_runtime::spawn_blocking(move || f(&app.state::<AppState>()))
-        .await
-        .map_err(|e| CmdError::internal(e.to_string()))?
-}
-
-/// Decrypts a log for a read-only terminal tab.
+/// Decrypts a log for a read-only terminal tab: its events go to `events` in chunks, ending
+/// with [`LogReadEvent::End`].
 #[tauri::command]
 #[specta::specta]
-pub async fn log_read(app: AppHandle, id: String) -> CmdResult<LogContent> {
+pub async fn log_read(app: AppHandle, id: String, events: Channel<LogReadEvent>) -> CmdResult<()> {
     let lid = parse_id(&id)?;
     let recording = app.state::<LogState>().recording().contains(&lid);
-    blocking(app, move |state| read_log(state, lid, recording)).await
+    blocking(app, move |state| {
+        read_log(state, lid, recording, |e| {
+            events
+                .send(e)
+                .map_err(|e| CmdError::internal(e.to_string()))
+        })
+    })
+    .await
 }
 
-fn read_log(state: &AppState, lid: LogId, recording: bool) -> CmdResult<LogContent> {
+fn read_log(
+    state: &AppState,
+    lid: LogId,
+    recording: bool,
+    mut send: impl FnMut(LogReadEvent) -> CmdResult<()>,
+) -> CmdResult<()> {
     let reader = open_reader(state, lid)?;
     let header = reader.header().clone();
     let complete = reader.is_complete();
-    let mut events = Vec::new();
+    let mut chunk = Vec::new();
+    let mut chunk_bytes = 0;
+    let mut sent = 0;
     let mut duration: f64 = 0.0;
     for ev in reader {
         let ev = ev.map_err(|e| CmdError::new(ErrorCode::Authentication, e.to_string()))?;
         duration = duration.max(ev.time);
-        if events.len() < 500_000 {
-            events.push(LogEventDto {
-                time: ev.time,
-                kind: ev.kind.code().to_owned(),
-                data: ev.data,
-            });
+        if sent + chunk.len() >= MAX_READ_EVENTS {
+            continue;
+        }
+        chunk_bytes += ev.data.len();
+        chunk.push(LogEventDto {
+            time: ev.time,
+            kind: ev.kind.code().to_owned(),
+            data: ev.data,
+        });
+        if chunk_bytes >= READ_CHUNK_BYTES {
+            sent += chunk.len();
+            chunk_bytes = 0;
+            send(LogReadEvent::Events {
+                events: std::mem::take(&mut chunk),
+            })?;
         }
     }
-    Ok(LogContent {
-        cols: header.width,
-        rows: header.height,
-        duration,
-        complete,
-        recording,
-        events,
+    if !chunk.is_empty() {
+        send(LogReadEvent::Events { events: chunk })?;
+    }
+    send(LogReadEvent::End {
+        content: LogContent {
+            cols: header.width,
+            rows: header.height,
+            duration,
+            complete,
+            recording,
+        },
     })
 }
 
@@ -599,26 +690,59 @@ fn search_logs(
     ids: &[LogId],
     query: &str,
 ) -> Vec<LogSearchHit> {
-    ids.iter()
-        .filter_map(|&id| {
-            let file = std::fs::File::open(log_path(dir, id)).ok()?;
-            let reader = LogReader::open_recovering(std::io::BufReader::new(file), key, id).ok()?;
-            let found = reader.search(query).ok()?;
-            (!found.is_empty()).then(|| LogSearchHit {
-                id: id.0.to_string(),
-                total: u32::try_from(found.len()).unwrap_or(u32::MAX),
-                matches: found
-                    .into_iter()
-                    .take(MATCHES_PER_LOG)
-                    .map(|m| LogMatch {
-                        time: m.time,
-                        line: m.line_excerpt,
-                    })
-                    .collect(),
-            })
+    let search = |id: LogId| -> Option<LogSearchHit> {
+        let file = std::fs::File::open(log_path(dir, id)).ok()?;
+        let reader = LogReader::open_recovering(std::io::BufReader::new(file), key, id).ok()?;
+        let found = reader.search(query).ok()?;
+        (!found.is_empty()).then(|| LogSearchHit {
+            id: id.0.to_string(),
+            total: u32::try_from(found.len()).unwrap_or(u32::MAX),
+            matches: found
+                .into_iter()
+                .take(MATCHES_PER_LOG)
+                .map(|m| LogMatch {
+                    time: m.time,
+                    line: m.line_excerpt,
+                })
+                .collect(),
         })
-        .collect()
+    };
+    // Each log is decrypted and searched on its own: a few at once.
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .clamp(1, SEARCH_THREADS)
+        .min(ids.len());
+    if workers <= 1 {
+        return ids.iter().filter_map(|&id| search(id)).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut found: Vec<(usize, LogSearchHit)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut out = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(&id) = ids.get(i) else { break out };
+                        if let Some(hit) = search(id) {
+                            out.push((i, hit));
+                        }
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    // In the order of `ids`.
+    found.sort_unstable_by_key(|(i, _)| *i);
+    found.into_iter().map(|(_, hit)| hit).collect()
 }
+
+/// Logs searched at once by [`logs_search`].
+const SEARCH_THREADS: usize = 4;
 
 /// Exports a decrypted `.cast` file to the user's downloads (or, without a downloads folder,
 /// to `exports` in the app data directory; never a shared temporary directory). With
@@ -955,6 +1079,58 @@ mod tests {
             Some(&key),
             "laptop"
         ));
+    }
+
+    #[test]
+    fn repairs_found_without_the_vault_lock_merge_into_the_index_as_it_is_then() {
+        let (interrupted, gone, recorded, found, started) = (
+            LogId::new(),
+            LogId::new(),
+            LogId::new(),
+            LogId::new(),
+            LogId::new(),
+        );
+        let before = LogIndex {
+            logs: vec![
+                meta(interrupted, None),
+                meta(gone, None),
+                meta(recorded, None),
+            ],
+        };
+        // What `reconcile_index` made of it: one ended, one dropped, one file added.
+        let mut ended = meta(interrupted, Some(5_000));
+        ended.bytes = 42;
+        let after = LogIndex {
+            logs: vec![ended, meta(recorded, Some(6_000)), meta(found, Some(7_000))],
+        };
+        // Meanwhile: `recorded` started recording again (a resumed session), a new session
+        // started, and `gone` was ended by its session after all.
+        let mut now = LogIndex {
+            logs: vec![
+                meta(interrupted, None),
+                meta(gone, Some(3_000)),
+                meta(recorded, None),
+                meta(started, None),
+            ],
+        };
+        let recording = HashSet::from([recorded, started]);
+        assert!(merge_reconciled(&mut now, &before, &after, &recording));
+        let by_id = |id: LogId| now.logs.iter().find(|m| m.id == id).cloned();
+        assert_eq!(by_id(interrupted).unwrap().ended_at, Some(5_000));
+        assert_eq!(by_id(interrupted).unwrap().bytes, 42);
+        assert_eq!(by_id(gone).unwrap().ended_at, Some(3_000));
+        assert_eq!(by_id(recorded).unwrap().ended_at, None);
+        assert_eq!(by_id(started).unwrap().ended_at, None);
+        assert_eq!(by_id(found).unwrap().ended_at, Some(7_000));
+        assert_eq!(now.logs.len(), 5);
+        // Merging again changes nothing.
+        assert!(!merge_reconciled(&mut now, &before, &after, &recording));
+
+        // A log dropped by the repair is dropped from the index too, unless it ended.
+        let mut now = before.clone();
+        let after = LogIndex { logs: Vec::new() };
+        assert!(merge_reconciled(&mut now, &before, &after, &HashSet::new()));
+        assert!(now.logs.is_empty());
     }
 
     #[test]

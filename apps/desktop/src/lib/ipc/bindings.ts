@@ -327,8 +327,11 @@ export const commands = {
 	 *  deleted.
 	 */
 	logDeleteAll: (options?: InvokeOptions) => __TAURI_INVOKE<number>("log_delete_all", undefined, options),
-	/**  Decrypts a log for a read-only terminal tab. */
-	logRead: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LogContent>("log_read", { id }, options),
+	/**
+	 *  Decrypts a log for a read-only terminal tab: its events go to `events` in chunks, ending
+	 *  with [`LogReadEvent::End`].
+	 */
+	logRead: (id: string, events: Channel<LogReadEvent>, options?: InvokeOptions) => __TAURI_INVOKE<null>("log_read", { id, events }, options),
 	/**
 	 *  Searches the output of the logs `ids` for `query` (case-insensitive, escape sequences
 	 *  ignored). Returns the logs with matches, in the order of `ids`. Logs that cannot be read
@@ -3739,7 +3742,6 @@ export type LogContent = {
 	complete: boolean,
 	/**  The session is still running: what was recorded until now. */
 	recording: boolean,
-	events: LogEventDto[],
 };
 
 export type LogEventDto = {
@@ -3792,6 +3794,9 @@ export type LogMatch = {
 	/**  The line, without escape sequences, shortened around the match. */
 	line: string,
 };
+
+/**  What [`log_read`] sends: the events in order, a few at a time, then the summary. */
+export type LogReadEvent = { type: "events"; events: LogEventDto[] } | { type: "end"; content: LogContent };
 
 /**  The matches of a search in one log. */
 export type LogSearchHit = {

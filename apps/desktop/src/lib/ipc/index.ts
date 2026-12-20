@@ -11,6 +11,7 @@ export { commands } from './bindings';
 
 export type Host = B.Host_Serialize;
 export type LogContent = B.LogContent;
+export type LogReadEvent = B.LogReadEvent;
 export type LogEventDto = B.LogEventDto;
 export type LogKind = B.LogKind;
 export type LogSearchHit = B.LogSearchHit;
