@@ -1649,9 +1649,14 @@ mod tests {
         assert!(b.start.contains("TermwireReady=%s"));
         assert!(b.powershell_start.starts_with(' ') && b.powershell_start.ends_with('\r'));
         assert!(b.powershell_start.contains("TermwireReady=powershell"));
-        assert!(b.cmd.starts_with(" if defined PROMPT (prompt ") && b.cmd.ends_with('\r'));
-        for start in [&b.start, &b.powershell_start, &b.cmd] {
+        // cmd expands a line's variables before running it, so its loader
+        // sets a default PROMPT on one line and wraps it on the next.
+        assert!(b.cmd.starts_with(" if not defined PROMPT ") && b.cmd.ends_with('\r'));
+        assert_eq!(b.cmd.matches('\r').count(), 2);
+        for start in [&b.start, &b.powershell_start] {
             assert_eq!(start.matches('\r').count(), 1);
+        }
+        for start in [&b.start, &b.powershell_start, &b.cmd] {
             assert!(!start.contains('\n'));
             assert!(start.len() < 1024, "fits a terminal line");
         }

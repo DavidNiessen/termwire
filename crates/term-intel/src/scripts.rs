@@ -423,14 +423,17 @@ pub fn resume_token_line(shell: Shell, token: &str) -> Option<String> {
     }
 }
 
-/// The line that adds shell integration marks to the prompt of a running cmd.exe (see
-/// [`cmd_prompt`]), keeping its `PROMPT`.
+/// The lines that add shell integration marks to the prompt of a running cmd.exe (see
+/// [`cmd_prompt`]), keeping its `PROMPT`: the default one if there is none, then the marks
+/// around it unless it has them already. No parenthesised block: cmd expands `%PROMPT%` before
+/// it parses one, so a `)` in it (conda's `(base) $P$G`) would end the block. Two lines, as
+/// cmd expands a line's variables before it runs any of its commands.
 #[must_use]
 pub fn cmd_loader() -> String {
     format!(
-        " if defined PROMPT (prompt {}) else prompt {}\r",
+        " if not defined PROMPT set \"PROMPT=$P$G\"\r \
+         if \"%PROMPT:633;A=%\"==\"%PROMPT%\" prompt {}\r",
         cmd_prompt(Some("%PROMPT%")),
-        cmd_prompt(None)
     )
 }
 
@@ -661,6 +664,20 @@ mod tests {
         assert!(cmd_prompt(Some("$T $P$G")).contains(r"$e\$T $P$G$e]633;B"));
         let wrapped = cmd_prompt(None);
         assert_eq!(cmd_prompt(Some(&wrapped)), wrapped);
+        // No parenthesised block (a `)` in the user's PROMPT would end it), and the line that
+        // uses %PROMPT% comes after the one that sets it.
+        let loader = cmd_loader();
+        let lines: Vec<&str> = loader.split_terminator('\r').collect();
+        assert_eq!(
+            lines,
+            [
+                r#" if not defined PROMPT set "PROMPT=$P$G""#,
+                &format!(
+                    r#" if "%PROMPT:633;A=%"=="%PROMPT%" prompt {}"#,
+                    cmd_prompt(Some("%PROMPT%"))
+                ),
+            ]
+        );
     }
 
     /// What [`compact`] relies on: no line starts inside a string (it would lose its
@@ -1887,8 +1904,8 @@ mod tests {
         use std::process::{Command, Stdio};
         let line = cmd_loader();
         assert!(line.starts_with(' ') && line.ends_with('\r'));
-        assert_eq!(line.matches(['\r', '\n']).count(), 1);
-        for user in [Some("$P$G"), Some("[$P]$G"), None] {
+        assert_eq!(line.matches(['\r', '\n']).count(), 2);
+        for user in [Some("$P$G"), Some("[$P]$G"), Some("(base) $P$G"), None] {
             let mut cmd = Command::new("cmd");
             cmd.args(["/d", "/q", "/k"]);
             match user {
@@ -1901,7 +1918,8 @@ mod tests {
                 .stderr(Stdio::piped())
                 .spawn()
                 .and_then(|mut c| {
-                    let input = format!("{line}\nexit\r\n");
+                    // Twice: the second time adds no marks.
+                    let input = format!("{line}{line}\nexit\r\n");
                     c.stdin.take().unwrap().write_all(input.as_bytes())?;
                     c.wait_with_output()
                 })
@@ -1916,6 +1934,11 @@ mod tests {
             );
             assert!(all.contains("\x1b]9;9;"), "{user:?}: {all:?}");
             assert!(all.contains(">\x1b]633;B\x1b\\"), "{user:?}: {all:?}");
+            // Not wrapped twice.
+            assert!(!all.contains("\x1b]633;B\x1b\\\x1b]633;B"), "{all:?}");
+            if user == Some("(base) $P$G") {
+                assert!(all.contains("\x1b\\(base) "), "{all:?}");
+            }
             if user == Some("[$P]$G") {
                 assert!(
                     all.contains("\x1b\\[") && all.contains("]>\x1b]633;B"),
