@@ -3,10 +3,12 @@
 //!
 //! Output is counted when it is queued for the UI, and the UI acknowledges it (`session_ack`)
 //! once xterm has parsed it. While more than [`HIGH_WATER`] bytes wait for that, the session
-//! stops reading its source (the PTY reader blocks, the protocol loops stop receiving, so SSH's
-//! window and the session host's own flow control hold the program back), until the UI is
-//! down to [`LOW_WATER`]. Input is never held back: Ctrl+C reaches the program while output
-//! waits.
+//! stops passing output on until the UI is down to [`LOW_WATER`]: the PTY reader blocks, the
+//! Telnet loop stops receiving (TCP holds the server back), a terminal of the session host has
+//! its output held there (see `session_host::client::Events`). SSH, Mosh and serial sessions
+//! read on into a bounded backlog instead, as their sources cannot be held back for one
+//! terminal alone (see [`super::backlog`]). Input is never held back: Ctrl+C reaches the
+//! program while output waits.
 //!
 //! A UI that stops acknowledging altogether (a webview suspended for good, a bug) must not
 //! freeze the session: after [`STUCK`] without an acknowledgement the session reads on, as it
@@ -146,6 +148,11 @@ impl Flow {
     fn wake(&self) {
         self.resumed.notify_all();
         self.notify.notify_waiters();
+    }
+
+    /// Whether the session reads on now (see [`Self::ready`]).
+    pub fn is_ready(&self) -> bool {
+        self.counter.lock().check(Instant::now()).is_ok()
     }
 
     /// Waits (blocking the thread) while the session is paused.

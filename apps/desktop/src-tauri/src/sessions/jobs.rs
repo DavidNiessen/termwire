@@ -723,6 +723,7 @@ mod hosted {
 mod ssh {
     use super::{Control, Event, Hidden};
     use crate::error::{CmdError, CmdResult};
+    use crate::sessions::backlog::Backlog;
     use ssh_engine::{ShellEvent, ShellHandle, ShellRequest};
     use term_intel::background::Background;
     use tokio::sync::mpsc;
@@ -824,17 +825,31 @@ mod ssh {
             .map_err(|e| CmdError::internal(e.to_string()))?;
         let (tx, events) = mpsc::channel(super::EVENT_QUEUE);
         tokio::spawn(async move {
+            // Read on while the terminal's UI is behind: the connection must not wait for
+            // it (see `backlog`).
+            let mut backlog = Backlog::default();
             let mut code = None;
-            while let Some(ev) = shell_events.recv().await {
-                match ev {
-                    ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. } => {
-                        if tx.send(Event::Output(d)).await.is_err() {
-                            return;
+            let mut ended = false;
+            while !ended || !backlog.is_empty() {
+                tokio::select! {
+                    ev = shell_events.recv(), if !ended => match ev {
+                        Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. }) => {
+                            backlog.push(d, drop);
                         }
-                    }
-                    ShellEvent::ExitStatus(c) => code = Some(i32::try_from(c).unwrap_or(i32::MAX)),
-                    ShellEvent::Closed => break,
-                    _ => {}
+                        Some(ShellEvent::ExitStatus(c)) => {
+                            code = Some(i32::try_from(c).unwrap_or(i32::MAX));
+                        }
+                        Some(ShellEvent::Closed) | None => ended = true,
+                        Some(_) => {}
+                    },
+                    permit = tx.reserve(), if !backlog.is_empty() => match permit {
+                        Ok(permit) => {
+                            if let Some(d) = backlog.pop() {
+                                permit.send(Event::Output(d));
+                            }
+                        }
+                        Err(_) => return,
+                    },
                 }
             }
             let _ = tx.send(Event::Exited(code)).await;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Serial console sessions (desktop: native ports; Android: USB serial plugin transport).
 
+use super::backlog::Backlog;
 use super::record::Recorder;
 use super::{EventSink, Input, SessionPhase, SessionTarget};
 use crate::error::{CmdError, CmdResult};
@@ -52,29 +53,36 @@ pub fn spawn(
             24,
             sink.nonce(),
         );
+        // Read on while the terminal in the UI is behind: a device without flow control would
+        // lose what the port does not take (see `backlog`).
+        let mut backlog = Backlog::default();
         loop {
+            sink.output_from(&mut backlog);
             tokio::select! {
-                // Not while the terminal in the UI is behind (see `flow`); input still goes
-                // through.
-                ev = async { sink.writable().await; events.recv().await } => match ev {
+                ev = events.recv() => match ev {
                     Some(serial_io::Event::Output(d)) => {
                         rec.output(&d);
-                        sink.output(d);
+                        backlog.push(d, |old| sink.skipped(&old));
                     }
                     Some(serial_io::Event::Closed { reason }) => {
+                        sink.output_all(&mut backlog);
                         sink.closed(Some(format!("{reason:?}")), false);
                         break;
                     }
                     None => {
+                        sink.output_all(&mut backlog);
                         sink.closed(None, false);
                         break;
                     }
                 },
+                // The UI caught up: what waits goes on (above).
+                () = sink.writable(), if !backlog.is_empty() => {}
                 msg = input.recv() => match msg {
                     Some(Input::Data(d)) => { let _ = session.write(&d).await; }
                     Some(Input::Resize { .. }) => {}
                     Some(Input::Close) | None => {
                         let _ = session.close().await;
+                        sink.output_all(&mut backlog);
                         sink.closed(None, false);
                         break;
                     }

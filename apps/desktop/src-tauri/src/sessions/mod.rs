@@ -8,6 +8,7 @@
 
 pub mod types;
 
+pub(crate) mod backlog;
 mod container;
 pub(crate) mod flow;
 #[cfg(desktop)]
@@ -475,6 +476,19 @@ impl EventSink {
         if data.is_empty() {
             return;
         }
+        self.scan(&data);
+        self.flow.sent(data.len());
+        let _ = self.queue.send(Out::Data(data));
+    }
+
+    /// Output that was read but is not shown (see [`backlog`]): its marks and reports still
+    /// count.
+    pub fn skipped(&self, data: &[u8]) {
+        self.scan(data);
+    }
+
+    /// Takes the command marks, status and resume reports in `data`.
+    fn scan(&self, data: &[u8]) {
         let now = now_ms();
         let mut changed = false;
         let (status_changed, notices) = {
@@ -483,10 +497,10 @@ impl EventSink {
             let before = blocks.status().version();
             match resume.as_mut() {
                 // Program resume reports (and the shell's command marks) from the same scan.
-                Some(r) => blocks.feed_with_osc(&data, now, |payload| {
+                Some(r) => blocks.feed_with_osc(data, now, |payload| {
                     changed |= r.tracker.feed_osc(payload, unix_secs(now));
                 }),
-                None => blocks.feed(&data, now),
+                None => blocks.feed(data, now),
             }
             (blocks.status().version() != before, blocks.take_notices())
         };
@@ -496,8 +510,6 @@ impl EventSink {
         if changed {
             self.tell_resume();
         }
-        self.flow.sent(data.len());
-        let _ = self.queue.send(Out::Data(data));
         if status_changed {
             self.status.changed();
         }
@@ -563,6 +575,27 @@ impl EventSink {
     /// Waits while the UI is behind with the output (see [`flow`]). Cancel safe.
     pub async fn writable(&self) {
         self.flow.ready().await;
+    }
+
+    /// Whether the UI keeps up now: [`Self::writable`] would not wait.
+    pub fn writable_now(&self) -> bool {
+        self.flow.is_ready()
+    }
+
+    /// Hands what waits in `backlog` to the UI while it keeps up.
+    pub fn output_from(&self, backlog: &mut backlog::Backlog) {
+        while !backlog.is_empty() && self.writable_now() {
+            if let Some(data) = backlog.pop() {
+                self.output(data);
+            }
+        }
+    }
+
+    /// Hands everything in `backlog` to the UI (the session ends).
+    pub fn output_all(&self, backlog: &mut backlog::Backlog) {
+        while let Some(data) = backlog.pop() {
+            self.output(data);
+        }
     }
 
     /// [`Self::writable`], blocking the thread (the PTY reader threads).

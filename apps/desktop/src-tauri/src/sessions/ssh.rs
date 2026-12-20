@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! SSH and Mosh sessions on top of `ssh-engine` and `mosh-proto`.
 
+use super::backlog::Backlog;
 use super::record::Recorder;
 use super::resolve::SshPlan;
 use super::{EventSink, Input, SessionEvent, SessionPhase};
@@ -215,24 +216,29 @@ pub(super) async fn pump(
         }
         let _ = shell.write(s.as_bytes()).await;
     }
+    // Read on while the terminal in the UI is behind: the connection must not wait for it
+    // (see `backlog`).
+    let mut backlog = Backlog::default();
     let closed = loop {
+        sink.output_from(&mut backlog);
         tokio::select! {
-            // Not while the terminal in the UI is behind (see `flow`): the channel's window
-            // holds the server back meanwhile, input still goes through.
-            ev = async { sink.writable().await; events.recv().await } => match ev {
+            ev = events.recv() => match ev {
                 Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. }) => {
                     let d = shown(d);
                     rec.output(&d);
-                    sink.output(d);
+                    backlog.push(d, |old| sink.skipped(&old));
                 }
                 Some(ShellEvent::ExitStatus(code)) => {
                     if code != 0 {
-                        sink.output(format!("\r\n[exit status {code}]\r\n").into_bytes());
+                        let note = format!("\r\n[exit status {code}]\r\n").into_bytes();
+                        backlog.push(note, |old| sink.skipped(&old));
                     }
                 }
                 Some(ShellEvent::Closed | ShellEvent::Eof) | None => break None,
                 Some(_) => {}
             },
+            // The UI caught up: what waits goes on (above).
+            () = sink.writable(), if !backlog.is_empty() => {}
             msg = input.recv() => match msg {
                 Some(Input::Data(d)) => { let _ = shell.write(&d).await; }
                 Some(Input::Resize { cols, rows }) => {
@@ -245,6 +251,7 @@ pub(super) async fn pump(
                 }
             },
             reason = conn.closed() => {
+                sink.output_all(&mut backlog);
                 let network = reason.category == CloseCategory::Network;
                 sink.closed(network.then(|| "network".to_owned()), false);
                 rec.finish();
@@ -253,6 +260,7 @@ pub(super) async fn pump(
         }
     };
     let _ = closed;
+    sink.output_all(&mut backlog);
     rec.finish();
     conn.close().await;
     sink.closed(None, false);
@@ -408,14 +416,16 @@ async fn run_mosh(
         rows,
         sink.nonce(),
     );
+    // Read on while the terminal in the UI is behind: the session serves input and keepalives
+    // only while its events are taken (see `backlog`).
+    let mut backlog = Backlog::default();
     loop {
+        sink.output_from(&mut backlog);
         tokio::select! {
-            // Not while the terminal in the UI is behind (see `flow`); input still goes
-            // through.
-            ev = async { sink.writable().await; events.recv().await } => match ev {
+            ev = events.recv() => match ev {
                 Some(mosh_proto::Event::Output(d)) => {
                     rec.output(&d);
-                    sink.output(d);
+                    backlog.push(d, |old| sink.skipped(&old));
                 }
                 // The server's screen took a new size: the output after it is drawn for that
                 // size, so the log resizes here rather than when the window was resized.
@@ -425,6 +435,8 @@ async fn run_mosh(
                 Some(mosh_proto::Event::Status(_)) => {}
                 Some(mosh_proto::Event::Closed { .. }) | None => break,
             },
+            // The UI caught up: what waits goes on (above).
+            () = sink.writable(), if !backlog.is_empty() => {}
             msg = input.recv() => match msg {
                 Some(Input::Data(d)) => { let _ = session.write(&d).await; }
                 Some(Input::Resize { cols, rows }) => { let _ = session.resize(cols, rows).await; }
@@ -435,6 +447,7 @@ async fn run_mosh(
             }
         }
     }
+    sink.output_all(&mut backlog);
     rec.finish();
     sink.closed(None, false);
 }
