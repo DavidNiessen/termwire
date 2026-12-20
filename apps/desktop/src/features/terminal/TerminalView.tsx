@@ -2587,6 +2587,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       window.removeEventListener('mouseup', onClickUp, true);
       cancelAnimationFrame(stickyFrame);
       cancelAnimationFrame(liveFrame);
+      cancelAnimationFrame(passwordFrame);
+      if (contextTimer) clearTimeout(contextTimer);
       shellTitle.flush();
       box?.dispose();
       box = null;
