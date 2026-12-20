@@ -26,6 +26,7 @@ import {
   type RunbookRun,
   type Snippet,
   type SnippetPackage,
+  type VaultChanged,
 } from './ipc';
 
 export const queryClient = new QueryClient({
@@ -55,6 +56,17 @@ const kindToKey: Record<string, string[]> = {
   log: ['logs'],
 };
 
+/**
+ * The queries a vault change makes stale: those of its kind, and for a settings document
+ * only those of that document (some change all the time, e.g. the open tabs). Everything
+ * for a kind this does not know.
+ */
+export function changedQueries(e: VaultChanged): { queryKey: string[] } | undefined {
+  if (e.kind === 'settings' && e.name !== undefined) return { queryKey: ['settings', e.name] };
+  const key = kindToKey[e.kind];
+  return key ? { queryKey: key } : undefined;
+}
+
 /** Keeps the query cache in sync with changes made anywhere (other windows, sync, imports). */
 export function useVaultEvents(enabled: boolean): void {
   const qc = useQueryClient();
@@ -64,8 +76,7 @@ export function useVaultEvents(enabled: boolean): void {
     let cancelled = false;
     let unlistenRuns: (() => void) | undefined;
     void onVaultChanged((e) => {
-      const key = kindToKey[e.kind];
-      void qc.invalidateQueries(key ? { queryKey: key } : undefined);
+      void qc.invalidateQueries(changedQueries(e));
       // Open logs that were still being recorded may have ended or grown.
       if (e.kind === 'log') {
         void qc.invalidateQueries({

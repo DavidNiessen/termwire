@@ -26,6 +26,26 @@ pub struct VaultChanged {
     pub kind: String,
 }
 
+/// [`VaultChanged`] for a settings document: says which, so that only what reads it is
+/// refreshed (some documents change all the time, e.g. the open tabs).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsChanged {
+    /// Always `settings`.
+    pub kind: &'static str,
+    pub name: String,
+}
+
+fn notify_settings(app: &AppHandle, name: &str) {
+    let _ = app.emit(
+        VAULT_CHANGED,
+        SettingsChanged {
+            kind: "settings",
+            name: name.to_owned(),
+        },
+    );
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -514,7 +534,7 @@ pub async fn save_settings(
     })
     .await?;
     if changed {
-        notify(&app, "settings");
+        notify_settings(&app, &name);
     }
     Ok(())
 }
@@ -531,7 +551,7 @@ pub async fn delete_settings(app: AppHandle, name: String) -> CmdResult<()> {
     })
     .await?;
     if changed {
-        notify(&app, "settings");
+        notify_settings(&app, &name);
     }
     Ok(())
 }

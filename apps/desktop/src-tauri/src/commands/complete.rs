@@ -1409,24 +1409,36 @@ fn bootstrap(nonce: &str, options: term_intel::scripts::ScriptOptions) -> Integr
     }
 }
 
-/// Rebuilds completers whenever the vault reports a change (history, snippets, sync).
-/// Session logs starting and ending change nothing they use.
+/// Rebuilds completers whenever the vault reports a change to what they read: snippets and
+/// command histories. Everything else (session logs starting and ending, the open tabs saved
+/// as settings, hosts) changes nothing they use.
 pub fn watch_vault(app: &AppHandle) {
     use tauri::Listener as _;
     let handle = app.clone();
     app.listen(crate::commands::entities::VAULT_CHANGED, move |event| {
-        if !only_logs_changed(event.payload()) {
+        if affects_completers(event.payload()) {
             handle.state::<CompletionState>().invalidate();
         }
     });
 }
 
-/// Whether a [`crate::commands::entities::VaultChanged`] payload is about session logs only.
-fn only_logs_changed(payload: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(payload).is_ok_and(|v| {
-        v.get("kind").and_then(serde_json::Value::as_str)
-            == Some(crate::commands::logs::LOG_CHANGED_KIND)
-    })
+/// Whether a [`crate::commands::entities::VaultChanged`] payload (or a
+/// [`crate::commands::entities::SettingsChanged`] one) is about something completers read.
+fn affects_completers(payload: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(payload) else {
+        return true;
+    };
+    let field = |f: &str| v.get(f).and_then(serde_json::Value::as_str);
+    match field("kind") {
+        // Without a kind it may be anything.
+        Some("snippet" | "package" | "history") | None => true,
+        // A settings document without a name may be any of them.
+        Some("settings") => field("name").is_none_or(|n| {
+            n == crate::commands::logs::HISTORY
+                || n.starts_with(&format!("{}-", crate::commands::logs::HISTORY))
+        }),
+        Some(_) => false,
+    }
 }
 
 #[cfg(test)]
@@ -1434,10 +1446,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn log_changes_leave_completers_alone() {
-        assert!(only_logs_changed(r#"{"kind":"log"}"#));
-        assert!(!only_logs_changed(r#"{"kind":"history"}"#));
-        assert!(!only_logs_changed("not json"));
+    fn only_changes_to_what_completers_read_rebuild_them() {
+        for payload in [
+            r#"{"kind":"snippet"}"#,
+            r#"{"kind":"history"}"#,
+            r#"{"kind":"settings"}"#,
+            r#"{"kind":"settings","name":"history"}"#,
+            r#"{"kind":"settings","name":"history-7d8e"}"#,
+            "not json",
+        ] {
+            assert!(affects_completers(payload), "{payload}");
+        }
+        for payload in [
+            r#"{"kind":"log"}"#,
+            r#"{"kind":"host"}"#,
+            r#"{"kind":"settings","name":"tabs"}"#,
+            r#"{"kind":"settings","name":"historyView"}"#,
+        ] {
+            assert!(!affects_completers(payload), "{payload}");
+        }
     }
 
     #[test]

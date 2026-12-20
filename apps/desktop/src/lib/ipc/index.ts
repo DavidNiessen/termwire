@@ -257,6 +257,8 @@ export const VAULT_CHANGED = 'vault://changed';
 
 export interface VaultChanged {
   kind: string;
+  /** For `settings`: the document that changed (absent when any may have). */
+  name?: string;
 }
 
 /** Subscribes to vault change notifications emitted by the core. */
