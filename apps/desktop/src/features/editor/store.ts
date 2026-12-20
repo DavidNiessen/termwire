@@ -12,6 +12,7 @@ import type { FileRef } from '@/stores/app';
 
 import { containerKey } from '../containers/model';
 
+import { localPathKey } from './fileUri';
 import type { ViewerKind } from './fileTypes';
 
 /** What the quick-open dialog lists: files, languages, tasks, or the active file's commits. */
@@ -142,7 +143,9 @@ export function sourceKey(source: FsSource): string {
 
 /** The document id of a file. */
 export function docKey(ref: FileRef): string {
-  return `${sourceKey(ref.source)}\n${ref.path}`;
+  // One document per file, however its path is spelled (Windows: `C:\a.ts`, `c:/A.ts`).
+  const path = ref.source.type === 'local' ? localPathKey(ref.path) : ref.path;
+  return `${sourceKey(ref.source)}\n${path}`;
 }
 
 export function sameSource(a: FsSource, b: FsSource): boolean {
