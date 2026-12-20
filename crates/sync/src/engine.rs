@@ -237,6 +237,18 @@ enum Fetched {
     Vanished,
 }
 
+/// Segments of one device downloaded at once (see [`SyncEngine::prefetch`]).
+const PREFETCH: usize = 4;
+
+/// Downloaded segments of one device, by name.
+#[derive(Default)]
+struct Fetches<'s> {
+    /// Looked at (and reported if bad).
+    done: HashMap<&'s str, Fetched>,
+    /// Downloaded ahead, not looked at yet.
+    ahead: HashMap<&'s str, Result<Fetched, SyncError>>,
+}
+
 struct Ctx<'a> {
     key: SymmetricKey,
     vault_id: Uuid,
@@ -324,14 +336,17 @@ impl SyncEngine {
     /// [`Self::fetch`] once per name, reporting a bad segment.
     async fn fetch_cached<'s>(
         ctx: &Ctx<'_>,
-        cache: &mut HashMap<&'s str, Fetched>,
+        cache: &mut Fetches<'s>,
         device: DeviceId,
         seg: &'s SegmentName,
         size: u64,
         issues: &mut Vec<Issue>,
     ) -> Result<(), SyncError> {
-        if !cache.contains_key(seg.name.as_str()) {
-            let f = Self::fetch(ctx, seg, size).await?;
+        if !cache.done.contains_key(seg.name.as_str()) {
+            let f = match cache.ahead.remove(seg.name.as_str()) {
+                Some(f) => f?,
+                None => Self::fetch(ctx, seg, size).await?,
+            };
             if let Fetched::Bad(reason) = &f {
                 issues.push(Issue::Tampered {
                     device,
@@ -339,9 +354,37 @@ impl SyncEngine {
                     reason: reason.clone(),
                 });
             }
-            cache.insert(&seg.name, f);
+            cache.done.insert(&seg.name, f);
         }
         Ok(())
+    }
+
+    /// Downloads the next [`PREFETCH`] segments of `pending` at once, unless the first is
+    /// there already. They are only kept: what they hold (or that a download failed) counts
+    /// once [`Self::fetch_cached`] gets to them, so the outcome is that of downloading one
+    /// after the other.
+    async fn prefetch<'s>(
+        ctx: &Ctx<'_>,
+        cache: &mut Fetches<'s>,
+        pending: &'s [(SegmentName, u64)],
+    ) {
+        let fetched = |s: &SegmentName| {
+            cache.done.contains_key(s.name.as_str()) || cache.ahead.contains_key(s.name.as_str())
+        };
+        if pending.first().is_none_or(|(s, _)| fetched(s)) {
+            return;
+        }
+        let next: Vec<&'s (SegmentName, u64)> = pending
+            .iter()
+            .filter(|(s, _)| !fetched(s))
+            .take(PREFETCH)
+            .collect();
+        let results =
+            futures_util::future::join_all(next.iter().map(|(s, size)| Self::fetch(ctx, s, *size)))
+                .await;
+        for ((s, _), r) in next.into_iter().zip(results) {
+            cache.ahead.insert(&s.name, r);
+        }
     }
 
     /// Downloads and applies new segments of one device. Returns `true` if a snapshot
@@ -356,7 +399,7 @@ impl SyncEngine {
         report: &mut SyncReport,
         issues: &mut Vec<Issue>,
     ) -> Result<bool, SyncError> {
-        let mut cache: HashMap<&str, Fetched> = HashMap::new();
+        let mut cache = Fetches::default();
         let start = state.head(device).map_or(0, |h| h.counter);
         // The head's file is gone but another one sits at its position: a fork if that one
         // verifies, junk otherwise (reported unless the chain moves past it).
@@ -369,7 +412,7 @@ impl SyncEngine {
                 .filter(|(s, _)| s.counter == start && s.name != seen)
             {
                 Self::fetch_cached(ctx, &mut cache, device, s, *size, &mut at_head).await?;
-                if matches!(cache.get(s.name.as_str()), Some(Fetched::Valid(..))) {
+                if matches!(cache.done.get(s.name.as_str()), Some(Fetched::Valid(..))) {
                     issues.push(Issue::Fork {
                         device,
                         counter: start,
@@ -386,7 +429,7 @@ impl SyncEngine {
                 continue;
             }
             Self::fetch_cached(ctx, &mut cache, device, s, *size, issues).await?;
-            if matches!(cache.get(s.name.as_str()), Some(Fetched::Valid(..))) {
+            if matches!(cache.done.get(s.name.as_str()), Some(Fetched::Valid(..))) {
                 pending = &pending[pending.partition_point(|(p, _)| p.counter < s.counter)..];
                 break;
             }
@@ -394,6 +437,7 @@ impl SyncEngine {
 
         let mut advanced_others = false;
         while let Some((first, _)) = pending.first() {
+            Self::prefetch(ctx, &mut cache, pending).await;
             let counter = first.counter;
             let (group, rest) =
                 pending.split_at(pending.partition_point(|(s, _)| s.counter == counter));
@@ -412,7 +456,7 @@ impl SyncEngine {
             let mut valid = Vec::new();
             for (s, size) in group {
                 Self::fetch_cached(ctx, &mut cache, device, s, *size, issues).await?;
-                if let Some(Fetched::Valid(bytes, body)) = cache.remove(s.name.as_str()) {
+                if let Some(Fetched::Valid(bytes, body)) = cache.done.remove(s.name.as_str()) {
                     valid.push((s, bytes, body));
                 }
             }
