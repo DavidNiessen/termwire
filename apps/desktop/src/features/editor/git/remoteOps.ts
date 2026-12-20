@@ -26,6 +26,11 @@ import i18n from '@/lib/i18n';
 
 import { autoSaveDocs, checkOnDisk } from '../documents';
 import { currentEditorSettings } from '../settings';
+// The GitHub side builds on this module, which offers it after a push: the modules import each
+// other, which is fine as neither uses the other while it loads. (They were imported
+// dynamically, which saved nothing: the git panel and the palette import them anyway.)
+import { createPullOffer } from '../github/newPull';
+import { newGitHubRemote } from '../github/publish';
 import { docsOf, setBusy, useGitBusy } from './ops';
 import { refreshAfterGit, repoFor, useGit, type Repo } from './status';
 
@@ -275,9 +280,7 @@ function pushedToast(
 }
 
 /** Opening a pull request from the branch just published, when the repository is on GitHub. */
-async function pullOffer(repo: Repo): Promise<{ label: string; onClick: () => void } | undefined> {
-  // Loaded when needed: the GitHub side builds on this module.
-  const { createPullOffer } = await import('../github/newPull');
+function pullOffer(repo: Repo): { label: string; onClick: () => void } | undefined {
   return createPullOffer(repo) ?? undefined;
 }
 
@@ -417,7 +420,7 @@ export async function publishRepo(
     run((op, events) => commands.gitPublish(repo.source, repo.status.root, to, op, events)),
   );
   if (!settled(o, 'publish')) return false;
-  const offer = offerPull && !o.value.rejected ? await pullOffer(repo) : undefined;
+  const offer = offerPull && !o.value.rejected ? pullOffer(repo) : undefined;
   return pushedToast(repo, o.value, t('git.published', { branch, remote: to }), offer);
 }
 
@@ -438,8 +441,6 @@ async function pickRemote(repo: Repo, title: string): Promise<string | null> {
     });
     if (where === 'other') return addRemote(repo);
     if (where !== 'github') return null;
-    // Loaded when needed: the GitHub side builds on this module.
-    const { newGitHubRemote } = await import('../github/publish');
     return newGitHubRemote(repo);
   }
   const only = remotes[0];
