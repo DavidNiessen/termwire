@@ -9,7 +9,7 @@
 //! can be large, and are for the app, not the screen or a recording) and [`parse_listing`]
 //! reads one, checking the session's nonce so that other output cannot forge a listing.
 
-use crate::shell::vscode_unescape;
+use crate::shell::unescape_633;
 
 /// The start of a listing report.
 const MARK: &[u8] = b"\x1b]633;P;Files=";
@@ -108,14 +108,14 @@ pub fn parse_listing(payload: &[u8], nonce: &str) -> Option<Listing> {
     if nonce.is_empty() || given != nonce.as_bytes() {
         return None;
     }
-    let dir = vscode_unescape(parts.next()?);
+    let dir = unescape_633(parts.next()?);
     if dir.is_empty() || dir.chars().any(char::is_control) {
         return None;
     }
-    let home = vscode_unescape(parts.next()?);
+    let home = unescape_633(parts.next()?);
     let entries = parts
         .filter(|p| !p.is_empty())
-        .map(vscode_unescape)
+        .map(unescape_633)
         .filter_map(|name| {
             let (name, is_dir) = match name.strip_suffix('/') {
                 Some(n) => (n.to_owned(), true),
