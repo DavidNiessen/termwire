@@ -172,7 +172,9 @@ fn apply_bundle(state: &AppState, bundle: ImportBundle) -> CmdResult<ImportSumma
         ..ImportSummary::default()
     };
     let key_files: Vec<_> = bundle.keys;
-    // One transaction for the whole import rather than one per record.
+    // One transaction for the whole import rather than one per record. A host the vault
+    // refuses (it does not validate) is left out with a warning; a write that fails (a full
+    // disk) fails the whole batch, also when it is a host's, and nothing is imported.
     state.with_vault(|v| {
         v.batch(|v| {
             for s in &bundle.secrets {

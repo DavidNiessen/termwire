@@ -1591,6 +1591,63 @@ fn batches_commit_together_or_not_at_all() {
     assert_eq!(hosts, vec![a, b, changed]);
 }
 
+/// A batch like an import that turns a failed write into a warning and goes on; `fail` is the
+/// trigger action that makes writing `b` fail.
+fn batch_with_failed_write(fail: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let kept = Host::new("kept", "10.0.0.1");
+    v.put(&kept).unwrap();
+    let (a, b, c) = (
+        Host::new("a", "10.0.0.2"),
+        Host::new("b", "10.0.0.3"),
+        Host::new("c", "10.0.0.4"),
+    );
+    // Another handle on the file, as SQLite itself would fail (a full disk, an I/O error).
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER fail BEFORE INSERT ON docs WHEN NEW.record = 'host:{}' \
+             BEGIN SELECT {fail}; END;",
+            b.id
+        ))
+        .unwrap();
+
+    let mut warnings = Vec::new();
+    let out: Result<(), VaultError> = v.batch(|v| {
+        v.put(&a)?;
+        if let Err(e) = v.put(&b) {
+            warnings.push(e.to_string());
+        }
+        // Not written: it would commit on its own after SQLite rolled back.
+        if let Err(e) = v.put(&c) {
+            warnings.push(e.to_string());
+        }
+        Ok(())
+    });
+    assert!(matches!(out, Err(VaultError::BatchFailed(_))), "{out:?}");
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    // The cache and the file agree: nothing of the batch.
+    assert_eq!(v.list::<Host>().unwrap(), vec![kept.clone()]);
+    drop(v);
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    assert_eq!(v.list::<Host>().unwrap(), vec![kept]);
+    // And the vault takes writes again.
+    v.put(&a).unwrap();
+}
+
+#[test]
+fn a_batch_rolled_back_by_sqlite_writes_nothing_more() {
+    batch_with_failed_write("RAISE(ROLLBACK, 'database or disk is full')");
+}
+
+#[test]
+fn a_batch_fails_as_a_whole_after_a_failed_write() {
+    batch_with_failed_write("RAISE(ABORT, 'disk I/O error')");
+}
+
 #[test]
 fn many_remote_ops_on_one_record_apply_like_one_at_a_time() {
     let dir = tempfile::tempdir().unwrap();

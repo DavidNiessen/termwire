@@ -415,9 +415,20 @@ pub struct Vault {
     state: Option<Unlocked>,
     /// Tampering found in the header by this handle (see [`crate::integrity`]).
     integrity_issues: Vec<String>,
-    /// Inside [`Self::batch`]: the cached documents as they were before the batch wrote them
-    /// (`None`: not cached), put back if it rolls back.
-    batch: Option<HashMap<String, Option<Doc>>>,
+    /// Inside [`Self::batch`].
+    batch: Option<Batch>,
+}
+
+/// A [`Vault::batch`] under way.
+#[derive(Default)]
+struct Batch {
+    /// The cached documents as they were before the batch wrote them (`None`: not cached),
+    /// put back if it rolls back.
+    undo: HashMap<String, Option<Doc>>,
+    /// Why a write of the batch failed. SQLite may have rolled the transaction back itself
+    /// then (`SQLITE_FULL`, `SQLITE_IOERR`, `RAISE(ROLLBACK)`...), and a later write would
+    /// commit on its own: none is made, and the batch fails even if its caller went on.
+    failed: Option<String>,
 }
 
 impl std::fmt::Debug for Vault {
@@ -1491,17 +1502,20 @@ impl Vault {
         self.conn
             .execute_batch("BEGIN IMMEDIATE")
             .map_err(VaultError::from)?;
-        self.batch = Some(HashMap::new());
+        self.batch = Some(Batch::default());
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
-        let undo = self.batch.take().unwrap_or_default();
-        let committed = match &out {
-            Ok(Ok(_)) => self.conn.execute_batch("COMMIT").map_err(VaultError::from),
+        let Batch { undo, failed } = self.batch.take().unwrap_or_default();
+        let committed = match (&out, failed) {
+            (Ok(Ok(_)), Some(why)) => Err(VaultError::BatchFailed(why)),
+            (Ok(Ok(_)), None) => self.conn.execute_batch("COMMIT").map_err(VaultError::from),
             _ => Err(VaultError::Invalid("the batch failed".into())),
         };
         if let Err(e) = committed {
             if !self.conn.is_autocommit() {
                 let _ = self.conn.execute_batch("ROLLBACK");
             }
+            // Nothing of the batch is in the file (no write follows a failed one, see
+            // `persist`), so the cache goes back to what it was.
             if let Some(state) = self.state.as_mut() {
                 for (record, doc) in undo {
                     match doc {
@@ -2017,34 +2031,61 @@ impl Vault {
     ) -> Result<(), VaultError> {
         let vault_id = self.header.vault_id;
         let key = self.unlocked()?.key.clone();
-        // Inside a batch, its transaction holds the writes.
-        let own = match self.batch {
-            Some(_) => None,
-            None => Some(self.conn.unchecked_transaction()?),
-        };
-        let conn: &Connection = own.as_deref().unwrap_or(&self.conn);
-        for op in if local { &[] } else { ops } {
-            let blob = key.seal(op_aad(vault_id, op.id).as_bytes(), &serde_json::to_vec(op)?)?;
-            conn.prepare_cached("INSERT INTO ops (id, local, remote, blob) VALUES (?1, 0, 0, ?2)")?
-                .execute(params![op.id.to_string(), blob])?;
-        }
-        let blob = key.seal(
-            doc_aad(vault_id, record).as_bytes(),
-            &serde_json::to_vec(&doc)?,
-        )?;
-        conn.prepare_cached(UPSERT_DOC)?
-            .execute(params![record, blob])?;
-        if let Some(tx) = own {
+        if let Some(batch) = self.batch.as_mut() {
+            // Inside a batch, its transaction holds the writes; once one failed, or the
+            // transaction is gone, nothing more is written.
+            if let Some(why) = &batch.failed {
+                return Err(VaultError::BatchFailed(why.clone()));
+            }
+            let written = if self.conn.is_autocommit() {
+                Err(VaultError::BatchFailed(
+                    "the database ended the transaction".into(),
+                ))
+            } else {
+                write_rows(&self.conn, &key, vault_id, ops, record, &doc, local)
+            };
+            if let Err(e) = &written {
+                batch.failed = Some(e.to_string());
+            }
+            written?;
+        } else {
+            let tx = self.conn.unchecked_transaction()?;
+            write_rows(&tx, &key, vault_id, ops, record, &doc, local)?;
             tx.commit()?;
         }
         if cache && let Some(state) = self.state.as_mut() {
             let before = state.docs.insert(record.to_owned(), doc);
-            if let Some(undo) = self.batch.as_mut() {
-                undo.entry(record.to_owned()).or_insert(before);
+            if let Some(batch) = self.batch.as_mut() {
+                batch.undo.entry(record.to_owned()).or_insert(before);
             }
         }
         Ok(())
     }
+}
+
+/// Writes a record's document and, unless it is `local`, its operations (see
+/// [`Vault::persist`]).
+fn write_rows(
+    conn: &Connection,
+    key: &SymmetricKey,
+    vault_id: Uuid,
+    ops: &[Op],
+    record: &str,
+    doc: &Doc,
+    local: bool,
+) -> Result<(), VaultError> {
+    for op in if local { &[] } else { ops } {
+        let blob = key.seal(op_aad(vault_id, op.id).as_bytes(), &serde_json::to_vec(op)?)?;
+        conn.prepare_cached("INSERT INTO ops (id, local, remote, blob) VALUES (?1, 0, 0, ?2)")?
+            .execute(params![op.id.to_string(), blob])?;
+    }
+    let blob = key.seal(
+        doc_aad(vault_id, record).as_bytes(),
+        &serde_json::to_vec(doc)?,
+    )?;
+    conn.prepare_cached(UPSERT_DOC)?
+        .execute(params![record, blob])?;
+    Ok(())
 }
 
 #[allow(

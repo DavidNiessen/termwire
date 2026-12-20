@@ -27,6 +27,8 @@ pub enum VaultError {
     Invalid(String),
     #[error("unsupported vault version {0}")]
     UnsupportedVersion(u32),
+    #[error("the batch of changes was not stored: {0}")]
+    BatchFailed(String),
     #[error("database error: {0}")]
     Database(#[from] rusqlite::Error),
     #[error("serialization error: {0}")]
