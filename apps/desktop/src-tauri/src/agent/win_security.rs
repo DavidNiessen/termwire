@@ -183,6 +183,54 @@ impl PipeSecurity {
     }
 }
 
+/// The accept loop of a pipe server: waits for the next client on `server` (an instance of
+/// pipe `name`) and returns its instance, leaving a fresh one waiting in `server`. Never
+/// fails, so a listener never stops: a client that opened the instance and closed it again
+/// before it was waited for (`ERROR_NO_DATA`) leaves an instance that takes no client until
+/// it is disconnected, and an instance that cannot be created now is retried.
+///
+/// The fresh instance is always created before the last one goes away, so the pipe's name
+/// never lapses for another process to take.
+pub async fn accept(
+    security: &mut PipeSecurity,
+    server: &mut NamedPipeServer,
+    name: &str,
+) -> NamedPipeServer {
+    loop {
+        match server.connect().await {
+            Ok(()) => {
+                let fresh = create_retrying(security, name).await;
+                return std::mem::replace(server, fresh);
+            }
+            Err(e) => {
+                log::debug!("a pipe client went away before it was accepted: {e}");
+                if server.disconnect().is_err() {
+                    *server = create_retrying(security, name).await;
+                }
+                tokio::time::sleep(RETRY).await;
+            }
+        }
+    }
+}
+
+const RETRY: std::time::Duration = std::time::Duration::from_millis(50);
+const MAX_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Another instance of pipe `name`, retried (with growing pauses) until it can be created.
+async fn create_retrying(security: &mut PipeSecurity, name: &str) -> NamedPipeServer {
+    let mut pause = RETRY;
+    loop {
+        match security.create(ServerOptions::new().reject_remote_clients(true), name) {
+            Ok(server) => return server,
+            Err(e) => {
+                log::warn!("cannot create another pipe instance, retrying: {e}");
+                tokio::time::sleep(pause).await;
+                pause = (pause * 2).min(MAX_RETRY);
+            }
+        }
+    }
+}
+
 impl Drop for PipeSecurity {
     fn drop(&mut self) {
         // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW; freed once.

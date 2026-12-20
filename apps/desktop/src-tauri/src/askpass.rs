@@ -122,7 +122,8 @@ type Ops = Arc<Mutex<HashMap<String, Waiting>>>;
 /// may ask.
 #[derive(Default)]
 pub(crate) struct Askpass {
-    endpoint: tokio::sync::OnceCell<Result<String, String>>,
+    /// Set once the listener runs; a failed start is tried again by the next operation.
+    endpoint: tokio::sync::OnceCell<String>,
     ops: Ops,
 }
 
@@ -148,10 +149,10 @@ impl Askpass {
     ) -> CmdResult<(Registration, mpsc::Receiver<Question>)> {
         let endpoint = self
             .endpoint
-            .get_or_init(|| async { listen(app, self.ops.clone()).map_err(|e| e.to_string()) })
+            .get_or_try_init(|| async { listen(app, self.ops.clone()) })
             .await
-            .clone()
-            .map_err(|e| CmdError::internal(format!("cannot ask for passwords: {e}")))?;
+            .map_err(|e| CmdError::internal(format!("cannot ask for passwords: {e}")))?
+            .clone();
         let exe = std::env::current_exe()
             .map_err(|e| CmdError::internal(format!("cannot ask for passwords: {e}")))?;
         let exe = exe.to_string_lossy().into_owned();
@@ -245,15 +246,8 @@ fn listen(_app: &AppHandle, ops: Ops) -> io::Result<String> {
     let pipe = name.clone();
     tauri::async_runtime::spawn(async move {
         loop {
-            if server.connect().await.is_err() {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                continue;
-            }
-            let Ok(next) = security.create(ServerOptions::new().reject_remote_clients(true), &pipe)
-            else {
-                return;
-            };
-            let client = std::mem::replace(&mut server, next);
+            let client =
+                crate::agent::win_security::accept(&mut security, &mut server, &pipe).await;
             tauri::async_runtime::spawn(handle(ops.clone(), client));
         }
     });
@@ -398,10 +392,22 @@ fn connect(endpoint: &str) -> io::Result<std::fs::File> {
     if !endpoint.starts_with(r"\\.\pipe\") {
         return Err(io::Error::other("not a local pipe"));
     }
-    let pipe = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(endpoint)?;
+    let mut tries = 0;
+    let pipe = loop {
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(endpoint)
+        {
+            Ok(pipe) => break pipe,
+            // ERROR_PIPE_BUSY: every instance is in use; the app creates a new one.
+            Err(e) if e.raw_os_error() == Some(231) && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(e),
+        }
+    };
     match crate::agent::win_security::served_by_current_user(pipe.as_raw_handle()) {
         Ok(true) => Ok(pipe),
         _ => Err(io::Error::new(
