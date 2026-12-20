@@ -89,6 +89,24 @@ function setExpanded(treeId: string, fn: (open: string[]) => string[]): void {
   useExpanded.setState((s) => ({ byTree: { ...s.byTree, [treeId]: fn(s.byTree[treeId] ?? []) } }));
 }
 
+/** Forgets the expanded folders of every tree (the vault locked or another one opened). */
+export function clearExpanded(): void {
+  if (Object.keys(useExpanded.getState().byTree).length > 0) useExpanded.setState({ byTree: {} });
+}
+
+/** Forgets the expanded folders of the trees `keep` says no (their place is gone). */
+export function pruneExpanded(keep: (treeId: string) => boolean): void {
+  const { byTree } = useExpanded.getState();
+  const kept = Object.entries(byTree).filter(([id]) => keep(id));
+  if (kept.length < Object.keys(byTree).length)
+    useExpanded.setState({ byTree: Object.fromEntries(kept) });
+}
+
+/** The expanded folders of tree `treeId` (for tests). */
+export function expandedOf(treeId: string): readonly string[] | undefined {
+  return useExpanded.getState().byTree[treeId];
+}
+
 /** Collapses every folder of tree `treeId`. */
 export function collapseAll(treeId: string): void {
   setExpanded(treeId, () => []);

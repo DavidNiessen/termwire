@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { FileEntry } from '@/lib/ipc';
 
-import { sortEntries, widestRow } from './FileTree';
+import {
+  clearExpanded,
+  collapseAll,
+  expandedOf,
+  pruneExpanded,
+  sortEntries,
+  widestRow,
+} from './FileTree';
 
 const entry = (name: string, kind: FileEntry['kind'] = 'file'): FileEntry =>
   ({ name, kind, path: `/r/${name}`, hidden: false }) as FileEntry;
@@ -48,5 +55,18 @@ describe('widestRow', () => {
     expect(widestRow(host, [...rows, { ...rows[0]!, depth: 2 }], widths)).toBe(base + 58);
     expect(measured).toEqual([]);
     expect(host.childElementCount).toBe(0);
+  });
+});
+
+describe('expanded folders', () => {
+  it('are pruned per tree and cleared', () => {
+    clearExpanded();
+    collapseAll('a');
+    collapseAll('b');
+    pruneExpanded((id) => id !== 'a');
+    expect(expandedOf('a')).toBeUndefined();
+    expect(expandedOf('b')).toEqual([]);
+    clearExpanded();
+    expect(expandedOf('b')).toBeUndefined();
   });
 });

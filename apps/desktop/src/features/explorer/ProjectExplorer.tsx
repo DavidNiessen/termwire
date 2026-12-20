@@ -68,7 +68,7 @@ import { sourcesOf } from '../terminal/fileLinks';
 import { sendInput, terminalRegistry } from '../terminal/registry';
 import { arrowFocus } from '../focus/arrowFocus';
 import { focusPaneElement } from '../workspaces/paneFocus';
-import { explorerOwner } from './context';
+import { explorerOwner, explorerTreeId } from './context';
 import { entryMenu } from './entryMenu';
 import { ExplorerSearch } from './ExplorerSearch';
 import { relativeTo } from './relative';
@@ -240,7 +240,7 @@ function FilesPane({
   const collapsed = collapsedRoot === root.path;
   const box = useRef<HTMLDivElement>(null);
   const { source } = root;
-  const treeId = `explorer:${sourceKey(source)}:${root.path}`;
+  const treeId = explorerTreeId(source, root.path);
   const windows = windowsShell(source);
   const quote = (p: string) => quotePath(p, windows);
   const owner = term ?? editor;
