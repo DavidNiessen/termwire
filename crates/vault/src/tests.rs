@@ -1005,6 +1005,55 @@ fn local_secret_writes_win_over_synced_ones_dated_ahead() {
 }
 
 #[test]
+fn failed_remote_import_leaves_the_cache_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let vault_id = v.vault_id();
+    let transfer = SymmetricKey::generate().unwrap();
+    let vk = unwrap_exported_key(
+        &transfer,
+        &v.export_wrapped_key(&transfer).unwrap(),
+        vault_id,
+    )
+    .unwrap();
+    let id = v.put_secret(b"old", false).unwrap();
+    // The secret's stored document is damaged, so importing a change to it fails.
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE docs SET blob = x'00' WHERE record = ?1",
+            [format!("secret:{id}")],
+        )
+        .unwrap();
+    let op = |record: String, path: &str, value: serde_json::Value| crdt::Op {
+        id: uuid::Uuid::now_v7(),
+        hlc: hlc::Hlc {
+            wall_ms: now_ms(),
+            counter: 0,
+            device: hlc::DeviceId(7),
+        },
+        kind: record.split(':').next().unwrap().into(),
+        record,
+        change: crdt::Change::Set {
+            path: path.into(),
+            value,
+        },
+    };
+    let settings = op("settings:peer".into(), "/theme", serde_json::json!("dark"));
+    let secret = op(format!("secret:{id}"), "/v", serde_json::json!("eA=="));
+    assert!(
+        v.apply_remote(&[
+            seal_op(&vk, vault_id, &settings),
+            seal_op(&vk, vault_id, &secret)
+        ])
+        .is_err()
+    );
+    // Nothing of the import was committed, and the cache shows none of it either.
+    assert_eq!(v.get_settings("peer").unwrap(), None);
+}
+
+#[test]
 fn far_future_ops_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let mut v = Vault::create(dir.path().join("v.db"), &opts(PW.as_bytes())).unwrap();
