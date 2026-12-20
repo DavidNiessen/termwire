@@ -100,9 +100,17 @@ fn find_gh() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// [`find_gh`] off the async runtime: it may wait for the login shell's environment.
+async fn locate_gh() -> Option<PathBuf> {
+    tauri::async_runtime::spawn_blocking(find_gh)
+        .await
+        .ok()
+        .flatten()
+}
+
 /// The GitHub CLI, or an error saying it is not installed.
-pub(crate) fn gh() -> CmdResult<Gh> {
-    find_gh().map(|path| Gh { path }).ok_or_else(|| {
+pub(crate) async fn gh() -> CmdResult<Gh> {
+    locate_gh().await.map(|path| Gh { path }).ok_or_else(|| {
         CmdError::new(
             ErrorCode::Unsupported,
             "The GitHub CLI (gh) is not installed on this device",
@@ -538,7 +546,7 @@ async fn status_of(gh: &Gh) -> CmdResult<GitHubStatus> {
 #[tauri::command]
 #[specta::specta]
 pub async fn github_status() -> CmdResult<GitHubStatus> {
-    match find_gh() {
+    match locate_gh().await {
         Some(path) => status_of(&Gh { path }).await,
         None => Ok(GitHubStatus {
             installed: false,

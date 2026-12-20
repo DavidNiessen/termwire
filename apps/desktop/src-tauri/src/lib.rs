@@ -512,6 +512,9 @@ pub fn run() {
                 launch::handle_args(app.handle(), &argv, &cwd);
             }
             std::thread::spawn(launch::integration::upgrade);
+            // The login shell's environment (git, gh and language servers need it) takes a
+            // while to read: start now rather than when the first of them asks.
+            std::thread::spawn(shell_env::prewarm);
             configure_window(app, !quick_only);
             sleep::start(app.handle());
         }

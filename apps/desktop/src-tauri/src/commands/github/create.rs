@@ -140,7 +140,8 @@ fn info_of(host: &str, data: InfoData) -> CmdResult<GitHubRepoInfo> {
 #[specta::specta]
 pub async fn github_repo_info(repo: GitHubRepo) -> CmdResult<GitHubRepoInfo> {
     let (host, owner, name) = repo.checked()?;
-    let data = gh()?
+    let data = gh()
+        .await?
         .graphql(
             host,
             INFO_QUERY,
@@ -196,7 +197,8 @@ pub async fn github_branches(repo: GitHubRepo, text: String) -> CmdResult<GitHub
     let (host, owner, name) = repo.checked()?;
     let text = text.trim();
     let query = (!text.is_empty()).then(|| text.chars().take(200).collect::<String>());
-    let data: BranchesData = gh()?
+    let data: BranchesData = gh()
+        .await?
         .graphql(
             host,
             BRANCHES_QUERY,
@@ -267,7 +269,7 @@ pub async fn github_open_pull_of(
     head_owner: String,
     branch: String,
 ) -> CmdResult<Option<PullRef>> {
-    open_pull_of(&gh()?, &repo, &head_owner, &branch).await
+    open_pull_of(&gh().await?, &repo, &head_owner, &branch).await
 }
 
 /// A pull request to open.
@@ -331,7 +333,7 @@ async fn create_pull(gh: &Gh, repo: &GitHubRepo, new: &NewPull) -> CmdResult<Pul
 #[tauri::command]
 #[specta::specta]
 pub async fn github_create_pull(repo: GitHubRepo, pull: NewPull) -> CmdResult<PullRef> {
-    create_pull(&gh()?, &repo, &pull).await
+    create_pull(&gh().await?, &repo, &pull).await
 }
 
 #[cfg(test)]

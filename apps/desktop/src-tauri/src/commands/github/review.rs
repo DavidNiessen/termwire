@@ -67,7 +67,7 @@ async fn comment(gh: &Gh, repo: &GitHubRepo, number: u32, body: &str) -> CmdResu
 #[tauri::command]
 #[specta::specta]
 pub async fn github_comment(repo: GitHubRepo, number: u32, body: String) -> CmdResult<()> {
-    comment(&gh()?, &repo, number, &body).await
+    comment(&gh().await?, &repo, number, &body).await
 }
 
 /// What a review says.
@@ -120,7 +120,7 @@ pub async fn github_review(
     body: String,
     commit: String,
 ) -> CmdResult<()> {
-    review(&gh()?, &repo, number, event, &body, &commit).await
+    review(&gh().await?, &repo, number, event, &body, &commit).await
 }
 
 // --- Reviewers ----------------------------------------------------------------------------------
@@ -172,7 +172,8 @@ pub async fn github_reviewer_candidates(
     let (host, owner, name) = repo.checked()?;
     let text = text.trim();
     let query = (!text.is_empty()).then(|| text.chars().take(100).collect::<String>());
-    let data: CandidatesData = gh()?
+    let data: CandidatesData = gh()
+        .await?
         .graphql(
             host,
             CANDIDATES_QUERY,
@@ -230,7 +231,7 @@ pub async fn github_request_reviewers(
     add: Vec<String>,
     remove: Vec<String>,
 ) -> CmdResult<()> {
-    request_reviewers(&gh()?, &repo, number, &add, &remove).await
+    request_reviewers(&gh().await?, &repo, number, &add, &remove).await
 }
 
 // --- Merging ------------------------------------------------------------------------------------
@@ -309,7 +310,7 @@ pub async fn github_merge(
     number: u32,
     m: MergeRequest,
 ) -> CmdResult<MergeOutcome> {
-    merge(&gh()?, &repo, number, &m).await
+    merge(&gh().await?, &repo, number, &m).await
 }
 
 /// The path of branch `branch`'s ref: its parts encoded, its slashes kept.
@@ -344,7 +345,7 @@ async fn delete_branch(gh: &Gh, repo: &GitHubRepo, branch: &str) -> CmdResult<()
 #[tauri::command]
 #[specta::specta]
 pub async fn github_delete_branch(repo: GitHubRepo, branch: String) -> CmdResult<()> {
-    delete_branch(&gh()?, &repo, &branch).await
+    delete_branch(&gh().await?, &repo, &branch).await
 }
 
 /// Merges the base branch into the branch of pull request `number`, which must still be at
@@ -356,7 +357,7 @@ pub async fn github_update_branch(repo: GitHubRepo, number: u32, head: String) -
     let number = check_number(number)?;
     let body = serde_json::json!({ "expected_head_sha": check_oid(&head)? });
     let path = format!("repos/{owner}/{name}/pulls/{number}/update-branch");
-    let _: serde_json::Value = gh()?.api(host, "PUT", &path, Some(&body)).await?;
+    let _: serde_json::Value = gh().await?.api(host, "PUT", &path, Some(&body)).await?;
     Ok(())
 }
 
@@ -370,7 +371,7 @@ pub async fn github_set_pull_open(repo: GitHubRepo, number: u32, open: bool) -> 
     let number = check_number(number)?;
     let body = serde_json::json!({ "state": if open { "open" } else { "closed" } });
     let path = format!("repos/{owner}/{name}/pulls/{number}");
-    let _: serde_json::Value = gh()?.api(host, "PATCH", &path, Some(&body)).await?;
+    let _: serde_json::Value = gh().await?.api(host, "PATCH", &path, Some(&body)).await?;
     Ok(())
 }
 
@@ -409,7 +410,8 @@ pub async fn github_set_draft(host: String, node: String, draft: bool) -> CmdRes
     } else {
         READY_MUTATION
     };
-    let _: serde_json::Value = gh()?
+    let _: serde_json::Value = gh()
+        .await?
         .graphql(host, mutation, serde_json::json!({ "id": id }))
         .await?;
     Ok(())
