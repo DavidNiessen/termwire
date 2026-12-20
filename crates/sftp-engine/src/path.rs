@@ -3,13 +3,26 @@
 //!
 //! A server controls the names it returns from `READDIR`. A name such as `../../.bashrc`,
 //! `/etc/passwd`, `..\\evil` or `C:evil` must never be joined into a local path, and names
-//! containing `/` must never be joined into remote paths. Every join in this crate goes through
-//! [`validate_name`].
+//! containing `/` must never be joined into remote paths. Local joins go through
+//! [`validate_name`] (plus platform rules), remote joins through [`validate_remote_name`]:
+//! a remote file may legitimately be called `a\\b` or contain control characters, and must
+//! still be listed, copied (and skipped where it cannot be stored locally) and deleted.
 
 use crate::error::FsError;
 use std::path::{Component, Path, PathBuf};
 
-/// Checks that `name` is a single, plain path component on every platform.
+/// Checks that `name` is a single component of a remote (POSIX) path, as servers may
+/// legitimately name files: not empty, `.` or `..`, without `/` or NUL. Such a name may
+/// still be unsafe to store locally or to display; see [`validate_name`].
+pub fn validate_remote_name(name: &str) -> Result<(), FsError> {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
+        return Err(FsError::UnsafePath(name.to_owned()));
+    }
+    Ok(())
+}
+
+/// Checks that `name` is a single, plain path component on every platform, without control
+/// or invisible formatting characters.
 pub fn validate_name(name: &str) -> Result<(), FsError> {
     let bad = name.is_empty()
         || name == "."
@@ -111,7 +124,7 @@ pub fn safe_local_join(base: &Path, name: &str) -> Result<PathBuf, FsError> {
 
 /// Joins an untrusted entry `name` to a remote (POSIX) directory.
 pub fn remote_join(dir: &str, name: &str) -> Result<String, FsError> {
-    validate_name(name)?;
+    validate_remote_name(name)?;
     Ok(if dir.is_empty() {
         name.to_owned()
     } else if dir.ends_with('/') {
@@ -168,9 +181,18 @@ mod tests {
             "../../.bashrc",
             "a/../../b",
             "/etc/passwd",
+            "nul\0byte",
+        ] {
+            assert!(safe_local_join(base, evil).is_err(), "{evil:?} accepted");
+            assert!(
+                remote_join("/srv", evil).is_err(),
+                "{evil:?} accepted remotely"
+            );
+        }
+        // Legal remote names that must not be stored locally (or shown unescaped).
+        for odd in [
             "..\\..\\evil",
             "dir\\file",
-            "nul\0byte",
             "line\nbreak",
             "evil\u{202E}txt.exe",
             "a\u{2066}b",
@@ -178,10 +200,11 @@ mod tests {
             "zero\u{200B}width",
             "bom\u{FEFF}",
         ] {
-            assert!(safe_local_join(base, evil).is_err(), "{evil:?} accepted");
-            assert!(
-                remote_join("/srv", evil).is_err(),
-                "{evil:?} accepted remotely"
+            assert!(safe_local_join(base, odd).is_err(), "{odd:?} accepted");
+            assert!(validate_name(odd).is_err(), "{odd:?} accepted");
+            assert_eq!(
+                remote_join("/srv", odd).expect("remote name"),
+                format!("/srv/{odd}")
             );
         }
         assert_eq!(
