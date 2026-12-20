@@ -74,12 +74,27 @@ struct Pending {
     route: Option<Route>,
 }
 
-#[derive(Default)]
 struct Shared {
     pending: Mutex<HashMap<u32, Pending>>,
     routes: Mutex<HashMap<SessionId, Route>>,
     next_req: AtomicU32,
     closed: AtomicBool,
+    /// The writer, for requests of the connection's own (it does not keep it open).
+    out: mpsc::WeakSender<Message>,
+}
+
+impl Shared {
+    /// Sends a request whose answer nobody waits for.
+    fn send_unanswered(&self, op: Op) {
+        let Some(tx) = self.out.upgrade() else { return };
+        let req = self.next_req.fetch_add(1, Ordering::SeqCst);
+        let msg = Message::Request(Request { req, op });
+        if let Err(mpsc::error::TrySendError::Full(msg)) = tx.try_send(msg) {
+            tokio::spawn(async move {
+                let _ = tx.send(msg).await;
+            });
+        }
+    }
 }
 
 /// A connection to a session host.
@@ -120,8 +135,14 @@ impl Client {
             None => return Err(ClientError::Closed),
             Some(_) => return Err(ClientError::Protocol),
         };
-        let shared = Arc::new(Shared::default());
         let (tx, mut rx) = mpsc::channel::<Message>(QUEUE);
+        let shared = Arc::new(Shared {
+            pending: Mutex::default(),
+            routes: Mutex::default(),
+            next_req: AtomicU32::new(0),
+            closed: AtomicBool::new(false),
+            out: tx.downgrade(),
+        });
         tokio::spawn(async move {
             while let Some(msg) = rx.recv().await {
                 if proto::write_message(&mut w, &msg).await.is_err() {
@@ -162,6 +183,8 @@ impl Client {
 
     async fn call(&self, op: Op, route: Option<Route>) -> Result<ReplyBody, ClientError> {
         let req = self.shared.next_req.fetch_add(1, Ordering::SeqCst);
+        // A late answer that starts or attaches a session is still seen (see `dispatch`).
+        let keep_on_timeout = route.is_some();
         let (reply, answer) = oneshot::channel();
         self.shared
             .pending
@@ -180,7 +203,9 @@ impl Client {
             Ok(Ok(body)) => body,
             Ok(Err(_)) => return Err(ClientError::Closed),
             Err(_) => {
-                self.shared.pending.lock().remove(&req);
+                if !keep_on_timeout {
+                    self.shared.pending.lock().remove(&req);
+                }
                 return Err(ClientError::Timeout);
             }
         };
@@ -281,12 +306,26 @@ fn dispatch(shared: &Shared, msg: Message) -> bool {
             let Some(p) = shared.pending.lock().remove(&reply.req) else {
                 return true;
             };
-            if let (Some(route), ReplyBody::Created { info } | ReplyBody::Attached { info }) =
-                (p.route, &reply.body)
-            {
-                shared.routes.lock().insert(info.id, route);
+            let session = match &reply.body {
+                ReplyBody::Created { info } => Some((info.id, true)),
+                ReplyBody::Attached { info } => Some((info.id, false)),
+                _ => None,
+            };
+            if let (Some(route), Some((id, _))) = (p.route, session) {
+                shared.routes.lock().insert(id, route);
             }
-            let _ = p.reply.send(reply.body);
+            if p.reply.send(reply.body).is_err()
+                && let Some((id, created)) = session
+            {
+                // Nobody waits for it anymore (the request timed out, or was given up): a
+                // session started for nobody ends, one attached for nobody is let go.
+                shared.routes.lock().remove(&id);
+                shared.send_unanswered(if created {
+                    Op::Close { id }
+                } else {
+                    Op::Detach { id }
+                });
+            }
             true
         }
         Message::Output { id, data } => {
@@ -311,5 +350,67 @@ fn dispatch(shared: &Shared, msg: Message) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn info(id: SessionId) -> SessionInfo {
+        SessionInfo {
+            id,
+            pid: None,
+            started_at: 0,
+            cols: 80,
+            rows: 24,
+            title: None,
+            cwd: None,
+            running: None,
+            attached: true,
+            full_screen: false,
+            nonce: String::new(),
+            meta: String::new(),
+            screen: 0,
+        }
+    }
+
+    #[test]
+    fn a_session_started_for_nobody_is_closed() {
+        let (tx, mut rx) = mpsc::channel(4);
+        let shared = Shared {
+            pending: Mutex::default(),
+            routes: Mutex::default(),
+            next_req: AtomicU32::new(10),
+            closed: AtomicBool::new(false),
+            out: tx.downgrade(),
+        };
+        let id = SessionId([7; 16]);
+        for (req, body, want) in [
+            (1, ReplyBody::Created { info: info(id) }, Op::Close { id }),
+            (2, ReplyBody::Attached { info: info(id) }, Op::Detach { id }),
+        ] {
+            // The caller gave up waiting.
+            let (reply, answer) = oneshot::channel();
+            drop(answer);
+            let (route, _events) = mpsc::unbounded_channel();
+            shared.pending.lock().insert(
+                req,
+                Pending {
+                    reply,
+                    route: Some(route),
+                },
+            );
+            assert!(dispatch(
+                &shared,
+                Message::Reply(proto::Reply { req, body })
+            ));
+            assert!(shared.routes.lock().is_empty());
+            match rx.try_recv().unwrap() {
+                Message::Request(r) => assert_eq!(r.op, want),
+                other => panic!("{other:?}"),
+            }
+        }
     }
 }
