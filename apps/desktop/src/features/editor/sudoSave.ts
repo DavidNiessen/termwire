@@ -82,7 +82,7 @@ export async function saveWithSudo(id: string): Promise<void> {
     if (!(id in useEditor.getState().docs)) return;
     const now = await commands.fsReadText(source, path, null).catch(() => null);
     if (now?.text === text) {
-      markSaved(id, altVersion, now.version, now.size ?? text.length);
+      markSaved(id, altVersion, doc.encoding, now.version, now.size ?? text.length);
       toast.success(i18n.t('editor.saved', { name: doc.name }));
       return;
     }

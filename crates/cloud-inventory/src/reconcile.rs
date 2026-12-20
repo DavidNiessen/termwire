@@ -25,6 +25,13 @@
 //! provider tags remain).
 //!
 //! Hosts in the group without a `cloud_id` (added by hand) are never modified or removed.
+//!
+//! # Instances without an address
+//!
+//! An instance the provider reports but that has no usable address (listed in
+//! [`Inventory::skipped`], e.g. a stopped VM without a public IP) still exists: its host is
+//! left untouched and its managed state is carried over. Only hosts whose instance the
+//! provider no longer reports at all are removed.
 
 use crate::model::{CloudInstance, Inventory};
 use core_model::{GroupId, Host, Millis, OsKind};
@@ -180,6 +187,17 @@ pub fn sync_group(
         }
     }
 
+    // Reported without a usable address: the instance still exists, so keep its host as it
+    // is, together with the provider values of the last sync (for the three-way merge once
+    // the instance has an address again).
+    for cid in &inventory.skipped {
+        if seen.insert(cid.as_str())
+            && let Some(prev) = previous.hosts.get(cid)
+        {
+            diff.state.hosts.insert(cid.clone(), prev.clone());
+        }
+    }
+
     for h in existing {
         if let Some(cid) = h.cloud_id.as_deref()
             && !seen.contains(cid)
@@ -246,7 +264,7 @@ mod tests {
     fn inv(instances: Vec<CloudInstance>) -> Inventory {
         Inventory {
             instances,
-            warnings: vec![],
+            ..Inventory::default()
         }
     }
 
@@ -352,5 +370,58 @@ mod tests {
         let d = sync_group(&i, &[h1, h2], group, &ManagedState::default());
         assert_eq!(d.warnings.len(), 2);
         assert!(d.remove.is_empty());
+    }
+
+    #[test]
+    fn instances_without_an_address_keep_their_hosts() {
+        let group = GroupId::new();
+        let first = inv(vec![
+            inst("a", "web", "1.1.1.1", &["env:prod"]),
+            inst("b", "db", "2.2.2.2", &[]),
+        ]);
+        let d1 = sync_group(&first, &[], group, &ManagedState::default());
+        let mut hosts = d1.add.clone();
+        let web = hosts.iter_mut().find(|h| h.label == "web").unwrap();
+        web.notes = Some("mine".into());
+        let web = web.clone();
+
+        // "a" is stopped and lost its public IP; "b" is gone.
+        let mut stopped = Inventory::default();
+        stopped.push(
+            CloudInstance {
+                public_ip: None,
+                ..inst("a", "web", "", &["env:prod"])
+            },
+            crate::AddressPreference::Public,
+        );
+        assert!(stopped.instances.is_empty());
+        let d2 = sync_group(&stopped, &hosts, group, &d1.state);
+        assert!(d2.add.is_empty() && d2.update.is_empty());
+        assert_eq!(d2.remove.len(), 1);
+        assert_eq!(d2.remove[0].cloud_id.as_deref(), Some("b"));
+        assert_eq!(d2.state.hosts.get("a"), d1.state.hosts.get("a"));
+        assert!(!d2.state.hosts.contains_key("b"));
+        assert!(d2.warnings.iter().any(|w| w.contains("(a)")));
+
+        // Running again with a new IP: the address follows the provider, user data stays.
+        let hosts: Vec<Host> = hosts.into_iter().filter(|h| h.id == web.id).collect();
+        let third = inv(vec![inst("a", "web", "5.5.5.5", &["env:prod"])]);
+        let d3 = sync_group(&third, &hosts, group, &d2.state);
+        assert_eq!(d3.update.len(), 1);
+        assert_eq!(d3.update[0].id, web.id);
+        assert_eq!(d3.update[0].address, "5.5.5.5");
+        assert_eq!(d3.update[0].notes.as_deref(), Some("mine"));
+    }
+
+    #[test]
+    fn skipped_and_reported_ids_are_not_removed_twice() {
+        let group = GroupId::new();
+        let mut h = Host::new("web", "1.1.1.1");
+        h.cloud_id = Some("a".into());
+        let mut i = inv(vec![inst("a", "web", "1.1.1.1", &[])]);
+        i.skipped.push("a".into());
+        let d = sync_group(&i, &[h], group, &ManagedState::default());
+        assert!(d.remove.is_empty());
+        assert!(d.state.hosts.contains_key("a"));
     }
 }

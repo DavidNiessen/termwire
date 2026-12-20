@@ -33,7 +33,16 @@ async fn run(app: &AppHandle, state: &Arc<AgentState>) -> io::Result<()> {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     let owner = std::fs::metadata(&state.data_dir)?.uid();
     loop {
-        let (stream, _) = listener.accept().await?;
+        // An error here is about one connection (or a passing shortage of file descriptors):
+        // the listener goes on.
+        let stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            Err(e) => {
+                log::warn!("agent socket: accept failed: {e}");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
         // Defense in depth on top of the file mode and the token: same user only.
         match stream.peer_cred() {
             Ok(c) if c.uid() == owner => {}
@@ -60,9 +69,7 @@ async fn run(app: &AppHandle, state: &Arc<AgentState>) -> io::Result<()> {
         &name,
     )?;
     loop {
-        server.connect().await?;
-        let client = server;
-        server = security.create(ServerOptions::new().reject_remote_clients(true), &name)?;
+        let client = super::win_security::accept(&mut security, &mut server, &name).await;
         let (app, state) = (app.clone(), state.clone());
         tauri::async_runtime::spawn(async move { handle(app, state, client).await });
     }

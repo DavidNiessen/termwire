@@ -24,11 +24,11 @@ use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::io::{self, Read as _, Write as _};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 /// Queued output (per attached session) above which the reader waits for the connection.
 pub const HIGH_WATER: usize = 4 * 1024 * 1024;
@@ -129,12 +129,11 @@ enum Item {
     Event(EventBody),
 }
 
-/// A connection attached to a session.
+/// A connection attached to a session. Only its pump writes to the connection.
 struct Attachment {
     conn: u64,
     /// Tells this attachment from a later one of the same connection.
     generation: u64,
-    tx: mpsc::Sender<Message>,
     queue: VecDeque<Item>,
     bytes: usize,
     notify: Arc<Notify>,
@@ -144,6 +143,20 @@ struct Attachment {
     req: u32,
     /// The client holds its output back (see [`Op::Hold`]).
     held: bool,
+    /// Set when the session is taken away from the connection: the pump sends
+    /// [`EventBody::Detached`] after what it is sending already, as its last message.
+    told: Arc<AtomicBool>,
+    /// Closed once the pump has sent its last message.
+    pump_done: oneshot::Receiver<()>,
+}
+
+/// What the pump of an attachment needs.
+struct PumpCtl {
+    generation: u64,
+    notify: Arc<Notify>,
+    told: Arc<AtomicBool>,
+    /// Dropped when the pump ends (see [`Attachment::pump_done`]).
+    _done: oneshot::Sender<()>,
 }
 
 impl Attachment {
@@ -167,6 +180,40 @@ struct State {
     next_generation: u64,
     /// The reader saw the end of the output.
     output_ended: bool,
+    /// The program ended and [`EventBody::Exited`] was queued: nothing attaches anymore, and
+    /// output that still comes (from programs it left running) goes to no connection.
+    ended: bool,
+}
+
+impl State {
+    /// A new attachment for connection `conn` made by request `req` (not in place yet) and
+    /// what its pump needs.
+    fn new_attachment(&mut self, conn: u64, req: u32) -> (Attachment, PumpCtl) {
+        self.next_generation += 1;
+        let generation = self.next_generation;
+        let notify = Arc::new(Notify::new());
+        let told = Arc::new(AtomicBool::new(false));
+        let (done, pump_done) = oneshot::channel();
+        let a = Attachment {
+            conn,
+            generation,
+            queue: VecDeque::new(),
+            bytes: 0,
+            notify: notify.clone(),
+            sent: 0,
+            req,
+            held: false,
+            told: told.clone(),
+            pump_done,
+        };
+        let ctl = PumpCtl {
+            generation,
+            notify,
+            told,
+            _done: done,
+        };
+        (a, ctl)
+    }
 }
 
 struct Session {
@@ -181,6 +228,10 @@ struct Session {
     input: mpsc::Sender<Vec<u8>>,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     killer: Mutex<Box<dyn portable_pty::ChildKiller + Send + Sync>>,
+    /// The program ended and is about to be reaped: its process id may go to another process
+    /// soon, so nothing is killed by it anymore. Held while killing, so the program is not
+    /// reaped meanwhile.
+    reaped: Mutex<bool>,
     is_ancestor: fn(u32, u32) -> bool,
 }
 
@@ -215,29 +266,69 @@ impl Session {
         }
     }
 
-    /// Takes the session away from its connection, telling the connection.
-    fn detach_locked(&self, st: &mut State) {
-        if let Some(a) = st.attached.take() {
-            let tx = a.tx.clone();
-            a.end();
-            let event = Message::Event(Event {
-                id: self.id,
-                body: EventBody::Detached,
-            });
-            // Not awaited: the reader thread may be the caller.
-            if tx.try_send(event.clone()).is_err() {
-                std::thread::spawn(move || {
-                    let _ = tx.blocking_send(event);
-                });
+    /// Takes the session away from its connection, telling the connection (its pump sends
+    /// [`EventBody::Detached`] last). Returns the connection and what closes once it was told.
+    fn detach_locked(&self, st: &mut State) -> Option<(u64, oneshot::Receiver<()>)> {
+        let Attachment {
+            conn,
+            notify,
+            told,
+            pump_done,
+            ..
+        } = st.attached.take()?;
+        told.store(true, Ordering::SeqCst);
+        notify.notify_one();
+        self.wake.notify_all();
+        Some((conn, pump_done))
+    }
+
+    /// Takes the session away from connection `conn` without telling it (it asked, or is
+    /// gone).
+    fn release(&self, conn: u64) {
+        let mut st = self.state.lock();
+        if st.attached.as_ref().is_some_and(|a| a.conn == conn) {
+            if let Some(a) = st.attached.take() {
+                a.end();
             }
             self.wake.notify_all();
         }
+    }
+
+    /// Takes the session away from attachment `generation`, if it still has it.
+    fn release_generation(&self, generation: u64) {
+        let mut st = self.state.lock();
+        if st
+            .attached
+            .as_ref()
+            .is_some_and(|a| a.generation == generation)
+        {
+            if let Some(a) = st.attached.take() {
+                a.end();
+            }
+            self.wake.notify_all();
+        }
+    }
+
+    /// Signals the program (and with `tree`, every process it started) to end, unless it
+    /// ended already. Blocking.
+    fn kill(&self, tree: bool) {
+        let reaped = self.reaped.lock();
+        if *reaped {
+            return;
+        }
+        if tree && let Some(pid) = self.pid {
+            proc_tree::kill_tree(pid);
+        }
+        let _ = self.killer.lock().kill();
+        drop(reaped);
     }
 }
 
 struct Host {
     config: HostConfig,
     sessions: Mutex<HashMap<SessionId, Arc<Session>>>,
+    /// Sessions being started (see [`Host::reserve`]).
+    starting: AtomicUsize,
     connections: AtomicU64,
     next_conn: AtomicU64,
     /// When the host last had no session (and no connection): see [`Host::wait_idle`].
@@ -263,6 +354,7 @@ impl Host {
         Self {
             config,
             sessions: Mutex::default(),
+            starting: AtomicUsize::new(0),
             connections: AtomicU64::new(0),
             next_conn: AtomicU64::new(1),
             idle: Mutex::new(IdleSince {
@@ -335,17 +427,43 @@ impl Host {
         out
     }
 
+    /// A place for one more session, if the host has room: counted from now until the
+    /// returned guard is dropped (the session is in [`Host::sessions`] by then).
+    fn reserve(self: &Arc<Self>) -> Option<Starting> {
+        let sessions = self.sessions.lock();
+        // Under the lock of the sessions: two requests cannot both take the last place.
+        if sessions.len() + self.starting.load(Ordering::SeqCst) >= proto::MAX_SESSIONS {
+            return None;
+        }
+        self.starting.fetch_add(1, Ordering::SeqCst);
+        drop(sessions);
+        Some(Starting(self.clone()))
+    }
+}
+
+/// A session being started (see [`Host::reserve`]).
+struct Starting(Arc<Host>);
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        self.0.starting.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The sessions a connection attached to, ended or not: when it closes, each lets it go.
+#[derive(Default)]
+struct Attachments(HashMap<SessionId, Weak<Session>>);
+
+impl Attachments {
+    fn add(&mut self, s: &Arc<Session>) {
+        self.0.retain(|_, w| w.strong_count() > 0);
+        self.0.insert(s.id, Arc::downgrade(s));
+    }
+
     /// Detaches every session from connection `conn` (it closed).
-    fn connection_closed(&self, conn: u64) {
-        let sessions: Vec<_> = self.sessions.lock().values().cloned().collect();
-        for s in sessions {
-            let mut st = s.state.lock();
-            if st.attached.as_ref().is_some_and(|a| a.conn == conn) {
-                if let Some(a) = st.attached.take() {
-                    a.end();
-                }
-                s.wake.notify_all();
-            }
+    fn release_all(self, conn: u64) {
+        for s in self.0.into_values().filter_map(|w| w.upgrade()) {
+            s.release(conn);
         }
     }
 }
@@ -406,6 +524,7 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(host: Arc<Ho
             }
         }
     });
+    let mut attachments = Attachments::default();
     loop {
         let msg = tokio::select! {
             m = proto::read_message(&mut r) => m,
@@ -413,7 +532,9 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(host: Arc<Ho
             () = tx.closed() => break,
         };
         match msg {
-            Ok(Some(Message::Request(req))) => request(&host, conn, &tx, req).await,
+            Ok(Some(Message::Request(req))) => {
+                request(&host, conn, &tx, &mut attachments, req).await;
+            }
             Ok(Some(Message::Input { id, data })) => input(&host, conn, id, data),
             Ok(None) => break,
             Ok(Some(_)) => {
@@ -427,7 +548,8 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(host: Arc<Ho
             }
         }
     }
-    host.connection_closed(conn);
+    // Every pump of the connection ends, and with them the last senders to the writer.
+    attachments.release_all(conn);
     drop(tx);
     let _ = writer.await;
     host.connections.fetch_sub(1, Ordering::SeqCst);
@@ -462,7 +584,13 @@ fn not_found() -> ReplyBody {
     error(ErrorKind::NotFound, "the session has ended")
 }
 
-async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: Request) {
+async fn request(
+    host: &Arc<Host>,
+    conn: u64,
+    tx: &mpsc::Sender<Message>,
+    attachments: &mut Attachments,
+    req: Request,
+) {
     let reply = |body| Message::Reply(Reply { req: req.req, body });
     match req.op {
         Op::Create { spec } => {
@@ -470,17 +598,22 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
                 let _ = tx.send(reply(error(ErrorKind::Invalid, e))).await;
                 return;
             }
-            if host.sessions.lock().len() >= proto::MAX_SESSIONS {
+            let Some(starting) = host.reserve() else {
                 let _ = tx
                     .send(reply(error(ErrorKind::Full, "too many sessions")))
                     .await;
                 return;
-            }
+            };
             let spawned = {
                 let host = host.clone();
-                tokio::task::spawn_blocking(move || start(&host, spec)).await
+                tokio::task::spawn_blocking(move || {
+                    let started = start(&host, spec, conn, req.req);
+                    drop(starting);
+                    started
+                })
+                .await
             };
-            let session = match spawned {
+            let (session, info, ctl) = match spawned {
                 Ok(Ok(s)) => s,
                 Ok(Err(e)) => {
                     let _ = tx
@@ -495,9 +628,9 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
                     return;
                 }
             };
-            let (info, generation, notify) = attach(&session, conn, req.req, tx, None);
+            attachments.add(&session);
             let _ = tx.send(reply(ReplyBody::Created { info })).await;
-            tokio::spawn(pump(session, generation, notify, tx.clone()));
+            tokio::spawn(pump(session, ctl, tx.clone()));
         }
         Op::Attach { id, cols, rows } => {
             let Some(s) = host.get(id) else {
@@ -510,10 +643,20 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
                     .await;
                 return;
             }
-            let (info, generation, notify) = attach(&s, conn, req.req, tx, Some((cols, rows)));
+            let Some((info, ctl, previous)) = attach(&s, conn, req.req, cols, rows) else {
+                let _ = tx.send(reply(not_found())).await;
+                return;
+            };
+            attachments.add(&s);
+            if let Some(told) = previous {
+                // This connection had the session already: whatever its earlier attachment
+                // still sends (output, then Detached) comes before the reply, so the client
+                // cannot take it for the new one's.
+                let _ = told.await;
+            }
             let full_screen = info.full_screen;
             let _ = tx.send(reply(ReplyBody::Attached { info })).await;
-            tokio::spawn(pump(s.clone(), generation, notify, tx.clone()));
+            tokio::spawn(pump(s.clone(), ctl, tx.clone()));
             // A full-screen program draws itself again when its size changes: it may hold
             // state (a scroll region, its own idea of the screen) the snapshot does not.
             if full_screen && cfg!(unix) {
@@ -528,13 +671,7 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
         }
         Op::Detach { id } => {
             if let Some(s) = host.get(id) {
-                let mut st = s.state.lock();
-                if st.attached.as_ref().is_some_and(|a| a.conn == conn) {
-                    if let Some(a) = st.attached.take() {
-                        a.end();
-                    }
-                    s.wake.notify_all();
-                }
+                s.release(conn);
             }
             let _ = tx.send(reply(ReplyBody::Done)).await;
         }
@@ -542,7 +679,8 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
             let body = match host.get(id) {
                 Some(s) => {
                     release(&s);
-                    let _ = s.killer.lock().kill();
+                    // Not on this task: a kill of the session's tree may hold it.
+                    let _ = tokio::task::spawn_blocking(move || s.kill(false)).await;
                     ReplyBody::Done
                 }
                 None => not_found(),
@@ -553,11 +691,7 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
             let body = match host.get(id) {
                 Some(s) => {
                     release(&s);
-                    if let Some(pid) = s.pid {
-                        let _ =
-                            tokio::task::spawn_blocking(move || proc_tree::kill_tree(pid)).await;
-                    }
-                    let _ = s.killer.lock().kill();
+                    let _ = tokio::task::spawn_blocking(move || s.kill(true)).await;
                     ReplyBody::Done
                 }
                 None => not_found(),
@@ -623,48 +757,36 @@ fn release(s: &Session) {
     s.wake.notify_all();
 }
 
-/// Attaches connection `conn` (writing to `tx`) to session `s` for request `req`, at `size`
-/// if given: its queue starts with the screen and the program to resume with. Returns the
-/// session's info, the attachment's generation and what wakes its pump.
+/// Attaches connection `conn` to session `s` for request `req` at `cols` × `rows`: its queue
+/// starts with the screen and the program to resume with. Returns the session's info, what
+/// the attachment's pump needs and, when the connection had the session already, what closes
+/// once that earlier attachment's pump is done. `None` when the session has ended.
 fn attach(
     s: &Arc<Session>,
     conn: u64,
     req: u32,
-    tx: &mpsc::Sender<Message>,
-    size: Option<(u16, u16)>,
-) -> (SessionInfo, u64, Arc<Notify>) {
+    cols: u16,
+    rows: u16,
+) -> Option<(SessionInfo, PumpCtl, Option<oneshot::Receiver<()>>)> {
     let mut st = s.state.lock();
-    if let Some((cols, rows)) = size
-        && st.screen.size() != (cols, rows)
-    {
+    if st.ended {
+        return None;
+    }
+    if st.screen.size() != (cols, rows) {
         st.screen.resize(cols, rows);
         s.resize_pty(cols, rows);
     }
-    // Taken from another connection: it is told.
-    s.detach_locked(&mut st);
-    st.next_generation += 1;
-    let generation = st.next_generation;
-    let notify = Arc::new(Notify::new());
-    let mut a = Attachment {
-        conn,
-        generation,
-        tx: tx.clone(),
-        queue: VecDeque::new(),
-        bytes: 0,
-        notify: notify.clone(),
-        sent: 0,
-        req,
-        held: false,
-    };
-    let mut screen = 0;
-    if size.is_some() {
-        let snapshot = st.screen.snapshot();
-        screen = snapshot.len() as u64;
-        for chunk in snapshot.chunks(proto::MAX_DATA) {
-            a.push(Item::Output(chunk.to_vec()));
-        }
+    // Taken from another attachment: it is told.
+    let previous = s
+        .detach_locked(&mut st)
+        .and_then(|(c, done)| (c == conn).then_some(done));
+    let (mut a, ctl) = st.new_attachment(conn, req);
+    let snapshot = st.screen.snapshot();
+    let screen = snapshot.len() as u64;
+    for chunk in snapshot.chunks(proto::MAX_DATA) {
+        a.push(Item::Output(chunk.to_vec()));
     }
-    if size.is_some() && st.screen.resumes() {
+    if st.screen.resumes() {
         // The current program, whatever was told before.
         let program = st.screen.resume_program(s.is_ancestor);
         a.push(Item::Event(EventBody::Resume { program }));
@@ -675,12 +797,19 @@ fn attach(
         screen,
         ..s.info(&st)
     };
-    (info, generation, notify)
+    Some((info, ctl, previous))
 }
 
 /// Sends an attachment's queue to its connection, in order, until the session ends or the
-/// attachment is replaced or dropped; nothing while it is held (see [`Op::Hold`]).
-async fn pump(s: Arc<Session>, generation: u64, notify: Arc<Notify>, tx: mpsc::Sender<Message>) {
+/// attachment is replaced or dropped; nothing while it is held (see [`Op::Hold`]). Once it
+/// returns, it sends nothing more.
+async fn pump(s: Arc<Session>, ctl: PumpCtl, tx: mpsc::Sender<Message>) {
+    let PumpCtl {
+        generation,
+        notify,
+        told,
+        _done,
+    } = ctl;
     loop {
         let items: Option<Vec<Item>> = {
             let mut st = s.state.lock();
@@ -694,7 +823,16 @@ async fn pump(s: Arc<Session>, generation: u64, notify: Arc<Notify>, tx: mpsc::S
             }
         };
         s.wake.notify_all();
-        let Some(items) = items else { return };
+        let Some(items) = items else {
+            if told.load(Ordering::SeqCst) {
+                let detached = Message::Event(Event {
+                    id: s.id,
+                    body: EventBody::Detached,
+                });
+                let _ = tx.send(detached).await;
+            }
+            return;
+        };
         for msg in coalesce(s.id, items) {
             let last = matches!(
                 msg,
@@ -704,6 +842,9 @@ async fn pump(s: Arc<Session>, generation: u64, notify: Arc<Notify>, tx: mpsc::S
                 })
             );
             if tx.send(msg).await.is_err() || last {
+                // Nothing more goes to this connection (the session ended, or the connection
+                // did): the session lets go of it.
+                s.release_generation(generation);
                 return;
             }
             // Progress, for a reader waiting for this connection.
@@ -751,8 +892,15 @@ fn coalesce(id: SessionId, items: Vec<Item>) -> Vec<Message> {
     out
 }
 
-/// Starts a session for `spec` (blocking: it forks the program).
-fn start(host: &Arc<Host>, spec: CreateSpec) -> io::Result<Arc<Session>> {
+/// Starts a session for `spec` (blocking: it forks the program), attached to connection
+/// `conn` from the start (so none of its output, nor its end, can be missed). Returns it with
+/// its info and what the attachment's pump needs.
+fn start(
+    host: &Arc<Host>,
+    spec: CreateSpec,
+    conn: u64,
+    req: u32,
+) -> io::Result<(Arc<Session>, SessionInfo, PumpCtl)> {
     let id = SessionId::random().ok_or_else(|| io::Error::other("no randomness"))?;
     let pty = native_pty_system();
     let pair = pty
@@ -788,24 +936,30 @@ fn start(host: &Arc<Host>, spec: CreateSpec) -> io::Result<Arc<Session>> {
     );
     screen.set_first_process(pid);
     let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>(INPUT_QUEUE);
+    let mut state = State {
+        screen,
+        attached: None,
+        next_generation: 0,
+        output_ended: false,
+        ended: false,
+    };
+    let (attachment, ctl) = state.new_attachment(conn, req);
+    state.attached = Some(attachment);
     let session = Arc::new(Session {
         id,
         pid,
         started_at: unix_ms(),
         nonce: spec.nonce,
         meta: spec.meta,
-        state: Mutex::new(State {
-            screen,
-            attached: None,
-            next_generation: 0,
-            output_ended: false,
-        }),
+        state: Mutex::new(state),
         wake: Condvar::new(),
         input: input_tx,
         master: Mutex::new(Some(pair.master)),
         killer: Mutex::new(child.clone_killer()),
+        reaped: Mutex::new(false),
         is_ancestor: host.config.is_ancestor,
     });
+    let info = session.info(&session.state.lock());
     host.sessions.lock().insert(id, session.clone());
     host.recount();
     log::info!(
@@ -822,7 +976,17 @@ fn start(host: &Arc<Host>, spec: CreateSpec) -> io::Result<Arc<Session>> {
         let s = session.clone();
         let host = Arc::downgrade(host);
         std::thread::spawn(move || {
+            // Unix: the program ended but is not reaped yet, so its id is still its own; a
+            // kill of it that is under way finishes first, and none starts anymore.
+            #[cfg(unix)]
+            if let Some(pid) = pid {
+                wait_for_exit(pid);
+                *s.reaped.lock() = true;
+            }
             let code = child.wait().ok().map(|st| st.exit_code());
+            // Windows: `child` holds the process's handle, and with it its id, until dropped.
+            *s.reaped.lock() = true;
+            drop(child);
             finish(&s, code);
             if let Some(host) = host.upgrade() {
                 host.sessions.lock().remove(&s.id);
@@ -831,7 +995,20 @@ fn start(host: &Arc<Host>, spec: CreateSpec) -> io::Result<Arc<Session>> {
             }
         });
     }
-    Ok(session)
+    Ok((session, info, ctl))
+}
+
+/// Waits until process `pid` (a child of this process) has ended, without reaping it.
+#[cfg(unix)]
+fn wait_for_exit(pid: u32) {
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+    let Some(pid) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
+        return;
+    };
+    while let Err(rustix::io::Errno::INTR) = waitid(
+        WaitId::Pid(pid),
+        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+    ) {}
 }
 
 fn write_input(mut writer: Box<dyn io::Write + Send>, mut rx: mpsc::Receiver<Vec<u8>>) {
@@ -883,7 +1060,10 @@ fn read_output(s: &Arc<Session>, mut reader: Box<dyn io::Read + Send>) {
         } else {
             st.screen.take_answers()
         };
-        if let Some(a) = st.attached.as_mut() {
+        // After the end, output of programs the session left running goes nowhere.
+        if !st.ended
+            && let Some(a) = st.attached.as_mut()
+        {
             a.push(Item::Output(data.to_vec()));
             if let Some(program) = resume {
                 a.push(Item::Event(EventBody::Resume { program }));
@@ -925,7 +1105,9 @@ fn finish(s: &Arc<Session>, code: Option<u32>) {
             break;
         }
     }
+    st.ended = true;
     if let Some(a) = st.attached.as_mut() {
+        // Its pump lets go of the connection once this is sent.
         a.push(Item::Event(EventBody::Exited { code }));
     }
     drop(st);

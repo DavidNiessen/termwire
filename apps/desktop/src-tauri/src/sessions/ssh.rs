@@ -40,7 +40,13 @@ async fn run(
     sink: &EventSink,
 ) {
     sink.status(SessionPhase::Connecting);
-    let conn = match net::connect(app, &plan, Asker::Session(sink.clone())).await {
+    let connect = Box::pin(net::connect(app, &plan, Asker::Session(sink.clone())));
+    // Closing the tab while it connects (or asks for a host key or a password) ends it.
+    let Some((connected, input)) = super::connect_or_close(input, connect).await else {
+        sink.closed(None, false);
+        return;
+    };
+    let conn = match connected {
         Ok(c) => c,
         Err(e) => {
             sink.closed(Some(e.message), true);
@@ -161,6 +167,9 @@ async fn run(
     .await;
 }
 
+/// How long a shell whose output ended waits for its exit status and close.
+const EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// A shell (or a program in a terminal) on an SSH connection, as it was opened.
 pub(super) struct Shell<'a> {
     pub handle: ssh_engine::ShellHandle,
@@ -219,9 +228,15 @@ pub(super) async fn pump(
     // Read on while the terminal in the UI is behind: the connection must not wait for it
     // (see `backlog`).
     let mut backlog = Backlog::default();
+    // After the shell's end of output, its exit status and the channel's close follow:
+    // waited for, a while.
+    let mut eof = false;
+    let given_up = tokio::time::sleep(EXIT_GRACE);
+    tokio::pin!(given_up);
     let closed = loop {
         sink.output_from(&mut backlog);
         tokio::select! {
+            () = &mut given_up, if eof => break None,
             ev = events.recv() => match ev {
                 Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. }) => {
                     let d = shown(d);
@@ -234,7 +249,11 @@ pub(super) async fn pump(
                         backlog.push(note, |old| sink.skipped(&old));
                     }
                 }
-                Some(ShellEvent::Closed | ShellEvent::Eof) | None => break None,
+                Some(ShellEvent::Eof) if !eof => {
+                    eof = true;
+                    given_up.as_mut().reset(tokio::time::Instant::now() + EXIT_GRACE);
+                }
+                Some(ShellEvent::Closed) | None => break None,
                 Some(_) => {}
             },
             // The UI caught up: what waits goes on (above).

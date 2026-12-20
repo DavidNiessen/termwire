@@ -116,6 +116,14 @@ describe('ghost text', () => {
     ac.noteInput('l');
     await write(t, 'l');
     await wait(150);
+    // An input method composing keeps its → (it moves in the text being composed).
+    const composing = new KeyboardEvent('keydown', { key: 'ArrowRight', isComposing: true });
+    expect(ac.handleKey(composing)).toBe(false);
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expect(ac.handleKey(new KeyboardEvent('keydown', { key: 'ArrowRight', keyCode: 229 }))).toBe(
+      false,
+    );
+    expect(sent).toEqual([]);
     const key = new KeyboardEvent('keydown', { key: 'ArrowRight' });
     expect(ac.handleKey(key)).toBe(true);
     expect(sent.at(-1)).toBe('s rm -rf ~[2K');

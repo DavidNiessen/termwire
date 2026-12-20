@@ -10,15 +10,22 @@
  */
 import { useEffect } from 'react';
 
-/** Whether `e` would trigger one of the webview's own commands. */
+import { isApple, usePlatform } from '@/lib/platform';
+
+/**
+ * Whether `e` would trigger one of the webview's own commands on an Apple (`apple`) or other
+ * platform. On Apple platforms those use ⌘ alone: Control and Option keys are text editing
+ * there (⌃F, ⌃P, ⌃D, ⌃H, ⌃O move or delete; ⌥← and ⌥→ move by word), never browser commands.
+ */
 export function isBrowserShortcut(
   e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+  apple: boolean,
 ): boolean {
-  const mod = e.ctrlKey || e.metaKey;
+  const mod = apple ? e.metaKey : e.ctrlKey || e.metaKey;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (['F3', 'F5', 'F7', 'F12', 'BrowserBack', 'BrowserForward', 'BrowserRefresh'].includes(key))
     return true;
-  if (e.altKey && !mod && (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'Home'))
+  if (!apple && e.altKey && !mod && (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'Home'))
     return true;
   if (!mod) return false;
   // Ctrl/⌘ + reload, print, save, source, find (next), history, downloads, bookmarks, open.
@@ -32,12 +39,13 @@ export function isBrowserShortcut(
 
 /** Cancels the webview's own shortcuts in production builds (see the module docs). */
 export function useBlockBrowserShortcuts(): void {
+  const apple = isApple(usePlatform());
   useEffect(() => {
     if (import.meta.env.DEV) return;
     const onKey = (e: KeyboardEvent) => {
-      if (isBrowserShortcut(e)) e.preventDefault();
+      if (isBrowserShortcut(e, apple)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [apple]);
 }

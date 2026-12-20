@@ -481,7 +481,8 @@ async fn sync_git(
         remote,
         credential.as_ref(),
         secret.as_deref().map(|s| &s[..]),
-    )?;
+    )
+    .await?;
     let transport = SmartTransport::new(connector);
     let result = match backend.exchange(&transport).await {
         Err(e) => Ok(Err(e)),
@@ -604,6 +605,25 @@ fn ensure_no_unlocked_vault(state: &AppState) -> CmdResult<()> {
     Ok(())
 }
 
+/// Opens the vault just restored or paired as `name`. The open vault was checked to be locked
+/// before the (slow) restore, but one may have been unlocked meanwhile: it is not swapped out
+/// without being locked, and the new vault stays on disk unopened.
+fn open_new_vault(
+    slot: &parking_lot::Mutex<Option<OpenVault>>,
+    name: String,
+    vault: Vault,
+) -> CmdResult<()> {
+    let mut slot = slot.lock();
+    if slot.as_ref().is_some_and(|o| !o.vault.is_locked()) {
+        return Err(CmdError::new(
+            ErrorCode::Conflict,
+            format!("a vault was unlocked meanwhile: “{name}” was saved but not opened"),
+        ));
+    }
+    *slot = Some(OpenVault { name, vault });
+    Ok(())
+}
+
 /// Restores an encrypted `.termwire` file as a new local vault named `name`, protected by
 /// the same passphrase as the file (it can be changed afterwards).
 #[tauri::command]
@@ -642,7 +662,7 @@ pub async fn sync_import_file(
         )
         .map_err(map_sync)?;
         let n = vault.all_syncable_ops().map_or(0, |o| o.len());
-        *slot.lock() = Some(OpenVault { name, vault });
+        open_new_vault(&slot, name, vault)?;
         Ok(u32::try_from(n).unwrap_or(u32::MAX))
     })
     .await
@@ -1007,8 +1027,7 @@ pub async fn sync_accept_pairing(
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
         let mut vault = create_paired_replica(&dest, &received, password.as_bytes(), kdf)?;
         adopt_paired_target(&mut vault, &received)?;
-        *slot.lock() = Some(OpenVault { name, vault });
-        Ok(())
+        open_new_vault(&slot, name, vault)
     })
     .await
     .map_err(|e| CmdError::internal(e.to_string()))??;
@@ -1093,6 +1112,21 @@ mod tests {
             *state.vault.lock() = Some(other);
         }
         assert_eq!(state.vault.lock().as_ref().unwrap().name, "c");
+    }
+
+    #[test]
+    fn a_restored_vault_never_replaces_one_unlocked_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = parking_lot::Mutex::new(None);
+        // Nothing open, or a locked vault: the new one opens.
+        open_new_vault(&slot, "a".into(), open_vault(dir.path(), "a").vault).unwrap();
+        slot.lock().as_mut().unwrap().vault.lock();
+        open_new_vault(&slot, "b".into(), open_vault(dir.path(), "b").vault).unwrap();
+        assert_eq!(slot.lock().as_ref().unwrap().name, "b");
+        // "b" is unlocked: "c" is not swapped in.
+        let e = open_new_vault(&slot, "c".into(), open_vault(dir.path(), "c").vault).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Conflict);
+        assert_eq!(slot.lock().as_ref().unwrap().name, "b");
     }
 
     fn git_parts(value: serde_json::Value) -> (String, Option<Credential>) {

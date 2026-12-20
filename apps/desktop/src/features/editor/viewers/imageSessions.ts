@@ -58,7 +58,7 @@ export function startSession(id: string, canvas: Canvas, version: string | null)
         if (!c) throw new Error(i18n.t('imageEdit.notReady'));
         if (!type) throw new Error(i18n.t('imageEdit.formatUnsupported'));
         try {
-          return await encode(c, type);
+          return { bytes: await encode(c, type), saved: (version) => afterSave(id, c, version) };
         } catch (e) {
           if (e instanceof FormatError) throw new Error(i18n.t('imageEdit.formatUnsupported'));
           throw e;
@@ -72,6 +72,18 @@ export function startSession(id: string, canvas: Canvas, version: string | null)
     for (const sid of Object.keys(useImageSessions.getState().sessions))
       if (!(sid in st.docs)) endSession(sid);
   });
+}
+
+/**
+ * Document `id`'s file now holds `written` (one of its steps), at `version`. Without edits since,
+ * the session starts again from the file (as it was written); with some, it goes on against
+ * that version, `written` being the saved step. Returns whether there are such edits.
+ */
+export function afterSave(id: string, written: Canvas, version: string): boolean {
+  const s = useImageSessions.getState().sessions[id];
+  if (!s || s.steps[s.at] === written) return false;
+  set(id, { ...s, saved: s.steps.indexOf(written), version });
+  return true;
 }
 
 /** Applies `op` to the pixels as a new undo step. */

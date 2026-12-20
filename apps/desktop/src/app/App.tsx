@@ -168,7 +168,12 @@ function Root() {
     return kind === 'terminal' || kind === 'workspace' || kind === 'editor';
   });
   const [lockStart, setLockStart] = useState<LockScreenStart | null>(null);
+  // The vault whose content the UI shows (`null` while locked). It follows every status shown,
+  // the startup one too (auto-unlock), so that a later switch to another vault is noticed.
   const shownVault = useRef<string | null>(null);
+  useEffect(() => {
+    if (current) shownVault.current = current.locked ? null : current.active;
+  }, [current]);
 
   const onStatus = useCallback(
     (s: VaultStatus) => {
@@ -191,7 +196,9 @@ function Root() {
   // Locking by hand asks about unsaved files first; automatic locks do not wait.
   const lock = useCallback(() => {
     void confirmUnsaved().then((go) => {
-      if (go) void commands.vaultLock('manual').then(onStatus);
+      if (go) {
+        commands.vaultLock('manual').then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
+      }
     });
   }, [onStatus]);
   // Once the first screen is up: the unlocked app loads, and from then on closing the window
@@ -214,12 +221,14 @@ function Root() {
   }, []);
   // Locked automatically (inactivity, background): auto-unlock reopens with one click. Auto
   // save gets a moment to save open files first, the terminals their output; nothing else
-  // waits.
+  // waits. A save that fails does not keep the vault open.
   const autoLock = useCallback(() => {
     void Promise.all([
-      editor?.autoSaveAll('focus', 3000) ?? Promise.resolve(),
-      saveTerminalLogs(),
-    ]).then(() => commands.vaultLock('auto').then(onStatus));
+      (editor?.autoSaveAll('focus', 3000) ?? Promise.resolve()).catch(() => undefined),
+      saveTerminalLogs().catch(() => undefined),
+    ])
+      .then(() => commands.vaultLock('auto'))
+      .then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
   }, [onStatus]);
   const switchVault = useCallback(
     (name: string) => {

@@ -462,36 +462,38 @@ async fn run(
 mod local {
     use super::{Control, EVENT_QUEUE, Event, Hidden};
     use crate::error::{CmdError, CmdResult};
-    use crate::sessions::local::{queue_input, spawn_writer};
+    use crate::sessions::local::PtyWriter;
+    use parking_lot::Mutex;
     use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
-    use std::io::Write as _;
+    use std::sync::Arc;
+    use std::time::Duration;
     use term_intel::background::Background;
     use tokio::sync::mpsc;
 
-    /// How long the end of a hidden shell waits for the rest of its output.
-    const READER_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
-
     /// A hidden shell's pseudo-terminal.
     pub struct Pty {
-        master: Box<dyn MasterPty + Send>,
-        /// To its writer thread (see [`spawn_writer`]).
-        input: mpsc::Sender<Vec<u8>>,
+        /// Closed once the shell exited (see [`spawn`]).
+        master: Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>,
+        writer: PtyWriter,
         pid: Option<u32>,
         killer: Box<dyn portable_pty::ChildKiller + Send + Sync>,
     }
 
     impl Pty {
-        pub fn write(&mut self, data: &[u8]) {
-            queue_input(&self.input, data.to_vec());
+        /// Queues `data` for the shell: never waits for it to read.
+        pub fn write(&self, data: &[u8]) {
+            self.writer.write(data.to_vec());
         }
 
         pub fn resize(&self, cols: u16, rows: u16) {
-            let _ = self.master.resize(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            });
+            if let Some(master) = self.master.lock().as_ref() {
+                let _ = master.resize(PtySize {
+                    rows,
+                    cols,
+                    pixel_width: 0,
+                    pixel_height: 0,
+                });
+            }
         }
 
         pub fn kill(&mut self) {
@@ -504,6 +506,10 @@ mod local {
 
     /// ConPTY asks where the cursor is first, and waits for the answer.
     const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+
+    /// How long the end of a hidden shell waits for the rest of its output (a program it
+    /// started may keep the terminal open).
+    const READER_GRACE: Duration = Duration::from_secs(3);
 
     pub fn spawn(bg: &Background, cols: u16, rows: u16) -> CmdResult<Hidden> {
         let pair = native_pty_system()
@@ -536,17 +542,17 @@ mod local {
             .master
             .try_clone_reader()
             .map_err(|e| CmdError::internal(e.to_string()))?;
-        let mut writer = pair
+        let writer = pair
             .master
             .take_writer()
             .map_err(|e| CmdError::internal(e.to_string()))?;
+        let (writer, _) = PtyWriter::spawn(writer);
+        let master = Arc::new(Mutex::new(Some(pair.master)));
         let (tx, events) = mpsc::channel(EVENT_QUEUE);
         let out = tx.clone();
-        let (answer_tx, answer_rx) = std::sync::mpsc::channel::<()>();
-        let (read_tx, read_end) = std::sync::mpsc::channel::<()>();
+        let answer = writer.clone();
+        let (reader_done, reader_ended) = std::sync::mpsc::channel::<()>();
         std::thread::spawn(move || {
-            // (Ends the reading when it is dropped.)
-            let _read = read_tx;
             let mut buf = [0u8; 16 * 1024];
             let mut first = cfg!(windows);
             loop {
@@ -554,10 +560,11 @@ mod local {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         let mut data = &buf[..n];
+                        // ConPTY's query is answered at once (before anything else is written).
                         if std::mem::take(&mut first)
                             && let Some(rest) = data.strip_prefix(CURSOR_QUERY)
                         {
-                            let _ = answer_tx.send(());
+                            answer.write(b"\x1b[1;1R".to_vec());
                             data = rest;
                         }
                         // Waits while its terminal's UI is behind (see `run`).
@@ -567,33 +574,30 @@ mod local {
                     }
                 }
             }
+            drop(answer);
+            let _ = reader_done.send(());
         });
-        // ConPTY's query is answered at once, from here (the writer is this one's until then).
-        if cfg!(windows) {
-            if answer_rx
-                .recv_timeout(std::time::Duration::from_secs(5))
-                .is_ok()
-            {
-                let _ = writer.write_all(b"\x1b[1;1R").and_then(|()| writer.flush());
-            }
-        } else {
-            drop(answer_rx);
-        }
+        let closing = Arc::clone(&master);
         std::thread::spawn(move || {
             let code = child
                 .wait()
                 .ok()
                 .map(|s| i32::try_from(s.exit_code()).unwrap_or(i32::MAX));
-            // Its end after the rest of its output (unless something it started keeps the
-            // terminal open).
-            let _ = read_end.recv_timeout(READER_GRACE);
+            // Its end follows the rest of its output: closing the terminal ends the output
+            // the reader sees (ConPTY keeps it open until then), unless something it started
+            // keeps the terminal open.
+            let master = closing.lock().take();
+            drop(master);
+            if reader_ended.recv_timeout(READER_GRACE).is_err() {
+                log::info!("a background block's output did not end: it ends without the rest");
+            }
             let _ = tx.blocking_send(Event::Exited(code));
         });
         Ok(Hidden {
             events,
             control: Control::Local(Pty {
-                master: pair.master,
-                input: spawn_writer(writer),
+                master,
+                writer,
                 pid,
                 killer,
             }),
@@ -1011,5 +1015,40 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod local_tests {
+    use super::{Event, local};
+    use term_intel::background::Background;
+    use term_intel::scripts::Shell;
+
+    #[tokio::test]
+    async fn a_hidden_shell_ends_after_all_its_output() {
+        let dir = tempfile::tempdir().expect("dir");
+        let runner = dir.path().join("r");
+        std::fs::write(&runner, "seq 1 20000\nexit 3\n").expect("runner");
+        let bg = Background {
+            shell: Shell::Bash,
+            program: "/bin/bash".into(),
+            runner: runner.display().to_string(),
+            cwd: dir.path().display().to_string(),
+            command: "seq".into(),
+        };
+        let mut hidden = local::spawn(&bg, 80, 24).expect("spawn");
+        let mut out = Vec::new();
+        let code = loop {
+            match hidden.events.recv().await.expect("event") {
+                Event::Output(d) => out.extend_from_slice(&d),
+                Event::Exited(code) => break code,
+            }
+        };
+        assert_eq!(code, Some(3));
+        let text = String::from_utf8_lossy(&out);
+        assert!(
+            text.contains("\n19999\r\n20000\r\n"),
+            "the last output is missing"
+        );
     }
 }

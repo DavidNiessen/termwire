@@ -218,12 +218,26 @@ async fn serve(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
             "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
         );
     if status == StatusCode::PARTIAL_CONTENT {
-        res = res.header(
-            header::CONTENT_RANGE,
-            format!("bytes {start}-{}/{size}", start + body.len() as u64 - 1),
-        );
+        // The file shrank since it was looked at: none of the range is left.
+        let Some(range) = content_range(start, body.len(), size) else {
+            return Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::CONTENT_RANGE, format!("bytes */{size}"))
+                .body(Vec::new())
+                .unwrap_or_default();
+        };
+        res = res.header(header::CONTENT_RANGE, range);
     }
     res.body(body).unwrap_or_default()
+}
+
+/// The `Content-Range` of `len` bytes read from `start` of a file of `size` bytes; `None`
+/// when nothing was read.
+fn content_range(start: u64, len: usize, size: u64) -> Option<String> {
+    let last = start
+        .checked_add(u64::try_from(len).ok()?)?
+        .checked_sub(1)?;
+    (len > 0).then(|| format!("bytes {start}-{last}/{size}"))
 }
 
 /// The `twfile:` protocol handler (registered on the app builder).
@@ -255,6 +269,18 @@ mod tests {
         assert_eq!(parse_range("bytes=-0", 100), None);
         assert_eq!(parse_range("items=0-1", 100), None);
         assert_eq!(parse_range("bytes=0-", 0), None);
+    }
+
+    #[test]
+    fn content_ranges_follow_what_was_read() {
+        assert_eq!(
+            content_range(10, 5, 100).as_deref(),
+            Some("bytes 10-14/100")
+        );
+        assert_eq!(content_range(0, 1, 1).as_deref(), Some("bytes 0-0/1"));
+        // The file was cut short between looking at it and reading it.
+        assert_eq!(content_range(0, 0, 100), None);
+        assert_eq!(content_range(50, 0, 100), None);
     }
 
     #[test]

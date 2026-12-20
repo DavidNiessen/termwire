@@ -62,13 +62,16 @@ export function isMacSelectAll(
 /**
  * Clipboard keys, as in Windows Terminal: outside macOS, Ctrl+C copies when text is selected
  * (and only then; otherwise it reaches the shell as ^C to interrupt), Ctrl+Shift+C copies too,
- * and Ctrl+V pastes. On macOS ⌘C copies and ⌘V pastes, so Ctrl+C always interrupts. A paste
- * is the browser's own paste event, which follows the key.
+ * and Ctrl+V pastes, except in a full-screen program (`fullScreen`), which keeps it as it keeps
+ * every control key (see `programKeeps`: Vim's visual block, Emacs' scroll); Ctrl+Shift+V pastes
+ * there. On macOS ⌘C copies and ⌘V pastes, so Ctrl+C always interrupts. A paste is the
+ * browser's own paste event, which follows the key.
  */
 export function clipboardKey(
   e: Pick<KeyboardEvent, 'type' | 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
   apple: boolean,
   hasSelection: boolean,
+  fullScreen = false,
 ): ClipboardKey {
   if (e.type !== 'keydown' || e.altKey) return null;
   const letter = letterOf(e);
@@ -82,7 +85,7 @@ export function clipboardKey(
   if (!e.ctrlKey || e.metaKey) return null;
   if (letter === 'c') return hasSelection ? 'copy' : null;
   // Ctrl+Shift+V is the Paste shortcut (Settings → Shortcuts).
-  if (letter === 'v' && !e.shiftKey) return 'paste';
+  if (letter === 'v' && !e.shiftKey && !fullScreen) return 'paste';
   return null;
 }
 
@@ -283,6 +286,18 @@ export function deleteSelectionKeys(
       ? RIGHT.repeat(charsBetween(line, cursor, sel.end))
       : LEFT.repeat(charsBetween(line, sel.end, cursor));
   return move + BACKSPACE.repeat(charsBetween(line, sel.start, sel.end));
+}
+
+/**
+ * Whether a key belongs to an input method composing text (Japanese, Chinese, Korean, a dead
+ * key): the browser marks it `isComposing`, or the keydown that starts a composition with the
+ * key `Process` or keyCode 229. Such keys are the input method's (↑ picks a candidate, Enter
+ * commits it, Esc cancels it): no shortcut, list or panel of the terminal may take them.
+ */
+export function isComposingKey(e: Pick<KeyboardEvent, 'isComposing' | 'key' | 'keyCode'>): boolean {
+  // keyCode 229 is how WebKit marks that first keydown, and what xterm.js reads too.
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  return e.isComposing || e.key === 'Process' || e.keyCode === 229;
 }
 
 /** The key Termwire's bash and zsh integration bind to putting a new line into the command. */

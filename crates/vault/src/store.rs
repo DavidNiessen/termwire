@@ -1611,7 +1611,9 @@ impl Vault {
         let record = format!("{SECRET_KIND}:{id}");
         let value = serde_json::json!({ "v": B64.encode(secret) });
         let old = self.read_doc(&record)?.filter(|d| d.local || !local_only);
-        let hlc = self.clock.tick();
+        let hlc = self
+            .clock
+            .tick_after(old.as_ref().map_or(Hlc::ZERO, Doc::latest));
         let mut doc = old.unwrap_or_else(|| Doc::new(SECRET_KIND));
         doc.local = local_only;
         let change = Change::Set {
@@ -1960,7 +1962,9 @@ impl Vault {
         if changes.is_empty() && !resurrect && !shared {
             return Ok(false);
         }
-        let hlc = self.clock.tick();
+        let hlc = self
+            .clock
+            .tick_after(old.as_ref().map_or(Hlc::ZERO, Doc::latest));
         let mut doc = old.unwrap_or_else(|| Doc::new(kind));
         doc.local = local;
         // When resurrecting a deleted record, rewrite every field so it beats the tombstone.
@@ -1996,7 +2000,7 @@ impl Vault {
         if doc.is_deleted() {
             return Ok(false);
         }
-        let hlc = self.clock.tick();
+        let hlc = self.clock.tick_after(doc.latest());
         doc.apply(hlc, &Change::Delete);
         // A record of this device only takes no other device's writes (they are ignored, see
         // `apply_remote`), and this device's own are newer than the tombstone: what it held is

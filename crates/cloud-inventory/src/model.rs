@@ -56,11 +56,16 @@ pub struct Inventory {
     /// Non-fatal problems (e.g. instances skipped because they have no usable address).
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// Cloud ids of instances the provider reported but that were left out of `instances`
+    /// because they have no usable address (e.g. a stopped VM without a public IP). They
+    /// still exist, so reconciliation keeps their hosts instead of removing them.
+    #[serde(default)]
+    pub skipped: Vec<String>,
 }
 
 impl Inventory {
-    /// Adds an instance after choosing its address; records a warning instead if there is no
-    /// usable address.
+    /// Adds an instance after choosing its address. Without a usable address it is recorded
+    /// in `skipped` (with a warning) instead, so reconciliation knows it still exists.
     pub(crate) fn push(&mut self, mut draft: CloudInstance, pref: AddressPreference) {
         let pick = |v: &Option<String>| v.clone().filter(|s| validate_hostname(s).is_ok());
         let public = pick(&draft.public_ip);
@@ -72,12 +77,8 @@ impl Inventory {
             AddressPreference::Private => private,
             AddressPreference::PublicDns => dns.or(public).or(private),
         };
-        match address {
-            Some(a) => {
-                draft.address = a;
-                self.instances.push(draft);
-            }
-            None => self.warnings.push(format!(
+        let Some(address) = address else {
+            self.warnings.push(format!(
                 "skipped {} ({}): no {} address",
                 draft.label,
                 draft.cloud_id,
@@ -86,8 +87,12 @@ impl Inventory {
                     AddressPreference::Private => "private",
                     _ => "usable",
                 }
-            )),
-        }
+            ));
+            self.skipped.push(draft.cloud_id);
+            return;
+        };
+        draft.address = address;
+        self.instances.push(draft);
     }
 }
 
@@ -261,5 +266,6 @@ mod tests {
         assert_eq!(inv.instances.len(), 1);
         assert_eq!(inv.instances[0].address, "10.0.0.1");
         assert_eq!(inv.warnings.len(), 1);
+        assert_eq!(inv.skipped, ["x"]);
     }
 }

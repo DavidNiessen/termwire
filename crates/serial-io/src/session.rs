@@ -201,14 +201,24 @@ fn io_error(error: io::Error) -> Error {
 
 /// Whether a read error means the device went away rather than a transient failure.
 fn is_disconnect(error: &io::Error) -> bool {
-    const EIO: i32 = 5;
-    const ENXIO: i32 = 6;
-    const ENODEV: i32 = 19;
     matches!(
         error.kind(),
         io::ErrorKind::BrokenPipe | io::ErrorKind::NotConnected | io::ErrorKind::UnexpectedEof
-    ) || (cfg!(unix) && matches!(error.raw_os_error(), Some(EIO | ENXIO | ENODEV)))
+    ) || error
+        .raw_os_error()
+        .is_some_and(|code| DISCONNECT_CODES.contains(&code))
 }
+
+/// OS error codes a read fails with when the device was unplugged: `EIO`, `ENXIO`, `ENODEV`.
+#[cfg(unix)]
+const DISCONNECT_CODES: &[i32] = &[5, 6, 19];
+/// Windows error codes a read fails with when a USB serial adapter was unplugged:
+/// `ERROR_ACCESS_DENIED`, `ERROR_BAD_COMMAND`, `ERROR_GEN_FAILURE`,
+/// `ERROR_OPERATION_ABORTED`, `ERROR_DEVICE_NOT_CONNECTED`.
+#[cfg(windows)]
+const DISCONNECT_CODES: &[i32] = &[5, 22, 31, 995, 1167];
+#[cfg(not(any(unix, windows)))]
+const DISCONNECT_CODES: &[i32] = &[];
 
 async fn read_loop(
     transport: Arc<dyn SerialTransport>,

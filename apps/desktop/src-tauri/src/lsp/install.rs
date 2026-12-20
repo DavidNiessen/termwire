@@ -133,10 +133,38 @@ pub struct Installer {
     platform: Option<Platform>,
     node: &'static NodeRuntime,
     limits: Limits,
-    /// Running installs by server id.
-    busy: Mutex<HashMap<String, CancellationToken>>,
+    /// Running installs (and removals, see [`Self::hold`]) by server id.
+    busy: Mutex<HashMap<String, Busy>>,
     /// One runtime install at a time.
     node_lock: tokio::sync::Mutex<()>,
+}
+
+/// An install, or a removal, of one id that is under way.
+#[derive(Debug)]
+struct Busy {
+    cancel: CancellationToken,
+    /// Changes (closes) when it is over.
+    done: tokio::sync::watch::Receiver<()>,
+    /// Files are being removed, not installed.
+    removing: bool,
+}
+
+/// Ids whose files are being removed (see [`Installer::hold`]): installs of them are refused
+/// as busy until it is dropped.
+#[must_use]
+pub struct Hold<'a> {
+    installer: &'a Installer,
+    ids: Vec<String>,
+    _done: tokio::sync::watch::Sender<()>,
+}
+
+impl Drop for Hold<'_> {
+    fn drop(&mut self) {
+        let mut busy = self.installer.busy.lock();
+        for id in &self.ids {
+            busy.remove(id);
+        }
+    }
 }
 
 /// Removes `path` if it exists.
@@ -334,14 +362,55 @@ impl Installer {
 
     /// Cancels a running install of `id`.
     pub fn cancel(&self, id: &str) {
-        if let Some(t) = self.busy.lock().get(id) {
-            t.cancel();
+        if let Some(b) = self.busy.lock().get(id) {
+            b.cancel.cancel();
         }
     }
 
     /// Whether `id` is being installed.
     pub fn installing(&self, id: &str) -> bool {
-        self.busy.lock().contains_key(id)
+        self.busy.lock().get(id).is_some_and(|b| !b.removing)
+    }
+
+    /// Cancels the installs of `ids` and waits for them to end, then holds the ids until the
+    /// returned [`Hold`] is dropped: installs of them are refused meanwhile, so their files can
+    /// be removed without an install putting files back.
+    pub async fn hold(&self, ids: &[&str]) -> Hold<'_> {
+        let (done, rx) = tokio::sync::watch::channel(());
+        loop {
+            let waiting = {
+                let mut busy = self.busy.lock();
+                let waiting: Vec<_> = ids
+                    .iter()
+                    .filter_map(|id| busy.get(*id))
+                    .map(|b| {
+                        b.cancel.cancel();
+                        b.done.clone()
+                    })
+                    .collect();
+                if waiting.is_empty() {
+                    for id in ids {
+                        busy.insert(
+                            (*id).to_owned(),
+                            Busy {
+                                cancel: CancellationToken::new(),
+                                done: rx.clone(),
+                                removing: true,
+                            },
+                        );
+                    }
+                    return Hold {
+                        installer: self,
+                        ids: ids.iter().map(|id| (*id).to_owned()).collect(),
+                        _done: done,
+                    };
+                }
+                waiting
+            };
+            for mut w in waiting {
+                while w.changed().await.is_ok() {}
+            }
+        }
     }
 
     /// Installs `m` (and the Node.js runtime it needs), reporting progress. Returns the
@@ -351,15 +420,25 @@ impl Installer {
         F: FnMut(LspInstallProgress) + Send,
     {
         let cancel = CancellationToken::new();
+        let (done, rx) = tokio::sync::watch::channel(());
         {
             let mut busy = self.busy.lock();
             if busy.contains_key(m.id) {
                 return Err(InstallError::Busy);
             }
-            busy.insert(m.id.to_owned(), cancel.clone());
+            busy.insert(
+                m.id.to_owned(),
+                Busy {
+                    cancel: cancel.clone(),
+                    done: rx,
+                    removing: false,
+                },
+            );
         }
         let result = self.install_inner(m, on_progress, &cancel).await;
+        // Over: removed before it says so, so whoever waits finds the id free.
         self.busy.lock().remove(m.id);
+        drop(done);
         result
     }
 
@@ -722,21 +801,19 @@ impl Installer {
         )))
     }
 
-    /// Removes the managed install of `id` (a server or [`NODE_ID`]).
+    /// Removes the managed install of `id` (a server or [`NODE_ID`]). An install of it that
+    /// is under way is to be ended first (see [`Self::hold`]).
     pub fn uninstall(&self, id: &str) -> Result<()> {
         if !valid_name(id) {
             return Err(InstallError::Failed(format!("invalid id {id}")));
         }
-        self.cancel(id);
         remove_dir(&self.root.join(id))?;
         Ok(())
     }
 
-    /// Removes every managed server, the runtime, downloads and leftovers.
+    /// Removes every managed server, the runtime, downloads and leftovers. Installs under way
+    /// are to be ended first (see [`Self::hold`]).
     pub fn uninstall_all(&self) -> Result<()> {
-        for t in self.busy.lock().values() {
-            t.cancel();
-        }
         remove_dir(&self.root)?;
         Ok(())
     }
@@ -1031,6 +1108,48 @@ mod tests {
         inst.install(m, |_| {}).await.expect("resumed");
         assert_eq!(ranged_hits.load(Ordering::SeqCst), 1);
         assert!(inst.command(m).is_some());
+    }
+
+    #[tokio::test]
+    async fn removing_waits_for_the_install_and_holds_off_new_ones() {
+        let server = MockServer::start().await;
+        let data = server_archive();
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_bytes(data.clone())
+                    .set_delay(std::time::Duration::from_secs(30)),
+            )
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().expect("tmp");
+        let inst = Arc::new(installer(dir.path(), no_node()));
+        let exec = format!("fake/bin/{}", program_name());
+        let m = managed(
+            "held",
+            "1.0.0",
+            asset(&server, "held.tar.gz", &data, Format::TarGz, &exec),
+        );
+        let running = {
+            let inst = inst.clone();
+            tokio::spawn(async move { inst.install(m, |_| {}).await })
+        };
+        while !inst.installing("held") {
+            tokio::task::yield_now().await;
+        }
+        // The install is cancelled and over once the hold is there.
+        let hold = inst.hold(&["held"]).await;
+        assert!(running.is_finished());
+        let err = running.await.expect("join").expect_err("cancelled");
+        assert!(matches!(err, InstallError::Cancelled), "{err:?}");
+        assert!(!inst.installing("held"));
+        assert!(matches!(
+            inst.install(m, |_| {}).await,
+            Err(InstallError::Busy)
+        ));
+        inst.uninstall("held").expect("uninstall");
+        drop(hold);
+        assert_eq!(inst.hold(&["held"]).await.ids, ["held"]);
     }
 
     #[tokio::test]

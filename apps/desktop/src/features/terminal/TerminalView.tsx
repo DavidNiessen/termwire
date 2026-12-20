@@ -44,13 +44,11 @@ import { createPortal, flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
-import { askConfirm } from '@/components/ask';
 import { PointMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
-import i18n from '@/lib/i18n';
 import {
   commands,
   errorMessage,
@@ -209,7 +207,7 @@ import {
 import { parseOsc777, parseOsc9, rateLimiter, type ProgramNotification } from './notify';
 import { STATUS_QUERY_REPLY, useProgramStatus } from './programStatus';
 import { isPasswordPrompt } from './passwordPrompt';
-import { reviewPaste } from './pasteGuard';
+import { safePaste } from './safePaste';
 import { DEFAULT_TERMINAL_SETTINGS, type InputPosition, type TerminalSettings } from './settings';
 import { compileTriggers, matchLine, type CompiledTrigger, type TriggerHit } from './triggers';
 import type { Vitals } from './vitals';
@@ -226,6 +224,7 @@ import {
   deleteSelectionKeys,
   editorKey,
   historyOnArrowUp,
+  isComposingKey,
   isMacSelectAll,
   isShiftEnter,
   layOut,
@@ -239,6 +238,7 @@ import {
   type LineSelection,
 } from './keys';
 import { onTyped } from './deadKeys';
+import { inputWriter } from './sessionInput';
 import { heldOptionKeys, optionIsMeta } from './optionKey';
 import { actionFor, isPassedThrough, useKeymap } from '../palette/shortcuts';
 import { requestClose, splitPane } from './tabActions';
@@ -273,6 +273,18 @@ type Overlay =
       original: string | null;
     }
   | { kind: 'composer'; initial: string };
+
+/** Shell integration being loaded into a running shell (see `installIntegration`). */
+interface IntegrationBoot {
+  /** Holds back the loader's echo and the shell's replies. */
+  mute: BootstrapMute;
+  /** Keys typed meanwhile, sent once it is loaded. */
+  queue: string[];
+  /** The session it is loaded into. */
+  sessionId: string;
+  /** Its pending timeouts, cleared when it ends or is given up. */
+  timers: Set<ReturnType<typeof setTimeout>>;
+}
 
 /** An AI request shown inline under the prompt; `id` remounts the panel for a new one. */
 interface InlineAiState {
@@ -421,19 +433,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const pendingInputRef = useRef<string[] | null>(null);
   /** Keys read against the output that came before them (see `keyOrder.ts`). */
   const keyOrderRef = useRef<KeyOrder | null>(null);
+  /** Writes to a session, a long input in parts and all of it in order (see `sessionInput.ts`). */
+  const [sendInput] = useState(() => inputWriter((id, data) => commands.sessionWrite(id, data)));
   /**
    * Writes `data` to the session now (or holds it while the session opens). A paste's bracketed
    * paste marks are dropped here unless the program asked for them (see `pasteKeys`).
    */
-  const writeNow = useCallback((data: string) => {
-    const id = sessionRef.current;
-    if (!id) {
-      pendingInputRef.current?.push(data);
-      return;
-    }
-    const keys = forProgram(data, termRef.current?.modes.bracketedPasteMode ?? false);
-    if (keys) void commands.sessionWrite(id, keys).catch(() => undefined);
-  }, []);
+  const writeNow = useCallback(
+    (data: string) => {
+      const id = sessionRef.current;
+      if (!id) {
+        pendingInputRef.current?.push(data);
+        return;
+      }
+      const keys = forProgram(data, termRef.current?.modes.bracketedPasteMode ?? false);
+      if (keys) sendInput(id, keys);
+    },
+    [sendInput],
+  );
   /**
    * Sends `data` to the session: the one way keys reach the program. After the terminal's
    * answer to what the program asked it before (see `KeyOrder.toSession`).
@@ -725,8 +742,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (!term || tab.protocol !== 'local' || platform.kind !== 'windows') return;
     term.options.windowsPty = conPty(platform.windowsBuild);
   }, [tab.protocol, platform.kind, platform.windowsBuild]);
-  /** Resolves when the shell answers the integration bootstrap. */
-  const readyRef = useRef<((shell: string) => void) | null>(null);
+  /**
+   * Resolves when the shell answers the integration bootstrap (with `null` when the loading is
+   * given up: no answer, or its session ended).
+   */
+  const readyRef = useRef<((shell: string | null) => void) | null>(null);
   const saveHost = useSaveHost();
   /** The host asks whether to load shell integration (its setting is Ask). */
   /** The integration dialog is open, showing the script of this shell first. */
@@ -747,7 +767,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
    * While a loader is typed into a running shell: its output is held back (see
    * `BootstrapMute`) and what the user types waits until the integration's prompt shows.
    */
-  const bootRef = useRef<{ mute: BootstrapMute; queue: string[] } | null>(null);
+  const bootRef = useRef<IntegrationBoot | null>(null);
+  /**
+   * Gives up loading integration (its session ended or is being replaced): its timers stop, a
+   * loader waiting for the shell's answer gets none, and nothing it held back reaches the next
+   * session.
+   */
+  const cancelBoot = useCallback(() => {
+    const boot = bootRef.current;
+    bootRef.current = null;
+    if (boot) for (const timer of boot.timers) clearTimeout(timer);
+    const ready = readyRef.current;
+    readyRef.current = null;
+    ready?.(null);
+  }, []);
   /** When the user last typed and output last arrived, to load integration only when idle. */
   const lastTypedRef = useRef(0);
   /** The command at a bash or zsh prompt, edited in the app (see `promptEditor.ts`). */
@@ -1000,9 +1033,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // text again (xtermjs/xterm.js#6078). It is emptied once nothing is being composed and
     // xterm has read it; with a screen reader it stays, which reads it.
     const ta = term.textarea;
+    let sweep: ReturnType<typeof setTimeout> | undefined;
     if (ta) {
       let composing = false;
-      let sweep: ReturnType<typeof setTimeout> | undefined;
       const later = () => {
         clearTimeout(sweep);
         sweep = setTimeout(() => {
@@ -1669,7 +1702,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         }
         ac.changed();
         // The live part as tall as the command, the line typed on in view (as after a write).
-        requestAnimationFrame(() => {
+        cancelAnimationFrame(editorFrame);
+        editorFrame = requestAnimationFrame(() => {
+          editorFrame = 0;
           if (layoutRef.current === 'classic') return;
           flushSync(measureNow);
           revealCursor();
@@ -1677,6 +1712,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
     });
     let boxShown = false;
+    /** Measures the live part after the command changed (see `onChange` above). */
+    let editorFrame = 0;
     promptEditorRef.current = promptEditor;
     // Block rendering hides the caret where it does not belong (see `BlockView.caretHidden`).
     const showCaret = hideCaretWhen(
@@ -1882,7 +1919,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
     term.onBinary((data) => {
       const id = sessionRef.current;
-      if (id) void commands.sessionWrite(id, data).catch(() => undefined);
+      if (id) sendInput(id, data);
       else pendingInputRef.current?.push(data);
     });
     term.onResize(({ cols, rows }) => {
@@ -2148,6 +2185,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         }
         if (term.options.macOptionIsMeta !== meta) term.options.macOptionIsMeta = meta;
       }
+      // An input method composing (Japanese, Chinese, Korean, a dead key): the keys are its own
+      // (↑ picks a candidate, Enter commits, Esc cancels), never a shortcut, list or panel's.
+      // xterm.js asks this handler before its composition helper sees the key.
+      if (isComposingKey(e)) return true;
       // Hint mode or copy mode: every key is theirs.
       const modal = modalKeysRef.current;
       if (modal) {
@@ -2300,7 +2341,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Only a selection with text in it counts: a click that moved a little selects a few
       // blank cells, and Ctrl+C would then copy nothing instead of interrupting.
       const selected = term.hasSelection() && /\S/.test(selectionText());
-      switch (clipboardKey(e, apple, selected)) {
+      switch (clipboardKey(e, apple, selected, fullScreen)) {
         case 'copy':
           // Never also sent to the shell; without a selection the next Ctrl+C interrupts.
           e.preventDefault();
@@ -2314,6 +2355,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const p = editing() ? promptLine() : null;
           const sel = p ? selectionInLine(p) : null;
           if (p && sel) deleteSelection(p, sel);
+          // A key that waited for output (see above) had its default prevented, so no paste
+          // event follows it: it pastes from the clipboard itself, as the Paste shortcut does.
+          if (replayed.has(e)) {
+            void readText()
+              .then((text) => {
+                if (text) pasteRef.current(text);
+              })
+              .catch(() => undefined);
+          }
           return false;
         }
         default:
@@ -2471,6 +2521,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       };
       return offsetAt(input, row, col, term.cols) ?? (clamp ? 0 : null);
     };
+    /** Ends the drag selecting in the prompt drawn on its own, while one goes on. */
+    let endSelectDrag: (() => void) | null = null;
     /**
      * A press on the prompt drawn on its own: the keyboard stays with the terminal; on the
      * command, a click puts the caret there, a drag selects, a double click a word and a triple
@@ -2511,7 +2563,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const up = () => {
         window.removeEventListener('mousemove', move, true);
         window.removeEventListener('mouseup', up, true);
+        if (endSelectDrag === up) endSelectDrag = null;
       };
+      endSelectDrag?.();
+      endSelectDrag = up;
       window.addEventListener('mousemove', move, true);
       window.addEventListener('mouseup', up, true);
     };
@@ -2577,19 +2632,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       fitLater();
     });
     ro.observe(el);
-    requestAnimationFrame(() => fit.fit());
+    const firstFit = requestAnimationFrame(() => fit.fit());
     return () => {
       ro.disconnect();
       offDragEnd();
+      cancelAnimationFrame(firstFit);
       cancelAnimationFrame(fitFrame);
       clearTimeout(fitTimer);
+      // Nothing scheduled runs on the terminal once it is gone.
+      clearTimeout(sweep);
+      if (contextTimer) clearTimeout(contextTimer);
+      cancelAnimationFrame(passwordFrame);
+      cancelAnimationFrame(editorFrame);
+      endSelectDrag?.();
       el.removeEventListener('paste', onPaste, true);
       el.removeEventListener('mousedown', onClickDown, true);
       window.removeEventListener('mouseup', onClickUp, true);
       cancelAnimationFrame(stickyFrame);
       cancelAnimationFrame(liveFrame);
-      cancelAnimationFrame(passwordFrame);
-      if (contextTimer) clearTimeout(contextTimer);
       shellTitle.flush();
       box?.dispose();
       box = null;
@@ -2725,7 +2785,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // The loader is typed at the prompt; anywhere else it would go to a running program.
       const term = termRef.current;
       const input = acRef.current?.input();
-      if (term?.buffer.active.type !== 'normal' || !input || bootRef.current) {
+      /** Integration is being loaded (by this call or another). */
+      const loading = () => bootRef.current !== null;
+      if (term?.buffer.active.type !== 'normal' || !input || loading()) {
         if (!quiet) toast.error(t('terminal.integration.notAtPrompt'));
         return;
       }
@@ -2734,37 +2796,55 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         if (!quiet) toast.error(t('terminal.integration.lineNotEmpty'));
         return;
       }
+      const sid = sessionRef.current;
+      if (!sid) return;
+      /** This loading, once it starts (see `bootRef`). */
+      let boot: IntegrationBoot | null = null;
+      /**
+       * Whether this loading still goes on: not ended, and its session is still the terminal's
+       * (a reconnect gives up a loading in flight, see `cancelBoot`).
+       */
+      const current = () =>
+        boot !== null && bootRef.current === boot && sessionRef.current === boot.sessionId;
       /** Shows what was held back and gives the user's keys to the shell again. */
       const release = () => {
-        const boot = bootRef.current;
-        if (!boot) return;
+        if (!boot || !current()) return;
+        for (const timer of boot.timers) clearTimeout(timer);
         const r = boot.mute.release();
         if (r.show) term.write(r.show);
         bootRef.current = null;
         if (boot.queue.length > 0) writeSession(boot.queue.join(''));
       };
       try {
-        const sid = sessionRef.current;
-        if (!sid) return;
         const b = await commands.termIntegrationBootstrap(sid);
+        // The session ended, or another loading started, meanwhile.
+        if (sessionRef.current !== sid || loading()) return;
         const buf = term.buffer.active;
         const kind = loaderFor(buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? '');
         // From here on the loader and the shell's replies are not shown, and keys wait: the
         // integration's first prompt takes the place of this one.
-        bootRef.current = { mute: new BootstrapMute(kind !== 'cmd'), queue: [] };
+        const started: IntegrationBoot = {
+          mute: new BootstrapMute(kind !== 'cmd'),
+          queue: [],
+          sessionId: sid,
+          timers: new Set(),
+        };
+        boot = started;
+        bootRef.current = started;
         if (kind === 'cmd') {
           // cmd has no script: the loader adds the marks to its prompt, which names the shell.
           writeSession(b.cmd);
           const named = await new Promise<boolean>((resolve) => {
-            const started = Date.now();
+            const since = Date.now();
             const poll = setInterval(() => {
               const ok = acRef.current?.shell() === 'cmd';
-              if (ok || Date.now() - started > 4000) {
+              if (ok || !current() || Date.now() - since > 4000) {
                 clearInterval(poll);
                 resolve(ok);
               }
             }, 100);
           });
+          if (!current()) return;
           release();
           if (quiet) return;
           if (named) toast.success(t('terminal.integration.enabled', { shell: 'cmd' }));
@@ -2773,14 +2853,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         }
         const shell = await new Promise<string | null>((resolve) => {
           readyRef.current = resolve;
-          setTimeout(() => {
-            if (readyRef.current === resolve) {
-              readyRef.current = null;
-              resolve(null);
-            }
-          }, 6000);
+          started.timers.add(
+            setTimeout(() => {
+              if (readyRef.current === resolve) {
+                readyRef.current = null;
+                resolve(null);
+              }
+            }, 6000),
+          );
           writeSession(loaderLine(b, kind));
         });
+        // Given up as its session ended: nothing more goes to the shell there is now.
+        if (!current()) return;
         if (shell === null) {
           // If the shell reads the loader late, it would wait (with echo off) for a lone `.`:
           // send it now so typing never disappears.
@@ -2792,16 +2876,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         // The core sends the script: it carries the session's key for `tw` and may start with
         // its program resume token, neither of which passes through here.
         const sent = await commands.termIntegrationSend(sid, shell).catch(() => {
-          writeSession('.\n');
+          if (current()) writeSession('.\n');
           return false;
         });
+        if (!current()) return;
         if (!sent) {
           release();
           if (!quiet) toast.error(t('terminal.integration.unsupported'));
           return;
         }
         // The integration's prompt ends the hiding; if it never comes, show what there is.
-        setTimeout(release, 5000);
+        started.timers.add(setTimeout(release, 5000));
         if (!quiet) toast.success(t('terminal.integration.enabled', { shell }));
       } catch (e) {
         release();
@@ -3905,6 +3990,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const term = termRef.current;
     if (!term) return;
     let disposed = false;
+    /** The session ended (its `closed` event can come before `sessionOpen` answers). */
+    let closed = false;
+    /** Reconnects after the network dropped the session (see `closed`). */
+    let reconnect: ReturnType<typeof setTimeout> | undefined;
     setClosedReason(null);
     nonceRef.current = null;
     pendingInputRef.current = [];
@@ -3970,7 +4059,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     const endBoot = () => {
       const boot = bootRef.current;
       bootRef.current = null;
-      if (boot && boot.queue.length > 0) writeSession(boot.queue.join(''));
+      if (!boot) return;
+      for (const timer of boot.timers) clearTimeout(timer);
+      if (boot.queue.length > 0) writeSession(boot.queue.join(''));
     };
     /**
      * Waits for the shell's prompt: output has settled and the line is empty (the loader is
@@ -4001,7 +4092,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const geometry = cellGeometry(term, rootRef.current);
       const client = new TmuxClient((text) => {
         const id = sessionRef.current;
-        if (id) void commands.sessionWrite(id, text).catch(() => undefined);
+        if (id) sendInput(id, text);
       });
       tmuxRef.current = client;
       acRef.current?.close();
@@ -4268,8 +4359,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         case 'auth':
           setPrompt({ kind: 'auth', event: ev });
           break;
-        case 'closed':
+        case 'closed': {
+          closed = true;
           replayingRef.current = false;
+          // Nothing waits for it any more: keys typed now go nowhere.
+          pendingInputRef.current = null;
+          // Integration that was loading into it is given up; what it held back is shown.
+          const boot = bootRef.current;
+          cancelBoot();
+          const held = boot?.mute.release().show;
+          if (held) term.write(held);
           // Its programs ended with it; what they finished stays until it is seen.
           useProgramStatus.getState().ended(tab.id);
           setIntegrationAsk(false);
@@ -4302,9 +4401,11 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             } else term.write(text, ended);
           }
           if (!ev.error && settingsRef.current.autoReconnect && ev.reason === 'network') {
-            setTimeout(() => setAttempt((a) => a + 1), 1500);
+            clearTimeout(reconnect);
+            reconnect = setTimeout(() => setAttempt((a) => a + 1), 1500);
           }
           break;
+        }
       }
     };
     const target =
@@ -4359,6 +4460,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             void commands.sessionClose(id);
             return;
           }
+          // It ended before its id came (a shell that exits at once): the tab stays
+          // disconnected, with nothing to send to.
+          if (closed) return;
           sessionRef.current = id;
           acks.attach(id);
           // The programs of an earlier session (before a reconnect) are not this one's; one
@@ -4370,7 +4474,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             term.modes.bracketedPasteMode,
           );
           pendingInputRef.current = null;
-          if (pending) void commands.sessionWrite(id, pending).catch(() => undefined);
+          if (pending) sendInput(id, pending);
           // Resized while it opened (fitted to its pane): otherwise the PTY keeps the old size
           // until the next resize, and ConPTY would paint the screen at it.
           if (term.cols !== cols || term.rows !== rows) {
@@ -4401,6 +4505,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Its session (closed here) takes its programs with it.
       useProgramStatus.getState().ended(tab.id);
       clearTimeout(opening);
+      clearTimeout(reconnect);
+      // Integration loading into it is given up: it never mutes or types into the next one.
+      cancelBoot();
       cancelAnimationFrame(highlightFrame);
       highlightOnScroll.dispose();
       pendingInputRef.current = null;
@@ -5602,6 +5709,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <TmuxView
               client={tmux.client}
               background={background}
+              pasteGuard={settings.pasteGuard}
               look={{
                 fontFamily: fontStack,
                 fontSize,
@@ -6037,74 +6145,4 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       </div>
     </InlineRoom.Provider>
   );
-}
-
-/**
- * Pastes `raw` (from the clipboard) into `term`, the only way text is pasted: without
- * bracketed paste marks and control characters (see `sanitizePaste`), as one paste (see
- * `pasteKeys`) that each pane it reaches takes as it can. The user sees the text and confirms
- * first when a pane takes it line by line (`whole` is false: the program does not use bracketed
- * paste and the command is not edited here, so every line break runs what is before it), and,
- * with the paste guard on, when the core rates it as a high-risk command pasted at a shell.
- */
-async function safePaste(
-  term: Terminal,
-  raw: string,
-  guard: boolean,
-  whole: boolean,
-): Promise<void> {
-  const text = sanitizePaste(raw);
-  if (!text) return;
-  // Rated only where it would run: at a shell, not inside a full-screen program.
-  const atShell = guard && term.buffer.active.type === 'normal';
-  const risk = atShell ? await commands.termAssessRisk(text).catch(() => null) : null;
-  const review = reviewPaste(text, whole, risk);
-  if (review) {
-    const preview = (
-      <span className="bg-text/[0.06] text-text mt-2 block max-h-48 overflow-auto rounded-[6px] p-2 font-mono text-[12px] whitespace-pre">
-        {visibleControls(text)}
-      </span>
-    );
-    const ok = await askConfirm(
-      review.risk
-        ? {
-            title: i18n.t('terminal.pasteRisk.title'),
-            description: (
-              <>
-                {i18n.t('terminal.pasteRisk.description')}
-                <span className="text-danger mt-2 block text-[12px] font-medium">
-                  {i18n.t(`terminal.pasteRisk.level_${review.risk.level}`)}
-                </span>
-                <span className="mt-1 block">
-                  {review.risk.reasons.map((r) => (
-                    <span key={r} className="block text-[13px]">
-                      • {r}
-                    </span>
-                  ))}
-                </span>
-                {review.runsLines ? (
-                  <span className="mt-2 block">{i18n.t('terminal.pasteLines.description')}</span>
-                ) : null}
-                {preview}
-              </>
-            ),
-            confirm: i18n.t('terminal.pasteRisk.confirm'),
-            danger: true,
-          }
-        : {
-            title: i18n.t('terminal.pasteLines.title', { count: review.lines }),
-            description: (
-              <>
-                {i18n.t('terminal.pasteLines.description')}
-                {preview}
-              </>
-            ),
-            confirm: i18n.t('terminal.pasteLines.confirm'),
-          },
-    );
-    term.focus();
-    if (!ok) return;
-  }
-  // Typed in, as xterm's own paste is: it goes where typed keys go, in order with them.
-  term.input(pasteKeys(text), true);
 }

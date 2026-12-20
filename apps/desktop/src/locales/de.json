@@ -2049,6 +2049,8 @@
     "conflict": "{{name}} wurde von einem anderen Programm geändert. Vergleichen, neu laden oder überschreiben.",
     "saveAs": "Speichern unter",
     "savePath": "Pfad",
+    "replaceExisting": "Vorhandene Datei ersetzen?",
+    "openElsewhere": "Diese Datei ist bereits unter einem anderen Pfad geöffnet.",
     "saveAll": "Alle speichern",
     "dontSave": "Nicht speichern",
     "unsavedTitle": "Änderungen an {{name}} speichern?",

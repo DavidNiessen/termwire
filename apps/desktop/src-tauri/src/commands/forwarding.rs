@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Port forwarding rule activation (local, remote and dynamic/SOCKS tunnels).
 
-use crate::error::{CmdError, CmdResult};
+use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::net::ConnectionPool;
 use crate::state::AppState;
 use core_model::{ForwardKind, PortForwardRule};
+use parking_lot::Mutex;
 use serde::Serialize;
 use specta::Type;
 use ssh_engine::ForwardHandle;
@@ -23,19 +24,105 @@ pub struct ForwardStatus {
 /// Running tunnels by rule id.
 #[derive(Default)]
 pub struct ForwardManager {
-    active: tokio::sync::Mutex<HashMap<String, ForwardHandle>>,
+    tunnels: Mutex<Tunnels>,
+}
+
+#[derive(Default)]
+struct Tunnels {
+    active: HashMap<String, Tunnel>,
+    next: u64,
+}
+
+enum Tunnel {
+    /// Being started; the number tells this start from a later one. A start that finds its
+    /// entry gone (stopped, or the vault locked, meanwhile) stops the tunnel it made.
+    Starting(u64),
+    Running(ForwardHandle),
+}
+
+/// What [`Tunnels::begin`] found.
+#[derive(Debug)]
+enum Begin {
+    /// Start the tunnel, with this number.
+    Start(u64),
+    /// It runs already.
+    Running(ForwardStatus),
+}
+
+impl Tunnels {
+    /// Notes that `rule_id` is starting, unless it already is or runs (then its status).
+    fn begin(&mut self, rule_id: &str) -> CmdResult<Begin> {
+        match self.active.get(rule_id) {
+            Some(Tunnel::Running(h)) if h.is_running() => {
+                return Ok(Begin::Running(status(rule_id, h)));
+            }
+            Some(Tunnel::Starting(_)) => {
+                return Err(CmdError::new(
+                    ErrorCode::Conflict,
+                    "the tunnel is starting already",
+                ));
+            }
+            _ => {}
+        }
+        self.next += 1;
+        self.active
+            .insert(rule_id.to_owned(), Tunnel::Starting(self.next));
+        Ok(Begin::Start(self.next))
+    }
+
+    /// Whether `start` is still the start of `rule_id` (not stopped meanwhile).
+    fn is_current(&self, rule_id: &str, start: u64) -> bool {
+        matches!(self.active.get(rule_id), Some(Tunnel::Starting(s)) if *s == start)
+    }
+
+    /// Forgets a start that failed.
+    fn abandon(&mut self, rule_id: &str, start: u64) {
+        if self.is_current(rule_id, start) {
+            self.active.remove(rule_id);
+        }
+    }
+
+    /// Records a tunnel that started, or gives it back when its start was withdrawn.
+    fn finish(
+        &mut self,
+        rule_id: &str,
+        start: u64,
+        handle: ForwardHandle,
+    ) -> Result<(), ForwardHandle> {
+        if !self.is_current(rule_id, start) {
+            return Err(handle);
+        }
+        self.active
+            .insert(rule_id.to_owned(), Tunnel::Running(handle));
+        Ok(())
+    }
+
+    /// Takes a tunnel out (a start in progress is withdrawn).
+    fn take(&mut self, rule_id: &str) -> Option<ForwardHandle> {
+        match self.active.remove(rule_id)? {
+            Tunnel::Running(h) => Some(h),
+            Tunnel::Starting(_) => None,
+        }
+    }
 }
 
 impl ForwardManager {
-    /// Number of running tunnels (0 while the map is busy).
+    /// Number of running tunnels.
     pub fn count(&self) -> usize {
-        self.active.try_lock().map_or(0, |a| a.len())
+        self.tunnels
+            .lock()
+            .active
+            .values()
+            .filter(|t| matches!(t, Tunnel::Running(_)))
+            .count()
     }
 
     pub async fn stop_all(&self) {
-        let mut active = self.active.lock().await;
-        for (_, h) in active.drain() {
-            h.stop().await;
+        let all: Vec<Tunnel> = self.tunnels.lock().active.drain().map(|(_, t)| t).collect();
+        for t in all {
+            if let Tunnel::Running(h) = t {
+                h.stop().await;
+            }
         }
     }
 }
@@ -56,9 +143,18 @@ fn status(rule_id: &str, h: &ForwardHandle) -> ForwardStatus {
 #[tauri::command]
 #[specta::specta]
 pub async fn forward_status(manager: State<'_, ForwardManager>) -> CmdResult<Vec<ForwardStatus>> {
-    let mut active = manager.active.lock().await;
-    active.retain(|_, h| h.is_running());
-    Ok(active.iter().map(|(id, h)| status(id, h)).collect())
+    let mut tunnels = manager.tunnels.lock();
+    tunnels
+        .active
+        .retain(|_, t| !matches!(t, Tunnel::Running(h) if !h.is_running()));
+    Ok(tunnels
+        .active
+        .iter()
+        .filter_map(|(id, t)| match t {
+            Tunnel::Running(h) => Some(status(id, h)),
+            Tunnel::Starting(_) => None,
+        })
+        .collect())
 }
 
 fn bind(rule: &PortForwardRule) -> CmdResult<SocketAddr> {
@@ -86,17 +182,38 @@ pub async fn forward_start(
         v.get::<PortForwardRule>(&rule_id)?
             .ok_or_else(|| CmdError::not_found("rule not found"))
     })?;
-    if let Some(h) = manager.active.lock().await.get(&rule_id)
-        && h.is_running()
-    {
-        return Ok(status(&rule_id, h));
+    let start = match manager.tunnels.lock().begin(&rule_id)? {
+        Begin::Start(start) => start,
+        Begin::Running(running) => return Ok(running),
+    };
+    let started = start_tunnel(&app, &rule).await;
+    let handle = match started {
+        Ok(h) => h,
+        Err(e) => {
+            manager.tunnels.lock().abandon(&rule_id, start);
+            return Err(e);
+        }
+    };
+    let st = status(&rule_id, &handle);
+    let finished = manager.tunnels.lock().finish(&rule_id, start, handle);
+    if let Err(handle) = finished {
+        handle.stop().await;
+        return Err(CmdError::new(
+            ErrorCode::Cancelled,
+            "the tunnel was stopped while it started",
+        ));
     }
+    Ok(st)
+}
+
+/// Opens the tunnel of `rule`.
+async fn start_tunnel(app: &AppHandle, rule: &PortForwardRule) -> CmdResult<ForwardHandle> {
     let pool = app.state::<ConnectionPool>();
-    let conn = pool.get(&app, &rule.host.to_string()).await?;
+    let conn = pool.get(app, &rule.host.to_string()).await?;
     let dest_host = rule.dest_host.clone().unwrap_or_else(|| "localhost".into());
     let dest_port = rule.dest_port.unwrap_or(0);
-    let handle = match rule.kind {
-        ForwardKind::Local => conn.forward_local(bind(&rule)?, dest_host, dest_port).await,
+    match rule.kind {
+        ForwardKind::Local => conn.forward_local(bind(rule)?, dest_host, dest_port).await,
         ForwardKind::Remote => {
             conn.forward_remote(
                 rule.bind_address.clone(),
@@ -106,19 +223,16 @@ pub async fn forward_start(
             )
             .await
         }
-        ForwardKind::Dynamic => conn.forward_dynamic(bind(&rule)?).await,
+        ForwardKind::Dynamic => conn.forward_dynamic(bind(rule)?).await,
     }
-    .map_err(crate::net::map_ssh)?;
-    let st = status(&rule_id, &handle);
-    manager.active.lock().await.insert(rule_id, handle);
-    Ok(st)
+    .map_err(crate::net::map_ssh)
 }
 
 /// Stops a running rule.
 #[tauri::command]
 #[specta::specta]
 pub async fn forward_stop(manager: State<'_, ForwardManager>, rule_id: String) -> CmdResult<()> {
-    let handle = manager.active.lock().await.remove(&rule_id);
+    let handle = manager.tunnels.lock().take(&rule_id);
     if let Some(h) = handle {
         h.stop().await;
     }
@@ -139,5 +253,31 @@ pub async fn autostart(app: &AppHandle) {
             r.id.to_string(),
         )
         .await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Begin, Tunnels};
+
+    #[test]
+    fn a_tunnel_starts_once_and_a_stop_during_its_start_sticks() {
+        let mut t = Tunnels::default();
+        let Ok(Begin::Start(a)) = t.begin("r") else {
+            panic!("starts")
+        };
+        // Autostart and a click at once: one start.
+        assert!(t.begin("r").is_err());
+        // Stopped while starting: the start is withdrawn.
+        assert!(t.take("r").is_none());
+        assert!(!t.is_current("r", a));
+        let Ok(Begin::Start(b)) = t.begin("r") else {
+            panic!("starts")
+        };
+        // The first start failing later leaves the second alone.
+        t.abandon("r", a);
+        assert!(t.is_current("r", b));
+        t.abandon("r", b);
+        assert!(t.active.is_empty());
     }
 }

@@ -164,7 +164,7 @@ fn with_integration(
         && launch
             .files
             .iter()
-            .all(|(path, body)| std::fs::write(path, body).is_ok());
+            .all(|(path, body)| write_startup_file(path, body.as_bytes()).is_ok());
     if !written {
         log::warn!(
             "could not write the shell integration files to {}",
@@ -174,6 +174,29 @@ fn with_integration(
     }
     shell.args = args;
     launch.env
+}
+
+/// Writes a shell integration startup file, shared by every local terminal: left alone when
+/// it already holds `body`, else replaced whole (written next to it, then renamed over it),
+/// so a shell starting meanwhile in another tab never reads it empty or half written.
+fn write_startup_file(path: &std::path::Path, body: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    if std::fs::read(path).is_ok_and(|old| old == body) {
+        return Ok(());
+    }
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(
+        ".{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let tmp = path.with_file_name(name);
+    let written = std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// The directory a new local shell starts in: `requested` if it is an existing absolute
@@ -287,46 +310,59 @@ const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 /// UI may not be listening yet when the query arrives (e.g. a tab restored on start), which
 /// would leave the tab blank for good. Returns the output without the query, or `None` when
 /// `first` (the session's first output) does not start with one.
-fn answer_startup_query(first: &[u8], reply: &mpsc::Sender<Vec<u8>>) -> Option<Vec<u8>> {
+fn answer_startup_query(first: &[u8], reply: &PtyWriter) -> Option<Vec<u8>> {
     let rest = first.strip_prefix(CURSOR_QUERY)?;
-    let _ = reply.try_send(b"\x1b[1;1R".to_vec());
+    reply.write(b"\x1b[1;1R".to_vec());
     Some(rest.to_vec())
 }
 
-/// Input waiting for a pseudo terminal's writer thread (see [`spawn_writer`]).
+/// Pieces of input waiting for a pseudo terminal's writer thread (see [`PtyWriter`]).
 const INPUT_QUEUE: usize = 256;
 
-/// Writes what is sent on the returned sender to `writer`, in order, on a thread of its own:
-/// a program that does not read its input (a large paste into it) blocks that thread rather
-/// than the session's task, which goes on handling resizes and the tab closing. The thread
-/// ends with the senders or the first failed write.
-pub(crate) fn spawn_writer(mut writer: Box<dyn Write + Send>) -> mpsc::Sender<Vec<u8>> {
-    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(INPUT_QUEUE);
-    std::thread::spawn(move || {
-        while let Some(data) = rx.blocking_recv() {
-            if writer
-                .write_all(&data)
-                .and_then(|()| writer.flush())
-                .is_err()
-            {
-                break;
-            }
-        }
-    });
-    tx
+/// Writes to a pseudo terminal on a thread of its own, in order: a write that waits for the
+/// program to read its input (a program that does not read it, a paste larger than the
+/// terminal's queue) holds up nothing else, so the session goes on handling resizes and the
+/// tab closing. Input for a program that has not read the last [`INPUT_QUEUE`] pieces is
+/// dropped (as in the session host). Dropping the last handle ends the thread once what was
+/// queued is written.
+#[derive(Clone)]
+pub(crate) struct PtyWriter {
+    tx: mpsc::Sender<Vec<u8>>,
 }
 
-/// Queues input for a writer thread (see [`spawn_writer`]); `false` once it ended. Input for a
-/// program that has not read the last [`INPUT_QUEUE`] pieces is dropped (as in the session
-/// host).
-pub(crate) fn queue_input(writer: &mpsc::Sender<Vec<u8>>, data: Vec<u8>) -> bool {
-    match writer.try_send(data) {
-        Ok(()) => true,
-        Err(mpsc::error::TrySendError::Full(_)) => {
-            log::warn!("input to a program that does not read it was dropped");
-            true
+impl PtyWriter {
+    /// Starts writing to `writer`. The receiver resolves when writing failed (the terminal
+    /// is gone) or every handle was dropped.
+    pub(crate) fn spawn(
+        mut writer: Box<dyn Write + Send>,
+    ) -> (Self, tokio::sync::oneshot::Receiver<()>) {
+        let (tx, mut rx) = mpsc::channel::<Vec<u8>>(INPUT_QUEUE);
+        let (failed_tx, failed) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            while let Some(data) = rx.blocking_recv() {
+                if writer
+                    .write_all(&data)
+                    .and_then(|()| writer.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            drop(writer);
+            let _ = failed_tx.send(());
+        });
+        (Self { tx }, failed)
+    }
+
+    /// Queues `data`; it is dropped once writing failed, or while the program has not read
+    /// the last [`INPUT_QUEUE`] pieces.
+    pub(crate) fn write(&self, data: Vec<u8>) {
+        if data.is_empty() {
+            return;
         }
-        Err(mpsc::error::TrySendError::Closed(_)) => false,
+        if let Err(mpsc::error::TrySendError::Full(_)) = self.tx.try_send(data) {
+            log::warn!("input to a program that does not read it was dropped");
+        }
     }
 }
 
@@ -554,7 +590,9 @@ pub(super) fn spawn_pty(
         .map_err(|e| CmdError::internal(e.to_string()))?;
     let master = pair.master;
     sink.status(SessionPhase::Connected);
-    let writer = spawn_writer(writer);
+    // Written on a thread of its own: a program that does not read its input must not keep
+    // the session from closing or resizing.
+    let (writer, mut write_failed) = PtyWriter::spawn(writer);
 
     // Blocking reader thread → sink.
     let out = sink.clone();
@@ -604,69 +642,69 @@ pub(super) fn spawn_pty(
         let resumes = sink.resumes();
         let mut prune = tokio::time::interval(RESUME_PRUNE);
         prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        // `None`: the tab closed (the shell was killed).
-        let ended = loop {
+        // `asked`: the tab closed it, so nothing waits for the rest of its output.
+        let (reason, asked) = loop {
             tokio::select! {
                 _ = prune.tick(), if resumes => sink.prune_resume(),
+                _ = &mut write_failed => break (None, false),
                 msg = input.recv() => match msg {
-                    Some(Input::Data(d)) => {
-                        if !queue_input(&writer, d) {
-                            break Some(None);
-                        }
-                    }
+                    Some(Input::Data(d)) => writer.write(d),
                     Some(Input::Resize { cols, rows }) => {
                         let _ = master.resize(PtySize { rows: rows.max(1), cols: cols.max(1), pixel_width: 0, pixel_height: 0 });
                         rec.resize(cols, rows);
                     }
                     Some(Input::Close) | None => {
                         let _ = killer.kill();
-                        break None;
+                        break (None, true);
                     }
                 },
                 code = &mut exit_rx => {
                     let code = code.ok().flatten();
-                    break Some(code.filter(|c| *c != 0).map(|c| format!("shell exited with status {c}")));
+                    break (code.filter(|c| *c != 0).map(|c| format!("shell exited with status {c}")), false);
                 }
             }
         };
         drop(writer);
-        // Nobody waits for what a closed tab's shell still writes.
-        if ended.is_none() {
-            sink.closed(None, false);
-        }
-        drain_output(move || drop(master), reader_ended).await;
-        // The end goes out after the shell's last output.
-        if let Some(reason) = ended {
+        let close = move || drop(master);
+        if asked {
             sink.closed(reason, false);
+            super::finish(&app, &id);
+            wait_for_output(close, reader_ended).await;
+        } else {
+            // The end is shown below the last of the output, and the shell's last command
+            // ends before its programs are taken for ended.
+            wait_for_output(close, reader_ended).await;
+            sink.closed(reason, false);
+            super::finish(&app, &id);
         }
-        super::finish(&app, &id);
         let _ = tauri::async_runtime::spawn_blocking(move || rec.finish()).await;
     });
     Ok(())
 }
 
-/// How long the end of a local session waits for the rest of its output before it ends (and
-/// saves its log) without it.
+/// How long the end of a local session waits for the rest of its output before it ends
+/// without it.
 const READER_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Waits for the rest of a local session's output. Closing the pseudo terminal (`close`) ends
-/// the output the reader thread sees, and the reader says when it has read the rest
-/// (`reader_ended`). Where that end never comes (a program the shell started keeps the
+/// Waits for the rest of a local session's output. Closing the pseudo terminal (`close`)
+/// ends the output the reader thread sees, and the reader saves the log once it has read the
+/// rest (`reader_ended`). Where that end never comes (a program the shell started keeps the
 /// terminal open, or ConPTY keeps its output pipe open on some Windows builds), it gives up
-/// after [`READER_GRACE`].
-async fn drain_output(
+/// after [`READER_GRACE`]. Returns whether the output ended.
+async fn wait_for_output(
     close: impl FnOnce() + Send + 'static,
     reader_ended: tokio::sync::oneshot::Receiver<()>,
-) {
+) -> bool {
     // Closing a pseudo console can wait for its console host to exit: not awaited, the
     // reader ending below says when it is done.
     drop(tauri::async_runtime::spawn_blocking(close));
-    if tokio::time::timeout(READER_GRACE, reader_ended)
+    let ended = tokio::time::timeout(READER_GRACE, reader_ended)
         .await
-        .is_err()
-    {
-        log::info!("the terminal's output did not end: saving its log without the rest");
+        .is_ok();
+    if !ended {
+        log::info!("the terminal's output did not end: closing it without the rest");
     }
+    ended
 }
 
 #[cfg(test)]
@@ -682,12 +720,12 @@ mod startup_tests {
     }
 
     #[tokio::test]
-    async fn the_end_waits_for_the_reader() {
+    async fn the_output_ends_when_the_reader_does() {
         let (closed, close) = flag();
         let (done, ended) = tokio::sync::oneshot::channel();
         done.send(()).unwrap_or_default();
         let start = tokio::time::Instant::now();
-        drain_output(close, ended).await;
+        assert!(wait_for_output(close, ended).await);
         assert!(start.elapsed() < READER_GRACE);
         // The pseudo terminal is closed on another thread, without waiting for it.
         for _ in 0..100 {
@@ -700,24 +738,92 @@ mod startup_tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn the_end_comes_when_the_output_never_ends() {
+    async fn output_that_never_ends_is_given_up_on() {
         let (_, close) = flag();
         let (done, ended) = tokio::sync::oneshot::channel::<()>();
         let start = tokio::time::Instant::now();
-        drain_output(close, ended).await;
+        assert!(!wait_for_output(close, ended).await);
         assert!(start.elapsed() >= READER_GRACE);
         drop(done);
     }
 
+    /// A pipe end that blocks until `gate` opens, then fails every write.
+    struct Stuck(std::sync::mpsc::Receiver<()>);
+
+    impl Write for Stuck {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            let _ = self.0.recv();
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_blocked_write_holds_up_nothing_else() {
+        let (gate, stuck) = std::sync::mpsc::channel();
+        let (writer, mut failed) = PtyWriter::spawn(Box::new(Stuck(stuck)));
+        // Neither queuing more nor dropping a handle waits for the blocked write.
+        writer.write(vec![b'x'; 64 * 1024]);
+        writer.write(b"more".to_vec());
+        writer.clone().write(b"and more".to_vec());
+        assert!(failed.try_recv().is_err());
+        gate.send(()).expect("open");
+        failed.await.expect("told");
+        writer.write(b"after".to_vec());
+    }
+
+    #[test]
+    fn startup_files_are_replaced_whole_and_only_when_changed() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join(".zshrc");
+        write_startup_file(&path, b"one").expect("write");
+        assert_eq!(std::fs::read(&path).expect("read"), b"one");
+        let before = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write_startup_file(&path, b"one").expect("write");
+        assert_eq!(
+            std::fs::metadata(&path).and_then(|m| m.modified()).ok(),
+            before
+        );
+        write_startup_file(&path, b"two").expect("write");
+        assert_eq!(std::fs::read(&path).expect("read"), b"two");
+        // No temporary file is left behind.
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
+    }
+
+    /// A pipe end that hands what is written to it on to a channel.
+    struct Capture(std::sync::mpsc::Sender<Vec<u8>>);
+
+    impl Write for Capture {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            let _ = self.0.send(data.to_vec());
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
     #[test]
     fn conpty_cursor_query_is_answered_and_hidden() {
-        let (tx, mut rx) = mpsc::channel(4);
-        let rest = answer_startup_query(b"\x1b[6n\x1b[?9001hPS> ", &tx);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (writer, _) = PtyWriter::spawn(Box::new(Capture(tx)));
+        let rest = answer_startup_query(b"\x1b[6n\x1b[?9001hPS> ", &writer);
         assert_eq!(rest.as_deref(), Some(&b"\x1b[?9001hPS> "[..]));
-        assert_eq!(rx.try_recv().ok().as_deref(), Some(&b"\x1b[1;1R"[..]));
+        let wait = std::time::Duration::from_secs(5);
+        assert_eq!(
+            rx.recv_timeout(wait).ok().as_deref(),
+            Some(&b"\x1b[1;1R"[..])
+        );
         // Anything else is left for the terminal, which answers queries itself.
-        assert_eq!(answer_startup_query(b"hello \x1b[6n", &tx), None);
-        assert!(rx.try_recv().is_err());
+        assert_eq!(answer_startup_query(b"hello \x1b[6n", &writer), None);
+        drop(writer);
+        // The writer thread ends without writing anything more.
+        assert!(rx.recv_timeout(wait).is_err());
     }
 
     #[test]

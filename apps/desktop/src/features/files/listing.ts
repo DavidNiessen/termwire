@@ -77,10 +77,11 @@ export function useFolderWatch(
     };
   }, [owner, key]);
   useEffect(() => {
-    if (key === '[]' || !isTauri()) return;
+    if (!local || !isTauri()) return;
     let cancelled = false;
     // At once, so that nothing created right after the folder was listed goes unnoticed. The
-    // owner's folders are replaced: only those that came or went are watched or let go.
+    // owner's folders are replaced: only those that came or went are watched or let go, all of
+    // them once it shows none.
     void start().then(() => {
       if (!cancelled)
         void commands.fsWatch(owner, JSON.parse(key) as string[]).catch(() => undefined);
@@ -88,7 +89,7 @@ export function useFolderWatch(
     return () => {
       cancelled = true;
     };
-  }, [owner, key]);
+  }, [owner, key, local]);
   // Nothing more once the tree is gone (or shows a folder elsewhere).
   useEffect(() => {
     if (!local || !isTauri()) return;

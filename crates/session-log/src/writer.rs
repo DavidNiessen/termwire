@@ -49,6 +49,10 @@ const COMPRESSION_LEVEL: u8 = 1;
 ///
 /// Input is never recorded while sensitive mode is on ([`Self::set_sensitive`]) or while the
 /// built-in detector sees a password prompt in the output.
+///
+/// After an error writing to `W`, the writer writes nothing more and every call returns
+/// [`LogError::Failed`]: a chunk may have been written in part, and anything after it could
+/// not be read. The log then ends at its last complete chunk.
 #[derive(Debug)]
 pub struct LogWriter<W: Write> {
     out: Option<W>,
@@ -66,6 +70,8 @@ pub struct LogWriter<W: Write> {
     in_utf8: Utf8Stream,
     summary: LogSummary,
     visible: VisibleText,
+    /// Writing failed: see the type's docs.
+    failed: bool,
 }
 
 impl<W: Write> LogWriter<W> {
@@ -99,6 +105,7 @@ impl<W: Write> LogWriter<W> {
             in_utf8: Utf8Stream::default(),
             summary: LogSummary::default(),
             visible: VisibleText::default(),
+            failed: false,
         })
     }
 
@@ -163,8 +170,15 @@ impl<W: Write> LogWriter<W> {
         self.output_at(self.elapsed(), data)
     }
 
+    /// Whether writing the log failed (see [`LogError::Failed`]).
+    #[must_use]
+    pub fn has_failed(&self) -> bool {
+        self.failed
+    }
+
     /// Records terminal output at `t` since the start (clamped to be monotonic).
     pub fn output_at(&mut self, t: Duration, data: &[u8]) -> Result<(), LogError> {
+        self.check()?;
         // Password prompts only matter to input, which is not recorded by default.
         if self.opts.record_input {
             self.prompt.feed_with(data, |_| {});
@@ -220,10 +234,34 @@ impl<W: Write> LogWriter<W> {
         self.push(t, EventKind::Marker, label.to_owned())
     }
 
-    fn push(&mut self, t: Duration, kind: EventKind, data: String) -> Result<(), LogError> {
-        if self.out.is_none() {
-            return Err(LogError::Finished);
+    /// Fails once the writer is finished or has failed.
+    fn check(&self) -> Result<(), LogError> {
+        if self.failed {
+            Err(LogError::Failed)
+        } else if self.out.is_none() {
+            Err(LogError::Finished)
+        } else {
+            Ok(())
         }
+    }
+
+    /// Writes a sealed record; after an error, nothing more is (see the type's docs).
+    fn write_record(&mut self, rec: &[u8]) -> Result<(), LogError> {
+        self.check()?;
+        let Some(out) = self.out.as_mut() else {
+            return Err(LogError::Finished);
+        };
+        if let Err(e) = out.write_all(rec).and_then(|()| out.flush()) {
+            self.failed = true;
+            self.buf = Vec::new();
+            self.buf_since = None;
+            return Err(e.into());
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, t: Duration, kind: EventKind, data: String) -> Result<(), LogError> {
+        self.check()?;
         let us = u64::try_from(t.as_micros())
             .unwrap_or(u64::MAX)
             .max(self.last_us);
@@ -266,16 +304,13 @@ impl<W: Write> LogWriter<W> {
 
     /// Seals all buffered events into a chunk now.
     pub fn flush(&mut self) -> Result<(), LogError> {
-        let Some(out) = self.out.as_mut() else {
-            return Err(LogError::Finished);
-        };
+        self.check()?;
         if self.buf.is_empty() {
             return Ok(());
         }
         let compressed = miniz_oxide::deflate::compress_to_vec(&self.buf, COMPRESSION_LEVEL);
         let rec = seal_chunk(&self.key, &self.id, self.next_index, KIND_DATA, &compressed)?;
-        out.write_all(&rec)?;
-        out.flush()?;
+        self.write_record(&rec)?;
         self.next_index += 1;
         self.buf.clear();
         self.buf_since = None;
@@ -284,6 +319,7 @@ impl<W: Write> LogWriter<W> {
 
     /// Flushes remaining events, writes the end chunk and returns the sink and the summary.
     pub fn finish(mut self) -> Result<(W, LogSummary), LogError> {
+        self.check()?;
         let t = Duration::from_micros(self.last_us);
         let tail = self.out_utf8.finish();
         if !tail.is_empty() {
@@ -294,9 +330,8 @@ impl<W: Write> LogWriter<W> {
         self.summary.chunk_count = self.next_index;
         let body = serde_json::to_vec(&self.summary)?;
         let rec = seal_chunk(&self.key, &self.id, self.next_index, KIND_END, &body)?;
-        let mut out = self.out.take().ok_or(LogError::Finished)?;
-        out.write_all(&rec)?;
-        out.flush()?;
+        self.write_record(&rec)?;
+        let out = self.out.take().ok_or(LogError::Finished)?;
         Ok((out, self.summary))
     }
 }

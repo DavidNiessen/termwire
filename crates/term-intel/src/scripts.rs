@@ -423,14 +423,17 @@ pub fn resume_token_line(shell: Shell, token: &str) -> Option<String> {
     }
 }
 
-/// The line that adds shell integration marks to the prompt of a running cmd.exe (see
-/// [`cmd_prompt`]), keeping its `PROMPT`.
+/// The lines that add shell integration marks to the prompt of a running cmd.exe (see
+/// [`cmd_prompt`]), keeping its `PROMPT`: the default one if there is none, then the marks
+/// around it unless it has them already. No parenthesised block: cmd expands `%PROMPT%` before
+/// it parses one, so a `)` in it (conda's `(base) $P$G`) would end the block. Two lines, as
+/// cmd expands a line's variables before it runs any of its commands.
 #[must_use]
 pub fn cmd_loader() -> String {
     format!(
-        " if defined PROMPT (prompt {}) else prompt {}\r",
+        " if not defined PROMPT set \"PROMPT=$P$G\"\r \
+         if \"%PROMPT:633;A=%\"==\"%PROMPT%\" prompt {}\r",
         cmd_prompt(Some("%PROMPT%")),
-        cmd_prompt(None)
     )
 }
 
@@ -661,6 +664,20 @@ mod tests {
         assert!(cmd_prompt(Some("$T $P$G")).contains(r"$e\$T $P$G$e]633;B"));
         let wrapped = cmd_prompt(None);
         assert_eq!(cmd_prompt(Some(&wrapped)), wrapped);
+        // No parenthesised block (a `)` in the user's PROMPT would end it), and the line that
+        // uses %PROMPT% comes after the one that sets it.
+        let loader = cmd_loader();
+        let lines: Vec<&str> = loader.split_terminator('\r').collect();
+        assert_eq!(
+            lines,
+            [
+                r#" if not defined PROMPT set "PROMPT=$P$G""#,
+                &format!(
+                    r#" if "%PROMPT:633;A=%"=="%PROMPT%" prompt {}"#,
+                    cmd_prompt(Some("%PROMPT%"))
+                ),
+            ]
+        );
     }
 
     /// What [`compact`] relies on: no line starts inside a string (it would lose its
@@ -1142,6 +1159,61 @@ mod tests {
                 "exit"
             ]
         );
+    }
+
+    /// A line the user's `PROMPT_COMMAND` takes from another shell's history (`history -a;
+    /// history -n`) is not reported as the next command when bash does not record that one.
+    /// From bash 5.1 also with `PROMPT_COMMAND` an array, whose commands all run before the
+    /// integration's last one.
+    #[test]
+    fn bash_reports_no_line_of_another_shell() {
+        use crate::{ShellEvent, ShellIntegrationParser};
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let Some(version) = bash_version().filter(|v| *v >= (4, 4)) else {
+            return;
+        };
+        let other = r#"history -a; echo "echo other shell" >>"$HISTFILE"; history -n"#;
+        let mut setups = vec![format!("PROMPT_COMMAND='{other}'")];
+        if version >= (5, 1) {
+            setups.push(format!("PROMPT_COMMAND=(':' '{other}' ':')"));
+        }
+        for (i, setup) in setups.iter().enumerate() {
+            let tmp = std::env::temp_dir().join(format!("sshc-si-hist-{}-{i}", std::process::id()));
+            std::fs::create_dir_all(&tmp).unwrap();
+            let script = tmp.join("bash.sh");
+            std::fs::write(&script, BASH).unwrap();
+            let rc = tmp.join("rc");
+            let source = sh_quote(&script.to_string_lossy());
+            std::fs::write(&rc, format!("{setup}\n. {source}\n")).unwrap();
+            let out = Command::new("bash")
+                .args(["--rcfile", &rc.to_string_lossy(), "-i"])
+                .env(ENABLE_VAR, crate::test_nonce())
+                .env("HOME", &tmp)
+                .env("HISTFILE", tmp.join("history"))
+                .env("HISTCONTROL", "ignorespace")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .and_then(|mut c| {
+                    c.stdin
+                        .take()
+                        .unwrap()
+                        .write_all(b"echo a\n echo hidden\n echo hidden\necho b\nexit\n")?;
+                    c.wait_with_output()
+                });
+            let _ = std::fs::remove_dir_all(&tmp);
+            let Ok(out) = out else { return };
+            let mut parser = ShellIntegrationParser::with_nonce(crate::test_nonce());
+            let mut commands = Vec::new();
+            for ev in parser.feed(&[out.stdout, out.stderr].concat()) {
+                if let ShellEvent::CommandExecuted { command: Some(c) } = ev {
+                    commands.push(c);
+                }
+            }
+            assert_eq!(commands, ["echo a", "echo b", "exit"], "{setup}");
+        }
     }
 
     /// The git chips run in whatever repository the user is in: none of its filter drivers may
@@ -1887,8 +1959,8 @@ mod tests {
         use std::process::{Command, Stdio};
         let line = cmd_loader();
         assert!(line.starts_with(' ') && line.ends_with('\r'));
-        assert_eq!(line.matches(['\r', '\n']).count(), 1);
-        for user in [Some("$P$G"), Some("[$P]$G"), None] {
+        assert_eq!(line.matches(['\r', '\n']).count(), 2);
+        for user in [Some("$P$G"), Some("[$P]$G"), Some("(base) $P$G"), None] {
             let mut cmd = Command::new("cmd");
             cmd.args(["/d", "/q", "/k"]);
             match user {
@@ -1901,7 +1973,11 @@ mod tests {
                 .stderr(Stdio::piped())
                 .spawn()
                 .and_then(|mut c| {
-                    let input = format!("{line}\nexit\r\n");
+                    // A console reads each `\r` as Enter, but a pipe only ends a line at
+                    // `\n`, so give every loader line its own `\r\n`. Twice: the second
+                    // time adds no marks.
+                    let lines = line.replace('\r', "\r\n");
+                    let input = format!("{lines}{lines}exit\r\n");
                     c.stdin.take().unwrap().write_all(input.as_bytes())?;
                     c.wait_with_output()
                 })
@@ -1916,6 +1992,11 @@ mod tests {
             );
             assert!(all.contains("\x1b]9;9;"), "{user:?}: {all:?}");
             assert!(all.contains(">\x1b]633;B\x1b\\"), "{user:?}: {all:?}");
+            // Not wrapped twice.
+            assert!(!all.contains("\x1b]633;B\x1b\\\x1b]633;B"), "{all:?}");
+            if user == Some("(base) $P$G") {
+                assert!(all.contains("\x1b\\(base) "), "{all:?}");
+            }
             if user == Some("[$P]$G") {
                 assert!(
                     all.contains("\x1b\\[") && all.contains("]>\x1b]633;B"),

@@ -928,7 +928,21 @@ export function matchesChord(e: KeyboardEvent, b: Binding, apple: boolean): bool
       e.shiftKey && !b.shift && !/^[a-z0-9 ]$/.test(b.key) && b.key.length === 1;
     if (!shiftedSymbol || produced !== b.key) return false;
   }
-  return produced === b.key || codeKey(e.code) === b.key;
+  return produced === b.key || (physicalFallback(e) && codeKey(e.code) === b.key);
+}
+
+/**
+ * Whether the physical key (`e.code`) may stand in for the produced character. It does when the
+ * layout gives no plain ASCII character there: a non-Latin letter (Russian `ц` on W), a dead key,
+ * or what macOS composes with Option (`∑`). A layout that does give one is taken at its word, so
+ * AZERTY's Z (on QWERTY's W) is Z, not W, and Dvorak's X is not B. Only the digit row, which
+ * layouts such as AZERTY keep behind Shift, and a symbol key with Shift (`}` on `]`) still go by
+ * the key.
+ */
+function physicalFallback(e: KeyboardEvent): boolean {
+  if (!/^[\x20-\x7e]$/.test(e.key)) return true;
+  if (e.code.startsWith('Digit')) return true;
+  return e.shiftKey && !e.code.startsWith('Key');
 }
 
 /** Whether `e` matches the single-chord binding `keys` on an Apple (`apple`) or other platform. */

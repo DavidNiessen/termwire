@@ -163,13 +163,10 @@ impl session_host::Listener for PipeListener {
 
     async fn accept(&mut self) -> std::io::Result<Self::Stream> {
         use std::os::windows::io::AsRawHandle as _;
-        use tokio::net::windows::named_pipe::ServerOptions;
         loop {
-            self.next.connect().await?;
-            let fresh = self
-                .security
-                .create(ServerOptions::new().reject_remote_clients(true), &self.name)?;
-            let client = std::mem::replace(&mut self.next, fresh);
+            let client =
+                crate::agent::win_security::accept(&mut self.security, &mut self.next, &self.name)
+                    .await;
             // On top of the pipe's DACL and the token: same user.
             match crate::agent::win_security::client_is_current_user(client.as_raw_handle()) {
                 Ok(true) => return Ok(client),

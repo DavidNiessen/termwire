@@ -27,10 +27,14 @@ parking_lot = "0.12"
 log = "0.4"
 tokio = { version = "1", features = ["io-util", "rt", "sync", "time", "macros"] }
 
+[target.'cfg(unix)'.dependencies]
+# Waiting for a session's program to end without reaping it (the host only).
+rustix = { version = "1", features = ["process"], optional = true }
+
 [features]
 default = ["host"]
 # The host itself (`server`); without it, only the protocol, the client and the screen.
-host = ["dep:portable-pty", "dep:proc-tree"]
+host = ["dep:portable-pty", "dep:proc-tree", "dep:rustix"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util", "net", "rt", "rt-multi-thread", "sync", "time", "macros"] }

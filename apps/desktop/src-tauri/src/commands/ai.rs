@@ -71,6 +71,9 @@ pub struct AiCodeEdit {
 pub struct AiManager {
     manager: Option<Arc<ModelManager>>,
     cancel: Mutex<Option<CancellationToken>>,
+    /// The download task, which may still be stopping after it was cancelled. Install and
+    /// remove hold this while they wait for it.
+    install: tokio::sync::Mutex<Option<Install>>,
     /// Running generations by the id the UI gave them, so it can cancel one.
     requests: Mutex<HashMap<String, CancellationToken>>,
     progress: Arc<Mutex<Option<(u64, u64)>>>,
@@ -82,6 +85,7 @@ impl AiManager {
         Self {
             manager: ModelManager::new(data_dir).ok().map(Arc::new),
             cancel: Mutex::new(None),
+            install: tokio::sync::Mutex::default(),
             requests: Mutex::default(),
             progress: Arc::default(),
             error: Arc::default(),
@@ -92,6 +96,19 @@ impl AiManager {
         self.manager
             .clone()
             .ok_or_else(|| CmdError::new(ErrorCode::Unsupported, "local AI is unavailable"))
+    }
+}
+
+struct Install {
+    token: CancellationToken,
+    task: tauri::async_runtime::JoinHandle<()>,
+}
+
+impl Install {
+    /// Cancels the download and waits until it stopped.
+    async fn stop(self) {
+        self.token.cancel();
+        let _ = self.task.await;
     }
 }
 
@@ -147,10 +164,18 @@ pub fn ai_status(ai: State<'_, AiManager>) -> AiStatus {
 /// Starts downloading and verifying the model in the background.
 #[tauri::command]
 #[specta::specta]
-pub fn ai_install(ai: State<'_, AiManager>) -> CmdResult<()> {
+pub async fn ai_install(ai: State<'_, AiManager>) -> CmdResult<()> {
     let mgr = ai.manager()?;
-    if ai.progress.lock().is_some() {
+    let mut install = ai.install.lock().await;
+    if let Some(i) = install.as_ref()
+        && !i.token.is_cancelled()
+        && !i.task.inner().is_finished()
+    {
         return Ok(());
+    }
+    // A cancelled download may still be stopping: it is done before a new one starts.
+    if let Some(old) = install.take() {
+        old.stop().await;
     }
     let token = CancellationToken::new();
     *ai.cancel.lock() = Some(token.clone());
@@ -158,7 +183,8 @@ pub fn ai_install(ai: State<'_, AiManager>) -> CmdResult<()> {
     *ai.error.lock() = None;
     let progress = ai.progress.clone();
     let error = ai.error.clone();
-    tauri::async_runtime::spawn(async move {
+    let t = token.clone();
+    let task = tauri::async_runtime::spawn(async move {
         let p = progress.clone();
         let result = mgr
             .install(
@@ -166,16 +192,17 @@ pub fn ai_install(ai: State<'_, AiManager>) -> CmdResult<()> {
                 move |pr| {
                     *p.lock() = Some((pr.downloaded, pr.total));
                 },
-                &token,
+                &t,
             )
             .await;
         *progress.lock() = None;
         if let Err(e) = result
-            && !token.is_cancelled()
+            && !t.is_cancelled()
         {
             *error.lock() = Some(e.to_string());
         }
     });
+    *install = Some(Install { token, task });
     Ok(())
 }
 
@@ -193,6 +220,11 @@ pub fn ai_cancel(ai: State<'_, AiManager>) {
 #[specta::specta]
 pub async fn ai_remove(ai: State<'_, AiManager>) -> CmdResult<()> {
     let mgr = ai.manager()?;
+    // A download still running would write the model again.
+    let mut install = ai.install.lock().await;
+    if let Some(old) = install.take() {
+        old.stop().await;
+    }
     // Deletes a large file and waits for the engine to let go of it.
     crate::commands::run_blocking(move || {
         mgr.unload();

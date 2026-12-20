@@ -3,7 +3,9 @@
 
 use crate::error::FsError;
 use crate::fs::{Entry, EntryKind, FileReader, FileSystem, FileWriter, FsKind, WriteMode};
-use crate::path::{remote_file_name, remote_join, remote_parent, validate_name};
+use crate::path::{
+    remote_file_name, remote_join, remote_parent, validate_name, validate_remote_name,
+};
 use async_trait::async_trait;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::client::{RawSftpSession, SftpSession};
@@ -207,10 +209,16 @@ impl FileSystem for Remote {
         };
         let mut out = Vec::new();
         for (name, attrs) in rd {
-            // Never trust server-provided names: drop anything that is not a plain component.
-            if let Err(e) = validate_name(&name) {
+            // Never trust server-provided names: drop anything that is not a single remote
+            // path component. Other odd names (`a\\b`, control characters…) are real files:
+            // they are listed (so they can be deleted, and a download reports them as
+            // skipped instead of silently leaving them out); local joins refuse them.
+            if let Err(e) = validate_remote_name(&name) {
                 tracing::warn!(dir = %path, "ignoring unsafe entry name from server: {e}");
                 continue;
+            }
+            if validate_name(&name).is_err() {
+                tracing::debug!(dir = %path, name = ?name, "entry name cannot be stored locally");
             }
             let full = remote_join(path, &name)?;
             out.push(entry_from(name, full, &attrs));

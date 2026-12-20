@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { TextEdit } from './replaceText';
+
 /** A document as the mocked document layer has it: its text, once read. */
 interface FakeDoc {
   text: string | null;
@@ -11,6 +13,9 @@ interface FakeDoc {
 
 const docs = new Map<string, FakeDoc>();
 const opened: string[] = [];
+const collected: string[] = [];
+/** The documents opened (by `ensureDoc`). */
+const ensured = new Set<string>();
 const toasts: { kind: string; text: string }[] = [];
 
 vi.mock('sonner', () => ({
@@ -29,25 +34,35 @@ vi.mock('./open', () => ({
 vi.mock('./store', () => ({
   useEditor: {
     getState: () => ({
-      docs: Object.fromEntries([...docs].map(([id, d]) => [id, { readOnly: d.readOnly }])),
+      docs: Object.fromEntries(
+        [...docs]
+          .filter(([id]) => ensured.has(id))
+          .map(([id, d]) => [id, { readOnly: d.readOnly }]),
+      ),
     }),
   },
 }));
 vi.mock('./documents', () => ({
-  ensureDoc: (ref: { path: string }) => ref.path,
+  ensureDoc: (ref: { path: string }) => {
+    ensured.add(ref.path);
+    return ref.path;
+  },
   whenLoaded: (id: string) => docs.get(id)?.read ?? Promise.resolve(),
+  collect: (ids: string[]) => collected.push(...ids),
   modelOf: (id: string) => {
     const doc = docs.get(id);
     if (doc?.text === null || doc === undefined) return null;
     return {
-      findMatches: (source: string) =>
-        [...(doc.text ?? '').matchAll(new RegExp(source, 'g'))].map((m) => ({
-          range: { start: m.index, end: m.index + m[0].length },
-        })),
-      pushEditOperations: (_: unknown, edits: { range: { start: number; end: number } }[]) => {
+      getLinesContent: () => (doc.text ?? '').split('\n'),
+      pushEditOperations: (_: unknown, edits: TextEdit[]) => {
+        const lines = (doc.text ?? '').split('\n');
+        const offset = (line: number, column: number) =>
+          lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0) + column - 1;
         let text = doc.text ?? '';
         for (const e of [...edits].reverse()) {
-          text = `${text.slice(0, e.range.start)}brand${text.slice(e.range.end)}`;
+          const from = offset(e.range.startLineNumber, e.range.startColumn);
+          const to = offset(e.range.endLineNumber, e.range.endColumn);
+          text = `${text.slice(0, from)}${e.text}${text.slice(to)}`;
         }
         doc.text = text;
       },
@@ -63,6 +78,8 @@ describe('replacing in files', () => {
   beforeEach(() => {
     docs.clear();
     opened.length = 0;
+    collected.length = 0;
+    ensured.clear();
     toasts.length = 0;
   });
 
@@ -113,5 +130,17 @@ describe('replacing in files', () => {
     expect(toasts.map((t) => t.kind)).toEqual(['success', 'warning']);
     expect(toasts[1]?.text).toContain('locked.css');
     expect(toasts[1]?.text).toContain('gone.css');
+    // The documents read only for this, and left unchanged, are let go again.
+    expect(collected).toEqual(['/site/locked.css', '/site/gone.css', '/site/none.css']);
+  });
+
+  it('replaces regular expressions in context, with their groups', async () => {
+    docs.set('/site/a.css', { text: 'a: $1;\nb: 2;', read: Promise.resolve() });
+    await replaceInFiles(root, ['/site/a.css'], '(?<=\\$)(\\d)', '[$1]', {
+      ...DEFAULT_SEARCH_OPTIONS,
+      regex: true,
+    });
+    expect(docs.get('/site/a.css')?.text).toBe('a: $[1];\nb: 2;');
+    expect(collected).toEqual([]);
   });
 });

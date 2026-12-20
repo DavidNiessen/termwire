@@ -189,3 +189,23 @@ async fn connect_failure_is_reported() {
     let r = Session::connect("192.0.2.1:23", cfg).await;
     assert!(matches!(r, Err(Error::ConnectTimeout | Error::Io(_))));
 }
+
+/// A server that floods negotiation requests without reading the answers is not read
+/// further once the answers pile up: they used to be queued without bound.
+#[tokio::test]
+async fn unread_answers_stop_reading() {
+    let (client, mut server) = tokio::io::duplex(4096);
+    let (session, events) = Session::from_stream(client, SessionConfig::default());
+    drop(events);
+    // Every request toggles NAWS, so every one is answered.
+    let flood: Vec<u8> =
+        std::iter::repeat_n([IAC, DO, NAWS, IAC, crate::consts::DONT, NAWS], 1_000_000)
+            .flatten()
+            .collect();
+    let sent = timeout(Duration::from_secs(2), server.write_all(&flood)).await;
+    assert!(
+        sent.is_err(),
+        "the whole flood was read without its answers being sent"
+    );
+    drop(session);
+}

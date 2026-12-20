@@ -55,6 +55,8 @@ import {
 
 /** The search looks into the output once it has this many characters. */
 const MIN_OUTPUT_QUERY = 2;
+/** How often the output of logs being recorded is searched again while a search shows (ms). */
+const LIVE_SEARCH_REFRESH = 10_000;
 /** Matching lines shown under a log. */
 const SHOWN_MATCHES = 3;
 
@@ -137,16 +139,21 @@ export function LogsView() {
   const query = useDebounced(filters.query.trim(), 300);
   const searchOutput = query.length >= MIN_OUTPUT_QUERY;
   const ids = useMemo(() => filtered.map((l) => l.id), [filtered]);
+  // Logs being recorded grow without telling: their output is searched again now and then.
+  const live = filtered.some((l) => l.recording);
   const output = useQuery({
     queryKey: ['logSearch', query, ids],
     queryFn: () => commands.logsSearch(query, ids),
     enabled: searchOutput && ids.length > 0,
+    refetchInterval: live ? LIVE_SEARCH_REFRESH : false,
   });
   const hits = useMemo(
     () => new Map<string, LogSearchHit>((output.data ?? []).map((h) => [h.id, h])),
     [output.data],
   );
-  const searching = filters.query.trim() !== query || (searchOutput && output.isFetching);
+  // Searching again in the background (live logs) shows the hits found so far meanwhile.
+  const searching =
+    filters.query.trim() !== query || (searchOutput && output.isFetching && !output.isRefetching);
 
   const shown = sortLogs(
     filtered.filter((l) => matchesText(l, filters.query) || (searchOutput && hits.has(l.id))),

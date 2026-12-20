@@ -2049,6 +2049,8 @@
     "conflict": "{{name}} was changed by another program. Compare, reload or overwrite it.",
     "saveAs": "Save as",
     "savePath": "Path",
+    "replaceExisting": "Replace the existing file?",
+    "openElsewhere": "This file is already open under another path.",
     "saveAll": "Save all",
     "dontSave": "Don't save",
     "unsavedTitle": "Save changes to {{name}}?",

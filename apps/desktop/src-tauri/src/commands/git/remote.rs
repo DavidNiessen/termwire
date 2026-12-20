@@ -428,9 +428,10 @@ async fn stopped(stop: &mut watch::Receiver<bool>) {
     let _ = stop.wait_for(|s| *s).await;
 }
 
+/// Stops git and what it started: ssh, credential helpers and `git-remote-https`.
 #[cfg(unix)]
-fn stop_group(child: &tokio::process::Child) {
-    // git starts ssh, credential helpers and `git-remote-https`: stop them all.
+#[allow(clippy::unused_async, reason = "async like the Windows version")]
+async fn stop_group(child: &tokio::process::Child) {
     if let Some(pid) = child.id().and_then(|p| i32::try_from(p).ok())
         && let Some(pid) = rustix::process::Pid::from_raw(pid)
     {
@@ -438,8 +439,17 @@ fn stop_group(child: &tokio::process::Child) {
     }
 }
 
-#[cfg(not(unix))]
-fn stop_group(_child: &tokio::process::Child) {}
+/// Stops git and what it started: ssh, credential helpers and `git-remote-https` (Windows has
+/// no process groups to signal: the processes git started are found and ended).
+#[cfg(windows)]
+async fn stop_group(child: &tokio::process::Child) {
+    if let Some(pid) = child.id() {
+        let _ = tokio::task::spawn_blocking(move || proc_tree::kill_tree(pid)).await;
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+async fn stop_group(_child: &tokio::process::Child) {}
 
 async fn net_local(
     git: &Path,
@@ -535,7 +545,7 @@ async fn net_local(
         }
     };
     if let Some(e) = failure {
-        stop_group(&child);
+        stop_group(&child).await;
         let _ = child.start_kill();
         let _ = child.wait().await;
         return Err(e);

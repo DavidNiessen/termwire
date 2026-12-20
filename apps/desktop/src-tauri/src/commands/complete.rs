@@ -64,6 +64,14 @@ struct Discovered {
     pending: bool,
     /// A folder on `PATH` changed since: list again at the next request.
     stale: bool,
+    /// Which listing this entry waits for (see [`next_run`]): one that ends after the entry
+    /// was dropped (the session ended, the vault locked) or replaced is not kept.
+    run: u64,
+}
+
+fn next_run() -> u64 {
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The event terminals get when the commands of a machine changed (they reload the commands
@@ -99,6 +107,7 @@ pub struct CompletionState {
 /// (or made executable) is known at once.
 fn discover_commands(
     key: String,
+    run: u64,
     fs: Arc<dyn sftp_engine::FileSystem>,
     local: bool,
     app: AppHandle,
@@ -108,6 +117,10 @@ fn discover_commands(
         let state = app.state::<CompletionState>();
         let (changed, dirs) = {
             let mut map = state.discovered.lock();
+            // Forgotten (or listed again) meanwhile.
+            if map.get(&key).is_none_or(|d| d.run != run) {
+                return;
+            }
             let before = map.get(&key).and_then(|d| d.commands.clone());
             // Keep the last good listing when this one failed.
             let (commands, dirs) = match found {
@@ -125,6 +138,7 @@ fn discover_commands(
                     commands,
                     pending: false,
                     stale: false,
+                    run,
                 },
             );
             (changed, dirs)
@@ -136,8 +150,10 @@ fn discover_commands(
             let hook_app = app.clone();
             let hook: crate::fs_watch::Hook = Arc::new(move |_| {
                 let state = hook_app.state::<CompletionState>();
-                if let Some(d) = state.discovered.lock().get_mut(&key) {
-                    d.stale = true;
+                // Nothing to refresh once forgotten (the vault locked).
+                match state.discovered.lock().get_mut(&key) {
+                    Some(d) => d.stale = true,
+                    None => return,
                 }
                 // List them again now, rather than at the next completion.
                 let _ = state.commands(&key, &fs, true, &hook_app);
@@ -172,6 +188,7 @@ impl CompletionState {
         self.session_conn.lock().clear();
         self.discovered.lock().clear();
         self.values.lock().clear();
+        self.reported.lock().clear();
     }
 
     /// Makes the files of a remote terminal session available to completion, the explorer
@@ -240,6 +257,7 @@ impl CompletionState {
             }
         }
         let stale = map.get(key).and_then(|d| d.commands.clone());
+        let run = next_run();
         map.insert(
             key.to_owned(),
             Discovered {
@@ -247,10 +265,11 @@ impl CompletionState {
                 commands: stale.clone(),
                 pending: true,
                 stale: false,
+                run,
             },
         );
         drop(map);
-        discover_commands(key.to_owned(), fs.clone(), local, app.clone());
+        discover_commands(key.to_owned(), run, fs.clone(), local, app.clone());
         stale
     }
 
@@ -509,7 +528,7 @@ fn to_list(line: &str, cursor: usize, completion: Completion) -> CompletionList 
 }
 
 /// Whether `p` is an absolute Windows path: `C:\\…`, `C:/…` or a UNC path `\\\\server\\…`.
-fn is_windows_absolute(p: &str) -> bool {
+pub(crate) fn is_windows_absolute(p: &str) -> bool {
     let b = p.as_bytes();
     (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
         || p.starts_with("\\\\")
@@ -519,7 +538,7 @@ fn is_windows_absolute(p: &str) -> bool {
 /// `//server/…`, `\\\\?\\…`, `\\\\.\\…`, `/\\…`. On Windows, looking at such a path connects to
 /// the server (SMB, sending the user's NTLM credentials), so paths the terminal reports or
 /// the user's line names are never one.
-fn is_unc(p: &str) -> bool {
+pub(crate) fn is_unc(p: &str) -> bool {
     let b = p.as_bytes();
     b.len() >= 2 && matches!(b[0], b'\\' | b'/') && matches!(b[1], b'\\' | b'/')
 }
@@ -1717,9 +1736,14 @@ mod tests {
         assert!(b.start.contains("TermwireReady=%s"));
         assert!(b.powershell_start.starts_with(' ') && b.powershell_start.ends_with('\r'));
         assert!(b.powershell_start.contains("TermwireReady=powershell"));
-        assert!(b.cmd.starts_with(" if defined PROMPT (prompt ") && b.cmd.ends_with('\r'));
-        for start in [&b.start, &b.powershell_start, &b.cmd] {
+        // cmd expands a line's variables before running it, so its loader
+        // sets a default PROMPT on one line and wraps it on the next.
+        assert!(b.cmd.starts_with(" if not defined PROMPT ") && b.cmd.ends_with('\r'));
+        assert_eq!(b.cmd.matches('\r').count(), 2);
+        for start in [&b.start, &b.powershell_start] {
             assert_eq!(start.matches('\r').count(), 1);
+        }
+        for start in [&b.start, &b.powershell_start, &b.cmd] {
             assert!(!start.contains('\n'));
             assert!(start.len() < 1024, "fits a terminal line");
         }

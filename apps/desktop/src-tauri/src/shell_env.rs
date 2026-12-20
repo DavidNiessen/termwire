@@ -251,6 +251,11 @@ fn ask(shell: &Path) -> Option<HashMap<String, String>> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
+    // A session of its own, without a controlling terminal: an interactive shell would take
+    // the terminal Termwire was started from (`termwire --wait` as an editor) as its own, and
+    // being killed, never give it back. Its processes are a group to kill together.
+    #[cfg(unix)]
+    own_session(&mut cmd);
     let mut child = cmd.spawn().ok()?;
     let mut stdout = child.stdout.take()?;
     // Read on a thread, so a large environment never fills the pipe while we wait.
@@ -261,10 +266,29 @@ fn ask(shell: &Path) -> Option<HashMap<String, String>> {
         let _ = tx.send(out);
     });
     let out = rx.recv_timeout(TIMEOUT);
-    // Done or not, the shell goes (an interactive shell can linger on a job).
+    // Done or not, the shell goes (an interactive shell can linger on a job), with what it
+    // started: a program left holding its output would keep the reader waiting.
+    #[cfg(unix)]
+    let _ = rustix::process::kill_process_group(
+        rustix::process::Pid::from_child(&child),
+        rustix::process::Signal::KILL,
+    );
     let _ = child.kill();
     let _ = child.wait();
     parse(&out.ok()?, &marker)
+}
+
+/// Starts `cmd` in a new session (`setsid`): without a controlling terminal, leading its own
+/// process group.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn own_session(cmd: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt as _;
+    // SAFETY: the closure runs between fork and exec, and only makes the `setsid` system
+    // call, which is async-signal-safe; it allocates nothing and takes no locks.
+    unsafe {
+        cmd.pre_exec(|| rustix::process::setsid().map(drop).map_err(Into::into));
+    }
 }
 
 /// The variables between the two markers of `out` (`env -0`: `NAME=value` items ended by NUL).
@@ -387,5 +411,42 @@ mod tests {
         assert!(env["PATH"].starts_with("/from/rc:"));
         assert_eq!(env["FROM_RC"], "yes");
         assert_eq!(env["TERMWIRE_RESOLVING_ENVIRONMENT"], "1");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_the_shell_started_goes_with_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tmp");
+        let pid_file = dir.path().join("pid");
+        // A "shell" whose start-up leaves a program holding its output: no answer comes.
+        let shell = dir.path().join("myshell");
+        std::fs::write(
+            &shell,
+            format!(
+                "#!/bin/sh\nsleep 1000 &\necho $! > '{}'\nwait\n",
+                pid_file.display()
+            ),
+        )
+        .expect("write");
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        assert!(ask(&shell).is_none());
+        let pid: i32 = std::fs::read_to_string(&pid_file)
+            .expect("pid")
+            .trim()
+            .parse()
+            .expect("number");
+        let pid = rustix::process::Pid::from_raw(pid).expect("pid");
+        // Killed (and reaped by init, or a zombie of the shell for a moment).
+        let gone = (0..100).any(|_| {
+            let alive = rustix::process::test_kill_process(pid).is_ok()
+                && !std::fs::read_to_string(format!("/proc/{}/stat", pid.as_raw_nonzero()))
+                    .is_ok_and(|s| s.contains(") Z "));
+            if alive {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            !alive
+        });
+        assert!(gone, "the shell's program still runs");
     }
 }

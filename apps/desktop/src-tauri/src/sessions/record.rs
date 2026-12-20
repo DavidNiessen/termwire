@@ -21,7 +21,9 @@ use crate::commands::logs::{
 use crate::prefs::LoggingPrefs;
 use crate::state::AppState;
 use core_model::HostId;
-use session_log::{CastHeader, LogId, LogMetadata, LogWriter, SessionKind, WriterOptions};
+use session_log::{
+    CastHeader, LogError, LogId, LogMetadata, LogWriter, SessionKind, WriterOptions,
+};
 use std::fs::File;
 use std::io::BufWriter;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
@@ -71,6 +73,8 @@ struct Inner {
     /// Added to the index (at the first visible output).
     listed: bool,
     finished: bool,
+    /// Writing the log failed (said once in the app's log; the writer records nothing more).
+    write_failed: bool,
 }
 
 impl Recorder {
@@ -100,6 +104,7 @@ impl Recorder {
             history: Vec::new(),
             listed: false,
             finished: false,
+            write_failed: false,
         };
         let (tx, rx) = sync_channel(QUEUE);
         let spawned = std::thread::Builder::new()
@@ -152,7 +157,8 @@ fn record(mut inner: Inner, rx: &Receiver<Msg>) {
             Some(Msg::Output(data)) => inner.output(&data),
             Some(Msg::Resize(cols, rows)) => {
                 if let Some(w) = inner.writer.as_mut() {
-                    let _ = w.resize(cols, rows);
+                    let wrote = w.resize(cols, rows);
+                    inner.wrote(wrote);
                 }
             }
             Some(Msg::Finish(done)) => {
@@ -165,7 +171,8 @@ fn record(mut inner: Inner, rx: &Receiver<Msg>) {
         if std::time::Instant::now() >= next_tick {
             next_tick = std::time::Instant::now() + FLUSH_TICK;
             if let Some(w) = inner.writer.as_mut() {
-                let _ = w.poll_flush();
+                let wrote = w.poll_flush();
+                inner.wrote(wrote);
             }
         }
     }
@@ -216,6 +223,17 @@ fn open_writer(
 }
 
 impl Inner {
+    /// Takes note of how writing to the log went. After a failure (a full disk, say) the
+    /// writer records nothing more, and the log keeps what it had written completely: the
+    /// first failure is logged, later ones are the same.
+    fn wrote(&mut self, result: Result<(), LogError>) {
+        if let Err(e) = result
+            && !std::mem::replace(&mut self.write_failed, true)
+        {
+            tracing::warn!(error = %e, "could not write a session log: it stops recording");
+        }
+    }
+
     fn metadata(&self, ended_at: Option<i64>, bytes: u64) -> LogMetadata {
         LogMetadata {
             id: self.id,
@@ -247,8 +265,8 @@ impl Inner {
             return;
         }
         if let Some(w) = self.writer.as_mut() {
-            let _ = w.output(data);
-            let _ = w.poll_flush();
+            let wrote = w.output(data).and_then(|()| w.poll_flush());
+            self.wrote(wrote);
         }
         if !self.listed
             && self

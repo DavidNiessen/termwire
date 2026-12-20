@@ -272,7 +272,7 @@ fn parse_semantic(
             let mut it = params.split(|&b| b == b';');
             let line = it.next().unwrap_or_default();
             if trusted(it.next()) {
-                *pending_command = clean_command(vscode_unescape(line));
+                *pending_command = clean_command(unescape_633(line));
             }
             None
         }
@@ -288,7 +288,7 @@ fn parse_semantic(
                 return crate::control::parse_dir(&crate::control::unescape_report(dir))
                     .map(|dir| ShellEvent::ControlRequest { dir });
             }
-            let v = vscode_unescape(params);
+            let v = unescape_633(params);
             v.strip_prefix("Cwd=")
                 .filter(|p| !p.is_empty())
                 .map(|p| ShellEvent::Cwd(p.to_owned()))
@@ -381,8 +381,23 @@ pub fn percent_decode(s: &[u8]) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Decodes VS Code's `OSC 633` escaping: `\\` and `\xHH`.
-pub(crate) fn vscode_unescape(s: &[u8]) -> String {
+/// Decodes the `OSC 633` escaping the scripts use: VS Code's `\\` and `\xHH` (bytes, decoded
+/// as UTF-8 together), and PowerShell's `\uHHHH` for characters past ASCII, where a character
+/// outside the Basic Multilingual Plane is a UTF-16 surrogate pair (`\ud83d\ude00`). A lone
+/// surrogate becomes U+FFFD; anything else (`\xZZ`, `\u12`, a trailing `\`) is kept as it is.
+#[must_use]
+pub fn unescape_633(s: &[u8]) -> String {
+    let hex = |at: usize, n: usize| -> Option<u32> {
+        let d = s.get(at..at + n)?;
+        d.iter()
+            .try_fold(0u32, |acc, &b| Some(acc << 4 | u32::from(hex_val(b)?)))
+    };
+    // `\uHHHH` at `at` (pointing at the backslash).
+    let unit = |at: usize| -> Option<u32> {
+        (s.get(at) == Some(&b'\\') && s.get(at + 1) == Some(&b'u'))
+            .then(|| hex(at + 2, 4))
+            .flatten()
+    };
     let mut out = Vec::with_capacity(s.len());
     let mut i = 0;
     while i < s.len() {
@@ -393,13 +408,27 @@ pub(crate) fn vscode_unescape(s: &[u8]) -> String {
                 continue;
             }
             if s.get(i + 1) == Some(&b'x')
-                && let (Some(h), Some(l)) = (
-                    s.get(i + 2).copied().and_then(hex_val),
-                    s.get(i + 3).copied().and_then(hex_val),
-                )
+                && let Some(h) = hex(i + 2, 2)
             {
-                out.push(h << 4 | l);
+                out.push(u8::try_from(h).unwrap_or(b'?'));
                 i += 4;
+                continue;
+            }
+            if let Some(u) = unit(i) {
+                let mut c = char::from_u32(u);
+                i += 6;
+                if (0xD800..0xDC00).contains(&u)
+                    && let Some(lo) = unit(i).filter(|lo| (0xDC00..0xE000).contains(lo))
+                {
+                    c = char::from_u32(0x10000 + ((u - 0xD800) << 10) + (lo - 0xDC00));
+                    i += 6;
+                }
+                let mut buf = [0; 4];
+                out.extend_from_slice(
+                    c.unwrap_or(char::REPLACEMENT_CHARACTER)
+                        .encode_utf8(&mut buf)
+                        .as_bytes(),
+                );
                 continue;
             }
         }
@@ -529,6 +558,88 @@ mod tests {
 
     fn cwd(p: &str) -> ShellEvent {
         ShellEvent::Cwd(p.into())
+    }
+
+    /// `__VpEsc` in powershell.ps1: `\` doubled, `;` and controls as `\xHH`, every UTF-16 unit
+    /// past ASCII as `\uHHHH`.
+    fn ps_escape(s: &str) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for c in s.chars() {
+            let mut units = [0; 2];
+            for &u in c.encode_utf16(&mut units).iter() {
+                match u {
+                    0x5c => out.push_str("\\\\"),
+                    0x3b | 0..=0x1f | 0x7f => write!(out, "\\x{u:02x}").unwrap(),
+                    0x80.. => write!(out, "\\u{u:04x}").unwrap(),
+                    _ => out.push(char::from_u32(u.into()).unwrap()),
+                }
+            }
+        }
+        out
+    }
+
+    /// `__sshc_esc` in bash.sh (and VS Code's escaping): `\` doubled, `;` and controls as
+    /// `\xHH`, other bytes as they are.
+    fn bash_escape(s: &str) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for c in s.chars() {
+            match c {
+                '\\' => out.push_str("\\\\"),
+                ';' | '\0'..='\x1f' | '\x7f' => write!(out, "\\x{:02x}", u32::from(c)).unwrap(),
+                _ => out.push(c),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn unescape_633_decodes_every_script_escaping() {
+        assert_eq!(
+            unescape_633(br"C:\\Users\\J\u00f6rg\x3bx"),
+            r"C:\Users\Jörg;x"
+        );
+        assert_eq!(unescape_633(br"echo \ud83d\ude00 \u00E9"), "echo 😀 é");
+        assert_eq!(unescape_633("ä\\xc3\\xa4".as_bytes()), "ää");
+        // Lone surrogates, either half, become U+FFFD; the next character is kept.
+        assert_eq!(unescape_633(br"a\ud83db"), "a\u{fffd}b");
+        assert_eq!(unescape_633(br"a\ude00\u0041"), "a\u{fffd}A");
+        assert_eq!(unescape_633(br"\ud83d\ud83d\ude00"), "\u{fffd}😀");
+        // What is no escape is kept.
+        assert_eq!(
+            unescape_633(br"/tmp/a\xZZ\u12\uZZZZ\q"),
+            r"/tmp/a\xZZ\u12\uZZZZ\q"
+        );
+        assert_eq!(unescape_633(b"\\"), "\\");
+        assert_eq!(unescape_633(br"\\u00e9"), r"\u00e9");
+    }
+
+    #[test]
+    fn powershell_command_lines_and_folders_past_ascii() {
+        let line = format!(
+            "\x1b]633;E;{};nonce\x07\x1b]633;C\x07",
+            ps_escape("echo 'Jörg 😀;x'")
+        );
+        let folder = format!("\x1b]633;P;Cwd={}\x07", ps_escape(r"C:\Users\Jörg\日本"));
+        let ev = feed_all(&[line.as_bytes(), folder.as_bytes()]);
+        assert_eq!(
+            ev,
+            [
+                ShellEvent::CommandExecuted {
+                    command: Some("echo 'Jörg 😀;x'".into())
+                },
+                cwd(r"C:\Users\Jörg\日本"),
+            ]
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn unescape_633_round_trips(s in any::<String>()) {
+            prop_assert_eq!(unescape_633(ps_escape(&s).as_bytes()), s.clone());
+            prop_assert_eq!(unescape_633(bash_escape(&s).as_bytes()), s);
+        }
     }
 
     #[test]

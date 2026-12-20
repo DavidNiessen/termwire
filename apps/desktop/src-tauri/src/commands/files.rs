@@ -113,14 +113,18 @@ pub struct EditedFile {
 /// Where a transfer's source and destination are (see [`place_key`]).
 type Endpoints = (String, String);
 
+/// An SFTP session and the pooled connection it was opened on.
+type CachedRemote = (ssh_engine::Connection, Arc<dyn FileSystem>);
+
 /// File-system handles, transfer queue and edit sessions.
 pub struct FilesState {
-    remotes: tokio::sync::Mutex<HashMap<String, Arc<dyn FileSystem>>>,
+    /// SFTP sessions by host id, with the pooled connection each was opened on.
+    remotes: Mutex<HashMap<String, CachedRemote>>,
     queue: TransferQueue,
     transfers: Arc<Mutex<Vec<Transfer>>>,
     /// Source and destination host of each queued transfer (by id), set when it is queued.
     endpoints: Mutex<HashMap<String, Endpoints>>,
-    edits: Arc<tokio::sync::Mutex<HashMap<String, EditSession>>>,
+    edits: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<EditSession>>>>>,
     /// Tells the windows that the queue changed (see [`FilesState::new`]).
     changed: Arc<dyn Fn() + Send + Sync>,
 }
@@ -149,7 +153,7 @@ impl FilesState {
             }
         });
         Self {
-            remotes: tokio::sync::Mutex::default(),
+            remotes: Mutex::default(),
             queue,
             transfers,
             endpoints: Mutex::default(),
@@ -162,11 +166,14 @@ impl FilesState {
         match source {
             FsSource::Local => Ok(Arc::new(Local)),
             FsSource::Remote { host_id } => {
-                let mut remotes = self.remotes.lock().await;
+                // No lock is held while connecting: that can wait for the user.
                 let pool = app.state::<ConnectionPool>();
                 let conn = pool.get(app, host_id).await?;
-                if let Some(fs) = remotes.get(host_id)
-                    && !conn.is_closed()
+                // The pool reconnects when the connection dropped: a session opened on an
+                // earlier connection is dead and is replaced.
+                if let Some((c, fs)) = self.remotes.lock().get(host_id)
+                    && c.id() == conn.id()
+                    && !c.is_closed()
                 {
                     return Ok(fs.clone());
                 }
@@ -174,7 +181,14 @@ impl FilesState {
                 // Listings go through their own channel, read with a size limit.
                 let lister = conn.sftp_raw().await.map_err(crate::net::map_ssh)?;
                 let fs: Arc<dyn FileSystem> = Arc::new(Remote::with_lister(sftp, lister));
-                remotes.insert(host_id.clone(), fs.clone());
+                let mut remotes = self.remotes.lock();
+                // Another caller may have opened one on this connection meanwhile: share it.
+                if let Some((c, existing)) = remotes.get(host_id)
+                    && c.id() == conn.id()
+                {
+                    return Ok(existing.clone());
+                }
+                remotes.insert(host_id.clone(), (conn, fs.clone()));
                 Ok(fs)
             }
             FsSource::Session { session_id } => app
@@ -196,13 +210,17 @@ impl FilesState {
 
     /// The SFTP session already open for `host_id`, without connecting or waiting.
     pub fn cached(&self, host_id: &str) -> Option<Arc<dyn FileSystem>> {
-        self.remotes.try_lock().ok()?.get(host_id).cloned()
+        self.remotes
+            .lock()
+            .get(host_id)
+            .filter(|(c, _)| !c.is_closed())
+            .map(|(_, fs)| fs.clone())
     }
 
-    /// Drops cached SFTP sessions (on vault lock).
-    pub async fn reset(&self) {
-        self.remotes.lock().await.clear();
-        self.edits.lock().await.clear();
+    /// Drops cached SFTP sessions and edit sessions (on vault lock).
+    pub fn reset(&self) {
+        self.remotes.lock().clear();
+        self.edits.lock().clear();
     }
 }
 
@@ -622,6 +640,42 @@ fn open_remote_copy(app: &AppHandle, local: &str, opener: Opener) -> CmdResult<(
     }
 }
 
+/// How often edit sessions check their local copy for changes.
+const EDIT_POLL: Duration = Duration::from_secs(2);
+/// An edit session whose local copy has nothing left to upload and was last written this long
+/// ago is closed (its temp folder removed): the editor has most likely been closed.
+const EDIT_IDLE: Duration = Duration::from_hours(24);
+
+#[derive(Debug, PartialEq, Eq)]
+enum EditCheck {
+    Modified,
+    Unchanged,
+    /// The local copy is gone, or idle with nothing to upload: the session can be closed.
+    Expired,
+}
+
+async fn edit_check(s: &EditSession) -> EditCheck {
+    let modified_at = match tokio::fs::metadata(s.local_path()).await {
+        Ok(m) => m.modified().ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return EditCheck::Expired,
+        Err(_) => return EditCheck::Unchanged,
+    };
+    match s.is_modified().await {
+        Ok(true) => EditCheck::Modified,
+        Ok(false) => {
+            let idle = modified_at
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|d| d >= EDIT_IDLE);
+            if idle {
+                EditCheck::Expired
+            } else {
+                EditCheck::Unchanged
+            }
+        }
+        Err(_) => EditCheck::Unchanged,
+    }
+}
+
 /// Opens a file in the default local application. Remote files are downloaded to a private
 /// temp folder and watched; when they change an `sftp://edited` event offers to upload them.
 /// Remote files that are not text, source or config files open in a plain text editor
@@ -657,19 +711,30 @@ pub async fn fs_edit(
             let local = session.local_path().to_string_lossy().into_owned();
             let edit_id = uuid::Uuid::now_v7().to_string();
             let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
-            files.edits.lock().await.insert(edit_id.clone(), session);
+            let session = Arc::new(tokio::sync::Mutex::new(session));
+            files.edits.lock().insert(edit_id.clone(), session);
             let edits = files.edits.clone();
             let app2 = app.clone();
             tauri::async_runtime::spawn(async move {
                 let mut notified = false;
                 loop {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                    let mut guard = edits.lock().await;
-                    let Some(s) = guard.get_mut(&edit_id) else {
+                    tokio::time::sleep(EDIT_POLL).await;
+                    // Removed on vault lock or when it expired.
+                    let Some(session) = edits.lock().get(&edit_id).cloned() else {
                         break;
                     };
-                    let modified = s.is_modified().await.unwrap_or(false);
-                    drop(guard);
+                    let check = {
+                        let s = session.lock().await;
+                        edit_check(&s).await
+                    };
+                    let modified = match check {
+                        EditCheck::Modified => true,
+                        EditCheck::Unchanged => false,
+                        EditCheck::Expired => {
+                            edits.lock().remove(&edit_id);
+                            break;
+                        }
+                    };
                     if modified && !notified {
                         let _ = app2.emit(
                             EDIT_EVENT,
@@ -698,10 +763,13 @@ pub async fn fs_upload_edit(
     edit_id: String,
     force: bool,
 ) -> CmdResult<()> {
-    let mut edits = files.edits.lock().await;
-    let s = edits
-        .get_mut(&edit_id)
+    let session = files
+        .edits
+        .lock()
+        .get(&edit_id)
+        .cloned()
         .ok_or_else(|| CmdError::not_found("edit session expired"))?;
+    let mut s = session.lock().await;
     if force {
         s.upload_force().await
     } else {
@@ -851,6 +919,43 @@ fn transfer_clear_finished_in(files: &FilesState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn edit_sessions_expire_when_the_copy_is_gone_or_idle() {
+        let dir = tempfile::tempdir().expect("ok");
+        let remote = dir.path().join("remote.txt");
+        std::fs::write(&remote, "a").expect("ok");
+        let open = || async {
+            EditSession::open_in(Arc::new(Local), &remote.to_string_lossy(), dir.path(), 1024)
+                .await
+                .expect("ok")
+        };
+
+        let s = open().await;
+        assert_eq!(edit_check(&s).await, EditCheck::Unchanged);
+        std::fs::write(s.local_path(), "b").expect("ok");
+        assert_eq!(edit_check(&s).await, EditCheck::Modified);
+        // Unsaved changes keep the session however old the copy is.
+        let old = std::time::SystemTime::now() - EDIT_IDLE - Duration::from_mins(1);
+        let f = std::fs::File::options()
+            .write(true)
+            .open(s.local_path())
+            .expect("ok");
+        f.set_modified(old).expect("ok");
+        drop(f);
+        assert_eq!(edit_check(&s).await, EditCheck::Modified);
+        std::fs::remove_file(s.local_path()).expect("ok");
+        assert_eq!(edit_check(&s).await, EditCheck::Expired);
+
+        let s = open().await;
+        let f = std::fs::File::options()
+            .write(true)
+            .open(s.local_path())
+            .expect("ok");
+        f.set_modified(old).expect("ok");
+        drop(f);
+        assert_eq!(edit_check(&s).await, EditCheck::Expired);
+    }
 
     #[test]
     fn queue_events_tell_state_changes_but_not_progress() {
