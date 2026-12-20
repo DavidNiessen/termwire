@@ -186,7 +186,9 @@ function Root() {
   // Locking by hand asks about unsaved files first; automatic locks do not wait.
   const lock = useCallback(() => {
     void confirmUnsaved().then((go) => {
-      if (go) void commands.vaultLock('manual').then(onStatus);
+      if (go) {
+        commands.vaultLock('manual').then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
+      }
     });
   }, [onStatus]);
   // Once the first screen is up: the unlocked app loads, and from then on closing the window
@@ -209,10 +211,12 @@ function Root() {
   }, []);
   // Locked automatically (inactivity, background): auto-unlock reopens with one click. Auto
   // save gets a moment to save open files first; nothing else waits.
+  // A save that fails does not keep the vault open.
   const autoLock = useCallback(() => {
-    void (editor?.autoSaveAll('focus', 3000) ?? Promise.resolve()).then(() =>
-      commands.vaultLock('auto').then(onStatus),
-    );
+    void (editor?.autoSaveAll('focus', 3000) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => commands.vaultLock('auto'))
+      .then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
   }, [onStatus]);
   const switchVault = useCallback(
     (name: string) => {
