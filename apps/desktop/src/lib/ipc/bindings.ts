@@ -195,6 +195,11 @@ export const commands = {
 	/**  Sends keystrokes / pasted text to a session. */
 	sessionWrite: (id: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_write", { id, data }, options),
 	/**
+	 *  The terminal of session `id` parsed `bytes` more of its output (its background blocks'
+	 *  included): the session reads on while the terminal keeps up (see `sessions::flow`).
+	 */
+	sessionAck: (id: string, bytes: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("session_ack", { id, bytes }, options),
+	/**
 	 *  Whether the host of session `id` has a saved password the terminal can offer at a
 	 *  password prompt. Never returns the password.
 	 */
@@ -5633,13 +5638,17 @@ export type SerialPort_Serialize = {
 	description: string | null,
 };
 
-/**  Events streamed from the core to a terminal tab. */
+/**
+ *  Events streamed from the core to a terminal tab. Output (the terminal's and its background
+ *  blocks') comes raw on the same channel, in order with these (see `sessions::ipc`).
+ */
 export type SessionEvent = SessionEvent_Serialize | SessionEvent_Deserialize;
 
-/**  Events streamed from the core to a terminal tab. */
-export type SessionEvent_Deserialize = 
-/**  Terminal output, base64 encoded (batched). */
-{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | 
+/**
+ *  Events streamed from the core to a terminal tab. Output (the terminal's and its background
+ *  blocks') comes raw on the same channel, in order with these (see `sessions::ipc`).
+ */
+export type SessionEvent_Deserialize = { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | 
 /**
  *  Sent first: the nonce the shell integration scripts append to the command lines they
  *  report (`OSC 633 ; E ; cmd ; nonce`). Command lines without it are not trusted.
@@ -5679,20 +5688,16 @@ screen: number } |
  *  terminal's (see `sessions::jobs`).
  */
 { type: "jobStarted"; job: JobInfo_Deserialize } | 
-/**
- *  What a background block wrote, base64 encoded (batched): the output of its own hidden
- *  terminal, which is the size of this one.
- */
-{ type: "jobOutput"; id: string; data: string } | 
 /**  A background block ended, with its exit status if known (`stopped`: it was asked to). */
 { type: "jobEnded"; id: string; code?: number | null; stopped: boolean } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */
 { type: "closed"; reason?: string | null; error: boolean };
 
-/**  Events streamed from the core to a terminal tab. */
-export type SessionEvent_Serialize = 
-/**  Terminal output, base64 encoded (batched). */
-{ type: "output"; data: string } | { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | 
+/**
+ *  Events streamed from the core to a terminal tab. Output (the terminal's and its background
+ *  blocks') comes raw on the same channel, in order with these (see `sessions::ipc`).
+ */
+export type SessionEvent_Serialize = { type: "status"; status: SessionPhase } | { type: "banner"; message: string } | 
 /**
  *  Sent first: the nonce the shell integration scripts append to the command lines they
  *  report (`OSC 633 ; E ; cmd ; nonce`). Command lines without it are not trusted.
@@ -5732,11 +5737,6 @@ screen: number } |
  *  terminal's (see `sessions::jobs`).
  */
 { type: "jobStarted"; job: JobInfo_Serialize } | 
-/**
- *  What a background block wrote, base64 encoded (batched): the output of its own hidden
- *  terminal, which is the size of this one.
- */
-{ type: "jobOutput"; id: string; data: string } | 
 /**  A background block ended, with its exit status if known (`stopped`: it was asked to). */
 { type: "jobEnded"; id: string; code: number | null; stopped: boolean } | 
 /**  The session ended. `reason` is `"network"` for recoverable network failures. */

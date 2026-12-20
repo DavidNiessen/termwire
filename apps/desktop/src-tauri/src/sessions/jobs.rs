@@ -7,8 +7,8 @@
 //! Where the hidden shell runs is the terminal's [`Place`]: this computer, the session host
 //! (for terminals that keep running when the app closes, so their background blocks do too),
 //! or the same SSH connection. Each runs in a pseudo-terminal of its own, the size of the
-//! terminal's. What it writes goes to the terminal's tab as [`SessionEvent::JobOutput`] (never
-//! into the terminal itself), and the tab can stop it at any time: Ctrl+C written to its
+//! terminal's. What it writes goes to the terminal's tab as raw output of its own (see
+//! [`super::ipc::JOB`]; never into the terminal itself, but under the terminal's flow control), and the tab can stop it at any time: Ctrl+C written to its
 //! terminal ([`Stop::Interrupt`]), or every process it started killed ([`Stop::Kill`]).
 //!
 //! A background block ends with its terminal, unless the terminal keeps running in the session
@@ -17,8 +17,6 @@
 
 use super::{EventSink, SessionEvent};
 use crate::error::{CmdError, CmdResult, ErrorCode};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -283,9 +281,13 @@ enum Event {
     Exited(Option<i32>),
 }
 
+/// Events of a hidden shell waiting to be handled: while its terminal's UI is behind, its
+/// reading stops once these are queued.
+const EVENT_QUEUE: usize = 64;
+
 /// A hidden shell that runs.
 struct Hidden {
-    events: mpsc::UnboundedReceiver<Event>,
+    events: mpsc::Receiver<Event>,
     control: Control,
     /// Its output starts with the runner's ready report (a new one; not when attached to
     /// again).
@@ -324,7 +326,7 @@ impl Control {
             Self::Local(p) => p.resize(cols, rows),
             #[cfg(desktop)]
             Self::Hosted { client, id } => {
-                let _ = client.resize(*id, cols, rows).await;
+                let _ = client.tell_resize(*id, cols, rows).await;
             }
             Self::Ssh(c) => c.resize(cols, rows).await,
         }
@@ -336,8 +338,9 @@ impl Control {
             #[cfg(desktop)]
             Self::Local(p) => p.kill(),
             #[cfg(desktop)]
+            // Its answer may wait behind its output (see `session_host::Client::tell`).
             Self::Hosted { client, id } => {
-                let _ = client.kill(*id).await;
+                let _ = client.tell_kill(*id).await;
             }
             Self::Ssh(c) => c.kill(pid).await,
         }
@@ -380,38 +383,41 @@ async fn run(
     let mut pid = None;
     let mut killed = false;
     let mut interrupted = false;
-    let (out_tx, out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
-    {
-        let sink = sink.clone();
-        let id = id.clone();
-        tauri::async_runtime::spawn(super::forward_output(out_rx, move |buf| {
-            sink.try_event(SessionEvent::JobOutput {
-                id: id.clone(),
-                data: STANDARD.encode(buf),
-            })
-        }));
-    }
-    let code = loop {
-        tokio::select! {
-            ev = events.recv() => match ev {
-                Some(Event::Output(data)) => {
-                    let data = match ready.as_mut() {
-                        Some(r) => {
-                            let out = r.push(&data);
-                            if let Some(p) = r.ready() {
-                                pid = Some(p).filter(|p| *p > 1);
-                                ready = None;
-                            }
-                            out
-                        }
-                        None => data,
-                    };
-                    if !data.is_empty() {
-                        let _ = out_tx.send(data);
-                    }
+    let out = sink.job_output(&id);
+    // Shows what it wrote, without the runner's ready report.
+    let shown = |ready: &mut Option<ReadyScanner>, pid: &mut Option<u32>, data: Vec<u8>| {
+        let data = match ready.as_mut() {
+            Some(r) => {
+                let shown = r.push(&data);
+                if let Some(p) = r.ready() {
+                    *pid = Some(p).filter(|p| *p > 1);
+                    *ready = None;
                 }
-                Some(Event::Exited(code)) => break code,
-                None => break None,
+                shown
+            }
+            None => data,
+        };
+        out.output(data);
+    };
+    /// How the loop ended.
+    enum Leave {
+        Exited(Option<i32>),
+        Detach,
+        End,
+    }
+    let end = loop {
+        tokio::select! {
+            // Not while the terminal's UI is behind (see `flow`): the hidden shell waits.
+            ev = async { sink.writable().await; events.recv().await } => match ev {
+                Some(Event::Output(data)) => shown(&mut ready, &mut pid, data),
+                Some(Event::Exited(code)) => {
+                    // What it wrote last and is queued already.
+                    while let Ok(Event::Output(data)) = events.try_recv() {
+                        shown(&mut ready, &mut pid, data);
+                    }
+                    break Leave::Exited(code);
+                }
+                None => break Leave::Exited(None),
             },
             cmd = commands.recv() => match cmd {
                 Some(Command::Stop(Stop::Interrupt)) => {
@@ -423,24 +429,30 @@ async fn run(
                     control.kill(pid).await;
                 }
                 Some(Command::Resize(cols, rows)) => control.resize(cols, rows).await,
-                Some(Command::Detach) => {
-                    control.detach().await;
-                    app.state::<Jobs>().remove(&id);
-                    return;
-                }
-                Some(Command::End) | None => {
-                    control.end(pid).await;
-                    app.state::<Jobs>().remove(&id);
-                    return;
-                }
+                Some(Command::Detach) => break Leave::Detach,
+                Some(Command::End) | None => break Leave::End,
             },
         }
     };
-    // What it wrote last goes out before its end.
-    drop(out_tx);
-    tokio::time::sleep(super::FLUSH_INTERVAL * 2).await;
+    // Its events are not taken from here: the session host's connection must not wait for
+    // them (see `session_host::Client::tell`).
+    drop(events);
+    let code = match end {
+        Leave::Exited(code) => code,
+        Leave::Detach => {
+            control.detach().await;
+            app.state::<Jobs>().remove(&id);
+            return;
+        }
+        Leave::End => {
+            control.end(pid).await;
+            app.state::<Jobs>().remove(&id);
+            return;
+        }
+    };
     app.state::<Jobs>().remove(&id);
-    sink.event(SessionEvent::JobEnded {
+    // After what it wrote last.
+    out.event(SessionEvent::JobEnded {
         id,
         code,
         stopped: killed || interrupted,
@@ -450,27 +462,29 @@ async fn run(
 /// Hidden shells on this computer.
 #[cfg(desktop)]
 mod local {
-    use super::{Control, Event, Hidden};
+    use super::{Control, EVENT_QUEUE, Event, Hidden};
     use crate::error::{CmdError, CmdResult};
+    use crate::sessions::local::{queue_input, spawn_writer};
     use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
     use std::io::Write as _;
     use term_intel::background::Background;
     use tokio::sync::mpsc;
 
+    /// How long the end of a hidden shell waits for the rest of its output.
+    const READER_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
     /// A hidden shell's pseudo-terminal.
     pub struct Pty {
         master: Box<dyn MasterPty + Send>,
-        writer: Box<dyn std::io::Write + Send>,
+        /// To its writer thread (see [`spawn_writer`]).
+        input: mpsc::Sender<Vec<u8>>,
         pid: Option<u32>,
         killer: Box<dyn portable_pty::ChildKiller + Send + Sync>,
     }
 
     impl Pty {
         pub fn write(&mut self, data: &[u8]) {
-            let _ = self
-                .writer
-                .write_all(data)
-                .and_then(|()| self.writer.flush());
+            queue_input(&self.input, data.to_vec());
         }
 
         pub fn resize(&self, cols: u16, rows: u16) {
@@ -528,10 +542,13 @@ mod local {
             .master
             .take_writer()
             .map_err(|e| CmdError::internal(e.to_string()))?;
-        let (tx, events) = mpsc::unbounded_channel();
+        let (tx, events) = mpsc::channel(EVENT_QUEUE);
         let out = tx.clone();
         let (answer_tx, answer_rx) = std::sync::mpsc::channel::<()>();
+        let (read_tx, read_end) = std::sync::mpsc::channel::<()>();
         std::thread::spawn(move || {
+            // (Ends the reading when it is dropped.)
+            let _read = read_tx;
             let mut buf = [0u8; 16 * 1024];
             let mut first = cfg!(windows);
             loop {
@@ -545,7 +562,8 @@ mod local {
                             let _ = answer_tx.send(());
                             data = rest;
                         }
-                        if out.send(Event::Output(data.to_vec())).is_err() {
+                        // Waits while its terminal's UI is behind (see `run`).
+                        if out.blocking_send(Event::Output(data.to_vec())).is_err() {
                             break;
                         }
                     }
@@ -568,13 +586,16 @@ mod local {
                 .wait()
                 .ok()
                 .map(|s| i32::try_from(s.exit_code()).unwrap_or(i32::MAX));
-            let _ = tx.send(Event::Exited(code));
+            // Its end after the rest of its output (unless something it started keeps the
+            // terminal open).
+            let _ = read_end.recv_timeout(READER_GRACE);
+            let _ = tx.blocking_send(Event::Exited(code));
         });
         Ok(Hidden {
             events,
             control: Control::Local(Pty {
                 master: pair.master,
-                writer,
+                input: spawn_writer(writer),
                 pid,
                 killer,
             }),
@@ -592,7 +613,7 @@ mod hosted {
     use session_host::{Client, CreateSpec, HostEvent, SessionInfo};
     use std::sync::Arc;
     use term_intel::background::Background;
-    use tokio::sync::{mpsc, mpsc::UnboundedReceiver};
+    use tokio::sync::{mpsc, mpsc::Receiver};
 
     /// The environment the hidden shell starts with: the app's, as for the terminal's own
     /// shell (the runner sets the shell's).
@@ -609,25 +630,27 @@ mod hosted {
     fn wire(
         client: Arc<Client>,
         info: &SessionInfo,
-        events: UnboundedReceiver<HostEvent>,
+        events: Receiver<HostEvent>,
         fresh: bool,
     ) -> Hidden {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(super::EVENT_QUEUE);
         let mut events = events;
         tokio::spawn(async move {
             while let Some(ev) = events.recv().await {
                 let stop = match ev {
-                    HostEvent::Output(d) => tx.send(Event::Output(d)).is_err(),
+                    HostEvent::Output(d) => tx.send(Event::Output(d)).await.is_err(),
                     HostEvent::Exited(code) => {
-                        let _ = tx.send(Event::Exited(
-                            code.map(|c| i32::try_from(c).unwrap_or(i32::MAX)),
-                        ));
+                        let _ = tx
+                            .send(Event::Exited(
+                                code.map(|c| i32::try_from(c).unwrap_or(i32::MAX)),
+                            ))
+                            .await;
                         true
                     }
                     HostEvent::Resume(_) => false,
                     // Taken over elsewhere, or the host went away: it ends here.
                     HostEvent::Detached | HostEvent::Lost => {
-                        let _ = tx.send(Event::Exited(None));
+                        let _ = tx.send(Event::Exited(None)).await;
                         true
                     }
                 };
@@ -805,13 +828,13 @@ mod ssh {
             })
             .await
             .map_err(|e| CmdError::internal(e.to_string()))?;
-        let (tx, events) = mpsc::unbounded_channel();
+        let (tx, events) = mpsc::channel(super::EVENT_QUEUE);
         tokio::spawn(async move {
             let mut code = None;
             while let Some(ev) = shell_events.recv().await {
                 match ev {
                     ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. } => {
-                        if tx.send(Event::Output(d)).is_err() {
+                        if tx.send(Event::Output(d)).await.is_err() {
                             return;
                         }
                     }
@@ -820,7 +843,7 @@ mod ssh {
                     _ => {}
                 }
             }
-            let _ = tx.send(Event::Exited(code));
+            let _ = tx.send(Event::Exited(code)).await;
         });
         Ok(Hidden {
             events,

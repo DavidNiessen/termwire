@@ -9,8 +9,10 @@
 pub mod types;
 
 mod container;
+pub(crate) mod flow;
 #[cfg(desktop)]
 pub(crate) mod hosted;
+pub(crate) mod ipc;
 pub mod jobs;
 #[cfg(desktop)]
 pub(crate) mod local;
@@ -26,14 +28,12 @@ mod ssh;
 mod telnet;
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+pub use ipc::SessionChannel;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tauri::ipc::Channel;
 use tokio::sync::{mpsc, oneshot};
 pub use types::*;
 
@@ -209,43 +209,83 @@ pub struct SessionManager {
 const FLUSH_INTERVAL: Duration = Duration::from_millis(8);
 const MAX_BATCH: usize = 64 * 1024;
 
-/// Forwards terminal output from `rx` to `send` (which returns `false` once the UI is gone).
+/// What a session queues for its UI: output, or an event that goes out after the output
+/// queued before it.
+#[derive(Debug)]
+pub(crate) enum Out<E = SessionEvent> {
+    Data(Vec<u8>),
+    Event(E),
+}
+
+/// Forwards what is queued on `rx` in order: output as raw messages that start with `header`
+/// (to `send_data`), events as they are (to `send_event`). Both return `false` once the UI is
+/// gone.
 ///
 /// Output after a quiet spell, such as the echo of a keystroke, goes out at once together with
 /// whatever is already queued: waiting for more would only delay what the user sees. While
 /// output keeps coming, it is coalesced into at most one message per [`FLUSH_INTERVAL`] (and
-/// [`MAX_BATCH`] bytes), so a flood does not turn into thousands of IPC messages.
-async fn forward_output(
-    mut rx: mpsc::UnboundedReceiver<Vec<u8>>,
-    mut send: impl FnMut(&[u8]) -> bool,
+/// [`MAX_BATCH`] bytes), so a flood does not turn into thousands of IPC messages. An event
+/// sends the output before it first.
+async fn forward_output<E>(
+    mut rx: mpsc::UnboundedReceiver<Out<E>>,
+    header: &[u8],
+    mut send_data: impl FnMut(Vec<u8>) -> bool,
+    mut send_event: impl FnMut(E) -> bool,
 ) {
-    let mut buf: Vec<u8> = Vec::with_capacity(MAX_BATCH);
     let mut last_flush: Option<tokio::time::Instant> = None;
     loop {
-        let Some(first) = rx.recv().await else { break };
+        let first = match rx.recv().await {
+            None => break,
+            Some(Out::Event(e)) => {
+                if !send_event(e) {
+                    break;
+                }
+                continue;
+            }
+            Some(Out::Data(d)) => d,
+        };
+        let mut buf = Vec::with_capacity(header.len() + first.len());
+        buf.extend_from_slice(header);
         buf.extend_from_slice(&first);
-        while buf.len() < MAX_BATCH {
+        drop(first);
+        let full = |buf: &Vec<u8>| buf.len() - header.len() >= MAX_BATCH;
+        let mut event = None;
+        while !full(&buf) {
             match rx.try_recv() {
-                Ok(more) => buf.extend_from_slice(&more),
+                Ok(Out::Data(more)) => buf.extend_from_slice(&more),
+                Ok(Out::Event(e)) => {
+                    event = Some(e);
+                    break;
+                }
                 Err(_) => break,
             }
         }
         // Busy: the previous message went out less than an interval ago, so this one collects
         // what arrives until the interval is over.
-        if let Some(prev) = last_flush {
+        if let Some(prev) = last_flush
+            && event.is_none()
+        {
             let deadline = prev + FLUSH_INTERVAL;
-            while buf.len() < MAX_BATCH {
+            while !full(&buf) {
                 match tokio::time::timeout_at(deadline, rx.recv()).await {
-                    Ok(Some(more)) => buf.extend_from_slice(&more),
+                    Ok(Some(Out::Data(more))) => buf.extend_from_slice(&more),
+                    Ok(Some(Out::Event(e))) => {
+                        event = Some(e);
+                        break;
+                    }
                     Ok(None) | Err(_) => break,
                 }
             }
         }
-        if !send(&buf) {
+        if !send_data(buf) {
             break;
         }
-        buf.clear();
         last_flush = Some(tokio::time::Instant::now());
+        if let Some(e) = event
+            && !send_event(e)
+        {
+            break;
+        }
     }
 }
 
@@ -264,15 +304,13 @@ struct StatusSignal {
 impl StatusSignal {
     /// Starts forwarding the status records of `blocks` to `channel`; it ends once every
     /// signal is gone (the session ended) or the UI is.
-    fn spawn(channel: Channel<SessionEvent>, blocks: Blocks) -> Self {
+    fn spawn(channel: SessionChannel, blocks: Blocks) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         let pending = Arc::new(AtomicBool::new(false));
         tauri::async_runtime::spawn(forward_status(rx, pending.clone(), move || {
             let ProgramStatusSnapshot { version, records } =
                 ProgramStatusSnapshot::of(blocks.lock().status());
-            channel
-                .send(SessionEvent::ProgramStatus { version, records })
-                .is_ok()
+            channel.event(&SessionEvent::ProgramStatus { version, records })
         }));
         Self { pending, tx }
     }
@@ -304,8 +342,10 @@ async fn forward_status(
 /// What a protocol backend uses to talk back to the UI.
 #[derive(Clone)]
 pub struct EventSink {
-    channel: Channel<SessionEvent>,
-    output: mpsc::UnboundedSender<Vec<u8>>,
+    channel: SessionChannel,
+    /// Output and events, in order (see [`forward_output`]).
+    queue: mpsc::UnboundedSender<Out>,
+    flow: Arc<flow::Flow>,
     prompts: PromptMap,
     blocks: Blocks,
     nonce: Arc<str>,
@@ -318,10 +358,27 @@ pub struct EventSink {
     hostable: bool,
 }
 
+/// Starts forwarding what is queued on the returned sender to `channel` (see
+/// [`forward_output`]), output as raw messages that start with `header`. Once the UI is gone,
+/// `flow` waits no more.
+fn spawn_forwarder(
+    channel: SessionChannel,
+    header: Vec<u8>,
+    flow: Arc<flow::Flow>,
+) -> mpsc::UnboundedSender<Out> {
+    let (tx, rx) = mpsc::unbounded_channel::<Out>();
+    tauri::async_runtime::spawn(async move {
+        let events = channel.clone();
+        forward_output(rx, &header, |buf| channel.raw(buf), |e| events.event(&e)).await;
+        flow.close();
+    });
+    tx
+}
+
 impl EventSink {
     #[allow(clippy::too_many_arguments)]
     fn new(
-        channel: Channel<SessionEvent>,
+        channel: SessionChannel,
         prompts: PromptMap,
         blocks: Blocks,
         nonce: Arc<str>,
@@ -331,15 +388,12 @@ impl EventSink {
         keep: Arc<AtomicBool>,
         hostable: bool,
     ) -> Self {
-        let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
-        let out_channel = channel.clone();
-        tauri::async_runtime::spawn(forward_output(rx, move |buf| {
-            let data = STANDARD.encode(buf);
-            out_channel.send(SessionEvent::Output { data }).is_ok()
-        }));
+        let flow = Arc::new(flow::Flow::default());
+        let queue = spawn_forwarder(channel.clone(), vec![ipc::TERMINAL], flow.clone());
         Self {
             channel,
-            output: tx,
+            queue,
+            flow,
             prompts,
             blocks,
             nonce,
@@ -383,8 +437,9 @@ impl EventSink {
         self.control.vars()
     }
 
-    /// Queues terminal output.
-    pub fn output(&self, data: &[u8]) {
+    /// Queues terminal output. The session's reading waits on [`Self::writable`] (or
+    /// [`Self::wait_writable`]) before reading more.
+    pub fn output(&self, data: Vec<u8>) {
         if data.is_empty() {
             return;
         }
@@ -396,10 +451,10 @@ impl EventSink {
             let before = blocks.status().version();
             match resume.as_mut() {
                 // Program resume reports (and the shell's command marks) from the same scan.
-                Some(r) => blocks.feed_with_osc(data, now, |payload| {
+                Some(r) => blocks.feed_with_osc(&data, now, |payload| {
                     changed |= r.tracker.feed_osc(payload, unix_secs(now));
                 }),
-                None => blocks.feed(data, now),
+                None => blocks.feed(&data, now),
             }
             (blocks.status().version() != before, blocks.take_notices())
         };
@@ -409,7 +464,8 @@ impl EventSink {
         if changed {
             self.tell_resume();
         }
-        let _ = self.output.send(data.to_vec());
+        self.flow.sent(data.len());
+        let _ = self.queue.send(Out::Data(data));
         if status_changed {
             self.status.changed();
         }
@@ -467,14 +523,34 @@ impl EventSink {
         self.event(SessionEvent::ProgramResume { program });
     }
 
-    /// Sends a non-output event.
+    /// Sends a non-output event, after the output queued before it.
     pub fn event(&self, event: SessionEvent) {
-        let _ = self.channel.send(event);
+        let _ = self.queue.send(Out::Event(event));
     }
 
-    /// [`Self::event`]; `false` once the UI is gone.
-    pub fn try_event(&self, event: SessionEvent) -> bool {
-        self.channel.send(event).is_ok()
+    /// Waits while the UI is behind with the output (see [`flow`]). Cancel safe.
+    pub async fn writable(&self) {
+        self.flow.ready().await;
+    }
+
+    /// [`Self::writable`], blocking the thread (the PTY reader threads).
+    #[cfg_attr(mobile, allow(dead_code))]
+    pub fn wait_writable(&self) {
+        self.flow.wait_blocking();
+    }
+
+    /// The UI parsed `bytes` of the output (see [`flow`]).
+    pub fn ack(&self, bytes: usize) {
+        self.flow.ack(bytes);
+    }
+
+    /// Starts forwarding the output of background block `id` to the UI (see [`jobs`]); it
+    /// counts toward this session's flow control.
+    pub(crate) fn job_output(&self, id: &str) -> JobOutput {
+        JobOutput {
+            queue: spawn_forwarder(self.channel.clone(), ipc::job_header(id), self.flow.clone()),
+            flow: self.flow.clone(),
+        }
     }
 
     /// Where this terminal's background blocks run (see [`jobs`]): from now on, its shell
@@ -496,6 +572,8 @@ impl EventSink {
         // Its programs ended with it (the UI drops their live records itself).
         self.blocks.lock().status_mut().process_exited();
         self.event(SessionEvent::Closed { reason, error });
+        // Whatever is still read goes out without waiting for the UI.
+        self.flow.close();
     }
 
     /// Sends a prompt built by `make` (which receives the prompt id) and waits for the answer.
@@ -507,6 +585,28 @@ impl EventSink {
         let answer = tokio::time::timeout(Duration::from_mins(10), rx).await;
         self.prompts.lock().remove(&id);
         answer.ok().and_then(Result::ok)
+    }
+}
+
+/// Where a background block's output goes (see [`EventSink::job_output`]).
+pub(crate) struct JobOutput {
+    queue: mpsc::UnboundedSender<Out>,
+    flow: Arc<flow::Flow>,
+}
+
+impl JobOutput {
+    /// Queues output.
+    pub fn output(&self, data: Vec<u8>) {
+        if data.is_empty() {
+            return;
+        }
+        self.flow.sent(data.len());
+        let _ = self.queue.send(Out::Data(data));
+    }
+
+    /// Sends an event after the output queued before it.
+    pub fn event(&self, event: SessionEvent) {
+        let _ = self.queue.send(Out::Event(event));
     }
 }
 
@@ -535,7 +635,7 @@ impl SessionManager {
     pub fn register(
         &self,
         app: &tauri::AppHandle,
-        channel: Channel<SessionEvent>,
+        channel: SessionChannel,
         info: SessionInfo,
         window: &str,
         takeover: Option<Takeover>,
@@ -565,7 +665,7 @@ impl SessionManager {
         let resume: ResumeSlot = Arc::default();
         let keep = Arc::new(AtomicBool::new(false));
         // First, so the UI knows it before any output.
-        let _ = channel.send(SessionEvent::ShellNonce {
+        channel.event(&SessionEvent::ShellNonce {
             nonce: nonce.clone(),
         });
         let status = StatusSignal::spawn(channel.clone(), blocks.clone());
@@ -688,6 +788,14 @@ impl SessionManager {
         h.input
             .send(input)
             .map_err(|_| CmdError::new(ErrorCode::NotFound, "session has ended"))
+    }
+
+    /// The UI parsed `bytes` of session `id`'s output, its background blocks' included (see
+    /// [`flow`]). Late acknowledgements of a session that ended meanwhile are ignored.
+    pub fn ack(&self, id: &str, bytes: usize) {
+        if let Some(h) = self.sessions.lock().get(id) {
+            h.sink.ack(bytes);
+        }
     }
 
     pub fn respond(&self, id: &str, prompt_id: &str, response: PromptResponse) -> CmdResult<()> {
@@ -831,22 +939,68 @@ pub fn finish(app: &tauri::AppHandle, id: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{FLUSH_INTERVAL, STATUS_INTERVAL, forward_output, forward_status, session_id};
+    use super::{FLUSH_INTERVAL, Out, STATUS_INTERVAL, forward_output, forward_status, session_id};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
     use tokio::sync::mpsc;
     use tokio::time::Instant;
 
-    /// Runs [`forward_output`]; returns its input and what it sends.
-    fn forwarder() -> (
-        mpsc::UnboundedSender<Vec<u8>>,
-        mpsc::UnboundedReceiver<Vec<u8>>,
-    ) {
+    /// Output queued by the tests.
+    struct Queue(mpsc::UnboundedSender<Out<&'static str>>);
+
+    impl Queue {
+        fn send(&self, data: Vec<u8>) -> Result<(), ()> {
+            self.0.send(Out::Data(data)).map_err(drop)
+        }
+    }
+
+    /// Runs [`forward_output`] (with a one byte header, left out of what it returns); returns
+    /// its input and the output it sends.
+    fn forwarder() -> (Queue, mpsc::UnboundedReceiver<Vec<u8>>) {
         let (tx, rx) = mpsc::unbounded_channel();
         let (out_tx, out_rx) = mpsc::unbounded_channel();
-        tokio::spawn(forward_output(rx, move |b| out_tx.send(b.to_vec()).is_ok()));
-        (tx, out_rx)
+        tokio::spawn(async move {
+            forward_output(
+                rx,
+                &[7],
+                |b| {
+                    assert_eq!(b[0], 7);
+                    out_tx.send(b[1..].to_vec()).is_ok()
+                },
+                |_| true,
+            )
+            .await;
+        });
+        (Queue(tx), out_rx)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn events_go_out_after_the_output_before_them() {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (out_tx, mut out) = mpsc::unbounded_channel();
+        let events = out_tx.clone();
+        tokio::spawn(async move {
+            forward_output(
+                rx,
+                &[],
+                |b| out_tx.send(String::from_utf8(b).expect("text")).is_ok(),
+                |e: &str| events.send(e.to_owned()).is_ok(),
+            )
+            .await;
+        });
+        // Busy, so the output after the first message is collected for an interval...
+        tx.send(Out::Data(b"a".to_vec())).expect("send");
+        assert_eq!(out.recv().await.as_deref(), Some("a"));
+        tx.send(Out::Data(b"b".to_vec())).expect("send");
+        tx.send(Out::Event("closed")).expect("send");
+        tx.send(Out::Data(b"c".to_vec())).expect("send");
+        let start = Instant::now();
+        // ...but an event sends it at once, before the event.
+        assert_eq!(out.recv().await.as_deref(), Some("b"));
+        assert_eq!(out.recv().await.as_deref(), Some("closed"));
+        assert_eq!(Instant::now(), start);
+        assert_eq!(out.recv().await.as_deref(), Some("c"));
     }
 
     #[tokio::test(start_paused = true)]
@@ -883,7 +1037,7 @@ mod tests {
         tx.send(b"a".to_vec()).expect("send");
         assert_eq!(out.recv().await, Some(b"a".to_vec()));
         tx.send(b"bye".to_vec()).expect("send");
-        drop(tx);
+        drop(tx.0);
         assert_eq!(out.recv().await, Some(b"bye".to_vec()));
         assert_eq!(out.recv().await, None);
     }

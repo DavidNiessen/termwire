@@ -1196,6 +1196,8 @@ const handlers: Record<string, Handler> = {
     return slowOpen() ? new Promise<string>((done) => setTimeout(() => done(id), 1200)) : id;
   },
   session_write: mockSessionWrite,
+  // Its output is never held back.
+  session_ack: () => undefined,
   session_has_password: () => true,
   session_fill_password: mockFillPassword,
   session_resize: mockSessionResize,

@@ -7,8 +7,8 @@
 //! connection attaches to a session to get its output; output for it is queued per session
 //! and sent by one task per attachment, in order. When a connection falls behind by
 //! [`HIGH_WATER`] bytes, the reader stops reading (so the program waits, as with a slow
-//! terminal) for at most [`STALL`]; after that the connection is detached and the session goes
-//! on without it.
+//! terminal); once the connection has taken nothing for [`STALL`], it is detached and the
+//! session goes on without it.
 //!
 //! The host exits on its own once it has had no session for a while (see [`HostConfig`]).
 
@@ -30,7 +30,8 @@ use tokio::sync::{Notify, mpsc};
 
 /// Queued output (per attached session) above which the reader waits for the connection.
 pub const HIGH_WATER: usize = 4 * 1024 * 1024;
-/// How long the reader waits for a connection that does not keep up before detaching it.
+/// How long the reader waits for a connection that takes nothing before detaching it (a slow
+/// one that keeps taking output, such as a terminal app parsing a flood, is waited for).
 pub const STALL: Duration = Duration::from_secs(20);
 /// How long a connection has to say hello.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -135,6 +136,8 @@ struct Attachment {
     queue: VecDeque<Item>,
     bytes: usize,
     notify: Arc<Notify>,
+    /// Messages its pump has sent so far (see [`STALL`]).
+    sent: u64,
 }
 
 impl Attachment {
@@ -609,6 +612,7 @@ fn attach(
         queue: VecDeque::new(),
         bytes: 0,
         notify: notify.clone(),
+        sent: 0,
     };
     let mut screen = 0;
     if size.is_some() {
@@ -659,6 +663,14 @@ async fn pump(s: Arc<Session>, generation: u64, notify: Arc<Notify>, tx: mpsc::S
             if tx.send(msg).await.is_err() || last {
                 return;
             }
+            // Progress, for a reader waiting for this connection.
+            let mut st = s.state.lock();
+            match st.attached.as_mut() {
+                Some(a) if a.generation == generation => a.sent += 1,
+                _ => return,
+            }
+            drop(st);
+            s.wake.notify_all();
         }
         notify.notified().await;
     }
@@ -833,10 +845,16 @@ fn read_output(s: &Arc<Session>, mut reader: Box<dyn io::Read + Send>) {
             if let Some(program) = resume {
                 a.push(Item::Event(EventBody::Resume { program }));
             }
-            // The connection is behind: wait for it, for a while.
-            let deadline = Instant::now() + STALL;
+            // The connection is behind: wait for it, while it keeps taking output.
+            let mut deadline = Instant::now() + STALL;
+            let mut sent = st.attached.as_ref().map(|a| a.sent);
             while st.attached.as_ref().is_some_and(|a| a.bytes > HIGH_WATER) {
-                if s.wake.wait_until(&mut st, deadline).timed_out() {
+                let timed_out = s.wake.wait_until(&mut st, deadline).timed_out();
+                let now_sent = st.attached.as_ref().map(|a| a.sent);
+                if now_sent != sent {
+                    sent = now_sent;
+                    deadline = Instant::now() + STALL;
+                } else if timed_out {
                     log::warn!("session {}: its connection fell behind; detached", s.id);
                     s.detach_locked(&mut st);
                     break;

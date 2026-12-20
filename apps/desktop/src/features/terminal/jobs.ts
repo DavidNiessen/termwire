@@ -3,7 +3,8 @@
  * Background blocks: each command a shell sends to the background (`pnpm dev &`) runs in a
  * hidden shell of its own, which the core starts next to the terminal's (see
  * `src-tauri/src/sessions/jobs.rs`), and comes to the tab as events of the session:
- * `jobStarted`, then what its hidden terminal writes (`jobOutput`), then `jobEnded`.
+ * `jobStarted`, then what its hidden terminal writes (raw output of its own, see
+ * `outputFlow.ts`), then `jobEnded`.
  *
  * None of what it writes reaches the terminal. It goes into a terminal of its own here (a
  * [`JobScreen`]: an xterm.js terminal that is never opened, the size of the session's), so that
@@ -41,8 +42,11 @@ export const MIN_ROWS = 10;
 
 /** What a background block wrote, in a terminal of its own (see the module docs). */
 export interface JobScreen {
-  /** Writes what its hidden terminal wrote. */
-  write: (data: Uint8Array) => void;
+  /**
+   * Writes what its hidden terminal wrote. `parsed` is called once it was taken in, or once
+   * the screen is disposed before that (for the core's flow control, see `outputFlow.ts`).
+   */
+  write: (data: Uint8Array, parsed?: () => void) => void;
   /** The session's terminal was resized: so was the hidden one. */
   resize: (cols: number, rows: number) => void;
   setScrollback: (lines: number) => void;
@@ -70,6 +74,8 @@ export function createJobScreen(o: {
     allowProposedApi: true,
   });
   const listeners = new Set<() => void>();
+  /** The `parsed` callbacks of writes not taken in yet. */
+  const pending = new Set<() => void>();
   let disposed = false;
   let version = 0;
   const changed = () => {
@@ -78,8 +84,21 @@ export function createJobScreen(o: {
     for (const l of listeners) l();
   };
   return {
-    write: (data) => {
-      if (!disposed) term.write(data, changed);
+    write: (data, parsed) => {
+      if (disposed) {
+        parsed?.();
+        return;
+      }
+      if (!parsed) {
+        term.write(data, changed);
+        return;
+      }
+      pending.add(parsed);
+      term.write(data, () => {
+        pending.delete(parsed);
+        parsed();
+        changed();
+      });
     },
     resize: (cols, rows) => {
       if (disposed) return;
@@ -108,6 +127,9 @@ export function createJobScreen(o: {
       if (disposed) return;
       disposed = true;
       listeners.clear();
+      // Its writes are never taken in now.
+      for (const parsed of pending) parsed();
+      pending.clear();
       term.dispose();
     },
   };

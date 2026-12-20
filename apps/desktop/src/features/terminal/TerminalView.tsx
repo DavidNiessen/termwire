@@ -244,6 +244,7 @@ import { requestClose, splitPane } from './tabActions';
 import { handleOpenReport, listingFor, openFromTerminal, registerFileLinks } from './fileLinks';
 import { currentEditorSettings } from '../editor/settings';
 import { newFile } from '../editor/open';
+import { OutputAcks, parseFrame, rawBytes } from './outputFlow';
 
 /** Where path suggestions can be listed for this tab. */
 function pathSource(tab: TerminalTab): PathSource {
@@ -4085,44 +4086,63 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       firstResume = takeResume();
       if (decision === 'off') firstResume = null;
     }
-    const events = new Channel<SessionEvent>();
+    const events = new Channel<SessionEvent | ArrayBuffer>();
     /** Names this session's status records (see `programStatus.ts`). */
     const statusSession = crypto.randomUUID();
-    events.onmessage = (ev) => {
+    // The core reads on while what it sent is parsed (see `outputFlow.ts`).
+    const acks = new OutputAcks((id, bytes) => {
+      void commands.sessionAck(id, bytes).catch(() => undefined);
+    });
+    /** The terminal's output (see `showOutput`). */
+    const terminalOutput = (bytes: Uint8Array) => {
+      // The screen drawn again on attaching (see `hosted`), up to its last byte.
+      const replayed = Math.min(replayLeft, bytes.length);
+      replayLeft -= replayed;
+      const replayEnd =
+        replayed > 0 && replayLeft === 0
+          ? () => {
+              replayingRef.current = false;
+            }
+          : undefined;
+      const splitter = splitterRef.current;
+      if (settingsRef.current.tmuxIntegration || splitter.active) {
+        for (const part of splitter.feed(bytes)) {
+          if (part.kind === 'terminal') showOutput(part.data);
+          else if (part.kind === 'line') tmuxRef.current?.handleLine(part.line);
+          else if (part.kind === 'enter') startTmux();
+          else endTmux();
+        }
+        if (replayEnd) term.write('', replayEnd);
+      } else showOutput(bytes, replayEnd);
+      if (
+        replayed < bytes.length &&
+        (!document.hasFocus() || useApp.getState().activeTab !== tab.id)
+      ) {
+        updateTab(tab.id, { unread: true });
+      }
+      // Parsed once everything written before this is (whichever way it went).
+      const n = bytes.length;
+      term.write('', () => acks.parsed(n));
+    };
+    events.onmessage = (message) => {
       if (disposed) return;
+      const raw = rawBytes(message);
+      if (raw) {
+        const frame = parseFrame(raw);
+        if (frame?.kind === 'terminal') terminalOutput(frame.data);
+        else if (frame?.kind === 'job') {
+          const n = frame.data.length;
+          const job = jobTrackerRef.current.running().find((j) => j.id === frame.id);
+          if (job) job.screen.write(frame.data, () => acks.parsed(n));
+          else acks.parsed(n);
+        }
+        return;
+      }
+      const ev = message as SessionEvent;
       switch (ev.type) {
         case 'programStatus':
           useProgramStatus.getState().apply(tab.id, statusSession, ev.version, ev.records);
           break;
-        case 'output': {
-          const bytes = decodeBase64(ev.data);
-          // The screen drawn again on attaching (see `hosted`), up to its last byte.
-          const replayed = Math.min(replayLeft, bytes.length);
-          replayLeft -= replayed;
-          const replayEnd =
-            replayed > 0 && replayLeft === 0
-              ? () => {
-                  replayingRef.current = false;
-                }
-              : undefined;
-          const splitter = splitterRef.current;
-          if (settingsRef.current.tmuxIntegration || splitter.active) {
-            for (const part of splitter.feed(bytes)) {
-              if (part.kind === 'terminal') showOutput(part.data);
-              else if (part.kind === 'line') tmuxRef.current?.handleLine(part.line);
-              else if (part.kind === 'enter') startTmux();
-              else endTmux();
-            }
-            if (replayEnd) term.write('', replayEnd);
-          } else showOutput(bytes, replayEnd);
-          if (
-            replayed < bytes.length &&
-            (!document.hasFocus() || useApp.getState().activeTab !== tab.id)
-          ) {
-            updateTab(tab.id, { unread: true });
-          }
-          break;
-        }
         case 'status':
           if (ev.status === 'connected') {
             updateTab(tab.id, { status: 'connected' });
@@ -4164,12 +4184,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           setJobs(tracker.running());
           break;
         }
-        case 'jobOutput':
-          jobTrackerRef.current
-            .running()
-            .find((j) => j.id === ev.id)
-            ?.screen.write(decodeBase64(ev.data));
-          break;
         case 'jobEnded':
           endJob(ev.id, ev.code);
           break;
@@ -4310,6 +4324,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             return;
           }
           sessionRef.current = id;
+          acks.attach(id);
           // The programs of an earlier session (before a reconnect) are not this one's; one
           // attached to again tells its own.
           updateTab(tab.id, attachTo ? { sessionId: id } : { sessionId: id, resume: null });
@@ -4346,6 +4361,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     }, 0);
     return () => {
       disposed = true;
+      acks.dispose();
       // Its session (closed here) takes its programs with it.
       useProgramStatus.getState().ended(tab.id);
       clearTimeout(opening);

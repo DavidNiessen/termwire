@@ -3,10 +3,9 @@
 
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::sessions::{
-    self, Input, OpenSessionRequest, ProgramStatusSnapshot, PromptResponse, SessionEvent,
+    self, Input, OpenSessionRequest, ProgramStatusSnapshot, PromptResponse, SessionChannel,
     SessionManager,
 };
-use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 const MAX_INPUT: usize = 1024 * 1024;
@@ -23,7 +22,7 @@ pub async fn session_open(
     app: AppHandle,
     window: tauri::Window,
     request: OpenSessionRequest,
-    events: Channel<SessionEvent>,
+    events: SessionChannel,
 ) -> CmdResult<String> {
     if request.cols == 0 || request.rows == 0 || request.cols > 1000 || request.rows > 1000 {
         return Err(CmdError::invalid("invalid terminal size"));
@@ -39,7 +38,7 @@ fn open(
     app: &AppHandle,
     window: &str,
     request: OpenSessionRequest,
-    events: Channel<SessionEvent>,
+    events: SessionChannel,
 ) -> CmdResult<String> {
     let manager = app.state::<SessionManager>();
     let host_label = match &request.target {
@@ -145,6 +144,14 @@ pub fn session_write(
         return Err(CmdError::invalid("input too large"));
     }
     manager.send(&id, Input::Data(data.into_bytes()))
+}
+
+/// The terminal of session `id` parsed `bytes` more of its output (its background blocks'
+/// included): the session reads on while the terminal keeps up (see `sessions::flow`).
+#[tauri::command]
+#[specta::specta]
+pub fn session_ack(manager: State<'_, SessionManager>, id: String, bytes: u32) {
+    manager.ack(&id, bytes as usize);
 }
 
 /// The user has seen the terminal of a session: the `done` and `error` status records its

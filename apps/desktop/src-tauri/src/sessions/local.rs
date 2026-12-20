@@ -287,10 +287,47 @@ const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 /// UI may not be listening yet when the query arrives (e.g. a tab restored on start), which
 /// would leave the tab blank for good. Returns the output without the query, or `None` when
 /// `first` (the session's first output) does not start with one.
-fn answer_startup_query(first: &[u8], reply: &mpsc::UnboundedSender<Vec<u8>>) -> Option<Vec<u8>> {
+fn answer_startup_query(first: &[u8], reply: &mpsc::Sender<Vec<u8>>) -> Option<Vec<u8>> {
     let rest = first.strip_prefix(CURSOR_QUERY)?;
-    let _ = reply.send(b"\x1b[1;1R".to_vec());
+    let _ = reply.try_send(b"\x1b[1;1R".to_vec());
     Some(rest.to_vec())
+}
+
+/// Input waiting for a pseudo terminal's writer thread (see [`spawn_writer`]).
+const INPUT_QUEUE: usize = 256;
+
+/// Writes what is sent on the returned sender to `writer`, in order, on a thread of its own:
+/// a program that does not read its input (a large paste into it) blocks that thread rather
+/// than the session's task, which goes on handling resizes and the tab closing. The thread
+/// ends with the senders or the first failed write.
+pub(crate) fn spawn_writer(mut writer: Box<dyn Write + Send>) -> mpsc::Sender<Vec<u8>> {
+    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(INPUT_QUEUE);
+    std::thread::spawn(move || {
+        while let Some(data) = rx.blocking_recv() {
+            if writer
+                .write_all(&data)
+                .and_then(|()| writer.flush())
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    tx
+}
+
+/// Queues input for a writer thread (see [`spawn_writer`]); `false` once it ended. Input for a
+/// program that has not read the last [`INPUT_QUEUE`] pieces is dropped (as in the session
+/// host).
+pub(crate) fn queue_input(writer: &mpsc::Sender<Vec<u8>>, data: Vec<u8>) -> bool {
+    match writer.try_send(data) {
+        Ok(()) => true,
+        Err(mpsc::error::TrySendError::Full(_)) => {
+            log::warn!("input to a program that does not read it was dropped");
+            true
+        }
+        Err(mpsc::error::TrySendError::Closed(_)) => false,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -511,16 +548,17 @@ pub(super) fn spawn_pty(
         .master
         .try_clone_reader()
         .map_err(|e| CmdError::internal(e.to_string()))?;
-    let mut writer = pair
+    let writer = pair
         .master
         .take_writer()
         .map_err(|e| CmdError::internal(e.to_string()))?;
     let master = pair.master;
     sink.status(SessionPhase::Connected);
+    let writer = spawn_writer(writer);
 
     // Blocking reader thread → sink.
     let out = sink.clone();
-    let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    let reply = writer.clone();
     // Recorded like SSH sessions: a session log (if enabled) and the command history.
     let rec = super::record::Recorder::start(app, kind, None, label, cols, rows, sink.nonce());
     let reader_rec = rec.clone();
@@ -530,22 +568,26 @@ pub(super) fn spawn_pty(
         // ConPTY asks for the cursor position first and blocks until it is answered.
         let mut handshake = cfg!(windows);
         loop {
+            // While the terminal in the UI is behind, the program waits for it (as with a slow
+            // terminal) instead of the output piling up.
+            out.wait_writable();
             match reader.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
                     let data = if std::mem::take(&mut handshake)
-                        && let Some(rest) = answer_startup_query(&buf[..n], &reply_tx)
+                        && let Some(rest) = answer_startup_query(&buf[..n], &reply)
                     {
                         rest
                     } else {
                         buf[..n].to_vec()
                     };
-                    // Shown before it is recorded: the log never holds up the screen.
-                    out.output(&data);
+                    // (The recorder works on a thread of its own: it never holds up the screen.)
                     reader_rec.output(&data);
+                    out.output(data);
                 }
             }
         }
+        drop(reply);
         reader_rec.finish();
         let _ = reader_done.send(());
     });
@@ -562,18 +604,14 @@ pub(super) fn spawn_pty(
         let resumes = sink.resumes();
         let mut prune = tokio::time::interval(RESUME_PRUNE);
         prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let reason = loop {
+        // `None`: the tab closed (the shell was killed).
+        let ended = loop {
             tokio::select! {
                 _ = prune.tick(), if resumes => sink.prune_resume(),
-                Some(reply) = reply_rx.recv() => {
-                    if writer.write_all(&reply).and_then(|()| writer.flush()).is_err() {
-                        break None;
-                    }
-                }
                 msg = input.recv() => match msg {
                     Some(Input::Data(d)) => {
-                        if writer.write_all(&d).and_then(|()| writer.flush()).is_err() {
-                            break None;
+                        if !queue_input(&writer, d) {
+                            break Some(None);
                         }
                     }
                     Some(Input::Resize { cols, rows }) => {
@@ -587,30 +625,37 @@ pub(super) fn spawn_pty(
                 },
                 code = &mut exit_rx => {
                     let code = code.ok().flatten();
-                    break code.filter(|c| *c != 0).map(|c| format!("shell exited with status {c}"));
+                    break Some(code.filter(|c| *c != 0).map(|c| format!("shell exited with status {c}")));
                 }
             }
         };
-        sink.closed(reason, false);
-        super::finish(&app, &id);
         drop(writer);
-        end_recording(move || drop(master), move || rec.finish(), reader_ended).await;
+        // Nobody waits for what a closed tab's shell still writes.
+        if ended.is_none() {
+            sink.closed(None, false);
+        }
+        drain_output(move || drop(master), reader_ended).await;
+        // The end goes out after the shell's last output.
+        if let Some(reason) = ended {
+            sink.closed(reason, false);
+        }
+        super::finish(&app, &id);
+        let _ = tauri::async_runtime::spawn_blocking(move || rec.finish()).await;
     });
     Ok(())
 }
 
-/// How long the end of a local session waits for the rest of its output before its log is
-/// saved without it.
+/// How long the end of a local session waits for the rest of its output before it ends (and
+/// saves its log) without it.
 const READER_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Saves the log of a local session that ended. Closing the pseudo terminal (`close`) ends
-/// the output the reader thread sees, and the reader saves the log once it has read the rest
+/// Waits for the rest of a local session's output. Closing the pseudo terminal (`close`) ends
+/// the output the reader thread sees, and the reader says when it has read the rest
 /// (`reader_ended`). Where that end never comes (a program the shell started keeps the
-/// terminal open, or ConPTY keeps its output pipe open on some Windows builds), the log is
-/// saved (`save`) after [`READER_GRACE`] without the reader.
-async fn end_recording(
+/// terminal open, or ConPTY keeps its output pipe open on some Windows builds), it gives up
+/// after [`READER_GRACE`].
+async fn drain_output(
     close: impl FnOnce() + Send + 'static,
-    save: impl FnOnce() + Send + 'static,
     reader_ended: tokio::sync::oneshot::Receiver<()>,
 ) {
     // Closing a pseudo console can wait for its console host to exit: not awaited, the
@@ -622,7 +667,6 @@ async fn end_recording(
     {
         log::info!("the terminal's output did not end: saving its log without the rest");
     }
-    let _ = tauri::async_runtime::spawn_blocking(save).await;
 }
 
 #[cfg(test)]
@@ -638,14 +682,12 @@ mod startup_tests {
     }
 
     #[tokio::test]
-    async fn a_log_is_saved_when_the_reader_ends() {
+    async fn the_end_waits_for_the_reader() {
         let (closed, close) = flag();
-        let (saved, save) = flag();
         let (done, ended) = tokio::sync::oneshot::channel();
         done.send(()).unwrap_or_default();
         let start = tokio::time::Instant::now();
-        end_recording(close, save, ended).await;
-        assert!(saved.load(Ordering::SeqCst));
+        drain_output(close, ended).await;
         assert!(start.elapsed() < READER_GRACE);
         // The pseudo terminal is closed on another thread, without waiting for it.
         for _ in 0..100 {
@@ -658,20 +700,18 @@ mod startup_tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_log_is_saved_when_the_output_never_ends() {
+    async fn the_end_comes_when_the_output_never_ends() {
         let (_, close) = flag();
-        let (saved, save) = flag();
         let (done, ended) = tokio::sync::oneshot::channel::<()>();
         let start = tokio::time::Instant::now();
-        end_recording(close, save, ended).await;
-        assert!(saved.load(Ordering::SeqCst));
+        drain_output(close, ended).await;
         assert!(start.elapsed() >= READER_GRACE);
         drop(done);
     }
 
     #[test]
     fn conpty_cursor_query_is_answered_and_hidden() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = mpsc::channel(4);
         let rest = answer_startup_query(b"\x1b[6n\x1b[?9001hPS> ", &tx);
         assert_eq!(rest.as_deref(), Some(&b"\x1b[?9001hPS> "[..]));
         assert_eq!(rx.try_recv().ok().as_deref(), Some(&b"\x1b[1;1R"[..]));

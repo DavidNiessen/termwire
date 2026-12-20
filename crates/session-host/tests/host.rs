@@ -9,7 +9,7 @@ use session_host::{CreateSpec, HostConfig, Listener, SessionId};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::Receiver;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
@@ -67,7 +67,7 @@ fn shell() -> CreateSpec {
 }
 
 /// Reads events until the output so far contains `needle`.
-async fn output_until(events: &mut UnboundedReceiver<HostEvent>, needle: &str) -> String {
+async fn output_until(events: &mut Receiver<HostEvent>, needle: &str) -> String {
     let mut seen = Vec::new();
     let found = tokio::time::timeout(Duration::from_secs(10), async {
         while let Some(ev) = events.recv().await {

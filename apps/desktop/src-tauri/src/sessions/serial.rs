@@ -54,11 +54,12 @@ pub fn spawn(
         );
         loop {
             tokio::select! {
-                ev = events.recv() => match ev {
+                // Not while the terminal in the UI is behind (see `flow`); input still goes
+                // through.
+                ev = async { sink.writable().await; events.recv().await } => match ev {
                     Some(serial_io::Event::Output(d)) => {
-                        // Shown before it is recorded: the log never holds up the screen.
-                        sink.output(&d);
                         rec.output(&d);
+                        sink.output(d);
                     }
                     Some(serial_io::Event::Closed { reason }) => {
                         sink.closed(Some(format!("{reason:?}")), false);

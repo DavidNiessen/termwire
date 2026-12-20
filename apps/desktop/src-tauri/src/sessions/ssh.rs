@@ -62,7 +62,7 @@ async fn run(
         match x11_forward() {
             Ok(x11) => Some(x11),
             Err(e) => {
-                sink.output(format!("[X11 forwarding is off: {e}]\r\n").as_bytes());
+                sink.output(format!("[X11 forwarding is off: {e}]\r\n").into_bytes());
                 None
             }
         }
@@ -123,7 +123,8 @@ async fn run(
     });
     if shell.x11_refused() {
         sink.output(
-            b"[the server refused X11 forwarding; check X11Forwarding and xauth there]\r\n",
+            b"[the server refused X11 forwarding; check X11Forwarding and xauth there]\r\n"
+                .to_vec(),
         );
     }
     super::probe::spawn(app, &conn, plan.host_id, &prefs);
@@ -204,9 +205,8 @@ pub(super) async fn pump(
     };
     if !early.is_empty() {
         let early = shown(&early);
-        // Shown before it is recorded: the log never holds up the screen.
-        sink.output(&early);
         rec.output(&early);
+        sink.output(early);
     }
     if let Some(script) = startup {
         let mut s = script.to_owned();
@@ -217,16 +217,17 @@ pub(super) async fn pump(
     }
     let closed = loop {
         tokio::select! {
-            ev = events.recv() => match ev {
+            // Not while the terminal in the UI is behind (see `flow`): the channel's window
+            // holds the server back meanwhile, input still goes through.
+            ev = async { sink.writable().await; events.recv().await } => match ev {
                 Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. }) => {
                     let d = shown(&d);
-                    // Shown before it is recorded: the log never holds up the screen.
-                    sink.output(&d);
                     rec.output(&d);
+                    sink.output(d);
                 }
                 Some(ShellEvent::ExitStatus(code)) => {
                     if code != 0 {
-                        sink.output(format!("\r\n[exit status {code}]\r\n").as_bytes());
+                        sink.output(format!("\r\n[exit status {code}]\r\n").into_bytes());
                     }
                 }
                 Some(ShellEvent::Closed | ShellEvent::Eof) | None => break None,
@@ -409,11 +410,12 @@ async fn run_mosh(
     );
     loop {
         tokio::select! {
-            ev = events.recv() => match ev {
+            // Not while the terminal in the UI is behind (see `flow`); input still goes
+            // through.
+            ev = async { sink.writable().await; events.recv().await } => match ev {
                 Some(mosh_proto::Event::Output(d)) => {
-                    // Shown before it is recorded: the log never holds up the screen.
-                    sink.output(&d);
                     rec.output(&d);
+                    sink.output(d);
                 }
                 // The server's screen took a new size: the output after it is drawn for that
                 // size, so the log resizes here rather than when the window was resized.

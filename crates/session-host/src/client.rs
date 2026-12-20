@@ -21,6 +21,10 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Messages waiting to be written.
 const QUEUE: usize = 256;
+/// Events (output frames of up to [`proto::MAX_DATA`] bytes) of one session waiting to be
+/// taken. While a session's are not taken (its terminal is behind), the connection stops
+/// reading, so the host's own flow control holds the program back.
+const ROUTE_QUEUE: usize = 32;
 
 /// What happens in an attached session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +69,7 @@ impl ClientError {
     }
 }
 
-type Route = mpsc::UnboundedSender<HostEvent>;
+type Route = mpsc::Sender<HostEvent>;
 
 struct Pending {
     reply: oneshot::Sender<ReplyBody>,
@@ -133,14 +137,15 @@ impl Client {
         let reader = shared.clone();
         tokio::spawn(async move {
             while let Ok(Some(msg)) = proto::read_message(&mut r).await {
-                if !dispatch(&reader, msg) {
+                if !dispatch(&reader, msg).await {
                     break;
                 }
             }
             reader.closed.store(true, Ordering::SeqCst);
             reader.pending.lock().clear();
-            for (_, route) in reader.routes.lock().drain() {
-                let _ = route.send(HostEvent::Lost);
+            let routes: Vec<Route> = reader.routes.lock().drain().map(|(_, r)| r).collect();
+            for route in routes {
+                let _ = route.send(HostEvent::Lost).await;
             }
         });
         Ok(Self {
@@ -194,8 +199,8 @@ impl Client {
     pub async fn create(
         &self,
         spec: CreateSpec,
-    ) -> Result<(SessionInfo, mpsc::UnboundedReceiver<HostEvent>), ClientError> {
-        let (route, events) = mpsc::unbounded_channel();
+    ) -> Result<(SessionInfo, mpsc::Receiver<HostEvent>), ClientError> {
+        let (route, events) = mpsc::channel(ROUTE_QUEUE);
         match self.call(Op::Create { spec }, Some(route)).await? {
             ReplyBody::Created { info } => Ok((info, events)),
             _ => Err(ClientError::Protocol),
@@ -208,8 +213,8 @@ impl Client {
         id: SessionId,
         cols: u16,
         rows: u16,
-    ) -> Result<(SessionInfo, mpsc::UnboundedReceiver<HostEvent>), ClientError> {
-        let (route, events) = mpsc::unbounded_channel();
+    ) -> Result<(SessionInfo, mpsc::Receiver<HostEvent>), ClientError> {
+        let (route, events) = mpsc::channel(ROUTE_QUEUE);
         match self
             .call(Op::Attach { id, cols, rows }, Some(route))
             .await?
@@ -254,6 +259,37 @@ impl Client {
             .map(drop)
     }
 
+    /// Sends a request whose answer nobody waits for (it is ignored when it comes), in order
+    /// with the other requests and input. For a session whose events are not taken meanwhile:
+    /// its answer may be queued behind them (see [`ROUTE_QUEUE`]).
+    async fn tell(&self, op: Op) -> Result<(), ClientError> {
+        let req = self.shared.next_req.fetch_add(1, Ordering::SeqCst);
+        self.tx
+            .send(Message::Request(Request { req, op }))
+            .await
+            .map_err(|_| ClientError::Closed)
+    }
+
+    /// [`Self::resize`] without waiting for the answer (see [`Self::tell`]).
+    pub async fn tell_resize(
+        &self,
+        id: SessionId,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), ClientError> {
+        self.tell(Op::Resize { id, cols, rows }).await
+    }
+
+    /// [`Self::kill`] without waiting for the answer (see [`Self::tell`]).
+    pub async fn tell_kill(&self, id: SessionId) -> Result<(), ClientError> {
+        let op = if self.welcome.version >= 2 {
+            Op::Kill { id }
+        } else {
+            Op::Close { id }
+        };
+        self.tell(op).await
+    }
+
     /// Types `data` into session `id` (in order with earlier input).
     pub async fn input(&self, id: SessionId, data: &[u8]) -> Result<(), ClientError> {
         for chunk in data.chunks(proto::MAX_DATA) {
@@ -274,8 +310,9 @@ impl Client {
     }
 }
 
-/// Handles a message from the host; `false` ends the connection.
-fn dispatch(shared: &Shared, msg: Message) -> bool {
+/// Handles a message from the host; `false` ends the connection. Waits while the session's
+/// events are not taken (see [`ROUTE_QUEUE`]).
+async fn dispatch(shared: &Shared, msg: Message) -> bool {
     match msg {
         Message::Reply(reply) => {
             let Some(p) = shared.pending.lock().remove(&reply.req) else {
@@ -290,8 +327,9 @@ fn dispatch(shared: &Shared, msg: Message) -> bool {
             true
         }
         Message::Output { id, data } => {
-            if let Some(route) = shared.routes.lock().get(&id) {
-                let _ = route.send(HostEvent::Output(data));
+            let route = shared.routes.lock().get(&id).cloned();
+            if let Some(route) = route {
+                let _ = route.send(HostEvent::Output(data)).await;
             }
             true
         }
@@ -301,12 +339,16 @@ fn dispatch(shared: &Shared, msg: Message) -> bool {
                 EventBody::Exited { code } => (HostEvent::Exited(code), true),
                 EventBody::Detached => (HostEvent::Detached, true),
             };
-            let mut routes = shared.routes.lock();
-            if let Some(route) = routes.get(&ev.id) {
-                let _ = route.send(event);
-            }
-            if last {
-                routes.remove(&ev.id);
+            let route = {
+                let mut routes = shared.routes.lock();
+                if last {
+                    routes.remove(&ev.id)
+                } else {
+                    routes.get(&ev.id).cloned()
+                }
+            };
+            if let Some(route) = route {
+                let _ = route.send(event).await;
             }
             true
         }
