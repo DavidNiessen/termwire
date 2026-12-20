@@ -158,7 +158,12 @@ function Root() {
     return kind === 'terminal' || kind === 'workspace' || kind === 'editor';
   });
   const [lockStart, setLockStart] = useState<LockScreenStart | null>(null);
+  // The vault whose content the UI shows (`null` while locked). It follows every status shown,
+  // the startup one too (auto-unlock), so that a later switch to another vault is noticed.
   const shownVault = useRef<string | null>(null);
+  useEffect(() => {
+    if (current) shownVault.current = current.locked ? null : current.active;
+  }, [current]);
 
   const onStatus = useCallback(
     (s: VaultStatus) => {
