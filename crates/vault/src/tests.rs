@@ -1404,3 +1404,147 @@ fn a_forged_mac_suggests_rotation() {
     assert_eq!(v.integrity_issues().len(), 1);
     assert!(v.rotation_suggested());
 }
+
+#[test]
+fn keys_opened_outside_the_handle_unlock_while_the_way_in_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let host = Host::new("web", "10.0.0.1");
+    let pw_slot = {
+        let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+        v.put(&host).unwrap();
+        v.slot_of(SlotKind::Password).unwrap().id
+    };
+    let mut v = Vault::open(&path).unwrap();
+    let (id, slots) = (v.vault_id(), v.slots().to_vec());
+    let secret = SlotSecret::password(PW.as_bytes());
+    assert!(matches!(
+        OpenedKey::from_slot(
+            id,
+            &slots,
+            pw_slot,
+            &SlotSecret::password(OTHER_PW.as_bytes())
+        ),
+        Err(VaultError::Authentication)
+    ));
+    let opened = OpenedKey::from_slot(id, &slots, pw_slot, &secret).unwrap();
+    assert_eq!(
+        v.unlock_opened(opened, &secret).unwrap(),
+        UnlockOutcome::Done
+    );
+    assert_eq!(v.list::<Host>().unwrap(), vec![host]);
+    // Unlocked already: a key of this vault changes nothing.
+    let again = OpenedKey::from_slot(id, &slots, pw_slot, &secret).unwrap();
+    v.unlock_opened(again, &secret).unwrap();
+
+    // The password changed (through another handle) after the slots were read: the key
+    // opened with the old one does not unlock.
+    v.lock();
+    let stale = OpenedKey::from_slot(id, &slots, pw_slot, &secret).unwrap();
+    {
+        let mut other = Vault::open(&path).unwrap();
+        other.unlock_with_password(PW.as_bytes()).unwrap();
+        other
+            .set_password(OTHER_PW.as_bytes(), KdfParams::insecure_for_tests())
+            .unwrap();
+    }
+    assert!(matches!(
+        v.unlock_opened(stale, &secret),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    assert!(v.is_locked());
+    let fresh_slots = v.slots().to_vec();
+    let new_secret = SlotSecret::password(OTHER_PW.as_bytes());
+    let new_id = v.slot_of(SlotKind::Password).unwrap().id;
+    let opened = OpenedKey::from_slot(id, &fresh_slots, new_id, &new_secret).unwrap();
+    v.unlock_opened(opened, &new_secret).unwrap();
+    assert!(!v.is_locked());
+}
+
+#[test]
+fn pin_slots_are_not_opened_outside_the_handle() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let pin_id = v.add_slot(&pin_slot(pin(), &*SECRET)).unwrap();
+    let secret = SlotSecret {
+        password: Some(pin()),
+        factor: Some(&*SECRET),
+    };
+    assert!(matches!(
+        OpenedKey::from_slot(v.vault_id(), v.slots(), pin_id, &secret),
+        Err(VaultError::Invalid(_))
+    ));
+}
+
+#[test]
+fn session_pin_keys_opened_outside_the_handle() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let wrap = v
+        .set_quick_pin(pin(), KdfParams::insecure_for_tests())
+        .unwrap();
+    v.lock();
+    assert!(v.accepts_quick(&wrap));
+    assert!(matches!(
+        OpenedKey::from_quick(&wrap, wrong_pin()),
+        Err(VaultError::Authentication)
+    ));
+    let opened = OpenedKey::from_quick(&wrap, pin()).unwrap();
+    v.unlock_opened(opened, &SlotSecret::default()).unwrap();
+    assert!(!v.is_locked());
+
+    // A PIN changed after the key was opened: the old wrap no longer unlocks.
+    let stale = OpenedKey::from_quick(&wrap, pin()).unwrap();
+    v.set_quick_pin(new_pin(), KdfParams::insecure_for_tests())
+        .unwrap();
+    v.lock();
+    assert!(!v.accepts_quick(&wrap));
+    assert!(matches!(
+        v.unlock_opened(stale, &SlotSecret::default()),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    assert!(v.is_locked());
+}
+
+#[test]
+fn slots_sealed_outside_the_handle() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let sealer = v.sealer().unwrap();
+    let sealed = sealer
+        .seal(&NewSlot::password(
+            OTHER_PW.as_bytes(),
+            KdfParams::insecure_for_tests(),
+        ))
+        .unwrap();
+    let id = sealed.id();
+    v.set_password_sealed(sealed).unwrap();
+    assert_eq!(v.slot_of(SlotKind::Password).unwrap().id, id);
+    assert_eq!(v.slots().len(), 1, "the old password was replaced");
+    v.lock();
+    assert!(v.unlock_with_password(PW.as_bytes()).is_err());
+    v.unlock_with_password(OTHER_PW.as_bytes()).unwrap();
+
+    // Only a password slot replaces the password.
+    let device = v
+        .sealer()
+        .unwrap()
+        .seal(&factor_slot(SlotKind::Device, &*DEVICE))
+        .unwrap();
+    assert!(v.set_password_sealed(device).is_err());
+
+    // A slot sealed with a key that was rotated away since is refused.
+    let old = v.sealer().unwrap();
+    let keep = [NewSlot::password(
+        OTHER_PW.as_bytes(),
+        KdfParams::insecure_for_tests(),
+    )];
+    v.rotate_key(uuid::Uuid::new_v4(), &keep, false, &|_| false)
+        .unwrap();
+    let late = old.seal(&factor_slot(SlotKind::Device, &*DEVICE)).unwrap();
+    assert!(v.add_sealed(late).is_err());
+    assert_eq!(v.slots().len(), 1);
+}

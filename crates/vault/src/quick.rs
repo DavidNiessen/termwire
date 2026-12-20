@@ -160,6 +160,11 @@ impl QuickUnlock {
         self.vault_id
     }
 
+    /// The session PIN this wrap belongs to.
+    pub(crate) fn pin_id(&self) -> Uuid {
+        self.pin_id
+    }
+
     /// Opens the wrap with `pin` (runs Argon2id).
     pub(crate) fn open(&self, pin: &[u8]) -> Result<SymmetricKey, VaultError> {
         if pin.is_empty() {

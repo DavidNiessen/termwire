@@ -240,6 +240,120 @@ pub enum UnlockOutcome {
     LegacyAutoUnlock(Uuid),
 }
 
+/// A vault key opened without the vault handle: the slow part of an unlock (Argon2id) runs on
+/// a copy of the slots ([`Self::from_slot`]) or on the session PIN's in-memory wrap
+/// ([`Self::from_quick`]), so whoever guards the handle need not wait for it.
+/// [`Vault::unlock_opened`] then loads it, if the way in is still there.
+pub struct OpenedKey {
+    vault_id: Uuid,
+    source: OpenedFrom,
+    key: SymmetricKey,
+}
+
+enum OpenedFrom {
+    Slot(Slot),
+    Quick { pin_id: Uuid },
+}
+
+impl std::fmt::Debug for OpenedKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenedKey")
+            .field("vault_id", &self.vault_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl OpenedKey {
+    /// Opens slot `slot_id` of `slots` (as [`Vault::slots`] returned them) with `secret`.
+    /// PIN slots count their attempts in the file, so they are refused: unlock those with
+    /// [`Vault::unlock`].
+    pub fn from_slot(
+        vault_id: Uuid,
+        slots: &[Slot],
+        slot_id: Uuid,
+        secret: &SlotSecret<'_>,
+    ) -> Result<Self, VaultError> {
+        let slot = slots
+            .iter()
+            .find(|s| s.id == slot_id)
+            .ok_or(VaultError::NoSuchUnlockMethod)?;
+        if slot.kind == SlotKind::Pin {
+            return Err(VaultError::Invalid(
+                "PIN slots count their attempts: unlock with the vault handle".into(),
+            ));
+        }
+        let key = slot.open(vault_id, secret)?;
+        Ok(Self {
+            vault_id,
+            source: OpenedFrom::Slot(slot.clone()),
+            key,
+        })
+    }
+
+    /// Opens the session PIN's in-memory wrap with `pin`.
+    pub fn from_quick(wrap: &QuickUnlock, pin: &[u8]) -> Result<Self, VaultError> {
+        let key = wrap.open(pin)?;
+        Ok(Self {
+            vault_id: wrap.vault_id(),
+            source: OpenedFrom::Quick {
+                pin_id: wrap.pin_id(),
+            },
+            key,
+        })
+    }
+}
+
+/// Seals new slots without the vault handle (Argon2id for a password or PIN slot), for
+/// [`Vault::add_sealed`], [`Vault::replace_sealed`] and [`Vault::set_password_sealed`].
+pub struct SlotSealer {
+    vault_id: Uuid,
+    key: SymmetricKey,
+}
+
+impl std::fmt::Debug for SlotSealer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SlotSealer")
+            .field("vault_id", &self.vault_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SlotSealer {
+    /// Wraps the vault key into a new slot.
+    pub fn seal(&self, new: &NewSlot<'_>) -> Result<SealedSlot, VaultError> {
+        Ok(SealedSlot {
+            vault_id: self.vault_id,
+            key: self.key.clone(),
+            slot: Slot::seal(&self.key, self.vault_id, new, now_ms())?,
+        })
+    }
+}
+
+/// A slot sealed by a [`SlotSealer`], not stored yet.
+pub struct SealedSlot {
+    vault_id: Uuid,
+    /// The key it wraps, to check that it is still the vault's key when stored.
+    key: SymmetricKey,
+    slot: Slot,
+}
+
+impl std::fmt::Debug for SealedSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SealedSlot")
+            .field("vault_id", &self.vault_id)
+            .field("slot", &self.slot.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SealedSlot {
+    /// The id the slot gets.
+    #[must_use]
+    pub fn id(&self) -> Uuid {
+        self.slot.id
+    }
+}
+
 /// The outcome of [`Vault::rotate_key`].
 #[derive(Debug)]
 #[non_exhaustive]
@@ -563,6 +677,60 @@ impl Vault {
         Ok(UnlockOutcome::Done)
     }
 
+    /// Loads a key opened with [`OpenedKey`]. The way in must still be there as it was
+    /// read (a slot removed or replaced meanwhile does not unlock, nor does a session PIN
+    /// changed meanwhile). `secret` is what opened it: a version 1 password slot is re-sealed
+    /// with it. An unlocked vault is left as it is if the key is its own.
+    pub fn unlock_opened(
+        &mut self,
+        opened: OpenedKey,
+        secret: &SlotSecret<'_>,
+    ) -> Result<UnlockOutcome, VaultError> {
+        if opened.vault_id != self.header.vault_id {
+            return Err(VaultError::NoSuchUnlockMethod);
+        }
+        self.refresh()?;
+        let slot = match opened.source {
+            OpenedFrom::Slot(slot) => {
+                let current = self.header.slot(slot.id)?;
+                if current.blob != slot.blob
+                    || current.kind != slot.kind
+                    || current.legacy != slot.legacy
+                {
+                    return Err(VaultError::NoSuchUnlockMethod);
+                }
+                Some(slot)
+            }
+            OpenedFrom::Quick { pin_id } => {
+                if self
+                    .header
+                    .quick_pin
+                    .as_ref()
+                    .is_none_or(|p| p.id != pin_id)
+                {
+                    return Err(VaultError::NoSuchUnlockMethod);
+                }
+                None
+            }
+        };
+        if !self.is_locked() {
+            self.check_same_key(&opened.key)?;
+            return Ok(UnlockOutcome::Done);
+        }
+        self.load(opened.key)?;
+        match slot {
+            Some(slot) if slot.legacy => self.finish_legacy(&slot, secret),
+            _ => Ok(UnlockOutcome::Done),
+        }
+    }
+
+    /// Whether `wrap` belongs to the session PIN stored now (as [`Self::unlock_quick`]
+    /// checks before it runs Argon2id).
+    #[must_use]
+    pub fn accepts_quick(&self, wrap: &QuickUnlock) -> bool {
+        wrap.matches(self.header.vault_id, self.header.quick_pin.as_ref())
+    }
+
     /// Checks `secret` against slot `slot_id` without unlocking or changing anything, e.g.
     /// to confirm the master password before turning on two-factor unlock. Not available for
     /// PIN slots, whose attempts are counted.
@@ -747,8 +915,34 @@ impl Vault {
 
     /// Adds a slot (requires the vault to be unlocked). Returns its id.
     pub fn add_slot(&mut self, new: &NewSlot<'_>) -> Result<Uuid, VaultError> {
-        let vault_id = self.header.vault_id;
-        let slot = Slot::seal(&self.unlocked()?.key, vault_id, new, now_ms())?;
+        let sealed = self.sealer()?.seal(new)?;
+        self.add_sealed(sealed)
+    }
+
+    /// A [`SlotSealer`] for this vault's key (requires the vault to be unlocked).
+    pub fn sealer(&self) -> Result<SlotSealer, VaultError> {
+        Ok(SlotSealer {
+            vault_id: self.header.vault_id,
+            key: self.unlocked()?.key.clone(),
+        })
+    }
+
+    /// The slot of a sealed slot, if it wraps this vault's key (requires the vault to be
+    /// unlocked; the key may have been rotated since it was sealed).
+    fn check_sealed(&self, sealed: SealedSlot) -> Result<Slot, VaultError> {
+        if sealed.vault_id != self.header.vault_id
+            || self.unlocked()?.key.as_bytes() != sealed.key.as_bytes()
+        {
+            return Err(VaultError::Invalid(
+                "the vault key changed while the unlock method was set up".into(),
+            ));
+        }
+        Ok(sealed.slot)
+    }
+
+    /// [`Self::add_slot`] with a slot sealed beforehand. Returns its id.
+    pub fn add_sealed(&mut self, sealed: SealedSlot) -> Result<Uuid, VaultError> {
+        let slot = self.check_sealed(sealed)?;
         let id = slot.id;
         self.update_header(|h| {
             h.slots.push(slot);
@@ -760,8 +954,17 @@ impl Vault {
     /// Replaces slot `slot_id` by `new` in one header write (change the password or PIN,
     /// turn two-factor unlock on or off). Returns the new slot's id.
     pub fn replace_slot(&mut self, slot_id: Uuid, new: &NewSlot<'_>) -> Result<Uuid, VaultError> {
-        let vault_id = self.header.vault_id;
-        let slot = Slot::seal(&self.unlocked()?.key, vault_id, new, now_ms())?;
+        let sealed = self.sealer()?.seal(new)?;
+        self.replace_sealed(slot_id, sealed)
+    }
+
+    /// [`Self::replace_slot`] with a slot sealed beforehand. Returns its id.
+    pub fn replace_sealed(
+        &mut self,
+        slot_id: Uuid,
+        sealed: SealedSlot,
+    ) -> Result<Uuid, VaultError> {
+        let slot = self.check_sealed(sealed)?;
         let id = slot.id;
         self.update_header(|h| {
             let before = h.slots.clone();
@@ -878,10 +1081,18 @@ impl Vault {
 
     /// Sets or replaces the master password (the password-only slot).
     pub fn set_password(&mut self, password: &[u8], kdf: KdfParams) -> Result<(), VaultError> {
-        let new = NewSlot::password(password, kdf);
+        let sealed = self.sealer()?.seal(&NewSlot::password(password, kdf))?;
+        self.set_password_sealed(sealed)
+    }
+
+    /// [`Self::set_password`] with a password slot sealed beforehand.
+    pub fn set_password_sealed(&mut self, sealed: SealedSlot) -> Result<(), VaultError> {
+        if sealed.slot.kind != SlotKind::Password {
+            return Err(VaultError::Invalid("not a password slot".into()));
+        }
         match self.slot_of(SlotKind::Password).map(|s| s.id) {
-            Some(id) => self.replace_slot(id, &new).map(drop),
-            None => self.add_slot(&new).map(drop),
+            Some(id) => self.replace_sealed(id, sealed).map(drop),
+            None => self.add_sealed(sealed).map(drop),
         }
     }
 
