@@ -61,7 +61,6 @@ import { HostInspector } from '../features/hosts/HostInspector';
 import { HostsView } from '../features/hosts/HostsView';
 import { ImportDialog } from '../features/import/ImportDialog';
 import { useLaunchRequests } from '../features/launch/launch';
-import { LogViewer } from '../features/logs/LogViewer';
 import { CommandPalette } from '../features/palette/CommandPalette';
 import { NewTabDialog } from '../features/palette/NewTabDialog';
 import { placeOf, runEditorAction, runTerminalAction } from '../features/palette/keyTargets';
@@ -92,7 +91,7 @@ import { ExplorerSidebar, ProjectExplorer } from '../features/explorer/ProjectEx
 import { useExplorer } from '../features/explorer/store';
 import { TerminalSidePanel } from '../features/terminal/SidePanel';
 import { terminalAt, terminalRegistry } from '../features/terminal/registry';
-import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
+import { preloadTerminal, TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
 import { AgentApprovals } from '../features/agents/AgentApprovals';
 import { AiOffer } from '../features/ai/AiOffer';
 import { useSessions } from '../features/terminal/sessions';
@@ -170,6 +169,10 @@ const RunbooksView = lazy(() =>
 );
 const SettingsView = lazy(() =>
   import('../features/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
+);
+// A saved session log in a tab of its own (xterm, which the terminals load after the start).
+const LogViewer = lazy(() =>
+  import('../features/logs/LogViewer').then((m) => ({ default: m.LogViewer })),
 );
 
 interface ShellProps {
@@ -647,7 +650,11 @@ const SessionTabView = memo(function SessionTabView({
           </div>
         ) : null}
         {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
-        {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
+        {tab.kind === 'log' ? (
+          <Suspense fallback={null}>
+            <LogViewer tab={tab} />
+          </Suspense>
+        ) : null}
         {tab.kind === 'explorer' ? (
           // A tab or pane dragged onto a plain file explorer tab splits it.
           <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
@@ -1313,6 +1320,7 @@ export function Shell(props: ShellProps) {
   useLaunchRequests();
   useEffect(() => watchEditorTabs(), []);
   useEffect(() => watchClosed(), []);
+  useEffect(() => preloadTerminal(), []);
   useEditorRestore();
   useProgramStatusWatcher();
   return (
