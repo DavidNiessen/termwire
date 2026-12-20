@@ -441,3 +441,119 @@ async fn a_host_in_its_own_process_outlives_its_client() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
+
+#[tokio::test]
+async fn a_session_that_left_a_program_running_lets_its_client_go() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let path = socket(&dir);
+    // It exits once without sessions and connections, not just without sessions.
+    let listener = UnixListener::bind(&path).unwrap_or_else(|e| panic!("bind: {e}"));
+    let host = tokio::spawn(session_host::serve(
+        Unix(listener),
+        HostConfig {
+            empty_exit: Duration::from_mins(10),
+            ..config(Duration::from_millis(300))
+        },
+    ));
+    let client = connect(&path).await;
+    // A program in the background keeps the pseudo terminal open after the shell ends.
+    let spec = CreateSpec {
+        args: vec!["-c".into(), "trap '' HUP; sleep 60 & echo pid=$!".into()],
+        ..shell()
+    };
+    let (info, mut events) = client.create(spec).await.unwrap_or_else(|e| panic!("{e}"));
+    let mut seen = Vec::new();
+    let ended = tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(ev) = events.recv().await {
+            match ev {
+                HostEvent::Output(d) => seen.extend_from_slice(&d),
+                HostEvent::Exited(_) => return true,
+                _ => {}
+            }
+        }
+        false
+    })
+    .await;
+    assert_eq!(ended, Ok(true));
+    let text = String::from_utf8_lossy(&seen).into_owned();
+    let pid = text.split("pid=").skip(1).find_map(|s| {
+        s.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse::<u32>()
+            .ok()
+    });
+    // The ended session cannot be attached to.
+    assert!(matches!(
+        client.attach(info.id, 80, 24).await,
+        Err(e) if e.is_not_found()
+    ));
+    // Its connection closes, and the host, without sessions, exits.
+    drop(client);
+    let done = tokio::time::timeout(Duration::from_secs(10), host).await;
+    if let Some(pid) = pid {
+        let _ = std::process::Command::new("kill")
+            .arg(pid.to_string())
+            .status();
+    }
+    assert!(matches!(done, Ok(Ok(Ok(())))), "the host kept running");
+}
+
+#[tokio::test]
+async fn attaching_again_on_the_same_connection_keeps_the_new_attachment() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let path = socket(&dir);
+    let _host = serve_here(&path, Duration::from_secs(30));
+    let client = connect(&path).await;
+    let (info, mut first) = client
+        .create(shell())
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    // Plenty of output on its way while the terminal attaches again.
+    client
+        .input(
+            info.id,
+            b"i=0; while [ $i -lt 20000 ]; do echo line$i; i=$((i+1)); done\r",
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    output_until(&mut first, "line100").await;
+    let (_, mut second) = client
+        .attach(info.id, 80, 24)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    // The earlier attachment is told; it gets nothing after that.
+    let told = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match first.recv().await {
+                Some(HostEvent::Detached) => return first.recv().await.is_none(),
+                Some(_) => {}
+                None => return false,
+            }
+        }
+    })
+    .await;
+    assert_eq!(told, Ok(true));
+    // The new one goes on.
+    client
+        .input(info.id, b"echo still-mine\r")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let ok = tokio::time::timeout(Duration::from_secs(20), async {
+        let mut seen = Vec::new();
+        while let Some(ev) = second.recv().await {
+            match ev {
+                HostEvent::Output(d) => {
+                    seen.extend_from_slice(&d);
+                    if String::from_utf8_lossy(&seen).contains("still-mine") {
+                        return Ok(());
+                    }
+                }
+                other => return Err(other),
+            }
+        }
+        Err(HostEvent::Lost)
+    })
+    .await;
+    assert!(matches!(ok, Ok(Ok(()))), "{ok:?}");
+}
