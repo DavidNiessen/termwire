@@ -20,12 +20,27 @@ function useMaximized(): boolean {
     if (!isTauri()) return;
     const w = getCurrentWindow();
     let unlisten: (() => void) | undefined;
+    let gone = false;
     const refresh = () => {
-      void w.isMaximized().then(setMax);
+      void w.isMaximized().then(
+        (m) => {
+          if (!gone) setMax(m);
+        },
+        () => undefined,
+      );
     };
     refresh();
-    void w.onResized(refresh).then((u) => (unlisten = u));
-    return () => unlisten?.();
+    void w.onResized(refresh).then(
+      (u) => {
+        if (gone) u();
+        else unlisten = u;
+      },
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
   }, []);
   return max;
 }
