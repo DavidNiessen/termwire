@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Parsing delimited text (CSV, TSV…) as RFC 4180 describes it: quoted fields, "" escapes. */
 
+import { compareNatural } from '@/lib/collate';
+
 /** Where a row is in the text: its fields' `[start, end)` offsets and the row's own span. */
 export interface RowSpan {
   fields: [number, number][];
@@ -100,5 +102,5 @@ export function compareCells(a: string, b: string): number {
   const x = Number(a.replace(/,/g, ''));
   const y = Number(b.replace(/,/g, ''));
   if (a.trim() !== '' && b.trim() !== '' && Number.isFinite(x) && Number.isFinite(y)) return x - y;
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  return compareNatural(a, b);
 }

@@ -4,6 +4,7 @@
  * archive only implies are added), sorted, filtered and flattened into the rows on screen, a
  * summary, and the entries a selection extracts.
  */
+import { compareNatural } from '@/lib/collate';
 import type { ArchiveEntry, ArchiveEntryKind } from '@/lib/ipc';
 
 export interface ArchiveNode {
@@ -132,9 +133,7 @@ export function buildTree(entries: ArchiveEntry[], localTimes: boolean): Archive
   return root;
 }
 
-function compareNames(a: string, b: string): number {
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-}
+const compareNames = compareNatural;
 
 /** Folders first, then by `sort` (names break ties). */
 export function compareNodes(a: ArchiveNode, b: ArchiveNode, sort: ArchiveSort): number {

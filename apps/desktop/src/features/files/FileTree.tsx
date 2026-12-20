@@ -23,6 +23,7 @@ import { create } from 'zustand';
 
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
+import { compareNatural } from '@/lib/collate';
 import { commands, errorMessage, type FileEntry, type FsSource } from '@/lib/ipc';
 
 import { useEditorSettings } from '../editor/settings';
@@ -45,25 +46,40 @@ const BEFORE_NAME = 4 + 8 + 16 + 6 + 16 + 6;
 const AFTER_NAME = 6 + 12 + 8 + 4;
 
 /**
- * The width of the widest of `rows` in `host`'s font, measured by the webview's layout (the
- * names inherit the tree's font, weight and font features). One layout pass for every row: a
- * hidden box of max-content width, with one line per row, is as wide as its widest line.
+ * The width of the widest of `rows` in `host`'s font. Names are measured by the webview's
+ * layout (they inherit the tree's font, weight and font features), each once: `widths` keeps
+ * them, so rows that come and go (a folder expanded, a listing read again) measure only names
+ * not seen before, all in one layout pass (a hidden box with one line per name).
  */
-function widestRow(host: HTMLElement, rows: readonly Row[]): number {
-  const box = document.createElement('div');
-  box.setAttribute('aria-hidden', 'true');
-  box.style.cssText =
-    'position:absolute;top:0;left:0;width:max-content;height:0;overflow:hidden;visibility:hidden;white-space:pre;font-size:13px;pointer-events:none';
-  for (const r of rows) {
-    const line = document.createElement('div');
-    line.style.paddingLeft = `${String(r.depth * INDENT)}px`;
-    line.textContent = r.entry.name;
-    box.append(line);
+export function widestRow(
+  host: HTMLElement,
+  rows: readonly Row[],
+  widths: Map<string, number>,
+): number {
+  const missing = new Set<string>();
+  for (const r of rows) if (!widths.has(r.entry.name)) missing.add(r.entry.name);
+  if (missing.size > 0) {
+    const box = document.createElement('div');
+    box.setAttribute('aria-hidden', 'true');
+    box.style.cssText =
+      'position:absolute;top:0;left:0;height:0;overflow:hidden;visibility:hidden;white-space:pre;font-size:13px;pointer-events:none';
+    const lines: [string, HTMLElement][] = [];
+    for (const name of missing) {
+      const line = document.createElement('div');
+      line.style.width = 'max-content';
+      line.textContent = name;
+      box.append(line);
+      lines.push([name, line]);
+    }
+    host.append(box);
+    // (All reads after all writes: one layout.)
+    for (const [name, line] of lines) widths.set(name, line.getBoundingClientRect().width);
+    box.remove();
   }
-  host.append(box);
-  const width = box.getBoundingClientRect().width;
-  box.remove();
-  return Math.ceil(BEFORE_NAME + width + AFTER_NAME);
+  let widest = 0;
+  for (const r of rows)
+    widest = Math.max(widest, r.depth * INDENT + (widths.get(r.entry.name) ?? 0));
+  return Math.ceil(BEFORE_NAME + widest + AFTER_NAME);
 }
 
 /** Expanded folders per tree (kept while the tree is hidden or remounted). */
@@ -78,13 +94,40 @@ export function collapseAll(treeId: string): void {
   setExpanded(treeId, () => []);
 }
 
-export function sortEntries(entries: FileEntry[]): FileEntry[] {
-  return [...entries].sort((a, b) => {
-    const d = (a.kind === 'dir' ? 0 : 1) - (b.kind === 'dir' ? 0 : 1);
-    return d !== 0
-      ? d
-      : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-  });
+/** Sorted listings, by the listing (a listing read again unchanged keeps its array). */
+const sorted = new WeakMap<readonly FileEntry[], FileEntry[]>();
+
+/** Folders first, then by name (natural order); the same array for the same listing. */
+export function sortEntries(entries: readonly FileEntry[]): FileEntry[] {
+  let out = sorted.get(entries);
+  if (!out) {
+    out = [...entries].sort((a, b) => {
+      const d = (a.kind === 'dir' ? 0 : 1) - (b.kind === 'dir' ? 0 : 1);
+      return d !== 0 ? d : compareNatural(a.name, b.name);
+    });
+    sorted.set(entries, out);
+  }
+  return out;
+}
+
+interface DirState {
+  entries: readonly FileEntry[] | null;
+  loading: boolean;
+  error: unknown;
+}
+
+/**
+ * What the tree needs of its folders' listings. A stable function: TanStack shares the result
+ * structurally, so the tree gets the same array back until a listing actually changes.
+ */
+function combineListings(
+  results: { data?: { entries: FileEntry[] } | undefined; isLoading: boolean; error: unknown }[],
+): DirState[] {
+  return results.map((q) => ({
+    entries: q.data?.entries ?? null,
+    loading: q.isLoading,
+    error: q.error ?? null,
+  }));
 }
 
 /** A mark next to an entry (git status in the editor's explorer). */
@@ -179,6 +222,7 @@ export function FileTree({
   const dirs = useMemo(() => [root, ...[...open].filter((d) => isUnder(root, d))], [root, open]);
   const local = source.type === 'local';
   const listings = useQueries({
+    combine: combineListings,
     queries: dirs.map((d) => ({
       queryKey: listingKey(source, d),
       queryFn: () => commands.fsList(source, d),
@@ -193,12 +237,12 @@ export function FileTree({
   });
   useFolderWatch(source, dirs);
   const byDir = useMemo(() => {
-    const m = new Map<string, { entries: FileEntry[] | null; loading: boolean; error: unknown }>();
+    const m = new Map<string, DirState>();
     dirs.forEach((d, i) => {
       const q = listings[i];
       m.set(d, {
-        entries: q?.data ? sortEntries(q.data.entries) : null,
-        loading: q?.isLoading ?? true,
+        entries: q?.entries ? sortEntries(q.entries) : null,
+        loading: q?.loading ?? true,
         error: q?.error ?? null,
       });
     });
@@ -227,26 +271,39 @@ export function FileTree({
   const rootState = byDir.get(root);
   // The content is as wide as the widest row: all of them, not only the rendered ones (the
   // width must not change while scrolling up and down). Set on the element, measured again
-  // when the rows change, the theme changes its tokens (fonts) or web fonts finish loading.
+  // when the rows change (only names not measured before), and from scratch when the theme
+  // changes its tokens (fonts) or web fonts finish loading.
   const content = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  const widths = useRef(new Map<string, number>());
+  const shownRows = useRef(rows);
+  const size = useCallback(() => {
     const host = list.current;
     const box = content.current;
     if (!host || !box) return;
-    const size = () => {
-      box.style.width = `${String(widestRow(host, rows))}px`;
-    };
+    const all = shownRows.current;
+    // Names of rows long gone are not kept for ever.
+    if (widths.current.size > 2 * all.length + 1000) widths.current.clear();
+    box.style.width = `${String(widestRow(host, all, widths.current))}px`;
+  }, []);
+  useLayoutEffect(() => {
+    shownRows.current = rows;
     size();
-    const mo = new MutationObserver(size);
+  }, [rows, size]);
+  useEffect(() => {
+    const remeasure = () => {
+      widths.current.clear();
+      size();
+    };
+    const mo = new MutationObserver(remeasure);
     mo.observe(document.documentElement, { attributeFilter: ['style', 'class', 'data-theme'] });
     // Not every environment has the font loading API (jsdom).
     const fonts = 'fonts' in document ? document.fonts : null;
-    fonts?.addEventListener('loadingdone', size);
+    fonts?.addEventListener('loadingdone', remeasure);
     return () => {
       mo.disconnect();
-      fonts?.removeEventListener('loadingdone', size);
+      fonts?.removeEventListener('loadingdone', remeasure);
     };
-  }, [rows]);
+  }, [size]);
 
   /** Scrolls sideways so that row `r`'s start (its chevron and icon) is in view. */
   const revealStart = (el: HTMLElement, r: Row) => {
