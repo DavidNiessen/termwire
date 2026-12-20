@@ -511,12 +511,15 @@ pub(super) fn spawn_pty(
         .master
         .try_clone_reader()
         .map_err(|e| CmdError::internal(e.to_string()))?;
-    let mut writer = pair
+    let writer = pair
         .master
         .take_writer()
         .map_err(|e| CmdError::internal(e.to_string()))?;
     let master = pair.master;
     sink.status(SessionPhase::Connected);
+    // Written on a thread of its own: a program that does not read its input must not keep
+    // the session from closing or resizing.
+    let (writer, mut write_failed) = PtyWriter::spawn(writer);
 
     // Blocking reader thread → sink.
     let out = sink.clone();
@@ -562,67 +565,111 @@ pub(super) fn spawn_pty(
         let resumes = sink.resumes();
         let mut prune = tokio::time::interval(RESUME_PRUNE);
         prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let reason = loop {
+        // `asked`: the tab closed it, so nothing waits for the rest of its output.
+        let (reason, asked) = loop {
             tokio::select! {
                 _ = prune.tick(), if resumes => sink.prune_resume(),
-                Some(reply) = reply_rx.recv() => {
-                    if writer.write_all(&reply).and_then(|()| writer.flush()).is_err() {
-                        break None;
-                    }
-                }
+                Some(reply) = reply_rx.recv() => writer.write(reply),
+                _ = &mut write_failed => break (None, false),
                 msg = input.recv() => match msg {
-                    Some(Input::Data(d)) => {
-                        if writer.write_all(&d).and_then(|()| writer.flush()).is_err() {
-                            break None;
-                        }
-                    }
+                    Some(Input::Data(d)) => writer.write(d),
                     Some(Input::Resize { cols, rows }) => {
                         let _ = master.resize(PtySize { rows: rows.max(1), cols: cols.max(1), pixel_width: 0, pixel_height: 0 });
                         rec.resize(cols, rows);
                     }
                     Some(Input::Close) | None => {
                         let _ = killer.kill();
-                        break None;
+                        break (None, true);
                     }
                 },
                 code = &mut exit_rx => {
                     let code = code.ok().flatten();
-                    break code.filter(|c| *c != 0).map(|c| format!("shell exited with status {c}"));
+                    break (code.filter(|c| *c != 0).map(|c| format!("shell exited with status {c}")), false);
                 }
             }
         };
-        sink.closed(reason, false);
-        super::finish(&app, &id);
         drop(writer);
-        end_recording(move || drop(master), move || rec.finish(), reader_ended).await;
+        let close = move || drop(master);
+        if asked {
+            sink.closed(reason, false);
+            super::finish(&app, &id);
+            wait_for_output(close, reader_ended).await;
+        } else {
+            // The end is shown below the last of the output, and the shell's last command
+            // ends before its programs are taken for ended.
+            wait_for_output(close, reader_ended).await;
+            sink.closed(reason, false);
+            super::finish(&app, &id);
+        }
+        let _ = tauri::async_runtime::spawn_blocking(move || rec.finish()).await;
     });
     Ok(())
 }
 
-/// How long the end of a local session waits for the rest of its output before its log is
-/// saved without it.
+/// Writes to a pseudo terminal on a thread of its own, in order: a write that waits for the
+/// program to read its input (a program that does not read it, a paste larger than the
+/// terminal's queue) holds up nothing else. Dropping the last handle ends the thread once
+/// what was queued is written.
+#[derive(Clone)]
+pub(super) struct PtyWriter {
+    tx: std::sync::mpsc::Sender<Vec<u8>>,
+}
+
+impl PtyWriter {
+    /// Starts writing to `writer`. The receiver resolves when writing failed (the terminal
+    /// is gone) or every handle was dropped.
+    pub(super) fn spawn(
+        mut writer: Box<dyn Write + Send>,
+    ) -> (Self, tokio::sync::oneshot::Receiver<()>) {
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        let (failed_tx, failed) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            while let Ok(data) = rx.recv() {
+                if writer
+                    .write_all(&data)
+                    .and_then(|()| writer.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            drop(writer);
+            let _ = failed_tx.send(());
+        });
+        (Self { tx }, failed)
+    }
+
+    /// Queues `data`; it is dropped once writing failed.
+    pub(super) fn write(&self, data: Vec<u8>) {
+        if !data.is_empty() {
+            let _ = self.tx.send(data);
+        }
+    }
+}
+
+/// How long the end of a local session waits for the rest of its output before it ends
+/// without it.
 const READER_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Saves the log of a local session that ended. Closing the pseudo terminal (`close`) ends
-/// the output the reader thread sees, and the reader saves the log once it has read the rest
-/// (`reader_ended`). Where that end never comes (a program the shell started keeps the
-/// terminal open, or ConPTY keeps its output pipe open on some Windows builds), the log is
-/// saved (`save`) after [`READER_GRACE`] without the reader.
-async fn end_recording(
+/// Waits for the rest of a local session's output. Closing the pseudo terminal (`close`)
+/// ends the output the reader thread sees, and the reader saves the log once it has read the
+/// rest (`reader_ended`). Where that end never comes (a program the shell started keeps the
+/// terminal open, or ConPTY keeps its output pipe open on some Windows builds), it gives up
+/// after [`READER_GRACE`]. Returns whether the output ended.
+async fn wait_for_output(
     close: impl FnOnce() + Send + 'static,
-    save: impl FnOnce() + Send + 'static,
     reader_ended: tokio::sync::oneshot::Receiver<()>,
-) {
+) -> bool {
     // Closing a pseudo console can wait for its console host to exit: not awaited, the
     // reader ending below says when it is done.
     drop(tauri::async_runtime::spawn_blocking(close));
-    if tokio::time::timeout(READER_GRACE, reader_ended)
+    let ended = tokio::time::timeout(READER_GRACE, reader_ended)
         .await
-        .is_err()
-    {
-        log::info!("the terminal's output did not end: saving its log without the rest");
+        .is_ok();
+    if !ended {
+        log::info!("the terminal's output did not end: closing it without the rest");
     }
-    let _ = tauri::async_runtime::spawn_blocking(save).await;
+    ended
 }
 
 #[cfg(test)]
@@ -638,14 +685,12 @@ mod startup_tests {
     }
 
     #[tokio::test]
-    async fn a_log_is_saved_when_the_reader_ends() {
+    async fn the_output_ends_when_the_reader_does() {
         let (closed, close) = flag();
-        let (saved, save) = flag();
         let (done, ended) = tokio::sync::oneshot::channel();
         done.send(()).unwrap_or_default();
         let start = tokio::time::Instant::now();
-        end_recording(close, save, ended).await;
-        assert!(saved.load(Ordering::SeqCst));
+        assert!(wait_for_output(close, ended).await);
         assert!(start.elapsed() < READER_GRACE);
         // The pseudo terminal is closed on another thread, without waiting for it.
         for _ in 0..100 {
@@ -658,15 +703,41 @@ mod startup_tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_log_is_saved_when_the_output_never_ends() {
+    async fn output_that_never_ends_is_given_up_on() {
         let (_, close) = flag();
-        let (saved, save) = flag();
         let (done, ended) = tokio::sync::oneshot::channel::<()>();
         let start = tokio::time::Instant::now();
-        end_recording(close, save, ended).await;
-        assert!(saved.load(Ordering::SeqCst));
+        assert!(!wait_for_output(close, ended).await);
         assert!(start.elapsed() >= READER_GRACE);
         drop(done);
+    }
+
+    /// A pipe end that blocks until `gate` opens, then fails every write.
+    struct Stuck(std::sync::mpsc::Receiver<()>);
+
+    impl Write for Stuck {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            let _ = self.0.recv();
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_blocked_write_holds_up_nothing_else() {
+        let (gate, stuck) = std::sync::mpsc::channel();
+        let (writer, mut failed) = PtyWriter::spawn(Box::new(Stuck(stuck)));
+        // Neither queuing more nor dropping a handle waits for the blocked write.
+        writer.write(vec![b'x'; 64 * 1024]);
+        writer.write(b"more".to_vec());
+        writer.clone().write(b"and more".to_vec());
+        assert!(failed.try_recv().is_err());
+        gate.send(()).expect("open");
+        failed.await.expect("told");
+        writer.write(b"after".to_vec());
     }
 
     #[test]
