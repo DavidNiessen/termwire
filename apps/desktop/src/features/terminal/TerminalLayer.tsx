@@ -11,9 +11,7 @@
  * it one), so nothing inside it can rise above the layer.
  */
 import {
-  lazy,
   memo,
-  Suspense,
   useLayoutEffect,
   useRef,
   useState,
@@ -26,36 +24,13 @@ import { useShallow } from 'zustand/react/shallow';
 import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
 import { useApp, type Tab, type TerminalTab } from '@/stores/app';
 
-import type { TerminalView as TerminalViewType } from './TerminalView';
-
-/** Loads the terminal (xterm and the terminal view, most of the app's code); once. */
-let loading: Promise<{ TerminalView: typeof TerminalViewType }> | null = null;
-function loadTerminal() {
-  loading ??= import('./TerminalView').catch((e: unknown) => {
-    // Tried again by the next terminal.
-    loading = null;
-    throw e;
-  });
-  return loading;
-}
-
-/**
- * Loads the terminal ahead of the first one, once the window is idle after it showed: the
- * app starts without it (a vault without terminals open needs none), and the first terminal
- * opened later does not wait for it.
- */
-export function preloadTerminal(): void {
-  const load = () => void loadTerminal().catch(() => undefined);
-  // (Not every webview has idle callbacks: Safari's.)
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(load, { timeout: 2000 });
-  else window.setTimeout(load, 200);
-}
+import { TerminalView } from './TerminalView';
 
 /**
  * A terminal renders again only when its own tab or visibility changes: not each time the
  * layer moves or resizes it (every frame while a divider is dragged) or another tab changes.
  */
-const Terminal = memo(lazy(() => loadTerminal().then((m) => ({ default: m.TerminalView }))));
+const Terminal = memo(TerminalView);
 
 interface Slot {
   el: HTMLElement;
@@ -288,10 +263,7 @@ export function TerminalLayer() {
               pointerEvents: on ? 'auto' : 'none',
             }}
           >
-            {/* (Nothing while the terminal's code loads: see preloadTerminal.) */}
-            <Suspense fallback={null}>
-              <Terminal tab={tab} active={on} />
-            </Suspense>
+            <Terminal tab={tab} active={on} />
           </div>
         );
       })}

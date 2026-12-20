@@ -91,7 +91,7 @@ import { ExplorerSidebar, ProjectExplorer } from '../features/explorer/ProjectEx
 import { useExplorer } from '../features/explorer/store';
 import { TerminalSidePanel } from '../features/terminal/SidePanel';
 import { terminalAt, terminalRegistry } from '../features/terminal/registry';
-import { preloadTerminal, TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
+import { TerminalLayer, TerminalSlot } from '../features/terminal/TerminalLayer';
 import { AgentApprovals } from '../features/agents/AgentApprovals';
 import { AiOffer } from '../features/ai/AiOffer';
 import { useSessions } from '../features/terminal/sessions';
@@ -170,7 +170,7 @@ const RunbooksView = lazy(() =>
 const SettingsView = lazy(() =>
   import('../features/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
 );
-// A saved session log in a tab of its own (xterm, which the terminals load after the start).
+// A saved session log in a tab of its own.
 const LogViewer = lazy(() =>
   import('../features/logs/LogViewer').then((m) => ({ default: m.LogViewer })),
 );
@@ -1320,7 +1320,6 @@ export function Shell(props: ShellProps) {
   useLaunchRequests();
   useEffect(() => watchEditorTabs(), []);
   useEffect(() => watchClosed(), []);
-  useEffect(() => preloadTerminal(), []);
   useEditorRestore();
   useProgramStatusWatcher();
   return (
