@@ -48,7 +48,106 @@ struct AdHoc {
 #[derive(Default)]
 pub struct PortsState {
     links: Mutex<HashMap<String, SessionLink>>,
-    forwards: tokio::sync::Mutex<HashMap<String, AdHoc>>,
+    forwards: Mutex<Forwards>,
+}
+
+#[derive(Default)]
+struct Forwards {
+    /// Running forwards by id.
+    running: HashMap<String, AdHoc>,
+    /// Forwards being started, by session and remote port, each with a number of its own. A
+    /// start that finds its entry gone (the session ended or the vault locked meanwhile) stops
+    /// the forward it made.
+    starting: HashMap<(String, u16), u64>,
+    next: u64,
+}
+
+/// What [`Forwards::begin`] found.
+#[derive(Debug)]
+enum Begin {
+    /// Start the forward, with this number.
+    Start(u64),
+    /// It runs already.
+    Exists(PortForward),
+}
+
+impl Begin {
+    #[cfg(test)]
+    fn start(self) -> Option<u64> {
+        match self {
+            Self::Start(n) => Some(n),
+            Self::Exists(_) => None,
+        }
+    }
+}
+
+impl Forwards {
+    /// Notes that a forward of `remote_port` for `session_id` is starting, unless one already
+    /// is, runs, or the session has too many.
+    fn begin(&mut self, session_id: &str, remote_port: u16) -> CmdResult<Begin> {
+        self.running.retain(|_, f| f.handle.is_running());
+        if let Some((id, f)) = self
+            .running
+            .iter()
+            .find(|(_, f)| f.session_id == session_id && f.remote_port == remote_port)
+        {
+            return Ok(Begin::Exists(info(id, f)));
+        }
+        let key = (session_id.to_owned(), remote_port);
+        if self.starting.contains_key(&key) {
+            return Err(CmdError::new(
+                crate::error::ErrorCode::Conflict,
+                "this port is being forwarded already",
+            ));
+        }
+        let count = self
+            .running
+            .values()
+            .filter(|f| f.session_id == session_id)
+            .count()
+            + self
+                .starting
+                .keys()
+                .filter(|(s, _)| s == session_id)
+                .count();
+        if count >= MAX_FORWARDS {
+            return Err(CmdError::invalid("too many forwards for this terminal"));
+        }
+        self.next += 1;
+        self.starting.insert(key, self.next);
+        Ok(Begin::Start(self.next))
+    }
+
+    /// Forgets a start that failed.
+    fn abandon(&mut self, session_id: &str, remote_port: u16, start: u64) {
+        let key = (session_id.to_owned(), remote_port);
+        if self.starting.get(&key) == Some(&start) {
+            self.starting.remove(&key);
+        }
+    }
+
+    /// Records a forward that started, or gives it back when its start was withdrawn.
+    fn finish(&mut self, id: String, start: u64, forward: AdHoc) -> Option<AdHoc> {
+        let key = (forward.session_id.clone(), forward.remote_port);
+        if self.starting.get(&key) != Some(&start) {
+            return Some(forward);
+        }
+        self.starting.remove(&key);
+        self.running.insert(id, forward);
+        None
+    }
+
+    /// Takes the forwards of a session, and withdraws those being started.
+    fn take_session(&mut self, session_id: &str) -> Vec<AdHoc> {
+        self.starting.retain(|(s, _), _| s != session_id);
+        let ids: Vec<String> = self
+            .running
+            .iter()
+            .filter(|(_, f)| f.session_id == session_id)
+            .map(|(k, _)| k.clone())
+            .collect();
+        ids.iter().filter_map(|k| self.running.remove(k)).collect()
+    }
 }
 
 impl PortsState {
@@ -66,20 +165,13 @@ impl PortsState {
     }
 
     /// Forgets a session that ended and stops its forwards.
-    pub fn detach(&self, app: &AppHandle, session_id: &str) {
+    pub fn detach(&self, _app: &AppHandle, session_id: &str) {
         self.links.lock().remove(session_id);
-        let (app, id) = (app.clone(), session_id.to_owned());
+        let stopped = self.forwards.lock().take_session(session_id);
+        if stopped.is_empty() {
+            return;
+        }
         tauri::async_runtime::spawn(async move {
-            let ports = app.state::<PortsState>();
-            let stopped: Vec<AdHoc> = {
-                let mut forwards = ports.forwards.lock().await;
-                let ids: Vec<String> = forwards
-                    .iter()
-                    .filter(|(_, f)| f.session_id == id)
-                    .map(|(k, _)| k.clone())
-                    .collect();
-                ids.iter().filter_map(|k| forwards.remove(k)).collect()
-            };
             for f in stopped {
                 f.handle.stop().await;
             }
@@ -89,17 +181,22 @@ impl PortsState {
     /// Stops every forward and forgets every connection (the vault locks).
     pub async fn clear(&self) {
         self.links.lock().clear();
-        let all: Vec<AdHoc> = self.forwards.lock().await.drain().map(|(_, f)| f).collect();
+        let all: Vec<AdHoc> = {
+            let mut forwards = self.forwards.lock();
+            forwards.starting.clear();
+            forwards.running.drain().map(|(_, f)| f).collect()
+        };
         for f in all {
             f.handle.stop().await;
         }
     }
 
     /// The forwards of a session that still run (ended ones are dropped).
-    async fn of_session(&self, session_id: &str) -> Vec<PortForward> {
-        let mut forwards = self.forwards.lock().await;
-        forwards.retain(|_, f| f.handle.is_running());
+    fn of_session(&self, session_id: &str) -> Vec<PortForward> {
+        let mut forwards = self.forwards.lock();
+        forwards.running.retain(|_, f| f.handle.is_running());
         let mut out: Vec<PortForward> = forwards
+            .running
             .iter()
             .filter(|(_, f)| f.session_id == session_id)
             .map(|(id, f)| info(id, f))
@@ -357,15 +454,58 @@ pub async fn ports_forward(
     if req.remote_port == 0 {
         return Err(CmdError::invalid("no port"));
     }
+    let start = match ports
+        .forwards
+        .lock()
+        .begin(&req.session_id, req.remote_port)?
     {
-        let existing = ports.of_session(&req.session_id).await;
-        if let Some(f) = existing.iter().find(|f| f.remote_port == req.remote_port) {
-            return Ok(f.clone());
+        Begin::Start(start) => start,
+        Begin::Exists(existing) => return Ok(existing),
+    };
+    let started = start_forward(&app, &ports, &req, &remote_host).await;
+    let handle = match started {
+        Ok(h) => h,
+        Err(e) => {
+            ports
+                .forwards
+                .lock()
+                .abandon(&req.session_id, req.remote_port, start);
+            return Err(e);
         }
-        if existing.len() >= MAX_FORWARDS {
-            return Err(CmdError::invalid("too many forwards for this terminal"));
-        }
+    };
+    let id = uuid::Uuid::now_v7().to_string();
+    let forward = AdHoc {
+        session_id: req.session_id.clone(),
+        remote_host,
+        remote_port: req.remote_port,
+        handle,
+    };
+    let out = info(&id, &forward);
+    // The session ended or the vault locked while the forward started.
+    let withdrawn = ports.forwards.lock().finish(id, start, forward);
+    if let Some(f) = withdrawn {
+        f.handle.stop().await;
+        return Err(CmdError::not_found("the session ended"));
     }
+    // The session may have ended while the forward started: it stops with it either way.
+    if app
+        .state::<crate::sessions::SessionManager>()
+        .get(&req.session_id)
+        .is_none()
+    {
+        ports.detach(&app, &req.session_id);
+        return Err(CmdError::not_found("the session ended"));
+    }
+    Ok(out)
+}
+
+/// Starts the forward of `req` on the session's connection.
+async fn start_forward(
+    app: &AppHandle,
+    ports: &PortsState,
+    req: &PortForwardRequest,
+    remote_host: &str,
+) -> CmdResult<ForwardHandle> {
     let own = ports
         .links
         .lock()
@@ -381,50 +521,33 @@ pub async fn ports_forward(
                 .get(&req.session_id)
                 .is_some();
             match req.host_id.as_deref() {
-                Some(h) if live => app.state::<ConnectionPool>().get(&app, h).await?,
+                Some(h) if live => app.state::<ConnectionPool>().get(app, h).await?,
                 _ => return Err(CmdError::not_found("the session has no SSH connection")),
             }
         }
     };
     let loopback = Ipv4Addr::LOCALHOST.into();
-    let handle = match conn
-        .forward_local(
-            SocketAddr::new(loopback, req.remote_port),
-            remote_host.clone(),
-            req.remote_port,
-        )
-        .await
-    {
-        Ok(h) => h,
-        // Taken here (or a port this user may not listen on): any free one.
-        Err(_) => conn
+    Ok(
+        match conn
             .forward_local(
-                SocketAddr::new(loopback, 0),
-                remote_host.clone(),
+                SocketAddr::new(loopback, req.remote_port),
+                remote_host.to_owned(),
                 req.remote_port,
             )
             .await
-            .map_err(crate::net::map_ssh)?,
-    };
-    let id = uuid::Uuid::now_v7().to_string();
-    let forward = AdHoc {
-        session_id: req.session_id.clone(),
-        remote_host,
-        remote_port: req.remote_port,
-        handle,
-    };
-    let out = info(&id, &forward);
-    ports.forwards.lock().await.insert(id, forward);
-    // The session may have ended while the forward started: it stops with it either way.
-    if app
-        .state::<crate::sessions::SessionManager>()
-        .get(&req.session_id)
-        .is_none()
-    {
-        ports.detach(&app, &req.session_id);
-        return Err(CmdError::not_found("the session ended"));
-    }
-    Ok(out)
+        {
+            Ok(h) => h,
+            // Taken here (or a port this user may not listen on): any free one.
+            Err(_) => conn
+                .forward_local(
+                    SocketAddr::new(loopback, 0),
+                    remote_host.to_owned(),
+                    req.remote_port,
+                )
+                .await
+                .map_err(crate::net::map_ssh)?,
+        },
+    )
 }
 
 /// The forwards running for a terminal session.
@@ -434,14 +557,14 @@ pub async fn ports_forwards(
     ports: State<'_, PortsState>,
     session_id: String,
 ) -> CmdResult<Vec<PortForward>> {
-    Ok(ports.of_session(&session_id).await)
+    Ok(ports.of_session(&session_id))
 }
 
 /// Stops a forward made for a terminal session.
 #[tauri::command]
 #[specta::specta]
 pub async fn ports_stop(ports: State<'_, PortsState>, forward_id: String) -> CmdResult<()> {
-    let forward = ports.forwards.lock().await.remove(&forward_id);
+    let forward = ports.forwards.lock().running.remove(&forward_id);
     if let Some(f) = forward {
         f.handle.stop().await;
     }
@@ -450,7 +573,34 @@ pub async fn ports_stop(ports: State<'_, PortsState>, forward_id: String) -> Cmd
 
 #[cfg(test)]
 mod tests {
-    use super::check_remote_host;
+    use super::{Forwards, MAX_FORWARDS, check_remote_host};
+
+    #[test]
+    fn a_forward_starts_once_and_a_withdrawn_start_stays_withdrawn() {
+        let mut f = Forwards::default();
+        let a = f.begin("s", 80).expect("ok").start().expect("starts");
+        // A second click while the first start runs does not start a second forward.
+        assert!(f.begin("s", 80).is_err());
+        assert!(f.begin("t", 80).expect("ok").start().is_some());
+        // The session ends (or the vault locks) meanwhile: the start is withdrawn.
+        assert!(f.take_session("s").is_empty());
+        let b = f.begin("s", 80).expect("ok").start().expect("starts");
+        assert_ne!(a, b);
+        // The first start failing later leaves the second one alone.
+        f.abandon("s", 80, a);
+        assert!(f.begin("s", 80).is_err());
+        f.abandon("s", 80, b);
+        assert!(f.begin("s", 80).expect("ok").start().is_some());
+    }
+
+    #[test]
+    fn starts_count_toward_the_limit() {
+        let mut f = Forwards::default();
+        for port in 1..=u16::try_from(MAX_FORWARDS).expect("ok") {
+            assert!(f.begin("s", port).expect("ok").start().is_some());
+        }
+        assert!(f.begin("s", 9999).is_err());
+    }
 
     #[test]
     fn forwards_reach_the_sessions_own_machine_only() {
