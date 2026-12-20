@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Thin tokio wrapper driving a [`Codec`] over any byte stream (TCP by default).
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
@@ -172,27 +173,35 @@ async fn run<S>(
     let mut buf = vec![0u8; READ_BUF];
     let mut needs_flush = false;
     let mut close_waiter = None;
+    // Events read but not yet taken. While some wait, the socket is not read (the server is
+    // held back by TCP), but input and negotiation still go out.
+    let mut pending: VecDeque<Event> = VecDeque::new();
 
     let reason = loop {
         tokio::select! {
-            r = rd.read(&mut buf) => match r {
+            r = rd.read(&mut buf), if pending.is_empty() => match r {
                 Ok(0) => break CloseReason::RemoteClosed,
                 Ok(n) => {
                     let events = codec.decode(&buf[..n]);
                     out.extend(codec.take_transmit());
-                    for ev in events {
-                        let ev = match ev {
-                            CodecEvent::Data(d) => Event::Output(d),
-                            CodecEvent::OptionChanged { option, side, enabled } => {
-                                Event::Status(Status::OptionChanged { option, side, enabled })
-                            }
-                            CodecEvent::Command(c) => Event::Status(Status::Command(c)),
-                        };
-                        // A dropped receiver is fine; keep the connection serviced.
-                        let _ = ev_tx.send(ev).await;
-                    }
+                    pending.extend(events.into_iter().map(|ev| match ev {
+                        CodecEvent::Data(d) => Event::Output(d),
+                        CodecEvent::OptionChanged { option, side, enabled } => {
+                            Event::Status(Status::OptionChanged { option, side, enabled })
+                        }
+                        CodecEvent::Command(c) => Event::Status(Status::Command(c)),
+                    }));
                 }
                 Err(e) => break CloseReason::Io(e.to_string()),
+            },
+            permit = ev_tx.reserve(), if !pending.is_empty() => match permit {
+                Ok(permit) => {
+                    if let Some(ev) = pending.pop_front() {
+                        permit.send(ev);
+                    }
+                }
+                // A dropped receiver is fine; keep the connection serviced.
+                Err(_) => pending.clear(),
             },
             r = write_or_flush(&mut wr, &out), if !out.is_empty() || needs_flush => match r {
                 Ok(Some(0)) => break CloseReason::Io("connection closed while writing".into()),

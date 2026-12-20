@@ -134,6 +134,52 @@ async fn local_close_over_any_stream() {
 }
 
 #[tokio::test]
+async fn input_goes_out_while_output_is_not_taken() {
+    let (client, mut server) = tokio::io::duplex(4096);
+    let (session, mut events) = Session::from_stream(
+        client,
+        SessionConfig {
+            codec: Config {
+                active_negotiation: false,
+                ..Config::default()
+            },
+            event_capacity: 1,
+            ..SessionConfig::default()
+        },
+    );
+    // A flood nobody takes: the session stops reading it, the stream fills.
+    let flood = tokio::spawn(async move {
+        let mut written = 0usize;
+        let chunk = [b'y'; 1024];
+        while timeout(Duration::from_millis(200), server.write_all(&chunk))
+            .await
+            .is_ok()
+        {
+            written += chunk.len();
+        }
+        (server, written)
+    });
+    let (mut server, written) = timeout(WAIT, flood).await.unwrap().unwrap();
+    assert!(written < 64 * 1024, "the session read on: {written}");
+    // Ctrl+C still goes out.
+    timeout(WAIT, session.write(b"\x03"))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut seen = Vec::new();
+    read_until(&mut server, &mut seen, b"\x03").await;
+    // Taken again: it reads on.
+    let mut got = 0;
+    while got < written {
+        match next_event(&mut events).await {
+            Event::Output(d) => got += d.len(),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(got, written);
+}
+
+#[tokio::test]
 async fn connect_failure_is_reported() {
     // TEST-NET-1 is never routed: either the timeout fires or the OS rejects the route.
     let cfg = SessionConfig {
