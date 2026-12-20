@@ -49,6 +49,14 @@ struct Discovered {
     pending: bool,
     /// A folder on `PATH` changed since: list again at the next request.
     stale: bool,
+    /// Which listing this entry waits for (see [`next_run`]): one that ends after the entry
+    /// was dropped (the session ended, the vault locked) or replaced is not kept.
+    run: u64,
+}
+
+fn next_run() -> u64 {
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The event terminals get when the commands of a machine changed (they reload the commands
@@ -84,6 +92,7 @@ pub struct CompletionState {
 /// (or made executable) is known at once.
 fn discover_commands(
     key: String,
+    run: u64,
     fs: Arc<dyn sftp_engine::FileSystem>,
     local: bool,
     app: AppHandle,
@@ -93,6 +102,10 @@ fn discover_commands(
         let state = app.state::<CompletionState>();
         let (changed, dirs) = {
             let mut map = state.discovered.lock();
+            // Forgotten (or listed again) meanwhile.
+            if map.get(&key).is_none_or(|d| d.run != run) {
+                return;
+            }
             let before = map.get(&key).and_then(|d| d.commands.clone());
             // Keep the last good listing when this one failed.
             let (commands, dirs) = match found {
@@ -110,6 +123,7 @@ fn discover_commands(
                     commands,
                     pending: false,
                     stale: false,
+                    run,
                 },
             );
             (changed, dirs)
@@ -121,8 +135,10 @@ fn discover_commands(
             let hook_app = app.clone();
             let hook: crate::fs_watch::Hook = Arc::new(move |_| {
                 let state = hook_app.state::<CompletionState>();
-                if let Some(d) = state.discovered.lock().get_mut(&key) {
-                    d.stale = true;
+                // Nothing to refresh once forgotten (the vault locked).
+                match state.discovered.lock().get_mut(&key) {
+                    Some(d) => d.stale = true,
+                    None => return,
                 }
                 // List them again now, rather than at the next completion.
                 let _ = state.commands(&key, &fs, true, &hook_app);
@@ -157,6 +173,7 @@ impl CompletionState {
         self.session_conn.lock().clear();
         self.discovered.lock().clear();
         self.values.lock().clear();
+        self.reported.lock().clear();
     }
 
     /// Makes the files of a remote terminal session available to completion, the explorer
@@ -225,6 +242,7 @@ impl CompletionState {
             }
         }
         let stale = map.get(key).and_then(|d| d.commands.clone());
+        let run = next_run();
         map.insert(
             key.to_owned(),
             Discovered {
@@ -232,10 +250,11 @@ impl CompletionState {
                 commands: stale.clone(),
                 pending: true,
                 stale: false,
+                run,
             },
         );
         drop(map);
-        discover_commands(key.to_owned(), fs.clone(), local, app.clone());
+        discover_commands(key.to_owned(), run, fs.clone(), local, app.clone());
         stale
     }
 
