@@ -25,8 +25,10 @@ import { useApp } from '@/stores/app';
 
 import { isSameOrInside } from '../../sftp/paths';
 import {
+  collect,
   docOfUri,
   ensureDoc,
+  ensureLoaded,
   languageOfText,
   libraryDoc,
   libraryDocOf,
@@ -38,7 +40,7 @@ import {
 import { localPathOf } from '../fileUri';
 import type { MonacoApi } from '../monaco/loader';
 import { openDoc, openInEditor } from '../open';
-import { useEditor, without } from '../store';
+import { docKey, openDocIds, useEditor, without } from '../store';
 import {
   initKinds,
   LanguageClient,
@@ -262,6 +264,8 @@ async function consider(model: editor.ITextModel): Promise<void> {
     return;
   }
   const prefs = await loadPrefs();
+  // (A model closed meanwhile has been detached already: it starts nothing.)
+  if (model.isDisposed()) return;
   const justInstalled = startAfterInstall.delete(uriKey);
   if (!trustedIn(prefs, root)) {
     setState(key, { serverId: server.id, name: server.name, root, status: 'untrusted' });
@@ -273,7 +277,7 @@ async function consider(model: editor.ITextModel): Promise<void> {
     return;
   }
   await startClient(key, server, root);
-  clients.get(key)?.attach(model);
+  if (!model.isDisposed()) clients.get(key)?.attach(model);
 }
 
 /** Offers to start a server in a folder that is not trusted yet (once per run). */
@@ -316,6 +320,8 @@ async function startClient(key: string, server: LspServerInfo, root: string): Pr
   if (!m || clients.has(key)) return;
   const client = new LanguageClient(server, root, m, {
     onStatus: (status, message) => {
+      // A client that was replaced (stopped, then started again) speaks for its key no more.
+      if (clients.has(key) && clients.get(key) !== client) return;
       setState(key, {
         serverId: server.id,
         name: server.name,
@@ -341,7 +347,10 @@ async function startClient(key: string, server: LspServerInfo, root: string): Pr
       });
     },
     applyEdit: (edit) => applyWorkspaceEdit(edit),
-    ensureModels: (uris) => ensureModels(uris),
+    ensureModels: async (uris) => {
+      await ensureModels(uris);
+      showEdited(uris);
+    },
     contentChanged: (uri) => void refreshServerDocument(client, uri),
   });
   clients.set(key, client);
@@ -349,7 +358,7 @@ async function startClient(key: string, server: LspServerInfo, root: string): Pr
   try {
     await client.start();
   } catch (e) {
-    clients.delete(key);
+    if (clients.get(key) === client) clients.delete(key);
     toast.error(
       i18n.t('lsp.failed', {
         server: server.name,
@@ -517,16 +526,42 @@ export function notifySaved(model: editor.ITextModel): void {
   if (key) clients.get(key)?.didSave(model);
 }
 
-/** Opens the local files of `uris` that have no model yet, and waits for them. */
-async function ensureModels(uris: Uri[]): Promise<void> {
+/**
+ * Opens the local files of `uris` that have no model yet, and waits for them. Documents it
+ * opened that did not load are let go again. Resolves the documents it opened.
+ */
+async function ensureModels(uris: Uri[]): Promise<string[]> {
   const ids: string[] = [];
   for (const uri of uris) {
     if (uri.scheme !== 'file' || monacoRef?.editor.getModel(uri)) continue;
-    ids.push(ensureDoc({ source: { type: 'local' }, path: localPathOf(uri) }, 'text'));
+    const ref = { source: { type: 'local' as const }, path: localPathOf(uri) };
+    const known = Boolean(useEditor.getState().docs[docKey(ref)]);
+    const id = ensureDoc(ref, 'text');
+    // (Restored tabs are read once they are shown.)
+    ensureLoaded(id);
+    if (!known) ids.push(id);
   }
   for (let i = 0; i < 200 && ids.some((id) => !modelOf(id)); i++) {
     if (ids.every((id) => useEditor.getState().docs[id]?.state === 'error' || modelOf(id))) break;
     await new Promise((r) => setTimeout(r, 25));
+  }
+  collect(ids.filter((id) => !modelOf(id)));
+  return ids.filter((id) => modelOf(id));
+}
+
+/**
+ * Shows the documents of `uris` that are in no editor pane yet, in the background: a server's
+ * edits change them, and changes need a tab to be saved (or discarded) from.
+ */
+function showEdited(uris: Uri[]): void {
+  const open = openDocIds();
+  for (const uri of uris) {
+    const id = docOfUri(uri);
+    const ref = id ? useEditor.getState().docs[id]?.ref : null;
+    if (id && ref && !open.has(id)) {
+      open.add(id);
+      openInEditor({ ...ref, background: true });
+    }
   }
 }
 
@@ -538,11 +573,15 @@ async function applyWorkspaceEdit(edit: L.WorkspaceEdit): Promise<boolean> {
   const edits = we.edits.filter(
     (e): e is Extract<typeof e, { textEdit: unknown }> => 'textEdit' in e,
   );
-  await ensureModels(edits.map((e) => e.resource));
+  const opened = await ensureModels(edits.map((e) => e.resource));
   const byModel = new Map<editor.ITextModel, typeof edits>();
   for (const e of edits) {
     const model = m.editor.getModel(e.resource);
-    if (!model) return false;
+    if (!model) {
+      // Nothing is changed: the files read for it are not needed.
+      collect(opened);
+      return false;
+    }
     byModel.set(model, [...(byModel.get(model) ?? []), e]);
   }
   for (const [model, list] of byModel) {

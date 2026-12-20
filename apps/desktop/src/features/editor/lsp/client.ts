@@ -86,9 +86,10 @@ export class LanguageClient {
   async start(): Promise<void> {
     const c = this.conn;
     c.onExit = (code) => {
-      if (this.status !== 'stopped') {
-        this.setStatus('error', code === null ? undefined : `exit code ${String(code)}`);
-      }
+      // Stopped on purpose: `dispose` has cleaned up already (and the markers of a server
+      // started in its place, which has the same owner, are not this one's to clear).
+      if (this.status === 'stopped') return;
+      this.setStatus('error', code === null ? undefined : `exit code ${String(code)}`);
       this.clearMarkers();
       this.settleWaiters(false);
     };
@@ -130,6 +131,7 @@ export class LanguageClient {
     for (const p of this.providers) p.dispose();
     this.providers.length = 0;
     this.clearMarkers();
+    this.docs.clear();
     this.settleWaiters(false);
     clientsById.delete(this.id);
     if (wasRunning && this.conn.running) {
@@ -161,7 +163,7 @@ export class LanguageClient {
 
   attach(model: editor.ITextModel): void {
     const key = model.uri.toString();
-    if (this.docs.has(key)) return;
+    if (model.isDisposed() || this.status === 'stopped' || this.docs.has(key)) return;
     this.docs.set(key, model);
     if (this.status === 'running') this.open(model);
   }
@@ -175,6 +177,12 @@ export class LanguageClient {
   private open(model: editor.ITextModel): void {
     const key = model.uri.toString();
     this.subs.get(key)?.dispose();
+    this.subs.delete(key);
+    if (model.isDisposed()) {
+      // Closed before the server was ready: nothing to sync.
+      if (this.docs.get(key) === model) this.docs.delete(key);
+      return;
+    }
     this.conn.notify('textDocument/didOpen', {
       textDocument: {
         uri: serverUri(model.uri),
