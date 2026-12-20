@@ -148,11 +148,35 @@ fn store_imported(
     certificate: Option<String>,
     id: Option<KeyId>,
 ) -> CmdResult<String> {
-    let info = k::inspect_private_key(pem, passphrase.map(|p| p.as_str())).map_err(map_key)?;
-    // Make sure the key actually decrypts before storing it.
-    k::decode_private_key(pem, passphrase.map(|p| p.as_str())).map_err(map_key)?;
+    // Decoded to make sure it opens before it is stored.
+    let (_, info) = k::decode_and_inspect(pem, passphrase.map(|p| p.as_str())).map_err(map_key)?;
+    store_decoded(
+        state,
+        &info,
+        label,
+        pem,
+        passphrase,
+        save_passphrase,
+        certificate,
+        id,
+    )
+}
+
+/// [`store_imported`] with the key decoded already (as `info`).
+#[allow(clippy::too_many_arguments)]
+fn store_decoded(
+    state: &AppState,
+    info: &k::KeyInfo,
+    label: &str,
+    pem: &str,
+    passphrase: Option<&Zeroizing<String>>,
+    save_passphrase: bool,
+    certificate: Option<String>,
+    id: Option<KeyId>,
+) -> CmdResult<String> {
     let public_key = info
         .public_key
+        .clone()
         .ok_or_else(|| CmdError::invalid("could not derive the public key"))?;
     let algorithm = info
         .algorithm
@@ -236,9 +260,11 @@ fn import_pem(
         .passphrase
         .map(Zeroizing::new)
         .filter(|p| !p.is_empty());
-    if let Some((key, comment)) =
-        security_key_from_file(pem, passphrase.as_ref()).map_err(map_hw)?
-    {
+    // Decoded once (decrypting a key with a passphrase takes a while), to tell a security
+    // key file and to make sure the key opens before it is stored.
+    let (decoded, info) =
+        k::decode_and_inspect(pem, passphrase.as_ref().map(|p| p.as_str())).map_err(map_key)?;
+    if let Some((key, comment)) = security_key(&decoded).map_err(map_hw)? {
         let label = if options.label.trim().is_empty() {
             comment
         } else {
@@ -253,8 +279,9 @@ fn import_pem(
         notify(app);
         return Ok(id);
     }
-    let id = store_imported(
+    let id = store_decoded(
         state,
+        &info,
         &options.label,
         pem,
         passphrase.as_ref(),
@@ -358,19 +385,14 @@ fn map_hw(e: hw_keys::Error) -> CmdError {
     CmdError::new(code, e.to_string())
 }
 
-/// Recognizes an OpenSSH security key file (`ssh-keygen -t ed25519-sk`, `ssh-keygen -K`).
-/// Such a file holds no private key, only the authenticator's key handle, so it is
-/// stored as a FIDO2 key (handle in the vault) that signs through the security key.
-/// Returns `None` for any other key, or when the file cannot be decoded (the regular
-/// import then reports the problem, e.g. a missing passphrase).
-fn security_key_from_file(
-    pem: &str,
-    passphrase: Option<&Zeroizing<String>>,
+/// Recognizes the key of an OpenSSH security key file (`ssh-keygen -t ed25519-sk`,
+/// `ssh-keygen -K`). Such a file holds no private key, only the authenticator's key handle,
+/// so it is stored as a FIDO2 key (handle in the vault) that signs through the security key.
+/// Returns `None` for any other key.
+fn security_key(
+    key: &ssh_engine::ssh_key::PrivateKey,
 ) -> Result<Option<(hw_keys::SkKey, String)>, hw_keys::Error> {
     use ssh_engine::ssh_key::private::KeypairData;
-    let Ok(key) = k::decode_private_key(pem, passphrase.map(|p| p.as_str())) else {
-        return Ok(None);
-    };
     let (flags, handle) = match key.key_data() {
         KeypairData::SkEd25519(sk) => (sk.flags(), sk.key_handle()),
         KeypairData::SkEcdsaSha2NistP256(sk) => (sk.flags(), sk.key_handle()),
@@ -695,7 +717,8 @@ mod tests {
         )
         .unwrap();
         let file = original.to_openssh_private_key("yubikey").unwrap();
-        let (key, comment) = security_key_from_file(&file, None).unwrap().unwrap();
+        let decoded = k::decode_private_key(&file, None).unwrap();
+        let (key, comment) = security_key(&decoded).unwrap().unwrap();
         assert_eq!(key, original);
         assert_eq!(comment, "yubikey");
         let meta = sk_key_meta(&key, "Work", core_model::SecretRef::new());
@@ -709,14 +732,10 @@ mod tests {
             }
         ));
 
-        // Ordinary keys and garbage are left to the regular import.
+        // Ordinary keys are left to the regular import.
         let regular = k::generate(&GenerateOptions::new(KeyAlgorithm::Ed25519)).unwrap();
-        assert!(
-            security_key_from_file(&regular.private_key_pem, None)
-                .unwrap()
-                .is_none()
-        );
-        assert!(security_key_from_file("not a key", None).unwrap().is_none());
+        let regular = k::decode_private_key(&regular.private_key_pem, None).unwrap();
+        assert!(security_key(&regular).unwrap().is_none());
     }
 
     #[test]

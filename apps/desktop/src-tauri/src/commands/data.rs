@@ -172,36 +172,39 @@ fn apply_bundle(state: &AppState, bundle: ImportBundle) -> CmdResult<ImportSumma
         ..ImportSummary::default()
     };
     let key_files: Vec<_> = bundle.keys;
+    // One transaction for the whole import rather than one per record.
     state.with_vault(|v| {
-        for s in &bundle.secrets {
-            v.update_secret(s.slot, &s.value, false)?;
-        }
-        for g in &bundle.groups {
-            if v.put(g)? {
-                summary.groups += 1;
+        v.batch(|v| {
+            for s in &bundle.secrets {
+                v.update_secret(s.slot, &s.value, false)?;
             }
-        }
-        for h in &bundle.hosts {
-            match v.put(h) {
-                Ok(true) => summary.hosts += 1,
-                Ok(false) => {}
-                Err(e) => summary.warnings.push(format!("{}: {e}", h.label)),
+            for g in &bundle.groups {
+                if v.put(g)? {
+                    summary.groups += 1;
+                }
             }
-        }
-        for i in &bundle.identities {
-            v.put(i)?;
-        }
-        for k in &bundle.known_hosts {
-            if v.put(k)? {
-                summary.known_hosts += 1;
+            for h in &bundle.hosts {
+                match v.put(h) {
+                    Ok(true) => summary.hosts += 1,
+                    Ok(false) => {}
+                    Err(e) => summary.warnings.push(format!("{}: {e}", h.label)),
+                }
             }
-        }
-        for f in &bundle.forwards {
-            if v.put(f)? {
-                summary.forwards += 1;
+            for i in &bundle.identities {
+                v.put(i)?;
             }
-        }
-        Ok(())
+            for k in &bundle.known_hosts {
+                if v.put(k)? {
+                    summary.known_hosts += 1;
+                }
+            }
+            for f in &bundle.forwards {
+                if v.put(f)? {
+                    summary.forwards += 1;
+                }
+            }
+            Ok(())
+        })
     })?;
     for key in key_files {
         match crate::commands::keys::import_key_file(state, &key) {
