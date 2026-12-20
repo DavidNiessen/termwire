@@ -105,7 +105,7 @@ import { listeningSource, usePortsLiveness } from '../ports/liveness';
 import { terminalPorts, usePorts } from '../ports/store';
 import { ResumeNote, type ResumeNoteState } from './ResumeNote';
 import { readResumeProgram, resumeDecision, resumeLine, type ResumeProgram } from './resume';
-import { logDoc, logOf, restoredCards, savedAt } from './savedLog';
+import { LogSaver, logDoc, logOf, onFlushLogs, restoredCards, savedAt } from './savedLog';
 import {
   createJobScreen,
   createJobTracker,
@@ -3087,31 +3087,45 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       .catch(() => undefined);
   }, [tab.log, loadingSettings, settings.restoreOutput, hostedAttach, t]);
 
-  // The blocks are kept for the next start (see `savedLog.ts`), shortly after they change; a
-  // closed tab's go with it.
+  // The blocks are kept for the next start (see `savedLog.ts`), once they stopped changing
+  // for a moment (and before the vault locks or the window closes); a closed tab's go with it.
+  const logSaverRef = useRef<LogSaver | null>(null);
+  /** The last save of this tab's output, written or failed: deleting it waits for it. */
+  const logWrittenRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (loadingSettings) return;
     const doc = logDoc(tab.id);
     if (!settings.restoreTabs || !settings.restoreOutput) {
-      void commands.deleteSettings(doc).catch(() => undefined);
+      void logWrittenRef.current.then(() => commands.deleteSettings(doc)).catch(() => undefined);
       return;
     }
-    const save = () => {
-      void commands
-        .saveSettings(doc, logOf(cardsRef.current, Date.now()), true)
-        .then(() => {
+    const saver = new LogSaver(
+      () => cardsRef.current,
+      (log) =>
+        commands.saveSettings(doc, log, true).then(() => {
           // Saved under this tab's id now: the restored session's document is not needed.
           const from = restoredLogRef.current;
           if (from && from !== tab.id) {
             restoredLogRef.current = tab.id;
             void commands.deleteSettings(logDoc(from)).catch(() => undefined);
           }
-        })
-        .catch(() => undefined);
+        }),
+    );
+    logSaverRef.current = saver;
+    saver.changed();
+    const off = onFlushLogs(() => saver.flush());
+    return () => {
+      off();
+      logSaverRef.current = null;
+      // Still open (the setting changed, or the view moved): what changed is not lost. A
+      // closed tab's output goes (below); a locked vault saves nothing any more.
+      logWrittenRef.current = useApp.getState().tabs.some((x) => x.id === tab.id)
+        ? saver.flush()
+        : saver.written();
+      saver.dispose();
     };
-    const timer = setTimeout(save, 1500);
-    return () => clearTimeout(timer);
-  }, [cards, tab.id, loadingSettings, settings.restoreTabs, settings.restoreOutput]);
+  }, [tab.id, loadingSettings, settings.restoreTabs, settings.restoreOutput]);
+  useEffect(() => logSaverRef.current?.changed(), [cards]);
   useEffect(
     () => () => {
       // Closed, not taken away by locking the vault or opening another (it reopens from the
@@ -3121,7 +3135,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Kept for "Reopen closed" while it remembers this terminal.
       if (restoreOutput) keepClosedOutput(tab.id, logOf(cardsRef.current, Date.now()));
       if (restoreTabs && restoreOutput) {
-        void commands.deleteSettings(logDoc(tab.id)).catch(() => undefined);
+        void logWrittenRef.current
+          .then(() => commands.deleteSettings(logDoc(tab.id)))
+          .catch(() => undefined);
       }
     },
     [tab.id],

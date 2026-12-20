@@ -1,8 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Card } from './blockView/controller';
-import { logDoc, logOf, restoredCards, savedAt } from './savedLog';
+import {
+  flushLogs,
+  LogSaver,
+  logDoc,
+  logOf,
+  onFlushLogs,
+  restoredCards,
+  SAVE_IDLE_MS,
+  SAVE_MAX_WAIT_MS,
+  savedAt,
+  type SavedLog,
+} from './savedLog';
 
 const line = (text: string) => ({ runs: [{ text, style: {} }] });
 const card = (key: number, command: string, output: string[]): Card => ({
@@ -46,5 +57,115 @@ describe('saved logs', () => {
     expect(restoredCards(null)).toBeNull();
     expect(restoredCards({ version: 2, cards: [] })).toBeNull();
     expect(restoredCards({ version: 1, cards: [{ kind: 'command', prompt: 'x' }] })).toEqual([]);
+  });
+});
+
+describe('saving the output', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const setup = (fail = false) => {
+    vi.useFakeTimers();
+    let cards: Card[] = [];
+    const writes: SavedLog[] = [];
+    const saver = new LogSaver(
+      () => cards,
+      (log) => {
+        writes.push(log);
+        return fail ? Promise.reject(new Error('locked')) : Promise.resolve();
+      },
+      3,
+    );
+    return {
+      saver,
+      writes,
+      set: (next: Card[]) => {
+        cards = next;
+        saver.changed();
+      },
+    };
+  };
+
+  it('saves once the cards stopped changing', () => {
+    const { saver, writes, set } = setup();
+    set([card(1, 'ls', ['a'])]);
+    vi.advanceTimersByTime(SAVE_IDLE_MS - 1);
+    set([card(1, 'ls', ['a']), card(2, 'pwd', [])]);
+    vi.advanceTimersByTime(SAVE_IDLE_MS - 1);
+    expect(writes).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(writes.map((w) => w.cards.map((c) => c.command))).toEqual([['ls', 'pwd']]);
+    saver.dispose();
+  });
+
+  it('saves at least every so often while they keep changing', () => {
+    const { saver, writes, set } = setup();
+    for (let t = 0; t < SAVE_MAX_WAIT_MS; t += 1000) {
+      set([card(t, 'ls', [])]);
+      vi.advanceTimersByTime(1000);
+    }
+    expect(writes).toHaveLength(1);
+    saver.dispose();
+  });
+
+  it('does not save the same cards twice', () => {
+    const { saver, writes, set } = setup();
+    const a = card(1, 'old', ['a', 'b']);
+    const b = card(2, 'new', ['c']);
+    set([a, b]);
+    vi.advanceTimersByTime(SAVE_IDLE_MS);
+    // Changed, but not what is kept (the newest 3 lines).
+    set([card(0, 'gone', ['x']), a, b]);
+    vi.advanceTimersByTime(SAVE_IDLE_MS);
+    expect(writes).toHaveLength(1);
+    set([a, { ...b }]);
+    vi.advanceTimersByTime(SAVE_IDLE_MS);
+    expect(writes).toHaveLength(2);
+    saver.dispose();
+  });
+
+  it('saves the first time also without cards', () => {
+    const { saver, writes } = setup();
+    saver.changed();
+    vi.advanceTimersByTime(SAVE_IDLE_MS);
+    expect(writes).toEqual([{ version: 1, savedAt: expect.any(Number), cards: [] }]);
+    saver.dispose();
+  });
+
+  it('saves again after a failed save', async () => {
+    const { saver, writes, set } = setup(true);
+    const a = [card(1, 'ls', [])];
+    set(a);
+    await saver.flush();
+    saver.changed();
+    await saver.flush();
+    expect(writes).toHaveLength(2);
+  });
+
+  it('saves a pending change at once when flushed, and drops it when disposed', async () => {
+    const { saver, writes, set } = setup();
+    await saver.flush();
+    expect(writes).toHaveLength(0);
+    const off = onFlushLogs(() => saver.flush());
+    set([card(1, 'ls', [])]);
+    await flushLogs();
+    expect(writes).toHaveLength(1);
+    off();
+    set([card(2, 'pwd', [])]);
+    await flushLogs();
+    saver.dispose();
+    vi.advanceTimersByTime(SAVE_MAX_WAIT_MS);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('does not wait long for a save that does not finish', async () => {
+    vi.useFakeTimers();
+    const off = onFlushLogs(() => new Promise<void>(() => undefined));
+    const done = vi.fn();
+    void flushLogs(100).then(done);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(done).toHaveBeenCalled();
+    off();
   });
 });

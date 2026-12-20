@@ -33,22 +33,122 @@ const withoutImages = (lines: StyledLine[]): StyledLine[] =>
     return rest;
   });
 
+/** Where the cards `logOf` keeps start: the newest, up to `maxLines` lines (at least one). */
+function keptFrom(cards: readonly Card[], maxLines: number): number {
+  let lines = 0;
+  let from = cards.length;
+  for (let i = cards.length - 1; i >= 0; i--) {
+    const c = cards[i];
+    if (!c) continue;
+    const n = c.prompt.length + c.output.length;
+    if (lines + n > maxLines && from < cards.length) break;
+    lines += n;
+    from = i;
+  }
+  return from;
+}
+
 /**
  * What to save of `cards`: the newest, up to `MAX_LINES` lines, images left out (they are
  * large; the rows they covered stay).
  */
 export function logOf(cards: readonly Card[], now: number, maxLines = MAX_LINES): SavedLog {
-  const kept: Card[] = [];
-  let lines = 0;
-  for (let i = cards.length - 1; i >= 0; i--) {
-    const c = cards[i];
-    if (!c) continue;
-    const n = c.prompt.length + c.output.length;
-    if (lines + n > maxLines && kept.length > 0) break;
-    lines += n;
-    kept.unshift({ ...c, prompt: withoutImages(c.prompt), output: withoutImages(c.output) });
-  }
+  const kept = cards
+    .slice(keptFrom(cards, maxLines))
+    .filter(Boolean)
+    .map((c) => ({ ...c, prompt: withoutImages(c.prompt), output: withoutImages(c.output) }));
   return { version: 1, savedAt: now, cards: kept };
+}
+
+/** How long the output has to stay unchanged before it is saved. */
+export const SAVE_IDLE_MS = 5000;
+/** How long a change waits at most while the output keeps changing. */
+export const SAVE_MAX_WAIT_MS = 30_000;
+
+/**
+ * Saves a terminal's output (`logOf` its cards) once it has been unchanged for `SAVE_IDLE_MS`,
+ * and at least every `SAVE_MAX_WAIT_MS` while it keeps changing; not at all when the cards it
+ * would save are the ones it saved last (cards are replaced, never changed in place, so they
+ * are compared by identity). `flush` saves a pending change at once (locking, quitting).
+ */
+export class LogSaver {
+  private idle: ReturnType<typeof setTimeout> | null = null;
+  private deadline: ReturnType<typeof setTimeout> | null = null;
+  /** The cards saved last (`null`: none yet). */
+  private saved: readonly Card[] | null = null;
+  private writing: Promise<void> = Promise.resolve();
+
+  constructor(
+    private readonly cards: () => readonly Card[],
+    private readonly write: (log: SavedLog) => Promise<void>,
+    private readonly maxLines = MAX_LINES,
+  ) {}
+
+  /** The cards changed. */
+  changed(): void {
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = setTimeout(() => void this.save(), SAVE_IDLE_MS);
+    this.deadline ??= setTimeout(() => void this.save(), SAVE_MAX_WAIT_MS);
+  }
+
+  /** Saves a pending change now; resolves once what was saved last is written. */
+  flush(): Promise<void> {
+    return this.idle || this.deadline ? this.save() : this.writing;
+  }
+
+  /** Resolves once what was saved last is written. */
+  written(): Promise<void> {
+    return this.writing;
+  }
+
+  /** Drops a pending change. */
+  dispose(): void {
+    this.cancel();
+  }
+
+  private cancel(): void {
+    if (this.idle) clearTimeout(this.idle);
+    if (this.deadline) clearTimeout(this.deadline);
+    this.idle = null;
+    this.deadline = null;
+  }
+
+  private save(): Promise<void> {
+    this.cancel();
+    const cards = this.cards();
+    const kept = cards.slice(keptFrom(cards, this.maxLines));
+    const last = this.saved;
+    if (last?.length === kept.length && kept.every((c, i) => c === last[i])) return this.writing;
+    this.saved = kept;
+    this.writing = this.write(logOf(kept, Date.now(), this.maxLines)).catch(() => {
+      // Not saved: the next change saves them again.
+      if (this.saved === kept) this.saved = null;
+    });
+    return this.writing;
+  }
+}
+
+const flushers = new Set<() => Promise<void>>();
+
+/** Has `flushLogs` save `flush`'s terminal output too, until the returned function is called. */
+export function onFlushLogs(flush: () => Promise<void>): () => void {
+  flushers.add(flush);
+  return () => flushers.delete(flush);
+}
+
+/**
+ * Saves the output of every terminal that changed since it was saved, before the vault locks
+ * or the window closes; waits `timeoutMs` at most.
+ */
+export function flushLogs(timeoutMs = 2000): Promise<void> {
+  if (flushers.size === 0) return Promise.resolve();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    Promise.allSettled([...flushers].map((f) => f())).then(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 const isLines = (v: unknown): v is StyledLine[] =>
