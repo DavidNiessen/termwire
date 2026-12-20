@@ -27,7 +27,9 @@
 //! * a report that passes those checks but is otherwise invalid is rejected and removes the
 //!   records of its `pid`: the command it registered before is no longer known to be right;
 //! * a record also goes when the shell reports (`OSC 133 ; D`) the end of the command during
-//!   which it was registered, unless that command was stopped (`Ctrl+Z`) rather than ended.
+//!   which it was registered, unless that command was stopped (`Ctrl+Z`) rather than ended:
+//!   then the records go with the next command (`fg`), and with its end unless it is stopped
+//!   too. A process that reports again goes with the command running then.
 //!
 //! Memory is bounded: at most [`MAX_RECORDS`] records of at most [`MAX_ARGV`] arguments, and
 //! the replay times of at most [`MAX_SEEN`] processes. Parsing is linear in the report.
@@ -149,6 +151,8 @@ pub struct ResumeTracker {
     /// The shell's command running now (between `OSC 133 ; C` and `D`), by number.
     running: Option<u64>,
     next_command: u64,
+    /// The last command, if it was stopped rather than ended: its records go with the next.
+    stopped: Option<u64>,
 }
 
 impl ResumeTracker {
@@ -163,6 +167,7 @@ impl ResumeTracker {
             next_order: 0,
             running: None,
             next_command: 0,
+            stopped: None,
         })
     }
 
@@ -196,8 +201,18 @@ impl ResumeTracker {
                 let (kind, params) = split_once(rest, b';').unwrap_or((rest, &[]));
                 match kind {
                     b"C" => {
-                        self.running = Some(self.next_command);
+                        let command = self.next_command;
+                        self.running = Some(command);
                         self.next_command += 1;
+                        // The programs of a stopped command may go on in this one (`fg`): they
+                        // go when it ends.
+                        if let Some(stopped) = self.stopped.take() {
+                            for r in &mut self.records {
+                                if r.command == Some(stopped) {
+                                    r.command = Some(command);
+                                }
+                            }
+                        }
                         false
                     }
                     b"D" => {
@@ -219,12 +234,14 @@ impl ResumeTracker {
 
     /// The running command ended with `exit`: the programs that registered during it are gone,
     /// unless it was stopped (128 + SIGTSTP, SIGSTOP, SIGTTIN or SIGTTOU on Linux or macOS), as
-    /// with `Ctrl+Z`, which leaves the program waiting in the background.
+    /// with `Ctrl+Z`, which leaves the program waiting in the background: then they go with the
+    /// next command, which may bring it back (`fg`).
     fn command_ended(&mut self, exit: Option<i32>) -> bool {
         let Some(command) = self.running.take() else {
             return false;
         };
         if exit.is_some_and(|e| (145..=150).contains(&e)) {
+            self.stopped = Some(command);
             return false;
         }
         let before = self.records.len();
@@ -323,6 +340,8 @@ impl ResumeTracker {
         if let Some(r) = self.records.iter_mut().find(|r| r.pid == pid) {
             r.argv = argv;
             r.cwd = cwd;
+            // It goes with the command running now (a stopped program brought back by `fg`).
+            r.command = self.running;
             return Outcome::Registered;
         }
         if self.records.len() >= MAX_RECORDS {
@@ -793,6 +812,25 @@ mod tests {
             assert_eq!(t.records().len(), 2);
             assert!(feed(&mut t, &format!("pid=3:time={time}:clear=1")));
         }
+        // Stopped, then brought back (`fg`) and ended there: gone with that command.
+        assert!(!t.feed_osc(b"633;C", NOW));
+        assert!(feed(&mut t, &set(3, NOW + 2, &["vim"])));
+        assert!(!t.feed_osc(b"633;D;148", NOW));
+        assert!(!t.feed_osc(b"633;A", NOW));
+        assert!(!t.feed_osc(b"633;C", NOW));
+        assert!(!t.feed_osc(b"633;D;148", NOW));
+        assert_eq!(t.records().len(), 2, "stopped again: kept");
+        assert!(!t.feed_osc(b"633;C", NOW));
+        assert!(t.feed_osc(b"633;D;0", NOW));
+        assert_eq!(t.records().len(), 1);
+        // A program that reports again goes with the command running then.
+        assert!(feed(&mut t, &set(6, NOW, &["top"])));
+        assert!(!t.feed_osc(b"633;C", NOW));
+        assert!(!t.feed_osc(b"633;D;0", NOW), "registered at the prompt");
+        assert!(!t.feed_osc(b"633;C", NOW));
+        assert!(feed(&mut t, &set(6, NOW + 1, &["top", "-d", "1"])));
+        assert!(t.feed_osc(b"633;D;0", NOW));
+        assert_eq!(t.records().len(), 1);
         // A prompt without `D` ends the command too; a `D` without a command does nothing.
         assert!(!t.feed_osc(b"133;C", NOW));
         assert!(feed(&mut t, &set(4, NOW, &["htop"])));
