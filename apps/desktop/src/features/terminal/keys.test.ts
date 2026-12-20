@@ -66,6 +66,13 @@ describe('clipboard keys', () => {
     expect(clipboardKey(key('v'), false, false)).toBeNull();
   });
 
+  it('leaves Ctrl+V to a full-screen program, and ⌘V pastes there', () => {
+    expect(clipboardKey(key('v', { ctrl: true }), false, false, true)).toBeNull();
+    expect(clipboardKey(key('v', { meta: true }), true, false, true)).toBe('paste');
+    // Copying a selection stays.
+    expect(clipboardKey(key('c', { ctrl: true }), false, true, true)).toBe('copy');
+  });
+
   it('follows the physical key on other alphabets', () => {
     expect(clipboardKey({ ...key('с', { ctrl: true }), code: 'KeyC' }, false, true)).toBe('copy');
   });

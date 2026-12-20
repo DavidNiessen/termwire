@@ -62,13 +62,16 @@ export function isMacSelectAll(
 /**
  * Clipboard keys, as in Windows Terminal: outside macOS, Ctrl+C copies when text is selected
  * (and only then; otherwise it reaches the shell as ^C to interrupt), Ctrl+Shift+C copies too,
- * and Ctrl+V pastes. On macOS ⌘C copies and ⌘V pastes, so Ctrl+C always interrupts. A paste
- * is the browser's own paste event, which follows the key.
+ * and Ctrl+V pastes, except in a full-screen program (`fullScreen`), which keeps it as it keeps
+ * every control key (see `programKeeps`: Vim's visual block, Emacs' scroll); Ctrl+Shift+V pastes
+ * there. On macOS ⌘C copies and ⌘V pastes, so Ctrl+C always interrupts. A paste is the
+ * browser's own paste event, which follows the key.
  */
 export function clipboardKey(
   e: Pick<KeyboardEvent, 'type' | 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
   apple: boolean,
   hasSelection: boolean,
+  fullScreen = false,
 ): ClipboardKey {
   if (e.type !== 'keydown' || e.altKey) return null;
   const letter = letterOf(e);
@@ -82,7 +85,7 @@ export function clipboardKey(
   if (!e.ctrlKey || e.metaKey) return null;
   if (letter === 'c') return hasSelection ? 'copy' : null;
   // Ctrl+Shift+V is the Paste shortcut (Settings → Shortcuts).
-  if (letter === 'v' && !e.shiftKey) return 'paste';
+  if (letter === 'v' && !e.shiftKey && !fullScreen) return 'paste';
   return null;
 }
 
