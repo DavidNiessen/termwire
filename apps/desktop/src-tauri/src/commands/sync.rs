@@ -468,7 +468,8 @@ async fn sync_git(
         remote,
         credential.as_ref(),
         secret.as_deref().map(|s| &s[..]),
-    )?;
+    )
+    .await?;
     let transport = SmartTransport::new(connector);
     let result = match backend.exchange(&transport).await {
         Err(e) => Ok(Err(e)),

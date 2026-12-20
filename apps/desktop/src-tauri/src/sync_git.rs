@@ -180,8 +180,10 @@ pub struct SshGitConnector {
 
 impl SshGitConnector {
     /// Prepares the connection to `remote` with the credentials of the target (decrypted
-    /// from the vault now; they live only as long as this connector).
-    pub fn new(
+    /// from the vault now; they live only as long as this connector). Like every SSH
+    /// connection, asks the user before a saved password goes to a server it was not sent to
+    /// with their consent ([`crate::password_routes::ensure`]).
+    pub async fn new(
         app: &AppHandle,
         remote: &str,
         credential: Option<&Credential>,
@@ -210,6 +212,7 @@ impl SshGitConnector {
             hop.password = password;
             hop.host_key_policy = HostKeyPolicy::Ask;
         }
+        crate::password_routes::ensure(app, &plan).await?;
         let asker = Asker::Global(app.clone());
         let mut opts = net::connect_options(app, &plan, &asker)?;
         if let Some(hop) = opts.hops.last_mut() {
