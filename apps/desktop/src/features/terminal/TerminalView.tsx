@@ -245,6 +245,7 @@ import { handleOpenReport, listingFor, openFromTerminal, registerFileLinks } fro
 import { currentEditorSettings } from '../editor/settings';
 import { newFile } from '../editor/open';
 import { OutputAcks, parseFrame, rawBytes } from './outputFlow';
+import { latestEvery } from './latest';
 
 /** Where path suggestions can be listed for this tab. */
 function pathSource(tab: TerminalTab): PathSource {
@@ -357,6 +358,9 @@ function playBell(): void {
     // No audio output.
   }
 }
+
+/** Least time between two updates of the tab's title from the shell's (see `latestEvery`). */
+const TITLE_INTERVAL_MS = 250;
 
 function decodeBase64(b64: string): Uint8Array {
   const bin = atob(b64);
@@ -1978,8 +1982,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onWriteParsed(() => {
       if (!passwordFrame) passwordFrame = requestAnimationFrame(checkPassword);
     });
-    // The tab's title follows it with the "Shell title" setting (see `useTabTitles`).
-    term.onTitleChange((title) => updateTab(tab.id, { shellTitle: title || undefined }));
+    // The tab's title follows it with the "Shell title" setting (see `useTabTitles`). Programs
+    // animate their title (a spinner): the tab follows at most a few times a second.
+    const shellTitle = latestEvery((title: string) => {
+      updateTab(tab.id, { shellTitle: title || undefined });
+    }, TITLE_INTERVAL_MS);
+    term.onTitleChange((title) => shellTitle.set(title));
     /**
      * The command at the prompt with where it starts on screen (absolute cell index), for
      * text-field style selections. `null` when there is no prompt line to edit.
@@ -2579,6 +2587,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       window.removeEventListener('mouseup', onClickUp, true);
       cancelAnimationFrame(stickyFrame);
       cancelAnimationFrame(liveFrame);
+      shellTitle.flush();
       box?.dispose();
       box = null;
       surfaceBox?.dispose();
