@@ -45,7 +45,7 @@ So a function or alias you defined in this terminal works in the background too.
 
 Each running block has a row in the top right corner of the pane, oldest first: a pulsing dot, the **command** (without the `&`), **how long it has been running** and a **stop button**. The terminal's tab shows a mark with how many run, also while you look at another tab.
 
-Click a block's command to **see its output** (**Show output**): everything it wrote since it started, as a terminal would show it (colours, progress bars and lines it draws again), and it follows as the block writes more, until you scroll back. Links and file names in it open as in the blocks. Click again to close it (**Hide output**). Until it writes anything, it says **No output yet**. Termwire keeps as many lines of it as the terminal's scrollback.
+Click a block's command to **see its output** (**Show output**): what it wrote since it started, as a terminal would show it (colours, progress bars and lines it draws again), and it follows as the block writes more, until you scroll back. Long output shows its last 500 lines first: **Show earlier output** shows all of it. Links and file names in it open as in the blocks. Click again to close it (**Hide output**). Until it writes anything, it says **No output yet**. Termwire keeps as many lines of it as the terminal's scrollback.
 
 ## Stop one
 
