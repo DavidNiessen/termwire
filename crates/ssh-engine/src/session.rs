@@ -3,6 +3,7 @@
 
 use crate::connection::Connection;
 use crate::error::SshError;
+use crate::handler::Shared;
 use crate::x11::{MIT_MAGIC_COOKIE, X11Forward};
 use russh::client::Msg;
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Sig};
@@ -234,6 +235,7 @@ impl Connection {
         let mut early = Vec::new();
         let mut early_bytes = 0;
         let mut x11_refused = false;
+        let mut x11_registration = None;
         if let Some(x11) = req.x11 {
             let x11 = Arc::new(x11);
             write
@@ -248,9 +250,7 @@ impl Connection {
             loop {
                 match read.wait().await {
                     Some(ChannelMsg::Success) => {
-                        if let Ok(mut f) = self.inner.shared.x11.lock() {
-                            f.push(x11);
-                        }
+                        x11_registration = Some(X11Registration::new(&self.inner.shared, x11));
                         break;
                     }
                     Some(ChannelMsg::Failure) => {
@@ -294,6 +294,8 @@ impl Connection {
         let write = guard.disarm();
         let (tx, rx) = mpsc::channel(1024);
         tokio::spawn(async move {
+            // The server may open X11 channels with this cookie only while the shell runs.
+            let _x11 = x11_registration;
             for e in early {
                 if tx.send(e).await.is_err() {
                     return;
@@ -456,6 +458,32 @@ impl Drop for StopOnDrop {
 async fn stop(write: Arc<ChannelWriteHalf<Msg>>) {
     let _ = write.signal(Sig::TERM).await;
     let _ = write.close().await;
+}
+
+/// An X11 forward the server may open channels for, registered while its shell runs.
+struct X11Registration {
+    shared: Arc<Shared>,
+    forward: Arc<X11Forward>,
+}
+
+impl X11Registration {
+    fn new(shared: &Arc<Shared>, forward: Arc<X11Forward>) -> Self {
+        if let Ok(mut f) = shared.x11.lock() {
+            f.push(forward.clone());
+        }
+        Self {
+            shared: shared.clone(),
+            forward,
+        }
+    }
+}
+
+impl Drop for X11Registration {
+    fn drop(&mut self) {
+        if let Ok(mut f) = self.shared.x11.lock() {
+            f.retain(|x| !Arc::ptr_eq(x, &self.forward));
+        }
+    }
 }
 
 /// A command started with [`Connection::exec_events`]: its output, stderr and exit status as
@@ -832,6 +860,22 @@ fn to_event(msg: ChannelMsg) -> Option<ShellEvent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn x11_forwards_are_registered_while_their_shell_runs() {
+        let shared = Arc::new(Shared::default());
+        let display = crate::x11::X11Display::parse(":0").expect("display");
+        let forward = |d| Arc::new(X11Forward::with_cookie(d, None).expect("forward"));
+        let a = X11Registration::new(&shared, forward(display.clone()));
+        let b = X11Registration::new(&shared, forward(display));
+        assert_eq!(shared.x11.lock().expect("lock").len(), 2);
+        drop(a);
+        let left = shared.x11.lock().expect("lock").clone();
+        assert_eq!(left.len(), 1);
+        assert!(Arc::ptr_eq(&left[0], &b.forward));
+        drop(b);
+        assert!(shared.x11.lock().expect("lock").is_empty());
+    }
 
     #[test]
     fn early_output_is_capped() {
