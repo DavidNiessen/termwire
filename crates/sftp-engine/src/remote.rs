@@ -15,6 +15,9 @@ use tokio::io::AsyncSeekExt;
 
 /// Maximum number of symlinks resolved (one `stat` each) per directory listing.
 const MAX_LINK_RESOLVES: usize = 256;
+/// How many of those `stat`s are asked at once: each is a round trip to the server, and the
+/// channel carries several requests at a time.
+const LINK_RESOLVES_AT_ONCE: usize = 16;
 /// Most entries (and bytes of names) one listing reads before giving up, so a hostile server
 /// streaming endless `READDIR` answers cannot exhaust memory.
 pub const MAX_LIST_ENTRIES: usize = 250_000;
@@ -73,6 +76,34 @@ fn kind_of(t: FileType) -> EntryKind {
         FileType::Symlink => EntryKind::Symlink,
         FileType::Other => EntryKind::Other,
     }
+}
+
+/// `f` of each item's value, at most `limit` running at once; with the items' keys (in no
+/// particular order). Dropping the future stops those still running.
+async fn map_at_most<K, V, T, F, Fut>(items: Vec<(K, V)>, limit: usize, f: F) -> Vec<(K, T)>
+where
+    K: Send + 'static,
+    T: Send + 'static,
+    F: Fn(V) -> Fut,
+    Fut: std::future::Future<Output = T> + Send + 'static,
+{
+    let mut out = Vec::with_capacity(items.len());
+    let mut running = tokio::task::JoinSet::new();
+    let mut items = items.into_iter();
+    loop {
+        while running.len() < limit.max(1) {
+            let Some((k, v)) = items.next() else { break };
+            let fut = f(v);
+            running.spawn(async move { (k, fut.await) });
+        }
+        match running.join_next().await {
+            Some(Ok(done)) => out.push(done),
+            // (A task only fails by panicking: its item is left out.)
+            Some(Err(_)) => {}
+            None => break,
+        }
+    }
+    out
 }
 
 fn time(t: Option<u32>) -> Option<SystemTime> {
@@ -175,7 +206,6 @@ impl FileSystem for Remote {
                 .collect(),
         };
         let mut out = Vec::new();
-        let mut resolved = 0usize;
         for (name, attrs) in rd {
             // Never trust server-provided names: drop anything that is not a plain component.
             if let Err(e) = validate_name(&name) {
@@ -183,17 +213,32 @@ impl FileSystem for Remote {
                 continue;
             }
             let full = remote_join(path, &name)?;
-            let mut e = entry_from(name, full, &attrs);
-            if e.kind == EntryKind::Symlink && resolved < MAX_LINK_RESOLVES {
-                resolved += 1;
-                e.link_target_kind = self
-                    .session
-                    .metadata(e.path.as_str())
+            out.push(entry_from(name, full, &attrs));
+        }
+        // What the first symlinks point at, several asked at once.
+        let links: Vec<(usize, String)> = out
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.kind == EntryKind::Symlink)
+            .take(MAX_LINK_RESOLVES)
+            .map(|(i, e)| (i, e.path.clone()))
+            .collect();
+        let session = Arc::clone(&self.session);
+        let kinds = map_at_most(links, LINK_RESOLVES_AT_ONCE, move |link: String| {
+            let session = Arc::clone(&session);
+            async move {
+                session
+                    .metadata(link)
                     .await
                     .ok()
-                    .map(|a| kind_of(a.file_type()));
+                    .map(|a| kind_of(a.file_type()))
             }
-            out.push(e);
+        })
+        .await;
+        for (i, kind) in kinds {
+            if let Some(e) = out.get_mut(i) {
+                e.link_target_kind = kind;
+            }
         }
         Ok(out)
     }
@@ -412,5 +457,41 @@ impl FileSystem for Remote {
                 .map_err(|e| FsError::stream(&e, path))?;
         }
         Ok(Box::new(f))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn maps_every_item_with_at_most_limit_at_once() {
+        let now = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let items: Vec<(usize, u64)> = (0..40).map(|i| (i, 40 - i as u64)).collect();
+        let (n, m) = (Arc::clone(&now), Arc::clone(&most));
+        let mut out = map_at_most(items, 4, move |v: u64| {
+            let (now, most) = (Arc::clone(&n), Arc::clone(&m));
+            async move {
+                let running = now.fetch_add(1, Ordering::SeqCst) + 1;
+                most.fetch_max(running, Ordering::SeqCst);
+                // Later items finish first.
+                tokio::time::sleep(Duration::from_millis(v % 5)).await;
+                now.fetch_sub(1, Ordering::SeqCst);
+                v * 2
+            }
+        })
+        .await;
+        out.sort_unstable();
+        let want: Vec<(usize, u64)> = (0..40).map(|i| (i, (40 - i as u64) * 2)).collect();
+        assert_eq!(out, want);
+        assert!(most.load(Ordering::SeqCst) <= 4);
+        assert!(most.load(Ordering::SeqCst) > 1, "ran one at a time");
+        assert!(
+            map_at_most(Vec::<(usize, u64)>::new(), 4, |v: u64| async move { v })
+                .await
+                .is_empty()
+        );
     }
 }

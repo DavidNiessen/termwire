@@ -121,16 +121,38 @@ pub(crate) fn entry_from(path: &Path, m: &Metadata, link_target: Option<EntryKin
 }
 
 async fn lstat_path(path: &Path) -> Result<Entry, FsError> {
-    let p = path.to_string_lossy();
-    let m = tokio::fs::symlink_metadata(path)
+    let p = path.to_owned();
+    tokio::task::spawn_blocking(move || lstat_blocking(&p))
         .await
-        .map_err(|e| FsError::io(&e, &p))?;
+        .map_err(|e| FsError::Io(e.to_string()))?
+}
+
+/// [`lstat_path`] on the calling thread (one that may block).
+fn lstat_blocking(path: &Path) -> Result<Entry, FsError> {
+    let m =
+        std::fs::symlink_metadata(path).map_err(|e| FsError::io(&e, &path.to_string_lossy()))?;
     let target = if m.file_type().is_symlink() {
-        tokio::fs::metadata(path).await.ok().map(|t| kind_of(&t))
+        std::fs::metadata(path).ok().map(|t| kind_of(&t))
     } else {
         None
     };
     Ok(entry_from(path, &m, target))
+}
+
+/// The entries of folder `path`, on the calling thread (one that may block).
+fn list_blocking(path: &str) -> Result<Vec<Entry>, FsError> {
+    let rd = std::fs::read_dir(path).map_err(|e| FsError::io(&e, path))?;
+    let mut out = Vec::new();
+    for de in rd {
+        let de = de.map_err(|e| FsError::io(&e, path))?;
+        match lstat_blocking(&de.path()) {
+            Ok(e) => out.push(e),
+            // Vanished between readdir and lstat.
+            Err(FsError::NotFound(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(out)
 }
 
 /// `\\?\C:\x` → `C:\x` and `\\?\UNC\server\share` → `\\server\share`; other paths are
@@ -171,20 +193,12 @@ impl FileSystem for Local {
     }
 
     async fn list(&self, path: &str) -> Result<Vec<Entry>, FsError> {
-        let mut rd = tokio::fs::read_dir(path)
+        // All of it on one blocking thread: through tokio::fs each entry took two or three
+        // trips to the blocking pool (its lstat, a symlink's stat), besides the reads.
+        let p = path.to_owned();
+        tokio::task::spawn_blocking(move || list_blocking(&p))
             .await
-            .map_err(|e| FsError::io(&e, path))?;
-        let mut out = Vec::new();
-        while let Some(de) = rd.next_entry().await.map_err(|e| FsError::io(&e, path))? {
-            let p = de.path();
-            match lstat_path(&p).await {
-                Ok(e) => out.push(e),
-                // Vanished between readdir and lstat.
-                Err(FsError::NotFound(_)) => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(out)
+            .map_err(|e| FsError::Io(e.to_string()))?
     }
 
     async fn stat(&self, path: &str) -> Result<Entry, FsError> {
@@ -501,5 +515,33 @@ mod tests {
         .await
         .expect_err("limit");
         assert!(matches!(err, FsError::LimitExceeded(_)));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn lists_symlinks_with_what_they_point_at() {
+        let d = tmp();
+        let root = d.path();
+        std::fs::create_dir(root.join("dir")).expect("mkdir");
+        std::fs::write(root.join("file"), b"x").expect("write");
+        std::os::unix::fs::symlink(root.join("dir"), root.join("to-dir")).expect("symlink");
+        std::os::unix::fs::symlink(root.join("gone"), root.join("dangling")).expect("symlink");
+        let mut list = Local.list(&root.to_string_lossy()).await.expect("list");
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        let seen: Vec<_> = list
+            .iter()
+            .map(|e| (e.name.as_str(), e.kind, e.link_target_kind))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("dangling", EntryKind::Symlink, None),
+                ("dir", EntryKind::Dir, None),
+                ("file", EntryKind::File, None),
+                ("to-dir", EntryKind::Symlink, Some(EntryKind::Dir)),
+            ]
+        );
+        let missing = Local.list(&root.join("nope").to_string_lossy()).await;
+        assert!(matches!(missing, Err(FsError::NotFound(_))));
     }
 }
