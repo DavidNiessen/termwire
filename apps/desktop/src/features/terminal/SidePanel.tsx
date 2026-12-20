@@ -135,7 +135,6 @@ export function TerminalSidePanel({
 function SnippetList({ tabId }: { tabId: string }) {
   const { t } = useTranslation();
   const snippets = useSnippets().data ?? EMPTY;
-  const tabs = useApp((s) => s.tabs);
   const [q, setQ] = useState('');
   const run = (script: string, execute: boolean, all: boolean) => {
     if (snippetVariables(script).some((v) => !v.default)) {
@@ -143,7 +142,10 @@ function SnippetList({ tabId }: { tabId: string }) {
       return;
     }
     const targets = all
-      ? tabs.filter((x) => x.kind === 'terminal' && x.status === 'connected').map((x) => x.id)
+      ? useApp
+          .getState()
+          .tabs.filter((x) => x.kind === 'terminal' && x.status === 'connected')
+          .map((x) => x.id)
       : [tabId];
     typeText(targets, renderSnippet(script, {}), execute);
     terminalRegistry.get(tabId)?.focus();

@@ -101,7 +101,7 @@ import {
   useProgramStatusWatcher,
   useStatusShown,
 } from '../features/terminal/NeedsYou';
-import { statusOfTab, useNeedsYou, useProgramStatus } from '../features/terminal/programStatus';
+import { useNeedsYou } from '../features/terminal/programStatus';
 import { TabJobsMark } from '../features/terminal/JobsMark';
 import { StatusIndicator } from '../features/terminal/StatusIndicator';
 import {
@@ -148,7 +148,7 @@ import { SerialDialog } from '../features/terminal/SerialDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 import { GlobalPrompts } from './GlobalPrompts';
 import { WindowBar } from './WindowControls';
-import { TitleBar, useTabMenu } from './TitleBar';
+import { TitleBar, useTabMenu, useTabStatus } from './TitleBar';
 import { SECTIONS, VaultBadge, VaultNav } from './VaultNav';
 
 // The vault's sections other than the hosts and snippets (which terminals use too): each is
@@ -1001,10 +1001,7 @@ function PhoneSessionBar({ onBack }: { onBack: () => void }) {
 
 /** The status a program in a tab reported (see `programStatus.ts`), as a mark, if shown. */
 function TabStatus({ tab }: { tab: Tab }) {
-  const shown = useStatusShown();
-  const tabs = useApp((s) => s.tabs);
-  const byTab = useProgramStatus((s) => s.byTab);
-  const status = shown ? statusOfTab(tab, tabs, byTab) : null;
+  const status = useTabStatus(tab);
   return status ? <StatusIndicator record={status} where={tab.title} /> : null;
 }
 

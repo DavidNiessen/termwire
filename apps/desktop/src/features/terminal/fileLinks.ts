@@ -236,7 +236,9 @@ export function findCandidates(text: string, listing?: Listing | null): Candidat
 }
 
 /** Where files of a terminal tab live, in the order to try. */
-export function sourcesOf(tab: TerminalTab): FsSource[] {
+export function sourcesOf(
+  tab: Pick<TerminalTab, 'protocol' | 'sessionId' | 'hostId' | 'container'>,
+): FsSource[] {
   if (tab.protocol === 'local') return [{ type: 'local' }];
   if (tab.protocol === 'ssh' || tab.protocol === 'mosh') {
     const out: FsSource[] = [];

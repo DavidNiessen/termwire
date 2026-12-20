@@ -13,6 +13,7 @@ import { Hand } from 'lucide-react';
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { useShallow } from 'zustand/react/shallow';
 
 import { DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
@@ -54,6 +55,11 @@ function terminalTitle(tabs: readonly Tab[], id: string): string {
   return ws && ws.title !== tab.title ? `${tab.title} — ${ws.title}` : tab.title;
 }
 
+/** The titles of the terminals of `items` (only theirs: not every change to the tabs). */
+function useTitles(items: readonly NeedsYouItem[]): string[] {
+  return useApp(useShallow((s) => items.map((item) => terminalTitle(s.tabs, item.tabId))));
+}
+
 /** One line of the list: the mark, the terminal, the program's state and message. */
 function ItemLine({ item, title }: { item: NeedsYouItem; title: string }) {
   const { t } = useTranslation();
@@ -83,14 +89,14 @@ export function NeedsYouButton() {
   const { t } = useTranslation();
   const shown = useStatusShown();
   const items = useNeedsYou();
-  const tabs = useApp((s) => s.tabs);
+  const titles = useTitles(items);
   if (!shown || items.length === 0) return null;
   const blocked = items.some((i) => i.record.state === 'blocked');
   const label = t('programStatus.needsYou.open', { count: items.length });
-  const entries: MenuItemDef[] = items.map((item) => ({
+  const entries: MenuItemDef[] = items.map((item, i) => ({
     label: (
       <span className="flex max-w-[min(24rem,80vw)] min-w-0 items-center">
-        <ItemLine item={item} title={terminalTitle(tabs, item.tabId)} />
+        <ItemLine item={item} title={titles[i] ?? ''} />
       </span>
     ),
     // Two lines: the terminal, then the program and what it says.
@@ -133,7 +139,7 @@ export function NeedsYouSection() {
   const { t } = useTranslation();
   const shown = useStatusShown();
   const items = useNeedsYou();
-  const tabs = useApp((s) => s.tabs);
+  const titles = useTitles(items);
   if (!shown || items.length === 0) return null;
   return (
     <section aria-labelledby="needs-you-heading" className="mb-5">
@@ -141,7 +147,7 @@ export function NeedsYouSection() {
         {t('programStatus.needsYou.title')}
       </h2>
       <div className="grid gap-2">
-        {items.map((item) => (
+        {items.map((item, i) => (
           <button
             key={item.tabId}
             type="button"
@@ -152,7 +158,7 @@ export function NeedsYouSection() {
               item.record.state === 'blocked' && 'border-accent/40',
             )}
           >
-            <ItemLine item={item} title={terminalTitle(tabs, item.tabId)} />
+            <ItemLine item={item} title={titles[i] ?? ''} />
           </button>
         ))}
       </div>
