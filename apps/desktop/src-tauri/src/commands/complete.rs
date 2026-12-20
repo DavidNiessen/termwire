@@ -1055,14 +1055,31 @@ fn command_shape(spec: &term_intel::CommandSpec) -> CommandShape {
 /// by every spelling, so the terminal can colour subcommands as they are typed.
 #[tauri::command]
 #[specta::specta]
-pub fn term_command_shapes(shell: Option<ShellDialect>) -> BTreeMap<String, CommandShape> {
+pub async fn term_command_shapes(shell: Option<ShellDialect>) -> BTreeMap<String, CommandShape> {
     let dialect: term_intel::Dialect = shell.unwrap_or_default().into();
+    // The specs may still be parsed (see `prewarm_specs`): not on the main thread.
+    tauri::async_runtime::spawn_blocking(move || command_shapes(dialect))
+        .await
+        .unwrap_or_default()
+}
+
+fn command_shapes(dialect: term_intel::Dialect) -> BTreeMap<String, CommandShape> {
     term_intel::SpecSet::for_dialect(dialect)
         .names()
         .into_iter()
         .filter(|(_, spec)| !spec.subcommands.is_empty())
         .map(|(name, spec)| (name.to_owned(), command_shape(spec)))
         .collect()
+}
+
+/// Parses the built-in command specs (several MB of JSON, parsed on first use) ahead of the
+/// first terminal; on Windows also those of PowerShell and cmd.
+pub fn prewarm_specs() {
+    let _ = term_intel::SpecSet::builtin();
+    if cfg!(windows) {
+        let _ = term_intel::SpecSet::for_dialect(term_intel::Dialect::PowerShell);
+        let _ = term_intel::SpecSet::for_dialect(term_intel::Dialect::Cmd);
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]
@@ -1469,7 +1486,7 @@ mod tests {
 
     #[test]
     fn command_shapes_list_subcommands_and_value_options() {
-        let shapes = term_command_shapes(None);
+        let shapes = command_shapes(term_intel::Dialect::Posix);
         let git = &shapes["git"];
         assert!(git.value_options.contains(&"-C".to_owned()));
         let commit = &git.subcommands["commit"];
@@ -1479,7 +1496,7 @@ mod tests {
         assert!(!shapes.contains_key("ls"));
         // PowerShell's own specs have no subcommands, but the POSIX ones it builds on do.
         assert!(
-            term_command_shapes(Some(ShellDialect::Cmd))
+            command_shapes(term_intel::Dialect::Cmd)
                 .values()
                 .all(|s| !s.subcommands.is_empty())
         );

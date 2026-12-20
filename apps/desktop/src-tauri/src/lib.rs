@@ -483,6 +483,8 @@ pub fn run() {
         app.manage(logs::LogState::default());
         app.manage(runbooks::RunbookManager::default());
         complete::watch_vault(app.handle());
+        // Parsed on first use otherwise, by the first terminal (several MB of JSON).
+        std::thread::spawn(complete::prewarm_specs);
         app.manage(ai::AiManager::new(&app.path().app_data_dir()?));
         mobile::init(app.handle());
         app.manage(std::sync::Arc::new(agent::AgentState::new(
