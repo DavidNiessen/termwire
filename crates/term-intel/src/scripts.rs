@@ -1973,8 +1973,11 @@ mod tests {
                 .stderr(Stdio::piped())
                 .spawn()
                 .and_then(|mut c| {
-                    // Twice: the second time adds no marks.
-                    let input = format!("{line}{line}\nexit\r\n");
+                    // A console reads each `\r` as Enter, but a pipe only ends a line at
+                    // `\n`, so give every loader line its own `\r\n`. Twice: the second
+                    // time adds no marks.
+                    let lines = line.replace('\r', "\r\n");
+                    let input = format!("{lines}{lines}exit\r\n");
                     c.stdin.take().unwrap().write_all(input.as_bytes())?;
                     c.wait_with_output()
                 })
