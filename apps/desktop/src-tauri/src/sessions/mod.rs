@@ -217,9 +217,27 @@ pub(crate) enum Out<E = SessionEvent> {
     Event(E),
 }
 
+/// Why [`forward_output`] stopped.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Ended {
+    /// Every sender is gone and everything queued went out.
+    Drained,
+    /// The UI is gone.
+    UiGone,
+}
+
+/// Passes on an item that is not output; `false` once the UI is gone.
+fn pass<E>(item: Out<E>, send_event: &mut impl FnMut(E) -> bool) -> bool {
+    match item {
+        Out::Event(e) => send_event(e),
+        // Output is batched by the caller.
+        Out::Data(_) => true,
+    }
+}
+
 /// Forwards what is queued on `rx` in order: output as raw messages that start with `header`
 /// (to `send_data`), events as they are (to `send_event`). Both return `false` once the UI is
-/// gone.
+/// gone. Returns why it stopped.
 ///
 /// Output after a quiet spell, such as the echo of a keystroke, goes out at once together with
 /// whatever is already queued: waiting for more would only delay what the user sees. While
@@ -231,30 +249,30 @@ async fn forward_output<E>(
     header: &[u8],
     mut send_data: impl FnMut(Vec<u8>) -> bool,
     mut send_event: impl FnMut(E) -> bool,
-) {
+) -> Ended {
     let mut last_flush: Option<tokio::time::Instant> = None;
     loop {
         let first = match rx.recv().await {
-            None => break,
-            Some(Out::Event(e)) => {
-                if !send_event(e) {
-                    break;
+            None => return Ended::Drained,
+            Some(Out::Data(d)) => d,
+            Some(other) => {
+                if !pass(other, &mut send_event) {
+                    return Ended::UiGone;
                 }
                 continue;
             }
-            Some(Out::Data(d)) => d,
         };
         let mut buf = Vec::with_capacity(header.len() + first.len());
         buf.extend_from_slice(header);
         buf.extend_from_slice(&first);
         drop(first);
         let full = |buf: &Vec<u8>| buf.len() - header.len() >= MAX_BATCH;
-        let mut event = None;
+        let mut next = None;
         while !full(&buf) {
             match rx.try_recv() {
                 Ok(Out::Data(more)) => buf.extend_from_slice(&more),
-                Ok(Out::Event(e)) => {
-                    event = Some(e);
+                Ok(other) => {
+                    next = Some(other);
                     break;
                 }
                 Err(_) => break,
@@ -263,14 +281,14 @@ async fn forward_output<E>(
         // Busy: the previous message went out less than an interval ago, so this one collects
         // what arrives until the interval is over.
         if let Some(prev) = last_flush
-            && event.is_none()
+            && next.is_none()
         {
             let deadline = prev + FLUSH_INTERVAL;
             while !full(&buf) {
                 match tokio::time::timeout_at(deadline, rx.recv()).await {
                     Ok(Some(Out::Data(more))) => buf.extend_from_slice(&more),
-                    Ok(Some(Out::Event(e))) => {
-                        event = Some(e);
+                    Ok(Some(other)) => {
+                        next = Some(other);
                         break;
                     }
                     Ok(None) | Err(_) => break,
@@ -278,13 +296,13 @@ async fn forward_output<E>(
             }
         }
         if !send_data(buf) {
-            break;
+            return Ended::UiGone;
         }
         last_flush = Some(tokio::time::Instant::now());
-        if let Some(e) = event
-            && !send_event(e)
+        if let Some(item) = next
+            && !pass(item, &mut send_event)
         {
-            break;
+            return Ended::UiGone;
         }
     }
 }
@@ -360,7 +378,9 @@ pub struct EventSink {
 
 /// Starts forwarding what is queued on the returned sender to `channel` (see
 /// [`forward_output`]), output as raw messages that start with `header`. Once the UI is gone,
-/// `flow` waits no more.
+/// `flow` waits no more. A forwarder that
+/// merely ran out of senders (a background block that ended) leaves `flow` as it is: the
+/// terminal's other forwarders still count on it.
 fn spawn_forwarder(
     channel: SessionChannel,
     header: Vec<u8>,
@@ -369,8 +389,10 @@ fn spawn_forwarder(
     let (tx, rx) = mpsc::unbounded_channel::<Out>();
     tauri::async_runtime::spawn(async move {
         let events = channel.clone();
-        forward_output(rx, &header, |buf| channel.raw(buf), |e| events.event(&e)).await;
-        flow.close();
+        let ended = forward_output(rx, &header, |buf| channel.raw(buf), |e| events.event(&e)).await;
+        if ended == Ended::UiGone {
+            flow.close();
+        }
     });
     tx
 }
@@ -939,7 +961,10 @@ pub fn finish(app: &tauri::AppHandle, id: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{FLUSH_INTERVAL, Out, STATUS_INTERVAL, forward_output, forward_status, session_id};
+    use super::{
+        Ended, FLUSH_INTERVAL, Out, STATUS_INTERVAL, SessionChannel, flow, forward_output,
+        forward_status, session_id, spawn_forwarder,
+    };
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
@@ -1040,6 +1065,54 @@ mod tests {
         drop(tx.0);
         assert_eq!(out.recv().await, Some(b"bye".to_vec()));
         assert_eq!(out.recv().await, None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tells_why_it_stopped() {
+        let (tx, rx) = mpsc::unbounded_channel::<Out<&'static str>>();
+        tx.send(Out::Data(b"a".to_vec())).expect("send");
+        drop(tx);
+        assert_eq!(
+            forward_output(rx, &[], |_| true, |_| true).await,
+            Ended::Drained
+        );
+        let (tx, rx) = mpsc::unbounded_channel::<Out<&'static str>>();
+        tx.send(Out::Data(b"a".to_vec())).expect("send");
+        assert_eq!(
+            forward_output(rx, &[], |_| false, |_| true).await,
+            Ended::UiGone
+        );
+        let (tx, rx) = mpsc::unbounded_channel::<Out<&'static str>>();
+        tx.send(Out::Event("closed")).expect("send");
+        assert_eq!(
+            forward_output(rx, &[], |_| true, |_| false).await,
+            Ended::UiGone
+        );
+    }
+
+    /// Whether `flow` lets its session read on now.
+    async fn reads_on(flow: &flow::Flow) -> bool {
+        tokio::time::timeout(Duration::from_millis(50), flow.ready())
+            .await
+            .is_ok()
+    }
+
+    #[tokio::test]
+    async fn a_finished_block_leaves_the_terminal_under_flow_control() {
+        let flow = Arc::new(flow::Flow::default());
+        let ui = SessionChannel::to(|_| Ok(()));
+        // A background block's forwarder that ran out of senders (its block ended).
+        let block = spawn_forwarder(ui.clone(), vec![1], flow.clone());
+        block.send(Out::Data(b"done".to_vec())).expect("send");
+        drop(block);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        flow.sent(flow::HIGH_WATER + 1);
+        assert!(!reads_on(&flow).await);
+        // The UI going is what ends the waiting.
+        let gone = SessionChannel::to(|_| Err(tauri::Error::FailedToReceiveMessage));
+        let terminal = spawn_forwarder(gone, vec![0], flow.clone());
+        terminal.send(Out::Data(b"x".to_vec())).expect("send");
+        assert!(reads_on(&flow).await);
     }
 
     #[tokio::test(start_paused = true)]

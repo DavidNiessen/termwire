@@ -36,6 +36,14 @@ impl SessionChannel {
     pub fn raw(&self, message: Vec<u8>) -> bool {
         self.0.send(InvokeResponseBody::Raw(message)).is_ok()
     }
+
+    /// A channel to `ui` instead of a webview (tests).
+    #[cfg(test)]
+    pub fn to(
+        ui: impl Fn(InvokeResponseBody) -> tauri::Result<()> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Channel::new(ui))
+    }
 }
 
 /// The header of a raw message of background block `id`'s output (ids are short; longer ones
