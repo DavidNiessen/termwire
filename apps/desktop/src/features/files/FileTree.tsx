@@ -30,6 +30,7 @@ import { useEditorSettings } from '../editor/settings';
 import { sourceKey } from '../editor/store';
 import { EntryIcon } from './fileIcons';
 import { listingKey, REMOTE_REFRESH, useFolderWatch, useRefreshWhenShown } from './listing';
+import { useKeepFocusInList } from './keepFocus';
 import { useRowHeight } from './rowHeight';
 
 /** Row height with a mouse (taller with a finger: see rowHeight.ts). */
@@ -241,6 +242,7 @@ export function FileTree({
     y: number;
   } | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  const keepFocus = useKeepFocusInList(list);
   const dragRef = useRef<typeof drag>(null);
 
   const dirs = useMemo(() => [root, ...[...open].filter((d) => isUnder(root, d))], [root, open]);
@@ -567,6 +569,7 @@ export function FileTree({
           const mark = decorate?.(e) ?? null;
           const row = (
             <div
+              ref={keepFocus}
               role="treeitem"
               aria-level={r.depth + 1}
               aria-expanded={e.kind === 'dir' ? r.open : undefined}

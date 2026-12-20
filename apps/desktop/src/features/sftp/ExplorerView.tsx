@@ -45,6 +45,7 @@ import {
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type Ref,
+  type RefCallback,
   type RefObject,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -74,6 +75,7 @@ import { openInEditor } from '../editor/open';
 import { useEditorSettings } from '../editor/settings';
 import { EntryIcon } from '../files/fileIcons';
 import { REMOTE_REFRESH, useFolderWatch, useRefreshWhenShown } from '../files/listing';
+import { useKeepFocusInList } from '../files/keepFocus';
 import { useRowHeight } from '../files/rowHeight';
 import { requestClose, splitPane } from '../terminal/tabActions';
 
@@ -255,6 +257,8 @@ interface RowProps {
   drop: boolean;
   /** A copy of the entry from or to here, shown on its icon. */
   transfer: Transfer | undefined;
+  /** Hands the focus to the list when the row is scrolled away (`useKeepFocusInList`). */
+  keepFocus: RefCallback<HTMLElement>;
 }
 
 /**
@@ -269,9 +273,11 @@ const ExplorerRow = memo(function ExplorerRow({
   tabStop,
   drop,
   transfer,
+  keepFocus,
 }: RowProps) {
   return (
     <div
+      ref={keepFocus}
       role="option"
       aria-selected={selected}
       // (Only the rows in view are rendered.)
@@ -359,6 +365,7 @@ const ExplorerRows = memo(function ExplorerRows({
 }) {
   const ROW = useRowHeight(ROW_FINE, ROW_COARSE);
   const box = useRef<HTMLDivElement>(null);
+  const keepFocus = useKeepFocusInList(scroller);
   // The rows' part of the list in view: from `top` (may be negative), `height` tall.
   const [view, setView] = useState({ top: 0, height: 1000 });
   const measure = () => {
@@ -452,6 +459,7 @@ const ExplorerRows = memo(function ExplorerRows({
             tabStop={e.path === tabStop}
             drop={dropPath !== null && samePath(dropPath, e.path)}
             transfer={transfers.size > 0 ? transfers.get(pathKey(e.path)) : undefined}
+            keepFocus={keepFocus}
           />
         ))}
       </div>

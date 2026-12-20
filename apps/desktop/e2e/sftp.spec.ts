@@ -609,3 +609,61 @@ test('renders only the rows in view of a large folder, and moves through all of 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menuitem', { name: 'Open', exact: true })).toHaveCount(0);
 });
+
+/** Makes `count` folders `d0`… in `/home/you/Many` as another program would. */
+async function makeMany(page: Page, count: number) {
+  await page.evaluate((n) => {
+    const make = (
+      window as unknown as {
+        __mockMakeDir: (s: { type: 'local' }, path: string, parents: boolean) => string | null;
+      }
+    ).__mockMakeDir;
+    for (let i = 0; i < n; i++) make({ type: 'local' }, `/home/you/Many/d${String(i)}`, true);
+  }, count);
+}
+
+test('keeps the keyboard in a large folder when the focused row is scrolled away', async ({
+  page,
+}) => {
+  const here = local(page);
+  await makeMany(page, 300);
+  await row(here, 'Many').dblclick();
+  const list = here.getByRole('listbox', { name: 'Files' });
+  await row(here, 'd0').click();
+  await expect(row(here, 'd0')).toBeFocused();
+  // Scrolled far with the wheel: the focused row is no longer rendered.
+  await list.hover();
+  await page.mouse.wheel(0, 5000);
+  await expect(row(here, 'd0')).toHaveCount(0);
+  await expect(list).toBeFocused();
+  // The keys go on from it.
+  await page.keyboard.press('ArrowDown');
+  const next = list.locator('[data-index="1"]');
+  await expect(next).toContainText('d1');
+  await expect(next).toBeFocused();
+  await expect(next).toHaveAttribute('aria-selected', 'true');
+  await expect(row(here, 'd0')).toHaveAttribute('aria-selected', 'false');
+});
+
+test('keeps the keyboard in the project explorer when the focused row is scrolled away', async ({
+  page,
+}) => {
+  await makeMany(page, 300);
+  await page.keyboard.press('Control+Shift+t');
+  await expect(tabs(page).getByRole('tab', { name: /Local|Bash/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Project explorer' }).click();
+  const tree = page
+    .getByRole('complementary', { name: 'Project explorer' })
+    .getByRole('tree', { name: 'Files' });
+  const item = (name: string) => tree.getByRole('treeitem', { name: new RegExp(`^${name}$`) });
+  await item('Many').click();
+  await expect(item('Many')).toHaveAttribute('aria-expanded', 'true');
+  await expect(item('d0')).toBeVisible();
+  await tree.hover();
+  await page.mouse.wheel(0, 5000);
+  await expect(item('Many')).toHaveCount(0);
+  await expect(tree).toBeFocused();
+  // The keys go on from it (the row the keyboard is on is the tree's tab stop).
+  await page.keyboard.press('ArrowDown');
+  await expect(item('d0')).toHaveAttribute('tabindex', '0');
+});
