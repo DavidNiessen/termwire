@@ -165,8 +165,9 @@ async fn device_disconnect_and_errors_end_the_session() {
             CloseReason::Disconnected,
         ),
         (
+            // EIO on Unix, ERROR_ACCESS_DENIED on Windows.
             Err(io::Error::from_raw_os_error(5)),
-            if cfg!(unix) {
+            if cfg!(any(unix, windows)) {
                 CloseReason::Disconnected
             } else {
                 CloseReason::Error {
@@ -181,6 +182,20 @@ async fn device_disconnect_and_errors_end_the_session() {
             },
         ),
     ];
+    let mut cases = Vec::from(cases);
+    // ENODEV / ERROR_DEVICE_NOT_CONNECTED: the adapter was unplugged.
+    if cfg!(unix) {
+        cases.push((
+            Err(io::Error::from_raw_os_error(19)),
+            CloseReason::Disconnected,
+        ));
+    }
+    if cfg!(windows) {
+        cases.push((
+            Err(io::Error::from_raw_os_error(1167)),
+            CloseReason::Disconnected,
+        ));
+    }
     for (item, expected) in cases {
         let (transport, device) = memory_transport();
         let (session, mut events) = Session::from_transport(Box::new(transport)).unwrap();
