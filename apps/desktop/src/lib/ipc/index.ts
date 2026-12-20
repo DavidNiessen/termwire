@@ -288,6 +288,19 @@ export async function onFsChanged(cb: (dirs: string[]) => void): Promise<Unliste
   });
 }
 
+/**
+ * The transfer queue changed: a transfer was queued, changed state or was cleared, from any
+ * window, the core or the `tw` CLI (mere progress is not told).
+ */
+export const TRANSFERS_CHANGED = 'sftp://transfers';
+
+/** Subscribes to changes of the transfer queue. */
+export async function onTransfersChanged(cb: () => void): Promise<UnlistenFn> {
+  return listen(TRANSFERS_CHANGED, () => {
+    cb();
+  });
+}
+
 /** A repository on this device changed outside Termwire (root as given to `gitWatch`). */
 export const GIT_CHANGED = 'git://changed';
 

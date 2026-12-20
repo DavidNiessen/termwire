@@ -51,7 +51,7 @@ use commands::{
     runbooks, search, sessions as session_cmd, sync as sync_cmd, update, vault as vault_cmd,
 };
 use state::AppState;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_specta::{Builder, collect_commands};
 
 /// Builds the typed command registry. Also used by the binding generator test.
@@ -470,7 +470,10 @@ pub fn run() {
         app.manage(net::ConnectionPool::default());
         app.manage(forwarding::ForwardManager::default());
         app.manage(ports::PortsState::default());
-        app.manage(files::FilesState::new());
+        let handle = app.handle().clone();
+        app.manage(files::FilesState::new(move || {
+            let _ = handle.emit(files::TRANSFERS_EVENT, ());
+        }));
         app.manage(containers::ContainersState::default());
         app.manage(editor::EditorState::default());
         app.manage(archive::ArchiveState::default());

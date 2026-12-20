@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import { containerKey } from '@/features/containers/model';
-import { commands, type Transfer } from '@/lib/ipc';
+import { commands, onTransfersChanged, type Transfer } from '@/lib/ipc';
 import { queryClient } from '@/lib/queries';
 
 import { refreshListings } from './actions';
@@ -26,15 +26,34 @@ export function isActive(t: Transfer): boolean {
   return t.state === 'queued' || t.state === 'running' || t.state === 'paused';
 }
 
+let listening = false;
+
+/**
+ * Reads the queue again whenever the core says it changed (a transfer queued or finished by
+ * another window, the core or the `tw` CLI), once per window and from its first read on.
+ */
+function listenForQueue(): void {
+  if (listening) return;
+  listening = true;
+  void onTransfersChanged(() => {
+    void queryClient.invalidateQueries({ queryKey: ['transfers'] });
+  }).catch(() => {
+    listening = false;
+  });
+}
+
 /**
  * The transfer queue: read quickly while something is moving (also while the window is in the
  * background, so that failures are told and landed files show), not at all while nothing is.
- * Whatever queues a transfer reads it again (`invalidateQueries(['transfers'])`), which starts
- * the polling.
+ * Whatever changes the queue, in any window, reads it again (`invalidateQueries(['transfers'])`
+ * here, and on the core's `sftp://transfers` event everywhere), which starts the polling.
  */
 const transfersQuery = {
   queryKey: ['transfers'],
-  queryFn: () => commands.transferList(),
+  queryFn: () => {
+    listenForQueue();
+    return commands.transferList();
+  },
   refetchInterval: (q: { state: { data?: Transfer[] | undefined } }) =>
     (q.state.data ?? []).some(isActive) ? 400 : false,
   refetchIntervalInBackground: true,
@@ -263,7 +282,7 @@ export function TransferWatcher() {
   useEffect(() => {
     if (active || !finished) return;
     const timer = window.setTimeout(() => {
-      // (Read again: nothing polls the queue while nothing moves.)
+      // (Read again: nothing polls the queue while nothing moves; the core's event does too.)
       void commands
         .transferClearFinished()
         .catch(() => undefined)

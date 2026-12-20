@@ -17,6 +17,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub const EDIT_EVENT: &str = "sftp://edited";
+/// The transfer queue changed (a transfer was queued, changed state or was cleared), whoever
+/// started it: every window reads the queue again. Mere progress is not told.
+pub const TRANSFERS_EVENT: &str = "sftp://transfers";
 
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -67,7 +70,7 @@ pub struct FsListing {
     pub entries: Vec<FileEntry>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum TransferState {
     Queued,
@@ -118,71 +121,30 @@ pub struct FilesState {
     /// Source and destination host of each queued transfer (by id), set when it is queued.
     endpoints: Mutex<HashMap<String, Endpoints>>,
     edits: Arc<tokio::sync::Mutex<HashMap<String, EditSession>>>,
+    /// Tells the windows that the queue changed (see [`FilesState::new`]).
+    changed: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl FilesState {
-    pub fn new() -> Self {
+    /// `changed` is told (outside any lock) whenever transfers are queued, change state or are
+    /// cleared, not on mere progress: windows read the queue again then.
+    pub fn new(changed: impl Fn() + Send + Sync + 'static) -> Self {
         let (queue, mut events) = TransferQueue::new(3, None);
         let transfers: Arc<Mutex<Vec<Transfer>>> = Arc::default();
+        let changed: Arc<dyn Fn() + Send + Sync> = Arc::new(changed);
         let t = transfers.clone();
+        let tell = changed.clone();
         tauri::async_runtime::spawn(async move {
             while let Some(ev) = events.recv().await {
                 let mut list = t.lock();
-                match ev {
-                    TransferEvent::Queued {
-                        id,
-                        source_path,
-                        destination_path,
-                    } => list.push(Transfer {
-                        id: id.to_string(),
-                        name: source_path
-                            .rsplit(['/', '\\'])
-                            .next()
-                            .unwrap_or(&source_path)
-                            .to_owned(),
-                        source_path,
-                        destination_path,
-                        from_place: String::new(),
-                        to_place: String::new(),
-                        state: TransferState::Queued,
-                        done: 0.0,
-                        total: 0.0,
-                        rate: 0.0,
-                        error: None,
-                    }),
-                    TransferEvent::Started {
-                        id, bytes_total, ..
-                    } => {
-                        if let Some(x) = list.iter_mut().find(|x| x.id == id.to_string()) {
-                            x.state = TransferState::Running;
-                            x.total = bytes_total as f64;
-                        }
-                    }
-                    TransferEvent::Progress(p) => {
-                        if let Some(x) = list.iter_mut().find(|x| x.id == p.id.to_string()) {
-                            x.done = p.bytes_done as f64;
-                            x.total = p.bytes_total as f64;
-                            x.rate = p.bytes_per_second;
-                        }
-                    }
-                    TransferEvent::Paused { id } => set(&mut list, id, TransferState::Paused, None),
-                    TransferEvent::Resumed { id } => {
-                        set(&mut list, id, TransferState::Running, None);
-                    }
-                    TransferEvent::Completed { id, bytes, .. } => {
-                        if let Some(x) = list.iter_mut().find(|x| x.id == id.to_string()) {
-                            x.state = TransferState::Done;
-                            x.done = bytes as f64;
-                            x.total = x.total.max(bytes as f64);
-                        }
-                    }
-                    TransferEvent::Failed { id, error } => {
-                        set(&mut list, id, TransferState::Failed, Some(error));
-                    }
-                    TransferEvent::Cancelled { id } => {
-                        set(&mut list, id, TransferState::Cancelled, None);
-                    }
-                    _ => {}
+                let mut moved = apply_event(&mut list, ev);
+                // A burst (a folder of files queued at once) is told once.
+                while let Ok(ev) = events.try_recv() {
+                    moved |= apply_event(&mut list, ev);
+                }
+                drop(list);
+                if moved {
+                    tell();
                 }
             }
         });
@@ -192,6 +154,7 @@ impl FilesState {
             transfers,
             endpoints: Mutex::default(),
             edits: Arc::default(),
+            changed,
         }
     }
 
@@ -245,8 +208,67 @@ impl FilesState {
 
 impl Default for FilesState {
     fn default() -> Self {
-        Self::new()
+        Self::new(|| {})
     }
+}
+
+/// Applies a queue event to the list; `true` when a transfer was added or changed state (not
+/// for progress).
+fn apply_event(list: &mut Vec<Transfer>, ev: TransferEvent) -> bool {
+    match ev {
+        TransferEvent::Queued {
+            id,
+            source_path,
+            destination_path,
+        } => list.push(Transfer {
+            id: id.to_string(),
+            name: source_path
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(&source_path)
+                .to_owned(),
+            source_path,
+            destination_path,
+            from_place: String::new(),
+            to_place: String::new(),
+            state: TransferState::Queued,
+            done: 0.0,
+            total: 0.0,
+            rate: 0.0,
+            error: None,
+        }),
+        TransferEvent::Started {
+            id, bytes_total, ..
+        } => {
+            if let Some(x) = list.iter_mut().find(|x| x.id == id.to_string()) {
+                x.state = TransferState::Running;
+                x.total = bytes_total as f64;
+            }
+        }
+        TransferEvent::Progress(p) => {
+            if let Some(x) = list.iter_mut().find(|x| x.id == p.id.to_string()) {
+                x.done = p.bytes_done as f64;
+                x.total = p.bytes_total as f64;
+                x.rate = p.bytes_per_second;
+            }
+            return false;
+        }
+        TransferEvent::Paused { id } => set(list, id, TransferState::Paused, None),
+        TransferEvent::Resumed { id } => set(list, id, TransferState::Running, None),
+        TransferEvent::Completed { id, bytes, .. } => {
+            if let Some(x) = list.iter_mut().find(|x| x.id == id.to_string()) {
+                x.state = TransferState::Done;
+                x.done = bytes as f64;
+                x.total = x.total.max(bytes as f64);
+            }
+        }
+        TransferEvent::Failed { id, error } => set(list, id, TransferState::Failed, Some(error)),
+        TransferEvent::Cancelled { id } => set(list, id, TransferState::Cancelled, None),
+        TransferEvent::FileResumed { .. }
+        | TransferEvent::FileCompleted { .. }
+        | TransferEvent::FileSkipped { .. } => return false,
+    }
+    true
 }
 
 fn set(list: &mut [Transfer], id: u64, state: TransferState, error: Option<String>) {
@@ -806,6 +828,10 @@ pub fn transfer_cancel(files: State<'_, FilesState>, id: String) -> CmdResult<()
 #[tauri::command]
 #[specta::specta]
 pub fn transfer_clear_finished(files: State<'_, FilesState>) {
+    transfer_clear_finished_in(&files);
+}
+
+fn transfer_clear_finished_in(files: &FilesState) {
     files.queue.prune_finished();
     let mut list = files.transfers.lock();
     list.retain(|t| {
@@ -818,11 +844,98 @@ pub fn transfer_clear_finished(files: State<'_, FilesState>) {
         .endpoints
         .lock()
         .retain(|id, _| list.iter().any(|t| &t.id == id));
+    drop(list);
+    (files.changed)();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queue_events_tell_state_changes_but_not_progress() {
+        let mut list = Vec::new();
+        let queued = TransferEvent::Queued {
+            id: 7,
+            source_path: "/a/b.txt".into(),
+            destination_path: "/c/b.txt".into(),
+        };
+        assert!(apply_event(&mut list, queued));
+        assert_eq!(list[0].name, "b.txt");
+        assert_eq!(list[0].state, TransferState::Queued);
+        let started = TransferEvent::Started {
+            id: 7,
+            bytes_total: 10,
+            files_total: 1,
+        };
+        assert!(apply_event(&mut list, started));
+        assert_eq!(list[0].state, TransferState::Running);
+        let progress = TransferEvent::Progress(sftp_engine::TransferProgress {
+            id: 7,
+            current_file: "/c/b.txt".into(),
+            bytes_done: 5,
+            bytes_total: 10,
+            files_done: 0,
+            files_total: 1,
+            bytes_per_second: 1.0,
+            eta: None,
+        });
+        assert!(!apply_event(&mut list, progress));
+        assert!((list[0].done - 5.0).abs() < f64::EPSILON);
+        let file = TransferEvent::FileCompleted {
+            id: 7,
+            path: "/c/b.txt".into(),
+        };
+        assert!(!apply_event(&mut list, file));
+        let failed = TransferEvent::Failed {
+            id: 7,
+            error: "gone".into(),
+        };
+        assert!(apply_event(&mut list, failed));
+        assert_eq!(list[0].state, TransferState::Failed);
+        assert_eq!(list[0].error.as_deref(), Some("gone"));
+    }
+
+    #[test]
+    fn tells_when_a_transfer_is_queued_lands_and_is_cleared() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let src = dir.path().join("from.txt");
+        std::fs::write(&src, b"hello").expect("source file");
+        let told = Arc::new(AtomicUsize::new(0));
+        let n = told.clone();
+        let files = FilesState::new(move || {
+            n.fetch_add(1, Ordering::SeqCst);
+        });
+        let local: Arc<dyn FileSystem> = Arc::new(Local);
+        let id = tauri::async_runtime::block_on(async {
+            let id = files.queue.enqueue(TransferRequest {
+                source: local.clone(),
+                source_path: src.to_string_lossy().into_owned(),
+                destination: local.clone(),
+                destination_path: dir.path().join("to.txt").to_string_lossy().into_owned(),
+                options: TransferOptions::default(),
+            });
+            files.queue.wait(id).await;
+            id
+        });
+        // The list (and the notice) follow the queue's events on their own task.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while files.transfers.lock().first().map(|t| t.state) != Some(TransferState::Done)
+            || told.load(Ordering::SeqCst) == 0
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "transfer {id} never landed"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let before = told.load(Ordering::SeqCst);
+        transfer_clear_finished_in(&files);
+        assert!(files.transfers.lock().is_empty());
+        // (A notice for the landing may still arrive late, hence at least.)
+        assert!(told.load(Ordering::SeqCst) > before);
+    }
 
     #[test]
     fn modes_render_like_ls() {

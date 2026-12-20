@@ -298,6 +298,30 @@ test('copies the selection to the other pane with the copy button', async ({ pag
   await expect(row(p, 'docker-compose.yml')).toBeVisible();
 });
 
+test('shows transfers that another window or the CLI started', async ({ page }) => {
+  const here = local(page);
+  await expect(row(here, 'report.pdf')).toBeVisible();
+  // Queued without this window asking: only the core's event tells it.
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __mockTransferElsewhere: (
+          from: { type: 'local' },
+          path: string,
+          to: { type: 'local' },
+          toDir: string,
+        ) => string;
+      }
+    ).__mockTransferElsewhere(
+      { type: 'local' },
+      '/home/you/report.pdf',
+      { type: 'local' },
+      '/home/you',
+    ),
+  );
+  await expect(row(here, 'report \\(1\\).pdf')).toBeVisible();
+});
+
 test('uploads files and folders dropped from the file manager', async ({ page }) => {
   const remote = await openRemote(page);
   const box = await row(remote, 'logs').boundingBox();
