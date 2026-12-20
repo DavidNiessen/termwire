@@ -810,7 +810,17 @@ export function attachBlockView(term: Terminal, deps: BlockViewDeps): BlockView 
     }),
   );
   disposables.push(term.buffer.onBufferChange(() => updateMode()));
-  disposables.push(term.onScroll(() => changed()));
+  // xterm reports every line scrolled while it parses output: the view follows once a frame.
+  let scrollFrame = 0;
+  disposables.push(
+    term.onScroll(() => {
+      scrollFrame ||= requestAnimationFrame(() => {
+        scrollFrame = 0;
+        changed();
+      });
+    }),
+  );
+  disposables.push({ dispose: () => cancelAnimationFrame(scrollFrame) });
 
   const view: BlockView = {
     mode,

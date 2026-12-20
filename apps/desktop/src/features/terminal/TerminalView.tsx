@@ -1828,7 +1828,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         updateSticky();
       });
     };
-    term.onScroll(updateSticky);
+    // (xterm reports every line scrolled while it parses output.)
+    term.onScroll(scheduleSticky);
     term.onWriteParsed(scheduleSticky);
     term.onCursorMove(scheduleSticky);
     term.onResize(scheduleSticky);
@@ -5059,11 +5060,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           break;
       }
     };
-    // Scrolling with the mouse moves the text under the cursor box: draw it again.
-    const sub = term.onScroll(() => setCopyMode((m) => (m ? { ...m } : m)));
+    // Scrolling with the mouse moves the text under the cursor box: draw it again, once a
+    // frame (xterm reports every line scrolled).
+    let frame = 0;
+    const sub = term.onScroll(() => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        setCopyMode((m) => (m ? { ...m } : m));
+      });
+    });
     return () => {
       modalKeysRef.current = null;
       sub.dispose();
+      cancelAnimationFrame(frame);
     };
   }, [copyMode, t]);
 
