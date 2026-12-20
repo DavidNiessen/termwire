@@ -13,6 +13,10 @@ use crate::error::{Error, Result};
 
 /// Stop accepting user input while this much output is waiting for the socket.
 const HIGH_WATER: usize = 64 * 1024;
+/// Stop reading from the server while this much output (e.g. answers to its negotiation
+/// requests) is waiting for the socket: a server that floods requests without reading the
+/// answers must not make the queue grow without bound.
+const READ_HIGH_WATER: usize = 4 * HIGH_WATER;
 const READ_BUF: usize = 16 * 1024;
 
 /// Session tunables.
@@ -175,7 +179,7 @@ async fn run<S>(
 
     let reason = loop {
         tokio::select! {
-            r = rd.read(&mut buf) => match r {
+            r = rd.read(&mut buf), if out.len() < READ_HIGH_WATER => match r {
                 Ok(0) => break CloseReason::RemoteClosed,
                 Ok(n) => {
                     let events = codec.decode(&buf[..n]);
