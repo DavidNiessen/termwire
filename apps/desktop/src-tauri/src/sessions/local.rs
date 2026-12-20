@@ -164,7 +164,7 @@ fn with_integration(
         && launch
             .files
             .iter()
-            .all(|(path, body)| std::fs::write(path, body).is_ok());
+            .all(|(path, body)| write_startup_file(path, body.as_bytes()).is_ok());
     if !written {
         log::warn!(
             "could not write the shell integration files to {}",
@@ -174,6 +174,29 @@ fn with_integration(
     }
     shell.args = args;
     launch.env
+}
+
+/// Writes a shell integration startup file, shared by every local terminal: left alone when
+/// it already holds `body`, else replaced whole (written next to it, then renamed over it),
+/// so a shell starting meanwhile in another tab never reads it empty or half written.
+fn write_startup_file(path: &std::path::Path, body: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    if std::fs::read(path).is_ok_and(|old| old == body) {
+        return Ok(());
+    }
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(
+        ".{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let tmp = path.with_file_name(name);
+    let written = std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// The directory a new local shell starts in: `requested` if it is an existing absolute
@@ -738,6 +761,25 @@ mod startup_tests {
         gate.send(()).expect("open");
         failed.await.expect("told");
         writer.write(b"after".to_vec());
+    }
+
+    #[test]
+    fn startup_files_are_replaced_whole_and_only_when_changed() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join(".zshrc");
+        write_startup_file(&path, b"one").expect("write");
+        assert_eq!(std::fs::read(&path).expect("read"), b"one");
+        let before = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write_startup_file(&path, b"one").expect("write");
+        assert_eq!(
+            std::fs::metadata(&path).and_then(|m| m.modified()).ok(),
+            before
+        );
+        write_startup_file(&path, b"two").expect("write");
+        assert_eq!(std::fs::read(&path).expect("read"), b"two");
+        // No temporary file is left behind.
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
     }
 
     #[test]
