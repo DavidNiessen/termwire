@@ -285,6 +285,18 @@ export function deleteSelectionKeys(
   return move + BACKSPACE.repeat(charsBetween(line, sel.start, sel.end));
 }
 
+/**
+ * Whether a key belongs to an input method composing text (Japanese, Chinese, Korean, a dead
+ * key): the browser marks it `isComposing`, or the keydown that starts a composition with the
+ * key `Process` or keyCode 229. Such keys are the input method's (↑ picks a candidate, Enter
+ * commits it, Esc cancels it): no shortcut, list or panel of the terminal may take them.
+ */
+export function isComposingKey(e: Pick<KeyboardEvent, 'isComposing' | 'key' | 'keyCode'>): boolean {
+  // keyCode 229 is how WebKit marks that first keydown, and what xterm.js reads too.
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  return e.isComposing || e.key === 'Process' || e.keyCode === 229;
+}
+
 /** The key Termwire's bash and zsh integration bind to putting a new line into the command. */
 export const NEWLINE_KEY = '\x1b[2426~';
 

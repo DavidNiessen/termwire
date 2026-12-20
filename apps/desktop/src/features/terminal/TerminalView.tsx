@@ -225,6 +225,7 @@ import {
   deleteSelectionKeys,
   editorKey,
   historyOnArrowUp,
+  isComposingKey,
   isMacSelectAll,
   isShiftEnter,
   layOut,
@@ -2137,6 +2138,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         }
         if (term.options.macOptionIsMeta !== meta) term.options.macOptionIsMeta = meta;
       }
+      // An input method composing (Japanese, Chinese, Korean, a dead key): the keys are its own
+      // (↑ picks a candidate, Enter commits, Esc cancels), never a shortcut, list or panel's.
+      // xterm.js asks this handler before its composition helper sees the key.
+      if (isComposingKey(e)) return true;
       // Hint mode or copy mode: every key is theirs.
       const modal = modalKeysRef.current;
       if (modal) {
