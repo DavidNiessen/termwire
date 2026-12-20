@@ -140,6 +140,15 @@ pub struct Installer {
 }
 
 /// Removes `path` if it exists.
+/// Runs file work (removing a whole folder tree, say) on a blocking thread rather than on
+/// the async runtime.
+async fn off_runtime(f: impl FnOnce() -> std::io::Result<()> + Send + 'static) -> Result<()> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| InstallError::Failed(e.to_string()))?
+        .map_err(Into::into)
+}
+
 fn remove_dir(path: &Path) -> std::io::Result<()> {
     match std::fs::remove_dir_all(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
@@ -499,7 +508,7 @@ impl Installer {
             )
             .await?;
         report(LspInstallStep::Unpack, from + span * 0.88);
-        let staging = self.staging(id, version)?;
+        let staging = self.staging(id, version).await?;
         let manifest = Manifest {
             exec: asset.exec.to_owned(),
             args: args.to_vec(),
@@ -517,10 +526,10 @@ impl Installer {
         .await
         .map_err(|e| InstallError::Failed(e.to_string()))?;
         if let Err(e) = unpacked {
-            let _ = remove_dir(&staging);
+            let _ = off_runtime(move || remove_dir(&staging)).await;
             return Err(e.into());
         }
-        self.finish(id, version, &staging)?;
+        self.finish(id, version, &staging).await?;
         if let Err(e) = std::fs::remove_file(&download) {
             tracing::debug!(error = %e, "could not delete the download");
         }
@@ -529,30 +538,39 @@ impl Installer {
     }
 
     /// A fresh staging folder for `<id>/<version>`.
-    fn staging(&self, id: &str, version: &str) -> Result<PathBuf> {
+    async fn staging(&self, id: &str, version: &str) -> Result<PathBuf> {
         let staging = self.root.join(".staging").join(format!("{id}-{version}"));
-        remove_dir(&staging)?;
-        std::fs::create_dir_all(&staging)?;
+        let dir = staging.clone();
+        off_runtime(move || {
+            remove_dir(&dir)?;
+            std::fs::create_dir_all(&dir)
+        })
+        .await?;
         Ok(staging)
     }
 
     /// Moves a complete `staging` folder to `<id>/<version>` and removes other versions.
-    fn finish(&self, id: &str, version: &str, staging: &Path) -> Result<()> {
-        let target = self.version_dir(id, version);
-        remove_dir(&target)?;
-        std::fs::create_dir_all(self.root.join(id))?;
-        std::fs::rename(staging, &target)?;
-        if let Ok(entries) = std::fs::read_dir(self.root.join(id)) {
-            for e in entries.filter_map(std::result::Result::ok) {
-                if e.file_name() != std::ffi::OsStr::new(version) {
-                    // A program still running (Windows) keeps its folder until the next time.
-                    if let Err(err) = remove_dir(&e.path()) {
-                        tracing::debug!(error = %err, "could not remove an old version");
+    async fn finish(&self, id: &str, version: &str, staging: &Path) -> Result<()> {
+        let (target, parent) = (self.version_dir(id, version), self.root.join(id));
+        let (staging, version) = (staging.to_owned(), version.to_owned());
+        off_runtime(move || {
+            remove_dir(&target)?;
+            std::fs::create_dir_all(&parent)?;
+            std::fs::rename(staging, &target)?;
+            if let Ok(entries) = std::fs::read_dir(&parent) {
+                for e in entries.filter_map(std::result::Result::ok) {
+                    if e.file_name() != std::ffi::OsStr::new(&version) {
+                        // A program still running (Windows) keeps its folder until the next
+                        // time.
+                        if let Err(err) = remove_dir(&e.path()) {
+                            tracing::debug!(error = %err, "could not remove an old version");
+                        }
                     }
                 }
             }
-        }
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     /// `npm ci` with the pinned lockfile into `<id>/<version>`.
@@ -579,7 +597,7 @@ impl Installer {
             .ok_or_else(|| {
                 InstallError::Failed("npm is missing from the Node.js runtime".into())
             })?;
-        let staging = self.staging(m.id, m.version)?;
+        let staging = self.staging(m.id, m.version).await?;
         let cache = self.root.join(".npm-cache");
         let result = self
             .run_npm(
@@ -612,12 +630,13 @@ impl Installer {
                 )?;
                 Ok(())
             });
-        let _ = remove_dir(&cache);
+        let _ = off_runtime(move || remove_dir(&cache)).await;
         if let Err(e) = result {
-            let _ = remove_dir(&staging);
+            let removed = staging.clone();
+            let _ = off_runtime(move || remove_dir(&removed)).await;
             return Err(e);
         }
-        self.finish(m.id, m.version, &staging)
+        self.finish(m.id, m.version, &staging).await
     }
 
     #[allow(clippy::too_many_arguments)]

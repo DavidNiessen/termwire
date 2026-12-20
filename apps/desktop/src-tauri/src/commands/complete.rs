@@ -1194,11 +1194,24 @@ pub async fn term_vitals(
             .flatten()
         }
     };
-    let (loadavg, meminfo, stat, uptime) = tokio::join!(
+    // The disk of the working directory (an absolute path from the terminal's output).
+    let disk_path = req
+        .cwd
+        .filter(|c| c.starts_with('/') && c.len() <= 4096 && !is_unc(c))
+        .unwrap_or_else(|| "/".to_owned());
+    let disk = async {
+        tokio::time::timeout(discover::VALUES_TIMEOUT, m.fs.disk_usage(&disk_path))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+    };
+    let (loadavg, meminfo, stat, uptime, disk) = tokio::join!(
         read(vitals::LOADAVG),
         read(vitals::MEMINFO),
         read(vitals::STAT),
         read(vitals::UPTIME),
+        disk,
     );
     let mem = meminfo.as_deref().and_then(vitals::memory);
     let times = stat.as_deref().and_then(vitals::cpu_times);
@@ -1206,16 +1219,6 @@ pub async fn term_vitals(
         let before = CPU_SAMPLES.lock().insert(m.key.clone(), now);
         before.and_then(|b| vitals::cpu_percent(b, now))
     });
-    // The disk of the working directory (an absolute path from the terminal's output).
-    let disk_path = req
-        .cwd
-        .filter(|c| c.starts_with('/') && c.len() <= 4096 && !is_unc(c))
-        .unwrap_or_else(|| "/".to_owned());
-    let disk = tokio::time::timeout(discover::VALUES_TIMEOUT, m.fs.disk_usage(&disk_path))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .flatten();
     #[allow(clippy::cast_precision_loss)]
     let float = |v: u64| v as f64;
     Ok(TermVitals {
