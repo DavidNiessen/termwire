@@ -40,11 +40,26 @@ const VALUES_MAX_AGE: Duration = Duration::from_secs(8);
 
 type Values = Arc<Vec<term_intel::generators::Value>>;
 
+/// A listing of the commands of a machine.
+struct Found {
+    commands: Vec<term_intel::KnownCommand>,
+    /// As completers use them: built once per listing (it sorts thousands of names), not per
+    /// keystroke.
+    set: Arc<term_intel::KnownCommandSet>,
+}
+
+impl Found {
+    fn new(commands: Vec<term_intel::KnownCommand>) -> Self {
+        let set = Arc::new(term_intel::KnownCommandSet::new(commands.iter().cloned()));
+        Self { commands, set }
+    }
+}
+
 /// Commands found on one machine.
 struct Discovered {
     at: Instant,
     /// The last successful listing.
-    commands: Option<Arc<Vec<term_intel::KnownCommand>>>,
+    commands: Option<Arc<Found>>,
     /// A listing is running.
     pending: bool,
     /// A folder on `PATH` changed since: list again at the next request.
@@ -96,11 +111,11 @@ fn discover_commands(
             let before = map.get(&key).and_then(|d| d.commands.clone());
             // Keep the last good listing when this one failed.
             let (commands, dirs) = match found {
-                Some(f) => (Some(Arc::new(f.commands)), Some(f.dirs)),
+                Some(f) => (Some(Arc::new(Found::new(f.commands))), Some(f.dirs)),
                 None => (before.clone(), None),
             };
             let changed = match (&before, &commands) {
-                (Some(a), Some(b)) => !same_names(a, b),
+                (Some(a), Some(b)) => !same_names(&a.commands, &b.commands),
                 _ => false,
             };
             map.insert(
@@ -213,7 +228,7 @@ impl CompletionState {
         fs: &Arc<dyn sftp_engine::FileSystem>,
         local: bool,
         app: &AppHandle,
-    ) -> Option<Arc<Vec<term_intel::KnownCommand>>> {
+    ) -> Option<Arc<Found>> {
         let mut map = self.discovered.lock();
         if let Some(d) = map.get(key) {
             let fresh = match &d.commands {
@@ -798,7 +813,7 @@ pub async fn term_complete(
         if lists_commands(m, dialect)
             && let Some(found) = completions.commands(&m.key, &m.fs, m.local, &app)
         {
-            completer.set_commands(found.iter().cloned());
+            completer.set_command_set(found.set.clone());
         }
         if m.local {
             let names = local_env_names();
@@ -979,7 +994,7 @@ pub fn term_commands(
                 .map(core_model::HostId);
             if let Ok(mut completer) = completions.completer(&state, host_id) {
                 completer.set_dialect(dialect);
-                completer.set_commands(found.iter().cloned());
+                completer.set_command_set(found.set.clone());
                 names.extend(completer.history_commands());
             }
             names.extend(
