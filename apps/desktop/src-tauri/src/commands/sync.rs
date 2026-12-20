@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Serverless sync: user-owned storage targets, encrypted export/import and device pairing.
 
-use crate::commands::blocking;
+use crate::commands::ordered;
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::{AppState, OpenVault};
 use core_model::{Credential, SecretRef};
@@ -142,24 +142,20 @@ fn save_targets(v: &mut Vault, list: &TargetList) -> CmdResult<()> {
 /// Lists configured sync targets.
 #[tauri::command]
 #[specta::specta]
-pub async fn sync_list_targets(app: AppHandle) -> CmdResult<Vec<SyncTarget>> {
-    blocking(app, |state| {
-        state.with_vault(|v| Ok(load_targets(v)?.targets))
-    })
-    .await
+pub fn sync_list_targets(state: State<'_, AppState>) -> CmdResult<Vec<SyncTarget>> {
+    ordered::with_vault(&state, |v| Ok(load_targets(v)?.targets))
 }
 
 /// Adds a sync target. `secret` is the WebDAV password or S3 secret key.
 #[tauri::command]
 #[specta::specta]
-pub async fn sync_add_target(
-    app: tauri::AppHandle,
+pub fn sync_add_target(
+    state: State<'_, AppState>,
     label: String,
     config: SyncTargetConfig,
     secret: Option<String>,
 ) -> CmdResult<SyncTarget> {
-    let secret = secret.map(Zeroizing::new);
-    blocking(app, move |state| add_target(state, label, config, secret)).await
+    add_target(&state, label, config, secret.map(Zeroizing::new))
 }
 
 fn add_target(
@@ -199,7 +195,7 @@ fn add_target(
             validate_branch(branch).map_err(plain)?;
         }
     }
-    state.with_vault(|v| {
+    ordered::with_vault(state, |v| {
         let secret_ref = match &secret {
             Some(s) if !s.is_empty() => Some(v.put_secret(s.as_bytes(), true)?),
             _ => None,
@@ -222,12 +218,12 @@ fn add_target(
 /// Removes a sync target (data already uploaded is left untouched).
 #[tauri::command]
 #[specta::specta]
-pub async fn sync_remove_target(app: tauri::AppHandle, id: String) -> CmdResult<()> {
-    blocking(app, move |state| remove_target(state, &id)).await
+pub fn sync_remove_target(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    remove_target(&state, &id)
 }
 
 fn remove_target(state: &AppState, id: &str) -> CmdResult<()> {
-    state.with_vault(|v| {
+    ordered::with_vault(state, |v| {
         let mut list = load_targets(v)?;
         if let Some(t) = list.targets.iter().find(|t| t.id == id)
             && let Some(s) = t.secret

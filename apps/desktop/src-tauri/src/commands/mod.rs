@@ -17,6 +17,7 @@ pub mod github;
 pub mod keys;
 pub mod launch;
 pub mod logs;
+pub mod ordered;
 pub mod platform;
 pub mod ports;
 pub mod quick;
@@ -35,7 +36,8 @@ use tauri::{AppHandle, Manager};
 
 /// Runs `f` on a blocking thread with the app state. A command that is not `async` runs on
 /// the main thread, which draws every window: vault reads and writes (SQLite, decryption),
-/// file I/O and process spawns go through here instead.
+/// file I/O and process spawns go through here instead. Commands that must keep the order the
+/// UI sent them in (vault records, settings) run on [`ordered`]'s queue instead.
 pub async fn blocking<T: Send + 'static>(
     app: AppHandle,
     f: impl FnOnce(&AppState) -> CmdResult<T> + Send + 'static,

@@ -9,7 +9,7 @@
 //! events carrying the whole [`RunbookRun`], and the finished run is kept in the vault on this
 //! device only.
 
-use crate::commands::blocking;
+use crate::commands::{blocking, ordered};
 use crate::error::{CmdError, CmdResult};
 use crate::net::{self, Asker};
 use crate::sessions::resolve::{self, Plan};
@@ -92,19 +92,17 @@ fn parse_id<T: std::str::FromStr>(s: &str, what: &str) -> CmdResult<T> {
 /// Lists finished runs kept on this device and the runs in progress, newest first.
 #[tauri::command]
 #[specta::specta]
-pub async fn list_runbook_runs(
-    app: AppHandle,
+pub fn list_runbook_runs(
+    state: State<'_, AppState>,
+    runs: State<'_, RunbookManager>,
     runbook_id: Option<String>,
 ) -> CmdResult<Vec<RunbookRun>> {
     let filter: Option<RunbookId> = runbook_id
         .as_deref()
         .map(|id| parse_id(id, "runbook"))
         .transpose()?;
-    let active = app.state::<RunbookManager>().snapshot();
-    let mut out: Vec<RunbookRun> = blocking(app, |state| {
-        state.with_vault(|v| Ok(v.list::<RunbookRun>()?))
-    })
-    .await?;
+    let active = runs.snapshot();
+    let mut out: Vec<RunbookRun> = ordered::with_vault(&state, |v| Ok(v.list::<RunbookRun>()?))?;
     out.retain(|r| !active.iter().any(|a| a.id == r.id));
     out.extend(active);
     if let Some(f) = filter {
@@ -117,11 +115,12 @@ pub async fn list_runbook_runs(
 /// Deletes a finished run's log.
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_runbook_run(app: AppHandle, id: String) -> CmdResult<bool> {
-    let deleted = blocking(app.clone(), move |state| {
-        state.with_vault(|v| Ok(v.delete::<RunbookRun>(&id)?))
-    })
-    .await?;
+pub fn delete_runbook_run(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> CmdResult<bool> {
+    let deleted = ordered::with_vault(&state, |v| Ok(v.delete::<RunbookRun>(&id)?))?;
     if deleted {
         notify(&app, "runbookRun");
     }
@@ -131,19 +130,16 @@ pub async fn delete_runbook_run(app: AppHandle, id: String) -> CmdResult<bool> {
 /// Deletes a runbook and the run logs kept for it.
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_runbook(app: AppHandle, id: String) -> CmdResult<bool> {
+pub fn delete_runbook(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
     let rb: RunbookId = parse_id(&id, "runbook")?;
-    let deleted = blocking(app.clone(), move |state| {
-        state.with_vault(|v| {
-            for run in v.list::<RunbookRun>()? {
-                if run.runbook == rb {
-                    v.delete::<RunbookRun>(&run.id.to_string())?;
-                }
+    let deleted = ordered::with_vault(&state, |v| {
+        for run in v.list::<RunbookRun>()? {
+            if run.runbook == rb {
+                v.delete::<RunbookRun>(&run.id.to_string())?;
             }
-            Ok(v.delete::<Runbook>(&id)?)
-        })
-    })
-    .await?;
+        }
+        Ok(v.delete::<Runbook>(&id)?)
+    })?;
     notify(&app, "runbookRun");
     if deleted {
         notify(&app, "runbook");
