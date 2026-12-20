@@ -57,6 +57,26 @@ describe('shortcuts', () => {
     expect(
       matches(key('}', 'BracketRight', { metaKey: true, shiftKey: true }), 'Mod+Shift+]', true),
     ).toBe(true);
+    // Option composes another character on macOS; the key still counts.
+    expect(matches(key('∑', 'KeyW', { metaKey: true, altKey: true }), 'Mod+Alt+W', true)).toBe(
+      true,
+    );
+    expect(matches(key('Dead', 'KeyE', { ctrlKey: true, altKey: true }), 'Ctrl+Alt+E', true)).toBe(
+      true,
+    );
+  });
+
+  it('goes by the letter a Latin layout gives, not the key it is on', () => {
+    // AZERTY has Z where QWERTY has W: ⌘Z / Ctrl+Z undoes, it does not close the tab.
+    expect(matches(key('z', 'KeyW', { metaKey: true }), 'Mod+W', true)).toBe(false);
+    expect(matches(key('z', 'KeyW', { metaKey: true }), 'Mod+Z', true)).toBe(true);
+    expect(matches(key('z', 'KeyW', { ctrlKey: true }), 'Mod+W', false)).toBe(false);
+    // Dvorak: X is on QWERTY's B, C on I.
+    expect(matches(key('x', 'KeyB', { ctrlKey: true }), 'Mod+B', false)).toBe(false);
+    expect(matches(key('c', 'KeyI', { ctrlKey: true }), 'Mod+I', false)).toBe(false);
+    expect(matches(key('c', 'KeyI', { ctrlKey: true }), 'Mod+C', false)).toBe(true);
+    // AZERTY keeps digits behind Shift; the digit key still counts.
+    expect(matches(key('&', 'Digit1', { ctrlKey: true }), 'Mod+1', false)).toBe(true);
   });
 
   it('understands named and shifted keys', () => {
