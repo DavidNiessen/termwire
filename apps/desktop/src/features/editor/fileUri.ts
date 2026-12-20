@@ -16,11 +16,22 @@ export function localPathOf(uri: FileUri): string {
   const { authority, path } = uri;
   // A UNC path: \\server\share\…
   if (authority) return `\\\\${authority}${path.replace(/\//g, '\\')}`;
-  // A drive: /C:/… → c:\… (the drive letter lower case, as `fsPath` gives it).
+  // A drive: /c:/… → C:\… (the drive letter upper case, as Windows and the file explorer
+  // write it: language servers send it lower case).
   const drive = /^\/([A-Za-z]):(\/|$)/.exec(path);
   if (drive?.[1]) {
     const rest = path.slice(3).replace(/\//g, '\\');
-    return `${drive[1].toLowerCase()}:${rest || '\\'}`;
+    return `${drive[1].toUpperCase()}:${rest || '\\'}`;
   }
   return path;
+}
+
+/**
+ * How local path `path` is compared with others (the documents' keys): a Windows path (with a
+ * drive or a UNC host) names the same file whatever the case of its letters and whichever
+ * slashes separate its parts (`c:/proj/A.ts` is `C:\proj\a.ts`); a POSIX path as it is.
+ */
+export function localPathKey(path: string): string {
+  if (!/^(?:[A-Za-z]:(?:[\\/]|$)|\\\\)/.test(path)) return path;
+  return path.replace(/\//g, '\\').toLowerCase();
 }

@@ -12,6 +12,7 @@ import type { IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 import type { CompletionItem } from '@/lib/ipc';
 
+import { isComposingKey } from '../keys';
 import { stripControls } from '../sanitize';
 import {
   dialectOf,
@@ -720,7 +721,8 @@ export function attachAutocomplete(term: Terminal, deps: AutocompleteDeps): Auto
       }
     },
     handleKey: (e) => {
-      if (e.type !== 'keydown') return false;
+      // An input method composing: its keys (↑, Tab, →, Enter, Esc) are its own.
+      if (e.type !== 'keydown' || isComposingKey(e)) return false;
       const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
       if (ghost && !e.shiftKey) {
         if (plain && (e.key === 'ArrowRight' || e.key === 'End')) {

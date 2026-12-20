@@ -71,7 +71,13 @@ function ShortcutRecorder({
   const platform = usePlatform();
   const apple = useKeymap((s) => s.apple);
   const leader = useKeymap((s) => s.leader);
-  const setRecording = useKeymap((s) => s.setRecording);
+  const setKeymapRecording = useKeymap((s) => s.setRecording);
+  /** Whether this field has app shortcuts paused (`useKeymap`'s `recording`) while it records. */
+  const pausing = useRef(false);
+  const setRecording = (on: boolean) => {
+    pausing.current = on;
+    setKeymapRecording(on);
+  };
   const [chords, setChords] = useState<string[]>([]);
   const [error, setError] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -82,7 +88,15 @@ function ShortcutRecorder({
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
   };
-  useEffect(() => stop, []);
+  // Taken away while recording (the vault locking, a closed dialog), the field gives the app
+  // its shortcuts back: no blur comes then.
+  useEffect(() => {
+    if (pausing.current) setKeymapRecording(true);
+    return () => {
+      stop();
+      if (pausing.current) setKeymapRecording(false);
+    };
+  }, [setKeymapRecording]);
   const finish = (list: string[]) => {
     stop();
     if (done.current) return;

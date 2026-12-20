@@ -66,8 +66,10 @@ export function useVaultEvents(enabled: boolean): void {
     void onVaultChanged((e) => {
       const key = kindToKey[e.kind];
       void qc.invalidateQueries(key ? { queryKey: key } : undefined);
-      // Open logs that were still being recorded may have ended or grown.
+      // Open logs that were still being recorded may have ended or grown, and output searched
+      // before may have changed (a log ended, or went).
       if (e.kind === 'log') {
+        void qc.invalidateQueries({ queryKey: ['logSearch'] });
         void qc.invalidateQueries({
           queryKey: ['log'],
           predicate: (q) => (q.state.data as LogContent | undefined)?.recording === true,
@@ -159,34 +161,66 @@ export const useSaveKnownHost = () =>
 export const useDeleteKnownHost = () =>
   useDelete('knownHosts', (id) => commands.deleteKnownHost(id));
 
+/**
+ * Saves of each settings document, one after the other: each one saves the document as it is
+ * once the one before has been saved, so that none undoes another.
+ */
+const settingsSaves = new Map<string, Promise<unknown>>();
+
+function serializeSave<R>(name: string, job: () => Promise<R>): Promise<R> {
+  const run = (settingsSaves.get(name) ?? Promise.resolve()).then(job);
+  const tail = run.catch(() => undefined);
+  settingsSaves.set(name, tail);
+  void tail.then(() => {
+    if (settingsSaves.get(name) === tail) settingsSaves.delete(name);
+  });
+  return run;
+}
+
+/** A change to a settings document: keys to merge in, or the whole document. */
+type SettingsChange<T> = { patch: Partial<T> } | { value: T };
+
 /** Typed settings document stored (encrypted) in the vault. */
 export function useSettings<T extends object>(name: string, defaults: T) {
   const qc = useQueryClient();
-  const query = useQuery({
-    queryKey: ['settings', name],
-    queryFn: async () => {
-      const v = await commands.getSettings(name);
-      return { ...defaults, ...((v ?? {}) as Partial<T>) };
-    },
-  });
+  const queryKey = ['settings', name];
+  const queryFn = async () => {
+    const v = await commands.getSettings(name);
+    return { ...defaults, ...((v ?? {}) as Partial<T>) };
+  };
+  const query = useQuery({ queryKey, queryFn });
   const mutation = useMutation({
-    mutationFn: async (value: T) => {
-      await commands.saveSettings(name, value, false);
-      return value;
+    mutationFn: (change: SettingsChange<T>) =>
+      serializeSave(name, async () => {
+        // Merged into the document as stored (with the changes before it), never into the
+        // defaults shown while it loads: that would save them over the user's settings.
+        const base = qc.getQueryData<T>(queryKey) ?? (await qc.query({ queryKey, queryFn }));
+        const value = 'value' in change ? change.value : { ...base, ...change.patch };
+        qc.setQueryData(queryKey, value);
+        await commands.saveSettings(name, value, false);
+        return value;
+      }),
+    onMutate: (change) => {
+      // Shown at once when the document is there; otherwise once it has loaded.
+      const current = qc.getQueryData<T>(queryKey);
+      if ('value' in change) qc.setQueryData(queryKey, change.value);
+      else if (current) qc.setQueryData(queryKey, { ...current, ...change.patch });
     },
-    onMutate: (value) => {
-      qc.setQueryData(['settings', name], value);
+    onError: (e) => {
+      toast.error(errorMessage(e));
+      // What is shown goes back to what is stored.
+      void qc.invalidateQueries({ queryKey });
     },
   });
   return {
     settings: query.data ?? defaults,
     loading: query.isLoading,
     update: (patch: Partial<T>) => {
-      mutation.mutate({ ...(query.data ?? defaults), ...patch });
+      mutation.mutate({ patch });
     },
     /** Saves `value` as the whole document (`update` merges, so it cannot remove a key). */
     replace: (value: T) => {
-      mutation.mutate(value);
+      mutation.mutate({ value });
     },
   };
 }

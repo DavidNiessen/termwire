@@ -111,8 +111,12 @@ pub(crate) struct ForwardedChannel {
 /// State shared between a [`crate::Connection`] and the handler of its target hop.
 #[derive(Default)]
 pub(crate) struct Shared {
-    /// Remote forwards keyed by (bind address, bound port).
+    /// Remote forwards keyed by (bind address, bound port); a forward whose port the server
+    /// chooses is keyed by port 0 until the server named the port.
     pub remote_forwards: Mutex<HashMap<(String, u32), mpsc::UnboundedSender<ForwardedChannel>>>,
+    /// Held while a remote forward with port 0 waits for the port the server chose, so at
+    /// most one is keyed by port 0 at a time.
+    pub remote_port_choice: tokio::sync::Mutex<()>,
     pub agent: Mutex<Option<Arc<ForwardAgent>>>,
     /// Set once a session channel requested agent forwarding.
     pub agent_requested: AtomicBool,
@@ -290,6 +294,8 @@ impl russh::client::Handler for ClientHandler {
     ) -> Result<(), Self::Error> {
         let tx = self.shared.remote_forwards.lock().ok().and_then(|map| {
             map.get(&(connected_address.to_owned(), connected_port))
+                // A forward on a port the server chose, before its reply named the port.
+                .or_else(|| map.get(&(connected_address.to_owned(), 0)))
                 .or_else(|| {
                     map.iter()
                         .find(|((_, p), _)| *p == connected_port)

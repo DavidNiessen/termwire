@@ -17,9 +17,10 @@ import { commands, errorMessage, newId, type SearchEvent, type SearchMatch } fro
 import type { FileRef } from '@/stores/app';
 
 import { EntryIcon } from '../files/fileIcons';
-import { ensureDoc, modelOf, whenLoaded } from './documents';
+import { collect, ensureDoc, modelOf, whenLoaded } from './documents';
 import { fileName } from './fileTypes';
 import { openInEditor } from './open';
+import { replacementEdits } from './replaceText';
 import { useEditor } from './store';
 
 export interface SearchOptions {
@@ -218,6 +219,7 @@ export async function replaceInFiles(
     return [];
   }
   // Every file's document is read at once; then each is changed (in the order of `paths`).
+  const open = new Set(Object.keys(useEditor.getState().docs));
   const docs = paths.map((path) => ({
     path,
     id: ensureDoc({ source: root.source, path }, 'text'),
@@ -227,27 +229,23 @@ export async function replaceInFiles(
   let files = 0;
   const done: string[] = [];
   const failed: string[] = [];
+  /** Documents read for this alone that it did not change: they are let go again. */
+  const unused: string[] = [];
   for (const { path, id } of docs) {
     const model = modelOf(id);
     if (!model || useEditor.getState().docs[id]?.readOnly) {
       failed.push(path);
+      if (!open.has(id)) unused.push(id);
       continue;
     }
     done.push(path);
-    const found = model.findMatches(re.source, false, true, opts.caseSensitive, null, true);
-    if (found.length === 0) continue;
-    model.pushEditOperations(
-      [],
-      found.map((f) => ({
-        range: f.range,
-        text:
-          opts.regex && f.matches?.[0] !== undefined
-            ? f.matches[0].replace(regexFor(query, opts), replacement)
-            : replacement,
-      })),
-      () => null,
-    );
-    count += found.length;
+    const edits = replacementEdits(model.getLinesContent(), re, replacement, opts.regex);
+    if (edits.length === 0) {
+      if (!open.has(id)) unused.push(id);
+      continue;
+    }
+    model.pushEditOperations([], edits, () => null);
+    count += edits.length;
     files += 1;
     openInEditor({
       source: root.source,
@@ -257,6 +255,7 @@ export async function replaceInFiles(
       preview: false,
     });
   }
+  collect(unused);
   if (count > 0) {
     toast.success(
       i18n.t('editor.replaced', { count, files: i18n.t('editor.fileCount', { count: files }) }),

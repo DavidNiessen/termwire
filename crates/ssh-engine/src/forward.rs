@@ -242,6 +242,71 @@ where
     let _ = tokio::io::copy_bidirectional(&mut local, &mut remote).await;
 }
 
+/// The first wait after `accept` failed for lack of resources (e.g. too many open files);
+/// it doubles with each further failure up to [`ACCEPT_BACKOFF_MAX`].
+const ACCEPT_BACKOFF_MIN: Duration = Duration::from_millis(50);
+const ACCEPT_BACKOFF_MAX: Duration = Duration::from_millis(500);
+
+/// What a failed `accept` means for the listener.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AcceptFailure {
+    /// Only the incoming connection failed (e.g. reset before it was accepted).
+    Connection,
+    /// Out of resources (file descriptors, memory…): try again after a pause, instead of
+    /// spinning on an error that repeats until some are freed.
+    Resources,
+    /// The listener itself is unusable.
+    Fatal,
+}
+
+fn classify_accept_error(e: &io::Error) -> AcceptFailure {
+    match e.kind() {
+        io::ErrorKind::ConnectionAborted
+        | io::ErrorKind::ConnectionReset
+        | io::ErrorKind::ConnectionRefused
+        | io::ErrorKind::Interrupted
+        | io::ErrorKind::WouldBlock
+        | io::ErrorKind::TimedOut => AcceptFailure::Connection,
+        io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported | io::ErrorKind::NotConnected => {
+            AcceptFailure::Fatal
+        }
+        _ => AcceptFailure::Resources,
+    }
+}
+
+/// Accepts the next connection on a forward's listener. Failures are recorded in `stats`;
+/// after one for lack of resources it waits (`delay`, growing) before trying again. Returns
+/// `None` once the listener cannot accept anymore. Cancel-safe.
+async fn accept_next(
+    listener: &TcpListener,
+    stats: &ForwardStats,
+    delay: &mut Duration,
+) -> Option<(TcpStream, SocketAddr)> {
+    loop {
+        match listener.accept().await {
+            Ok(accepted) => {
+                *delay = ACCEPT_BACKOFF_MIN;
+                return Some(accepted);
+            }
+            Err(e) => match classify_accept_error(&e) {
+                AcceptFailure::Connection => {
+                    tracing::debug!(error = %e, "an incoming forward connection failed");
+                }
+                AcceptFailure::Resources => {
+                    stats.fail(format!("accepting a connection failed: {e}"));
+                    tokio::time::sleep(*delay).await;
+                    *delay = (*delay * 2).min(ACCEPT_BACKOFF_MAX);
+                }
+                AcceptFailure::Fatal => {
+                    stats.fail(format!("the listener failed: {e}"));
+                    tracing::warn!(error = %e, "a forward stopped listening");
+                    return None;
+                }
+            },
+        }
+    }
+}
+
 fn peer_parts(addr: SocketAddr) -> (String, u32) {
     (addr.ip().to_string(), u32::from(addr.port()))
 }
@@ -263,11 +328,13 @@ impl Connection {
         let st = stats.clone();
         let task = tokio::spawn(async move {
             let mut conns = JoinSet::new();
+            let mut delay = ACCEPT_BACKOFF_MIN;
             loop {
                 tokio::select! {
                     _ = stop_rx.changed() => break,
-                    accepted = listener.accept() => {
-                        let Ok((sock, peer)) = accepted else { continue };
+                    _ = conn.closed() => break,
+                    accepted = accept_next(&listener, &st, &mut delay) => {
+                        let Some((sock, peer)) = accepted else { break };
                         let _ = sock.set_nodelay(true);
                         let conn = conn.clone();
                         let st = st.clone();
@@ -317,10 +384,31 @@ impl Connection {
     ) -> Result<ForwardHandle, SshError> {
         let (tx, mut rx) = mpsc::unbounded_channel::<ForwardedChannel>();
         let requested = u32::from(bind_port);
+        let shared = &self.inner.shared;
+        // The server reports connections to a port it chose with that port, not 0. One such
+        // request at a time: then a connection to `bind_addr` that arrives before the reply
+        // (while the forward is still registered under port 0) can only be for this one.
+        let choosing = if requested == 0 {
+            Some(shared.remote_port_choice.lock().await)
+        } else {
+            None
+        };
+        let key = (bind_addr.clone(), requested);
         // Register before the request so early connections are not lost.
-        if let Ok(mut m) = self.inner.shared.remote_forwards.lock() {
-            m.insert((bind_addr.clone(), requested), tx.clone());
+        if let Ok(mut m) = shared.remote_forwards.lock() {
+            if m.contains_key(&key) {
+                // Replacing it would take the connections of the forward already there.
+                return Err(SshError::Refused(format!(
+                    "{bind_addr}:{bind_port} is already forwarded"
+                )));
+            }
+            m.insert(key.clone(), tx.clone());
         }
+        let unregister = || {
+            if let Ok(mut m) = shared.remote_forwards.lock() {
+                m.remove(&key);
+            }
+        };
         let bound = match self
             .handle()
             .tcpip_forward(bind_addr.clone(), requested)
@@ -334,9 +422,7 @@ impl Connection {
                 }
             }
             Err(e) => {
-                if let Ok(mut m) = self.inner.shared.remote_forwards.lock() {
-                    m.remove(&(bind_addr.clone(), requested));
-                }
+                unregister();
                 return Err(match e {
                     russh::Error::RequestDenied => SshError::Refused(format!(
                         "the server refused to listen on {bind_addr}:{bind_port}"
@@ -347,9 +433,7 @@ impl Connection {
         };
         // The reply carries a 32-bit number; a port past 65535 is not one.
         let Ok(bound_port) = u16::try_from(bound) else {
-            if let Ok(mut m) = self.inner.shared.remote_forwards.lock() {
-                m.remove(&(bind_addr.clone(), requested));
-            }
+            unregister();
             let _ = self
                 .handle()
                 .cancel_tcpip_forward(bind_addr.clone(), bound)
@@ -358,12 +442,13 @@ impl Connection {
                 "the server reported listening on port {bound}, which does not exist"
             )));
         };
-        if bound != requested
-            && let Ok(mut m) = self.inner.shared.remote_forwards.lock()
-        {
-            m.remove(&(bind_addr.clone(), requested));
-            m.insert((bind_addr.clone(), bound), tx);
+        if bound != requested {
+            unregister();
+            if let Ok(mut m) = shared.remote_forwards.lock() {
+                m.insert((bind_addr.clone(), bound), tx);
+            }
         }
+        drop(choosing);
         let stats = Arc::new(ForwardStats::default());
         let (stop, mut stop_rx) = watch::channel(false);
         let st = stats.clone();
@@ -373,6 +458,7 @@ impl Connection {
             loop {
                 tokio::select! {
                     _ = stop_rx.changed() => break,
+                    _ = conn.closed() => break,
                     fc = rx.recv() => {
                         let Some(fc) = fc else { break };
                         let st = st.clone();
@@ -423,11 +509,13 @@ impl Connection {
         let st = stats.clone();
         let task = tokio::spawn(async move {
             let mut conns = JoinSet::new();
+            let mut delay = ACCEPT_BACKOFF_MIN;
             loop {
                 tokio::select! {
                     _ = stop_rx.changed() => break,
-                    accepted = listener.accept() => {
-                        let Ok((sock, peer)) = accepted else { continue };
+                    _ = conn.closed() => break,
+                    accepted = accept_next(&listener, &st, &mut delay) => {
+                        let Some((sock, peer)) = accepted else { break };
                         let _ = sock.set_nodelay(true);
                         let conn = conn.clone();
                         let st = st.clone();
@@ -693,6 +781,29 @@ mod tests {
         let mut resp = [0u8; 2];
         a.read_exact(&mut resp).await.expect("r");
         assert_eq!(resp, [5, 0xff]);
+    }
+
+    #[test]
+    fn accept_errors() {
+        let e = |k| io::Error::from(k);
+        assert_eq!(
+            classify_accept_error(&e(io::ErrorKind::ConnectionAborted)),
+            AcceptFailure::Connection
+        );
+        assert_eq!(
+            classify_accept_error(&e(io::ErrorKind::InvalidInput)),
+            AcceptFailure::Fatal
+        );
+        // EMFILE ("too many open files") must back off, not spin.
+        #[cfg(unix)]
+        assert_eq!(
+            classify_accept_error(&io::Error::from_raw_os_error(24)),
+            AcceptFailure::Resources
+        );
+        assert_eq!(
+            classify_accept_error(&e(io::ErrorKind::OutOfMemory)),
+            AcceptFailure::Resources
+        );
     }
 
     #[test]

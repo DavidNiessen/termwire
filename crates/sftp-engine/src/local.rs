@@ -240,8 +240,7 @@ impl FileSystem for Local {
     }
 
     async fn rename_replace(&self, from: &str, to: &str) -> Result<(), FsError> {
-        // std::fs::rename replaces existing files on all supported platforms.
-        self.rename(from, to).await
+        replace_file(from, to).await
     }
 
     async fn chmod(&self, path: &str, mode: u32) -> Result<(), FsError> {
@@ -368,6 +367,44 @@ impl FileSystem for Local {
     }
 }
 
+/// Renames `from` to `to`, replacing `to` if it exists (std::fs::rename does on all
+/// supported platforms).
+#[cfg(not(windows))]
+async fn replace_file(from: &str, to: &str) -> Result<(), FsError> {
+    tokio::fs::rename(from, to)
+        .await
+        .map_err(|e| FsError::io(&e, from))
+}
+
+/// Renames `from` to `to`, replacing `to` if it exists. Windows refuses to replace a
+/// read-only file (what `chmod` makes of a file without the owner write bit), where POSIX
+/// leaves that to the directory's permissions: clear the attribute first, and put it back if
+/// the rename fails.
+#[cfg(windows)]
+async fn replace_file(from: &str, to: &str) -> Result<(), FsError> {
+    let readonly = match tokio::fs::symlink_metadata(to).await {
+        Ok(m) if m.is_file() && m.permissions().readonly() => Some(m.permissions()),
+        _ => None,
+    };
+    if let Some(p) = &readonly {
+        let mut writable = p.clone();
+        #[allow(clippy::permissions_set_readonly_false)] // Windows: only the attribute
+        writable.set_readonly(false);
+        tokio::fs::set_permissions(to, writable)
+            .await
+            .map_err(|e| FsError::io(&e, to))?;
+    }
+    let renamed = tokio::fs::rename(from, to)
+        .await
+        .map_err(|e| FsError::io(&e, from));
+    if renamed.is_err()
+        && let Some(p) = readonly
+    {
+        let _ = tokio::fs::set_permissions(to, p).await;
+    }
+    renamed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,6 +420,23 @@ mod tests {
         assert_eq!(strip_verbatim(r"\\?\UNC\srv\share\x"), r"\\srv\share\x");
         assert_eq!(strip_verbatim(r"\\?\Volume{abc}\x"), r"\\?\Volume{abc}\x");
         assert_eq!(strip_verbatim("/home/me"), "/home/me");
+    }
+
+    /// A file without the owner write bit (read-only on Windows) is still replaced, as a
+    /// transfer with "overwrite" or a save does.
+    #[tokio::test]
+    async fn replacing_a_read_only_file() {
+        let d = tmp();
+        let root = d.path().to_string_lossy().into_owned();
+        let fs = Local;
+        let target = fs.join(&root, "target.txt").expect("join");
+        let part = fs.join(&root, "target.txt.part").expect("join");
+        tokio::fs::write(&target, b"old").await.expect("write");
+        fs.chmod(&target, 0o444).await.expect("chmod");
+        tokio::fs::write(&part, b"new").await.expect("write");
+        fs.rename_replace(&part, &target).await.expect("replace");
+        assert_eq!(tokio::fs::read(&target).await.expect("read"), b"new");
+        assert!(!fs.exists(&part).await.expect("exists"));
     }
 
     #[tokio::test]

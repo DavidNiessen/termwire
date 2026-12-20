@@ -993,9 +993,7 @@ async fn lock_inner(app: &tauri::AppHandle) {
         .await;
     app.state::<crate::net::ConnectionPool>().close_all().await;
     crate::agent::vault_locked(app);
-    app.state::<crate::commands::files::FilesState>()
-        .reset()
-        .await;
+    app.state::<crate::commands::files::FilesState>().reset();
     app.state::<crate::commands::containers::ContainersState>()
         .reset();
     app.state::<crate::commands::editor::EditorState>().reset();

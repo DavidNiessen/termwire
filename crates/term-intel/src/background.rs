@@ -231,11 +231,23 @@ impl ReadyScanner {
                 }
                 return self.release();
             };
+            // `ESC \` ends it as well as BEL; an ESC before anything else ends the sequence
+            // without completing it (no report).
+            let skip = match (rest[end], rest.get(end + 1)) {
+                (0x07, _) => 1,
+                (_, Some(b'\\')) => 2,
+                (_, None) => return Vec::new(),
+                (_, Some(_)) => {
+                    // Output up to that ESC, which may start the report itself.
+                    let cut = at + self.prefix.len() + end;
+                    let mut out: Vec<u8> = self.held.drain(..cut).collect();
+                    out.extend(self.push(&[]));
+                    return out;
+                }
+            };
             let pid = std::str::from_utf8(&rest[..end])
                 .ok()
                 .and_then(|s| s.parse::<u32>().ok());
-            // `ESC \` ends it as well as BEL.
-            let skip = if rest[end] == 0x1b { 2 } else { 1 };
             let after = at + self.prefix.len() + end + skip;
             let mut out = self.held[..at].to_vec();
             out.extend_from_slice(self.held.get(after..).unwrap_or_default());
@@ -377,6 +389,27 @@ mod tests {
             out,
             format!("oops\r\nhello \x1b]633;P;BgReady={n};1\x07").as_bytes()
         );
+    }
+
+    #[test]
+    fn the_report_ends_with_a_whole_string_terminator() {
+        let n = nonce();
+        // Split between ESC and `\`: nothing of the terminator is output.
+        let mut s = ReadyScanner::new(&n);
+        let mut out = s.push(format!("a\x1b]633;P;BgReady={n};7\x1b").as_bytes());
+        assert_eq!(s.ready(), None);
+        out.extend(s.push(b"\\b"));
+        assert_eq!(s.ready(), Some(7));
+        assert_eq!(out, b"ab");
+        // An ESC before anything else ends the sequence: no report, all of it is output.
+        let mut s = ReadyScanner::new(&n);
+        let bad = format!("\x1b]633;P;BgReady={n};7\x1b[0mz");
+        let mut out = s.push(bad.as_bytes());
+        assert_eq!(s.ready(), None);
+        // A whole report after it is still taken out.
+        out.extend(s.push(format!("\x1b]633;P;BgReady={n};8\x07").as_bytes()));
+        assert_eq!(s.ready(), Some(8));
+        assert_eq!(out, bad.as_bytes());
     }
 
     #[test]

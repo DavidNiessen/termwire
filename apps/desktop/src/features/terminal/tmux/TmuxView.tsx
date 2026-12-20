@@ -12,6 +12,8 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/cn';
 
 import { onTyped } from '../deadKeys';
+import { safePaste } from '../safePaste';
+import { forProgram } from '../sanitize';
 
 import type { TmuxClient, TmuxWindow } from './client';
 import type { LayoutPane } from './protocol';
@@ -32,17 +34,24 @@ function Pane({
   client,
   pane,
   look,
+  pasteGuard,
   visible,
   focused,
 }: {
   client: TmuxClient;
   pane: LayoutPane;
   look: TmuxLook;
+  /** Settings → Terminal → paste guard (see `safePaste`). */
+  pasteGuard: boolean;
   visible: boolean;
   focused: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
+  const guardRef = useRef(pasteGuard);
+  useEffect(() => {
+    guardRef.current = pasteGuard;
+  }, [pasteGuard]);
 
   useEffect(() => {
     const el = ref.current;
@@ -60,12 +69,25 @@ function Pane({
     term.open(el);
     termRef.current = term;
     const detach = client.attachPane(pane.pane, (data) => term.write(data));
-    const input = onTyped(term, (d) => client.sendKeys(pane.pane, d));
+    // A paste's bracketed paste marks only where the pane's program asked for them.
+    const input = onTyped(term, (d) =>
+      client.sendKeys(pane.pane, forProgram(d, term.modes.bracketedPasteMode)),
+    );
+    // Pasted text goes through safePaste as in the terminal itself (cleaned, confirmed when it
+    // runs line by line or looks risky): caught before xterm's own paste handling.
+    const onPaste = (e: ClipboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      if (text) void safePaste(term, text, guardRef.current, term.modes.bracketedPasteMode);
+    };
+    el.addEventListener('paste', onPaste, true);
     const binary = term.onBinary((d) => client.sendKeys(pane.pane, d));
     const onFocus = () => client.selectPane(pane.pane);
     term.textarea?.addEventListener('focus', onFocus);
     return () => {
       detach();
+      el.removeEventListener('paste', onPaste, true);
       input.dispose();
       binary.dispose();
       term.textarea?.removeEventListener('focus', onFocus);
@@ -120,10 +142,13 @@ export function TmuxView({
   client,
   look,
   background,
+  pasteGuard,
 }: {
   client: TmuxClient;
   look: TmuxLook;
   background: string;
+  /** Settings → Terminal → paste guard (see `safePaste`). */
+  pasteGuard: boolean;
 }) {
   const { t } = useTranslation();
   const state = useSyncExternalStore(
@@ -251,6 +276,7 @@ export function TmuxView({
                 client={client}
                 pane={p}
                 look={look}
+                pasteGuard={pasteGuard}
                 visible={w.id === state.active}
                 focused={w.id === state.active && p.pane === activePane}
               />

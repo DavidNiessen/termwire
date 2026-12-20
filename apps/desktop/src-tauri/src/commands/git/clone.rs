@@ -16,6 +16,7 @@
 //! Submodules are not cloned (as `git clone` does without `--recurse-submodules`).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tauri::ipc::Channel;
 
@@ -260,13 +261,16 @@ async fn index_is_head(r: &Runner, root: &str) -> CmdResult<bool> {
     Ok(out.ok())
 }
 
-/// Clones the repository at `url` into the new folder `dest` (in folder `parent`).
+/// Clones the repository at `url` into the new folder `dest` (in folder `parent`). `created`:
+/// `dest` is on this device and did not exist, so what a stopped clone left of it is removed
+/// (git does that itself when it can, but not when it is killed).
 async fn clone(
     r: &Runner,
     url: &str,
     parent: &str,
     dest: &str,
     name: &str,
+    created: bool,
     op: &mut NetOp,
 ) -> CmdResult<GitCloneResult> {
     let mut extra = protocols(r.trusted());
@@ -279,7 +283,15 @@ async fn clone(
     }
     args.extend(pack_program(r, false));
     args.extend(["--", url, dest]);
-    let out = r.network(op, &extra, &args).await?;
+    let out = match r.network(op, &extra, &args).await {
+        Ok(out) => out,
+        Err(e) => {
+            if created && matches!(e.code, ErrorCode::Cancelled | ErrorCode::Timeout) {
+                remove_partial(Path::new(dest)).await;
+            }
+            return Err(e);
+        }
+    };
     if !out.ok() {
         let said = text(&out.stderr);
         if said.contains("already exists and is not an empty directory") {
@@ -299,6 +311,19 @@ async fn clone(
         });
     }
     check_out_new(r, dest, name).await
+}
+
+/// Removes the folder a stopped clone left. Processes git started may still hold files open for
+/// a moment after being ended (Windows), so this tries a few times.
+async fn remove_partial(dest: &Path) {
+    for _ in 0..5 {
+        match tokio::fs::remove_dir_all(dest).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            _ => return,
+        }
+    }
 }
 
 /// Writes the files of a clone that [`git_clone`] left without them, now that its folder is
@@ -374,7 +399,7 @@ pub async fn git_clone(
         other => other,
     };
     let mut op = NetOp::start(&app, &op, &dest, events, true)?;
-    let mut res = clone(&r, &url, &parent, &dest, &name, &mut op).await?;
+    let mut res = clone(&r, &url, &parent, &dest, &name, local, &mut op).await?;
     res.root = given;
     Ok(res)
 }
@@ -455,6 +480,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stopped_clone_leaves_no_folder() {
+        let Some(git) = find_git() else {
+            eprintln!("git is not installed: skipped");
+            return;
+        };
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let url = format!(
+            "file://{}",
+            origin(&git, tmp.path(), false).replace('\\', "/")
+        );
+        let parent = tmp.path().to_string_lossy().into_owned();
+        let dest = join_folder(&parent, "copy", cfg!(windows));
+        // What git had made of the folder when it was stopped.
+        std::fs::create_dir_all(&dest).expect("mkdir");
+        let (mut op, stop, _) = detached();
+        stop.send(true).expect("stop");
+        let e = clone(
+            &Runner::Local(git),
+            &url,
+            &parent,
+            &dest,
+            "copy",
+            true,
+            &mut op,
+        )
+        .await
+        .expect_err("stopped");
+        assert_eq!(e.code, ErrorCode::Cancelled);
+        assert!(!Path::new(&dest).exists());
+    }
+
+    #[tokio::test]
     async fn clones_and_checks_out_unfiltered_repositories() {
         let Some(git) = find_git() else {
             eprintln!("git is not installed: skipped");
@@ -470,7 +527,7 @@ mod tests {
         let dest = join_folder(&parent, "copy", cfg!(windows));
         let r = Runner::Local(git.clone());
         let (mut op, _stop, events) = detached();
-        let res = clone(&r, &url, &parent, &dest, "copy", &mut op)
+        let res = clone(&r, &url, &parent, &dest, "copy", true, &mut op)
             .await
             .expect("clone");
         assert!(res.checked_out);
@@ -490,7 +547,7 @@ mod tests {
         // Into a folder that is there already: a conflict, and nothing changes.
         let (mut op, _stop, _) = detached();
         std::fs::write(Path::new(&dest).join("mine.txt"), "x").expect("write");
-        let e = clone(&r, &url, &parent, &dest, "copy", &mut op)
+        let e = clone(&r, &url, &parent, &dest, "copy", false, &mut op)
             .await
             .expect_err("exists");
         assert_eq!(e.code, ErrorCode::Conflict);
@@ -587,9 +644,17 @@ mod tests {
         let dest = join_folder(&parent, "e", cfg!(windows));
         let (mut op, _stop, _) = detached();
         let url = tmp.path().join("empty.git").to_string_lossy().into_owned();
-        let res = clone(&Runner::Local(git), &url, &parent, &dest, "e", &mut op)
-            .await
-            .expect("clone");
+        let res = clone(
+            &Runner::Local(git),
+            &url,
+            &parent,
+            &dest,
+            "e",
+            true,
+            &mut op,
+        )
+        .await
+        .expect("clone");
         assert!(res.checked_out);
     }
 }

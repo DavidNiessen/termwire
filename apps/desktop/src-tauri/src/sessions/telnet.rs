@@ -27,7 +27,7 @@ pub fn spawn(
     target: TelnetTarget,
     cols: u16,
     rows: u16,
-    mut input: mpsc::UnboundedReceiver<Input>,
+    input: mpsc::UnboundedReceiver<Input>,
     sink: EventSink,
 ) {
     let app = app.clone();
@@ -40,7 +40,15 @@ pub fn spawn(
         config.codec.user.clone_from(&target.username);
         config.codec.window_size = (cols, rows);
         let addr = (target.host.as_str(), target.port);
-        let (session, mut events) = match Session::connect(addr, config).await {
+        // Closing the tab while it connects ends it.
+        let Some((connected, mut input)) =
+            super::connect_or_close(input, Session::connect(addr, config)).await
+        else {
+            sink.closed(None, false);
+            super::finish(&app, &id);
+            return;
+        };
+        let (session, mut events) = match connected {
             Ok(s) => s,
             Err(e) => {
                 sink.closed(Some(format!("could not connect: {e}")), true);

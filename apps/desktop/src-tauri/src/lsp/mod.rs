@@ -363,37 +363,118 @@ struct Running {
     server: String,
     input: mpsc::Sender<String>,
     kill: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Changes (closes) once the server's processes are gone.
+    ended: tokio::sync::watch::Receiver<()>,
+}
+
+impl Running {
+    /// Asks it to stop; returns what says when it has.
+    fn stop(mut self) -> tokio::sync::watch::Receiver<()> {
+        if let Some(k) = self.kill.take() {
+            let _ = k.send(());
+        }
+        self.ended
+    }
+}
+
+/// The servers running and starting.
+#[derive(Default)]
+struct Servers {
+    /// Running servers by session id.
+    running: HashMap<String, Running>,
+    /// Servers being started (their slot is taken): the server id, by start.
+    starting: HashMap<u64, String>,
+    next_start: u64,
 }
 
 /// Running servers by session id.
 #[derive(Default)]
 pub struct LspState {
-    running: Arc<Mutex<HashMap<String, Running>>>,
+    servers: Arc<Mutex<Servers>>,
     /// Server processes not yet reaped (also those already asked to stop).
     alive: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-impl LspState {
-    /// Stops the running sessions of servers `ids` (before their files are removed).
-    fn stop_servers(&self, ids: &[&str]) {
-        self.running.lock().retain(|_, r| {
-            if ids.contains(&r.server.as_str()) {
-                if let Some(k) = r.kill.take() {
-                    let _ = k.send(());
-                }
-                false
-            } else {
-                true
-            }
-        });
+/// A server being started: it holds a place under [`MAX_RUNNING`], and is called off when its
+/// server is stopped meanwhile (the vault locked, its files are being removed).
+struct Starting {
+    servers: Arc<Mutex<Servers>>,
+    token: u64,
+}
+
+impl Starting {
+    /// Takes a place for server `server`, if there is one.
+    fn begin(servers: &Arc<Mutex<Servers>>, server: &str) -> CmdResult<Self> {
+        let mut s = servers.lock();
+        if s.running.len() + s.starting.len() >= MAX_RUNNING {
+            return Err(CmdError::invalid("too many language servers are running"));
+        }
+        let token = s.next_start;
+        s.next_start += 1;
+        s.starting.insert(token, server.to_owned());
+        Ok(Self {
+            servers: Arc::clone(servers),
+            token,
+        })
     }
 
-    /// Stops every server (vault lock, app exit).
+    /// Registers the started server as session `id`; `false` when it was called off.
+    fn finish(self, id: &str, running: Running) -> bool {
+        let mut s = self.servers.lock();
+        if s.starting.remove(&self.token).is_none() {
+            return false;
+        }
+        s.running.insert(id.to_owned(), running);
+        true
+    }
+}
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        self.servers.lock().starting.remove(&self.token);
+    }
+}
+
+/// How long removing a server's files waits for its processes to end.
+const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Waits (at most `timeout`) until the servers of `ended` are gone.
+async fn wait_ended(ended: Vec<tokio::sync::watch::Receiver<()>>, timeout: std::time::Duration) {
+    let all = futures::future::join_all(ended.into_iter().map(|mut e| async move {
+        // Closed once the server's task is done.
+        while e.changed().await.is_ok() {}
+    }));
+    if tokio::time::timeout(timeout, all).await.is_err() {
+        log::warn!("a language server did not stop in time");
+    }
+}
+
+impl LspState {
+    /// Stops the running sessions of servers `ids`, and calls off their starts (before their
+    /// files are removed). Returns what says when they have ended.
+    fn stop_servers(&self, ids: &[&str]) -> Vec<tokio::sync::watch::Receiver<()>> {
+        let mut s = self.servers.lock();
+        s.starting
+            .retain(|_, server| !ids.contains(&server.as_str()));
+        let stopped: Vec<String> = s
+            .running
+            .iter()
+            .filter(|(_, r)| ids.contains(&r.server.as_str()))
+            .map(|(id, _)| id.clone())
+            .collect();
+        stopped
+            .iter()
+            .filter_map(|id| s.running.remove(id))
+            .map(Running::stop)
+            .collect()
+    }
+
+    /// Stops every server and calls off the ones starting (vault lock, app exit).
     pub fn stop_all(&self) {
-        for (_, mut r) in self.running.lock().drain() {
-            if let Some(k) = r.kill.take() {
-                let _ = k.send(());
-            }
+        let mut s = self.servers.lock();
+        s.starting.clear();
+        for (_, r) in s.running.drain() {
+            drop(r.stop());
         }
     }
 
@@ -885,24 +966,34 @@ pub async fn lsp_uninstall(
     server_id: String,
 ) -> CmdResult<()> {
     let installer = installs.get()?;
-    if server_id == NODE_ID {
-        let node_servers: Vec<&str> = catalog::MANAGED
+    // What uses the files: the servers, and installs (of the runtime: those that need it).
+    let users: Vec<&str> = if server_id == NODE_ID {
+        catalog::MANAGED
             .iter()
             .filter(|m| m.needs_node())
             .map(|m| m.id)
-            .collect();
-        lsp.stop_servers(&node_servers);
-    } else if catalog::managed(&server_id).is_none() {
+            .collect()
+    } else if let Some(m) = catalog::managed(&server_id) {
+        vec![m.id]
+    } else {
         return Err(CmdError::not_found(format!(
             "Termwire does not install {server_id}"
         )));
-    } else {
-        lsp.stop_servers(&[server_id.as_str()]);
-    }
-    tauri::async_runtime::spawn_blocking(move || installer.uninstall(&server_id))
+    };
+    let ended = lsp.stop_servers(&users);
+    let mut held = users.clone();
+    held.push(server_id.as_str());
+    // A running install ends first (and no new one starts until the files are gone); the
+    // servers' files can be removed once they no longer run (Windows keeps them open).
+    let hold = installer.hold(&held).await;
+    wait_ended(ended, STOP_WAIT).await;
+    let remove = Arc::clone(&installer);
+    let result = tauri::async_runtime::spawn_blocking(move || remove.uninstall(&server_id))
         .await
         .map_err(|e| CmdError::internal(e.to_string()))?
-        .map_err(install_error)
+        .map_err(install_error);
+    drop(hold);
+    result
 }
 
 /// Removes every server Termwire installed, the Node.js runtime and partial downloads.
@@ -913,12 +1004,18 @@ pub async fn lsp_uninstall_all(
     installs: State<'_, LspInstalls>,
 ) -> CmdResult<()> {
     let installer = installs.get()?;
-    let ids: Vec<&str> = catalog::MANAGED.iter().map(|m| m.id).collect();
-    lsp.stop_servers(&ids);
-    tauri::async_runtime::spawn_blocking(move || installer.uninstall_all())
+    let mut ids: Vec<&str> = catalog::MANAGED.iter().map(|m| m.id).collect();
+    let ended = lsp.stop_servers(&ids);
+    ids.push(NODE_ID);
+    let hold = installer.hold(&ids).await;
+    wait_ended(ended, STOP_WAIT).await;
+    let remove = Arc::clone(&installer);
+    let result = tauri::async_runtime::spawn_blocking(move || remove.uninstall_all())
         .await
         .map_err(|e| CmdError::internal(e.to_string()))?
-        .map_err(install_error)
+        .map_err(install_error);
+    drop(hold);
+    result
 }
 
 /// Reads `Content-Length`-framed messages from `out` and passes them on.
@@ -1000,9 +1097,8 @@ pub async fn lsp_start(
             "This folder is not trusted for language servers.",
         ));
     }
-    if lsp.running.lock().len() >= MAX_RUNNING {
-        return Err(CmdError::invalid("too many language servers are running"));
-    }
+    // Its place is taken now: starts at the same time count, and a stop meanwhile calls it off.
+    let starting = Starting::begin(&lsp.servers, &server.id)?;
     let managed = managed_command(installs.0.as_deref(), &server.id);
     // Looking for it may ask the login shell for its environment (blocking, at most seconds).
     let lookup = server.clone();
@@ -1034,18 +1130,9 @@ pub async fn lsp_start(
         } else {
             (env, None)
         };
-    let mut cmd = if cfg!(windows)
-        && program
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
-    {
-        // npm installs language servers as .cmd shims, which only cmd.exe runs.
-        let mut c = tokio::process::Command::new("cmd");
-        c.arg("/C").arg(&program);
-        c
-    } else {
-        tokio::process::Command::new(&program)
-    };
+    // npm installs language servers as .cmd shims on Windows: started as they are, the
+    // standard library runs them with cmd.exe and quotes their arguments for it.
+    let mut cmd = tokio::process::Command::new(&program);
     // The environment of the user's shell (its PATH, JAVA_HOME…), as in a terminal: servers
     // start their runtime (java, node, go) from it.
     cmd.envs(env)
@@ -1060,6 +1147,9 @@ pub async fn lsp_start(
         // No console window flashing up.
         cmd.creation_flags(0x0800_0000);
     }
+    // A process group of its own, killed together (a wrapper script and the server it starts).
+    #[cfg(unix)]
+    cmd.process_group(0);
     let mut child = cmd
         .spawn()
         .map_err(|e| CmdError::internal(format!("{}: {e}", server.command)))?;
@@ -1073,14 +1163,23 @@ pub async fn lsp_start(
     let id = uuid::Uuid::now_v7().to_string();
     let (input, mut rx) = mpsc::channel::<String>(256);
     let (kill, killed) = tokio::sync::oneshot::channel::<()>();
-    lsp.running.lock().insert(
-        id.clone(),
-        Running {
-            server: server.id.clone(),
-            input,
-            kill: Some(kill),
-        },
-    );
+    let (gone, ended) = tokio::sync::watch::channel(());
+    let pid = child.id();
+    let running = Running {
+        server: server.id.clone(),
+        input,
+        kill: Some(kill),
+        ended,
+    };
+    if !starting.finish(&id, running) {
+        // Stopped while it started (the vault locked, its files are being removed).
+        end_tree(pid).await;
+        let _ = child.kill().await;
+        return Err(CmdError::new(
+            ErrorCode::Cancelled,
+            "the language server was stopped while it started",
+        ));
+    }
 
     tauri::async_runtime::spawn(async move {
         while let Some(msg) = rx.recv().await {
@@ -1102,7 +1201,7 @@ pub async fn lsp_start(
             }
         }
     });
-    let running = lsp.running.clone();
+    let servers = lsp.servers.clone();
     let alive = lsp.alive.clone();
     alive.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     let session = id.clone();
@@ -1113,16 +1212,31 @@ pub async fn lsp_start(
             () = read => {}
             _ = killed => {}
         }
+        // With what it started: a wrapper (an npm shim's cmd.exe, a script) ending leaves the
+        // real server running otherwise.
+        end_tree(pid).await;
         let _ = child.start_kill();
         let code = child.wait().await.ok().and_then(|s| s.code());
         // What the server said last goes out before its exit, so a server that stops at once
         // can say why ("Unknown binary…").
         let _ = tokio::time::timeout(std::time::Duration::from_millis(500), errors).await;
         alive.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
-        running.lock().remove(&session);
+        servers.lock().running.remove(&session);
+        drop(gone);
         let _ = channel.send(LspEvent::Exit { code });
     });
     Ok(id)
+}
+
+/// Kills server process `pid` and every process it started (before it is reaped, while its
+/// children can still be told by their parent).
+async fn end_tree(pid: Option<u32>) {
+    #[cfg(desktop)]
+    if let Some(pid) = pid {
+        let _ = tauri::async_runtime::spawn_blocking(move || proc_tree::kill_tree(pid)).await;
+    }
+    #[cfg(not(desktop))]
+    let _ = pid;
 }
 
 /// Variables of a server's environment, over Termwire's own.
@@ -1160,8 +1274,9 @@ fn java_env(program: &Path, name: &str, mut env: Env) -> CmdResult<(Env, Option<
 #[specta::specta]
 pub async fn lsp_send(lsp: State<'_, LspState>, session: String, message: String) -> CmdResult<()> {
     let input = lsp
-        .running
+        .servers
         .lock()
+        .running
         .get(&session)
         .map(|r| r.input.clone())
         .ok_or_else(|| CmdError::not_found("the language server is not running"))?;
@@ -1175,16 +1290,72 @@ pub async fn lsp_send(lsp: State<'_, LspState>, session: String, message: String
 #[tauri::command]
 #[specta::specta]
 pub fn lsp_stop(lsp: State<'_, LspState>, session: String) {
-    if let Some(mut r) = lsp.running.lock().remove(&session)
-        && let Some(k) = r.kill.take()
-    {
-        let _ = k.send(());
+    let stopped = lsp.servers.lock().running.remove(&session);
+    if let Some(r) = stopped {
+        drop(r.stop());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A running server for the bookkeeping tests (no process).
+    fn running(server: &str) -> (Running, tokio::sync::watch::Sender<()>) {
+        let (input, _) = mpsc::channel(1);
+        let (gone, ended) = tokio::sync::watch::channel(());
+        let r = Running {
+            server: server.to_owned(),
+            input,
+            kill: None,
+            ended,
+        };
+        (r, gone)
+    }
+
+    #[test]
+    fn starts_take_their_place_and_are_called_off_by_stops() {
+        let lsp = LspState::default();
+        let mut starts: Vec<Starting> = (0..MAX_RUNNING)
+            .map(|_| Starting::begin(&lsp.servers, "gopls").expect("room"))
+            .collect();
+        // Starts at the same time count before they run.
+        assert!(Starting::begin(&lsp.servers, "gopls").is_err());
+        // A failed start gives its place back.
+        starts.pop();
+        let start = Starting::begin(&lsp.servers, "pyright").expect("room again");
+        assert!(start.finish("a", running("pyright").0));
+        assert!(lsp.servers.lock().running.contains_key("a"));
+        // The vault locks while the others start: they are called off.
+        lsp.stop_all();
+        let start = starts.pop().expect("start");
+        assert!(!start.finish("b", running("gopls").0));
+        assert!(lsp.servers.lock().running.is_empty());
+        drop(starts);
+        assert!(lsp.servers.lock().starting.is_empty());
+    }
+
+    #[tokio::test]
+    async fn removing_files_waits_for_their_servers_to_end() {
+        let lsp = LspState::default();
+        let (a, gone) = running("pyright");
+        let (b, _other) = running("gopls");
+        lsp.servers.lock().running.insert("a".into(), a);
+        lsp.servers.lock().running.insert("b".into(), b);
+        let starting = Starting::begin(&lsp.servers, "pyright").expect("room");
+        let ended = lsp.stop_servers(&["pyright"]);
+        assert_eq!(ended.len(), 1);
+        assert!(!starting.finish("c", running("pyright").0));
+        assert!(lsp.servers.lock().running.contains_key("b"));
+        let wait = tokio::spawn(wait_ended(ended, std::time::Duration::from_secs(30)));
+        tokio::task::yield_now().await;
+        assert!(!wait.is_finished());
+        drop(gone);
+        tokio::time::timeout(std::time::Duration::from_secs(5), wait)
+            .await
+            .expect("in time")
+            .expect("joins");
+    }
 
     #[test]
     fn user_entries_override_and_add() {

@@ -63,6 +63,16 @@ describe('watching the folders a tree shows', () => {
     await waitFor(() => expect(fsWatch).toHaveBeenLastCalledWith(owner, []));
   });
 
+  it('lets every folder go once a tree on this device shows none', async () => {
+    const { rerender } = renderHook(({ dirs }) => useFolderWatch(local, dirs), {
+      initialProps: { dirs: ['/w/site'] as string[] },
+    });
+    await waitFor(() => expect(fsWatch).toHaveBeenCalledWith(expect.any(String), ['/w/site']));
+    const owner = fsWatch.mock.lastCall?.[0] ?? '';
+    rerender({ dirs: [] });
+    await waitFor(() => expect(fsWatch).toHaveBeenLastCalledWith(owner, []));
+  });
+
   it('does not watch folders on servers', async () => {
     renderHook(() => useFolderWatch(remote, ['/srv/app']));
     await new Promise((r) => setTimeout(r, 20));

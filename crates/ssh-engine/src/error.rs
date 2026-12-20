@@ -88,9 +88,17 @@ pub enum SshError {
         port: u16,
         reason: HostKeyRejection,
     },
-    /// No configured or interactive authentication method succeeded.
-    #[error("authentication failed for {hop} (server still accepts: {remaining:?})")]
-    AuthFailed { hop: String, remaining: Vec<String> },
+    /// No configured or interactive authentication method succeeded. `problems` lists the
+    /// configured methods that could not be used at all (e.g. an unreadable key).
+    #[error(
+        "authentication failed for {hop} (server still accepts: {remaining:?}){}",
+        problems_suffix(.problems)
+    )]
+    AuthFailed {
+        hop: String,
+        remaining: Vec<String>,
+        problems: Vec<String>,
+    },
     /// A private key could not be decoded / decrypted.
     #[error("key error: {0}")]
     Key(#[from] crate::keys::KeyError),
@@ -159,6 +167,14 @@ pub(crate) fn classify_russh(e: &russh::Error) -> CloseCategory {
         E::NotAuthenticated | E::NoAuthMethod => CloseCategory::AuthFailed,
         E::InvalidConfig(_) => CloseCategory::Local,
         _ => CloseCategory::Remote,
+    }
+}
+
+fn problems_suffix(problems: &[String]) -> String {
+    if problems.is_empty() {
+        String::new()
+    } else {
+        format!("; skipped: {}", problems.join("; "))
     }
 }
 

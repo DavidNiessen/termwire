@@ -49,47 +49,31 @@ pub fn parse_quick_connect(input: &str) -> Result<Option<QuickConnect>, ModelErr
         return Ok(None);
     }
 
-    let mut port = None;
-    let mut login = None;
-    let mut jump = None;
+    let mut opts = SshOptions::default();
     let mut target = None;
     let mut command = Vec::new();
+    // `--` ends the options: the next word is the destination, everything after it the command.
+    let mut terminated = false;
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
-        // Like OpenSSH, options may follow the destination until the command starts.
-        if target.is_some() && (!command.is_empty() || !a.starts_with('-')) {
-            command.push(a.to_owned());
-            i += 1;
-            continue;
-        }
-        match a {
-            "-p" | "-l" | "-J" | "-i" | "-o" | "-F" | "-L" | "-R" | "-D" | "-W" | "-b" | "-c"
-            | "-m" | "-E" => {
-                let v = args
-                    .get(i + 1)
-                    .ok_or_else(|| ModelError::Parse(format!("{a} needs a value")))?;
-                match a {
-                    "-p" => port = Some(parse_port(v)?),
-                    "-l" => login = Some(v.clone()),
-                    "-J" => jump = Some(v.clone()),
-                    _ => {}
-                }
-                i += 2;
+        i += 1;
+        if target.is_some() {
+            // Like OpenSSH, options may follow the destination until the command starts.
+            if terminated || !command.is_empty() || !is_option(a) {
+                command.push(a.to_owned());
+            } else {
+                i = opts.parse(a, args, i)?;
             }
-            flag if flag.starts_with("-p") && flag.len() > 2 => {
-                port = Some(parse_port(&flag[2..])?);
-                i += 1;
-            }
-            flag if flag.starts_with('-') => {
-                i += 1;
-            }
-            other => {
-                target = Some(other.to_owned());
-                i += 1;
-            }
+        } else if !terminated && a == "--" {
+            terminated = true;
+        } else if terminated || !is_option(a) {
+            target = Some(a.to_owned());
+        } else {
+            i = opts.parse(a, args, i)?;
         }
     }
+    let SshOptions { port, login, jump } = opts;
     let target = target.ok_or_else(|| ModelError::Parse("missing destination".into()))?;
     let mut qc = parse_target(&target)?;
     if qc.username.is_none() {
@@ -106,6 +90,59 @@ pub fn parse_quick_connect(input: &str) -> Result<Option<QuickConnect>, ModelErr
         qc.command = Some(command.join(" "));
     }
     Ok(Some(qc))
+}
+
+/// Single-letter `ssh` options without a value, from OpenSSH's getopt string (9.x).
+const SSH_FLAGS: &str = "46AaCfGgKkMNnqsTtVvXxYy";
+/// Single-letter `ssh` options that take a value (`-p 22` or `-p22`).
+const SSH_VALUE_OPTIONS: &str = "BbcDEeFIiJLlmOoPpQRSWw";
+
+/// Whether getopt treats `arg` as an option word (`-` alone is an operand).
+fn is_option(arg: &str) -> bool {
+    arg.len() > 1 && arg.starts_with('-')
+}
+
+/// The options of an `ssh` command line that matter for quick connect.
+#[derive(Default)]
+struct SshOptions {
+    port: Option<u16>,
+    login: Option<String>,
+    jump: Option<String>,
+}
+
+impl SshOptions {
+    /// Parses the option word `arg` (`-v`, `-p22`, `-vp 22`, `-oKey=value`) the way getopt
+    /// does, taking the value from `args[next]` when it is not attached. Returns the index of
+    /// the next unread argument.
+    fn parse(&mut self, arg: &str, args: &[String], mut next: usize) -> Result<usize, ModelError> {
+        let letters = &arg[1..];
+        for (pos, opt) in letters.char_indices() {
+            if SSH_FLAGS.contains(opt) {
+                continue;
+            }
+            if !SSH_VALUE_OPTIONS.contains(opt) {
+                return Err(ModelError::Parse(format!("unknown option -{opt}")));
+            }
+            let attached = &letters[pos + opt.len_utf8()..];
+            let value = if attached.is_empty() {
+                let v = args
+                    .get(next)
+                    .ok_or_else(|| ModelError::Parse(format!("-{opt} needs a value")))?;
+                next += 1;
+                v.as_str()
+            } else {
+                attached
+            };
+            match opt {
+                'p' => self.port = Some(parse_port(value)?),
+                'l' => self.login = Some(value.to_owned()),
+                'J' => self.jump = Some(value.to_owned()),
+                _ => {}
+            }
+            break;
+        }
+        Ok(next)
+    }
 }
 
 fn parse_port(s: &str) -> Result<u16, ModelError> {
@@ -263,5 +300,44 @@ mod tests {
             qc("ssh me@realm@host").username.as_deref(),
             Some("me@realm")
         );
+    }
+
+    #[test]
+    fn value_options_do_not_become_the_destination() {
+        for opt in [
+            "-e", "-S", "-O", "-Q", "-w", "-B", "-I", "-P", "-o", "-E", "-W",
+        ] {
+            let c = qc(&format!("ssh {opt} /tmp/x me@host"));
+            assert_eq!(c.host, "host", "{opt}");
+            assert_eq!(c.command, None, "{opt}");
+        }
+        let c = qc("ssh -S /tmp/ctl host ls");
+        assert_eq!(c.host, "host");
+        assert_eq!(c.command.as_deref(), Some("ls"));
+    }
+
+    #[test]
+    fn grouped_short_options() {
+        let a = qc("ssh -vp22 host");
+        assert_eq!(a.port, Some(22));
+        let b = qc("ssh -vAp 2200 -vl admin host");
+        assert_eq!(b.port, Some(2200));
+        assert_eq!(b.username.as_deref(), Some("admin"));
+        let c = qc("ssh -vJbastion host");
+        assert_eq!(c.jump.as_deref(), Some("bastion"));
+        let d = qc("ssh -4o ServerAliveInterval=5 host -p 2022 uptime");
+        assert_eq!(d.host, "host");
+        assert_eq!(d.port, Some(2022));
+        assert_eq!(d.command.as_deref(), Some("uptime"));
+        assert!(parse_quick_connect("ssh -vp").is_err());
+        assert!(parse_quick_connect("ssh -Z host").is_err());
+    }
+
+    #[test]
+    fn double_dash_ends_options() {
+        let a = qc("ssh -p 22 -- host -p 33");
+        assert_eq!(a.port, Some(22));
+        assert_eq!(a.command.as_deref(), Some("-p 33"));
+        assert!(parse_quick_connect("ssh -- -oProxyCommand=sh").is_err());
     }
 }

@@ -1335,7 +1335,9 @@ impl Vault {
         let record = format!("{SECRET_KIND}:{id}");
         let value = serde_json::json!({ "v": B64.encode(secret) });
         let old = self.read_doc(&record)?.filter(|d| d.local || !local_only);
-        let hlc = self.clock.tick();
+        let hlc = self
+            .clock
+            .tick_after(old.as_ref().map_or(Hlc::ZERO, Doc::latest));
         let mut doc = old.unwrap_or_else(|| Doc::new(SECRET_KIND));
         doc.local = local_only;
         let change = Change::Set {
@@ -1454,10 +1456,16 @@ impl Vault {
             decoded.push((sealed, op));
         }
         let mut events = Vec::new();
+        // Documents changed by this import, cached only once the transaction is committed:
+        // a failed import must leave the cache as it was, like the file.
+        let mut changed: HashMap<String, Doc> = HashMap::new();
         let tx = self.conn.unchecked_transaction()?;
         for (sealed, op) in decoded {
             self.clock.observe(op.hlc);
-            let mut doc = match self.state.as_ref().and_then(|s| s.docs.get(&op.record)) {
+            let cached = changed
+                .get(&op.record)
+                .or_else(|| self.state.as_ref().and_then(|s| s.docs.get(&op.record)));
+            let mut doc = match cached {
                 Some(d) => d.clone(),
                 None => read_doc_raw(&tx, &key, vault_id, &op.record)?
                     .unwrap_or_else(|| Doc::new(op.kind.clone())),
@@ -1490,13 +1498,16 @@ impl Vault {
                     deleted: after.is_none(),
                 });
             }
-            if !op.record.starts_with("secret:")
-                && let Some(state) = self.state.as_mut()
-            {
-                state.docs.insert(op.record.clone(), doc);
-            }
+            changed.insert(op.record, doc);
         }
         tx.commit()?;
+        if let Some(state) = self.state.as_mut() {
+            state.docs.extend(
+                changed
+                    .into_iter()
+                    .filter(|(record, _)| !record.starts_with("secret:")),
+            );
+        }
         Ok(events)
     }
 
@@ -1660,7 +1671,9 @@ impl Vault {
         if changes.is_empty() && !resurrect && !shared {
             return Ok(false);
         }
-        let hlc = self.clock.tick();
+        let hlc = self
+            .clock
+            .tick_after(old.as_ref().map_or(Hlc::ZERO, Doc::latest));
         let mut doc = old.unwrap_or_else(|| Doc::new(kind));
         doc.local = local;
         // When resurrecting a deleted record, rewrite every field so it beats the tombstone.
@@ -1696,7 +1709,7 @@ impl Vault {
         if doc.is_deleted() {
             return Ok(false);
         }
-        let hlc = self.clock.tick();
+        let hlc = self.clock.tick_after(doc.latest());
         doc.apply(hlc, &Change::Delete);
         // A record of this device only takes no other device's writes (they are ignored, see
         // `apply_remote`), and this device's own are newer than the tombstone: what it held is

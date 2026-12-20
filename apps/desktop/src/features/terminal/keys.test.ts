@@ -10,6 +10,7 @@ import {
   editorKey,
   historyOnArrowUp,
   indexAtCell,
+  isComposingKey,
   isMacSelectAll,
   layOut,
   decidedOnKeydown,
@@ -63,6 +64,13 @@ describe('clipboard keys', () => {
     expect(clipboardKey(key('v', { ctrl: true }), false, false)).toBe('paste');
     expect(clipboardKey(key('V', { ctrl: true, shift: true }), false, false)).toBeNull();
     expect(clipboardKey(key('v'), false, false)).toBeNull();
+  });
+
+  it('leaves Ctrl+V to a full-screen program, and ⌘V pastes there', () => {
+    expect(clipboardKey(key('v', { ctrl: true }), false, false, true)).toBeNull();
+    expect(clipboardKey(key('v', { meta: true }), true, false, true)).toBe('paste');
+    // Copying a selection stays.
+    expect(clipboardKey(key('c', { ctrl: true }), false, true, true)).toBe('copy');
   });
 
   it('follows the physical key on other alphabets', () => {
@@ -342,5 +350,21 @@ describe('layOut', () => {
       { row: 0, col: 5 },
       { row: 2, col: 0 },
     ]);
+  });
+});
+
+describe('isComposingKey', () => {
+  it('is a key an input method takes while composing', () => {
+    expect(
+      isComposingKey(new KeyboardEvent('keydown', { key: 'ArrowUp', isComposing: true })),
+    ).toBe(true);
+    expect(isComposingKey(new KeyboardEvent('keydown', { key: 'Process' }))).toBe(true);
+    // WebKit: the key typed, with keyCode 229.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expect(isComposingKey(new KeyboardEvent('keydown', { key: 'a', keyCode: 229 }))).toBe(true);
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expect(isComposingKey(new KeyboardEvent('keydown', { key: 'ArrowUp', keyCode: 38 }))).toBe(
+      false,
+    );
   });
 });

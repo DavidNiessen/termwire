@@ -161,6 +161,23 @@ impl Clock {
         next
     }
 
+    /// Issues a new timestamp strictly greater than every timestamp seen so far and than
+    /// `floor`, the latest write of the record about to be changed. A local write must win
+    /// over what the record holds even when that is ahead of this clock: secrets are not
+    /// observed when the vault is unlocked (they are never decrypted in bulk), and
+    /// [`Self::observe`] clamps timestamps far ahead of the wall clock.
+    pub fn tick_after(&mut self, floor: Hlc) -> Hlc {
+        if floor > self.last {
+            self.last = Hlc {
+                device: self.device,
+                ..floor
+            };
+        }
+        let next = self.tick();
+        debug_assert!(next > floor);
+        next
+    }
+
     /// Whether a remote timestamp is more than [`MAX_SKEW_MS`] ahead of this clock's wall time.
     #[must_use]
     pub fn is_too_far_ahead(&self, remote: Hlc) -> bool {
@@ -190,6 +207,24 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tick_after_beats_a_floor_ahead_of_the_clock() {
+        let mut c = Clock::with_time_source(DeviceId(1), || 1000);
+        // Far ahead (observe would clamp it) and from a device that sorts after this one.
+        let floor = Hlc {
+            wall_ms: 1000 + MAX_SKEW_MS * 10,
+            counter: 7,
+            device: DeviceId(u64::MAX),
+        };
+        let a = c.tick_after(floor);
+        assert!(a > floor);
+        assert_eq!(a.device, DeviceId(1));
+        assert!(c.tick() > a);
+        // A floor behind the clock changes nothing but the usual tick.
+        let b = c.tick_after(Hlc::ZERO);
+        assert!(b > a);
+    }
 
     #[test]
     fn monotonic_even_when_wall_clock_stalls() {

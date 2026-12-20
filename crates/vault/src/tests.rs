@@ -934,6 +934,125 @@ fn hostile_ops_are_rejected() {
     assert!(a.apply_remote(&ops).is_err());
 }
 
+/// Seals `op` like a peer device would.
+fn seal_op(vk: &SymmetricKey, vault_id: uuid::Uuid, op: &crdt::Op) -> SealedOp {
+    let aad = format!("termwire/op/v1|{vault_id}|{}", op.id);
+    SealedOp {
+        id: op.id,
+        blob: vk
+            .seal(aad.as_bytes(), &serde_json::to_vec(op).unwrap())
+            .unwrap(),
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+#[test]
+fn local_secret_writes_win_over_synced_ones_dated_ahead() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let vault_id = v.vault_id();
+    let transfer = SymmetricKey::generate().unwrap();
+    let vk = unwrap_exported_key(
+        &transfer,
+        &v.export_wrapped_key(&transfer).unwrap(),
+        vault_id,
+    )
+    .unwrap();
+    let id = v.put_secret(b"old", false).unwrap();
+    // A peer whose clock runs hours ahead (within the tolerated skew) changes the secret.
+    let theirs = crdt::Op {
+        id: uuid::Uuid::now_v7(),
+        hlc: hlc::Hlc {
+            wall_ms: now_ms() + hlc::MAX_SKEW_MS / 2,
+            counter: 0,
+            device: hlc::DeviceId(u64::MAX),
+        },
+        record: format!("secret:{id}"),
+        kind: "secret".into(),
+        change: crdt::Change::Set {
+            path: "/v".into(),
+            value: serde_json::json!(base64::engine::general_purpose::STANDARD.encode(b"theirs")),
+        },
+    };
+    v.apply_remote(&[seal_op(&vk, vault_id, &theirs)]).unwrap();
+    assert_eq!(&v.get_secret(id).unwrap()[..], b"theirs");
+
+    // After a restart the clock has not seen the secret's timestamp (secrets are not loaded
+    // on unlock); a change made here must still win.
+    let reopen = |v: Vault| {
+        drop(v);
+        let mut v = Vault::open(&path).unwrap();
+        v.unlock_with_password(PW.as_bytes()).unwrap();
+        v
+    };
+    let mut v = reopen(v);
+    v.update_secret(id, b"mine", false).unwrap();
+    assert_eq!(&v.get_secret(id).unwrap()[..], b"mine");
+    let mut v = reopen(v);
+    assert_eq!(&v.get_secret(id).unwrap()[..], b"mine");
+    // So must a deletion.
+    assert!(v.delete_secret(id).unwrap());
+    assert!(v.get_secret(id).is_err());
+    let v = reopen(v);
+    assert!(v.get_secret(id).is_err());
+}
+
+#[test]
+fn failed_remote_import_leaves_the_cache_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let vault_id = v.vault_id();
+    let transfer = SymmetricKey::generate().unwrap();
+    let vk = unwrap_exported_key(
+        &transfer,
+        &v.export_wrapped_key(&transfer).unwrap(),
+        vault_id,
+    )
+    .unwrap();
+    let id = v.put_secret(b"old", false).unwrap();
+    // The secret's stored document is damaged, so importing a change to it fails.
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE docs SET blob = x'00' WHERE record = ?1",
+            [format!("secret:{id}")],
+        )
+        .unwrap();
+    let op = |record: String, path: &str, value: serde_json::Value| crdt::Op {
+        id: uuid::Uuid::now_v7(),
+        hlc: hlc::Hlc {
+            wall_ms: now_ms(),
+            counter: 0,
+            device: hlc::DeviceId(7),
+        },
+        kind: record.split(':').next().unwrap().into(),
+        record,
+        change: crdt::Change::Set {
+            path: path.into(),
+            value,
+        },
+    };
+    let settings = op("settings:peer".into(), "/theme", serde_json::json!("dark"));
+    let secret = op(format!("secret:{id}"), "/v", serde_json::json!("eA=="));
+    assert!(
+        v.apply_remote(&[
+            seal_op(&vk, vault_id, &settings),
+            seal_op(&vk, vault_id, &secret)
+        ])
+        .is_err()
+    );
+    // Nothing of the import was committed, and the cache shows none of it either.
+    assert_eq!(v.get_settings("peer").unwrap(), None);
+}
+
 #[test]
 fn far_future_ops_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
