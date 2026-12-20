@@ -1029,9 +1029,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     // text again (xtermjs/xterm.js#6078). It is emptied once nothing is being composed and
     // xterm has read it; with a screen reader it stays, which reads it.
     const ta = term.textarea;
+    let sweep: ReturnType<typeof setTimeout> | undefined;
     if (ta) {
       let composing = false;
-      let sweep: ReturnType<typeof setTimeout> | undefined;
       const later = () => {
         clearTimeout(sweep);
         sweep = setTimeout(() => {
@@ -1698,7 +1698,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         }
         ac.changed();
         // The live part as tall as the command, the line typed on in view (as after a write).
-        requestAnimationFrame(() => {
+        cancelAnimationFrame(editorFrame);
+        editorFrame = requestAnimationFrame(() => {
+          editorFrame = 0;
           if (layoutRef.current === 'classic') return;
           flushSync(measureNow);
           revealCursor();
@@ -1706,6 +1708,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       },
     });
     let boxShown = false;
+    /** Measures the live part after the command changed (see `onChange` above). */
+    let editorFrame = 0;
     promptEditorRef.current = promptEditor;
     // Block rendering hides the caret where it does not belong (see `BlockView.caretHidden`).
     const showCaret = hideCaretWhen(
@@ -2508,6 +2512,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       };
       return offsetAt(input, row, col, term.cols) ?? (clamp ? 0 : null);
     };
+    /** Ends the drag selecting in the prompt drawn on its own, while one goes on. */
+    let endSelectDrag: (() => void) | null = null;
     /**
      * A press on the prompt drawn on its own: the keyboard stays with the terminal; on the
      * command, a click puts the caret there, a drag selects, a double click a word and a triple
@@ -2548,7 +2554,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const up = () => {
         window.removeEventListener('mousemove', move, true);
         window.removeEventListener('mouseup', up, true);
+        if (endSelectDrag === up) endSelectDrag = null;
       };
+      endSelectDrag?.();
+      endSelectDrag = up;
       window.addEventListener('mousemove', move, true);
       window.addEventListener('mouseup', up, true);
     };
@@ -2614,12 +2623,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       fitLater();
     });
     ro.observe(el);
-    requestAnimationFrame(() => fit.fit());
+    const firstFit = requestAnimationFrame(() => fit.fit());
     return () => {
       ro.disconnect();
       offDragEnd();
+      cancelAnimationFrame(firstFit);
       cancelAnimationFrame(fitFrame);
       clearTimeout(fitTimer);
+      // Nothing scheduled runs on the terminal once it is gone.
+      clearTimeout(sweep);
+      if (contextTimer) clearTimeout(contextTimer);
+      cancelAnimationFrame(passwordFrame);
+      cancelAnimationFrame(editorFrame);
+      endSelectDrag?.();
       el.removeEventListener('paste', onPaste, true);
       el.removeEventListener('mousedown', onClickDown, true);
       window.removeEventListener('mouseup', onClickUp, true);
