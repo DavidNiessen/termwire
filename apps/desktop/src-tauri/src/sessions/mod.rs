@@ -866,9 +866,49 @@ pub fn finish(app: &tauri::AppHandle, id: &str) {
     crate::mobile::update_keep_alive(app);
 }
 
+/// Waits for `connect` (connecting, which may ask for a host key or a password) unless the
+/// tab closes first (`Close`, or the input is gone): then `None`, and `connect` is dropped,
+/// which takes its prompts away. Input that comes meanwhile (keys typed, resizes) is kept for
+/// the session, in the returned input.
+async fn connect_or_close<T>(
+    mut input: mpsc::UnboundedReceiver<Input>,
+    connect: impl std::future::Future<Output = T>,
+) -> Option<(T, mpsc::UnboundedReceiver<Input>)> {
+    let mut connect = std::pin::pin!(connect);
+    let mut held = Vec::new();
+    let done = loop {
+        tokio::select! {
+            done = &mut connect => break done,
+            msg = input.recv() => match msg {
+                Some(Input::Close) | None => return None,
+                Some(other) => held.push(other),
+            },
+        }
+    };
+    if held.is_empty() {
+        return Some((done, input));
+    }
+    // What came meanwhile first, then the rest.
+    let (tx, rx) = mpsc::unbounded_channel();
+    for msg in held {
+        let _ = tx.send(msg);
+    }
+    tauri::async_runtime::spawn(async move {
+        while let Some(msg) = input.recv().await {
+            if tx.send(msg).is_err() {
+                break;
+            }
+        }
+    });
+    Some((done, rx))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{FLUSH_INTERVAL, Out, STATUS_INTERVAL, forward_output, forward_status, session_id};
+    use super::{
+        FLUSH_INTERVAL, Input, Out, STATUS_INTERVAL, connect_or_close, forward_output,
+        forward_status, session_id,
+    };
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
@@ -1018,5 +1058,41 @@ mod tests {
         assert!(uuid::Uuid::parse_str(&fresh).is_ok());
         assert_ne!(session_id(Some("x; rm -rf".into()), |_| false), "x; rm -rf");
         assert_ne!(session_id(None, |_| false), session_id(None, |_| false));
+    }
+
+    #[tokio::test]
+    async fn closing_the_tab_while_connecting_gives_up_the_connection() {
+        let (tx, rx) = mpsc::unbounded_channel();
+        tx.send(Input::Close).expect("send");
+        // (Connecting waits for an answer that never comes.)
+        let connect = std::future::pending::<()>();
+        assert!(connect_or_close(rx, connect).await.is_none());
+        let (tx, rx) = mpsc::unbounded_channel::<Input>();
+        drop(tx);
+        assert!(
+            connect_or_close(rx, std::future::pending::<()>())
+                .await
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn input_while_connecting_is_kept_for_the_session() {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (go, connected) = tokio::sync::oneshot::channel::<u8>();
+        let task = tokio::spawn(connect_or_close(rx, async { connected.await.ok() }));
+        tx.send(Input::Data(b"ls".to_vec())).expect("send");
+        tx.send(Input::Resize { cols: 90, rows: 30 }).expect("send");
+        tokio::task::yield_now().await;
+        go.send(7).expect("go");
+        let (done, mut input) = task.await.expect("runs").expect("connected");
+        assert_eq!(done, Some(7));
+        tx.send(Input::Close).expect("send");
+        assert!(matches!(input.recv().await, Some(Input::Data(d)) if d == b"ls"));
+        assert!(matches!(
+            input.recv().await,
+            Some(Input::Resize { cols: 90, rows: 30 })
+        ));
+        assert!(matches!(input.recv().await, Some(Input::Close)));
     }
 }

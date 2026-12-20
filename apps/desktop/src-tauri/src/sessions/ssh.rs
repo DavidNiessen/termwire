@@ -39,7 +39,13 @@ async fn run(
     sink: &EventSink,
 ) {
     sink.status(SessionPhase::Connecting);
-    let conn = match net::connect(app, &plan, Asker::Session(sink.clone())).await {
+    let connect = Box::pin(net::connect(app, &plan, Asker::Session(sink.clone())));
+    // Closing the tab while it connects (or asks for a host key or a password) ends it.
+    let Some((connected, input)) = super::connect_or_close(input, connect).await else {
+        sink.closed(None, false);
+        return;
+    };
+    let conn = match connected {
         Ok(c) => c,
         Err(e) => {
             sink.closed(Some(e.message), true);
