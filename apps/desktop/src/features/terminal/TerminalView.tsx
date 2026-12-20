@@ -4168,6 +4168,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const n = frame.data.length;
           const job = jobTrackerRef.current.running().find((j) => j.id === frame.id);
           if (job) job.screen.write(frame.data, () => acks.parsed(n));
+          // A block's output comes only after its `jobStarted` (the core holds it back until
+          // then) and before its `jobEnded`: one not known here ended with the terminal or view.
           else acks.parsed(n);
         }
         return;

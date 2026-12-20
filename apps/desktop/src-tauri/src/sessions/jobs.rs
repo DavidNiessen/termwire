@@ -222,10 +222,10 @@ pub async fn start(
     let (tx, rx) = mpsc::unbounded_channel();
     let jobs = app.state::<Jobs>();
     jobs.add(&id, terminal, tx);
-    sink.event(SessionEvent::JobStarted { job: info });
+    let out = sink.job_started(info);
     let app = app.clone();
     let nonce = sink.nonce().to_owned();
-    tauri::async_runtime::spawn(run(app, id, sink, nonce, hidden, rx));
+    tauri::async_runtime::spawn(run(app, id, sink, out, nonce, hidden, rx));
     Ok(())
 }
 
@@ -259,17 +259,15 @@ pub async fn reattach(
         let id = uuid::Uuid::now_v7().to_string();
         let (tx, rx) = mpsc::unbounded_channel();
         app.state::<Jobs>().add(&id, terminal, tx);
-        sink.event(SessionEvent::JobStarted {
-            job: JobInfo {
-                id: id.clone(),
-                command: job.command,
-                cwd: job.cwd,
-                started_at: job.started_at,
-                reattached: true,
-            },
+        let out = sink.job_started(JobInfo {
+            id: id.clone(),
+            command: job.command,
+            cwd: job.cwd,
+            started_at: job.started_at,
+            reattached: true,
         });
         let nonce = sink.nonce().to_owned();
-        tauri::async_runtime::spawn(run(app.clone(), id, sink.clone(), nonce, hidden, rx));
+        tauri::async_runtime::spawn(run(app.clone(), id, sink.clone(), out, nonce, hidden, rx));
     }
 }
 
@@ -363,12 +361,13 @@ impl Control {
 /// Ctrl+C, as a terminal sends it.
 const CTRL_C: &[u8] = b"\x03";
 
-/// Runs background block `id` until it ends: its output and end go to `sink`, the stops and
-/// resizes of `commands` to it.
+/// Runs background block `id` until it ends: its output and end go to `out` (waiting on
+/// `sink`'s flow control), the stops and resizes of `commands` to it.
 async fn run(
     app: tauri::AppHandle,
     id: String,
     sink: EventSink,
+    out: super::JobOutput,
     nonce: String,
     hidden: Hidden,
     mut commands: mpsc::UnboundedReceiver<Command>,
@@ -383,7 +382,6 @@ async fn run(
     let mut pid = None;
     let mut killed = false;
     let mut interrupted = false;
-    let out = sink.job_output(&id);
     // Shows what it wrote, without the runner's ready report.
     let shown = |ready: &mut Option<ReadyScanner>, pid: &mut Option<u32>, data: Vec<u8>| {
         let data = match ready.as_mut() {

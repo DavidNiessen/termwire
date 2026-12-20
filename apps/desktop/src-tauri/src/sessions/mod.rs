@@ -215,6 +215,8 @@ const MAX_BATCH: usize = 64 * 1024;
 pub(crate) enum Out<E = SessionEvent> {
     Data(Vec<u8>),
     Event(E),
+    /// Fired once what was queued before it went out (dropped if the UI went first).
+    Mark(oneshot::Sender<()>),
 }
 
 /// Why [`forward_output`] stopped.
@@ -230,6 +232,10 @@ pub(crate) enum Ended {
 fn pass<E>(item: Out<E>, send_event: &mut impl FnMut(E) -> bool) -> bool {
     match item {
         Out::Event(e) => send_event(e),
+        Out::Mark(sent) => {
+            let _ = sent.send(());
+            true
+        }
         // Output is batched by the caller.
         Out::Data(_) => true,
     }
@@ -243,7 +249,7 @@ fn pass<E>(item: Out<E>, send_event: &mut impl FnMut(E) -> bool) -> bool {
 /// whatever is already queued: waiting for more would only delay what the user sees. While
 /// output keeps coming, it is coalesced into at most one message per [`FLUSH_INTERVAL`] (and
 /// [`MAX_BATCH`] bytes), so a flood does not turn into thousands of IPC messages. An event
-/// sends the output before it first.
+/// (or a mark) sends the output before it first.
 async fn forward_output<E>(
     mut rx: mpsc::UnboundedReceiver<Out<E>>,
     header: &[u8],
@@ -377,17 +383,21 @@ pub struct EventSink {
 }
 
 /// Starts forwarding what is queued on the returned sender to `channel` (see
-/// [`forward_output`]), output as raw messages that start with `header`. Once the UI is gone,
-/// `flow` waits no more. A forwarder that
+/// [`forward_output`]), output as raw messages that start with `header`; with `after`, only
+/// once that fires (or is dropped). Once the UI is gone, `flow` waits no more. A forwarder that
 /// merely ran out of senders (a background block that ended) leaves `flow` as it is: the
 /// terminal's other forwarders still count on it.
 fn spawn_forwarder(
     channel: SessionChannel,
     header: Vec<u8>,
     flow: Arc<flow::Flow>,
+    after: Option<oneshot::Receiver<()>>,
 ) -> mpsc::UnboundedSender<Out> {
     let (tx, rx) = mpsc::unbounded_channel::<Out>();
     tauri::async_runtime::spawn(async move {
+        if let Some(after) = after {
+            let _ = after.await;
+        }
         let events = channel.clone();
         let ended = forward_output(rx, &header, |buf| channel.raw(buf), |e| events.event(&e)).await;
         if ended == Ended::UiGone {
@@ -411,7 +421,7 @@ impl EventSink {
         hostable: bool,
     ) -> Self {
         let flow = Arc::new(flow::Flow::default());
-        let queue = spawn_forwarder(channel.clone(), vec![ipc::TERMINAL], flow.clone());
+        let queue = spawn_forwarder(channel.clone(), vec![ipc::TERMINAL], flow.clone(), None);
         Self {
             channel,
             queue,
@@ -566,11 +576,17 @@ impl EventSink {
         self.flow.ack(bytes);
     }
 
-    /// Starts forwarding the output of background block `id` to the UI (see [`jobs`]); it
-    /// counts toward this session's flow control.
-    pub(crate) fn job_output(&self, id: &str) -> JobOutput {
+    /// Tells the UI background block `job` started and starts forwarding its output (see
+    /// [`jobs`]), which counts toward this session's flow control. Its output has a queue of
+    /// its own, which goes out only once the UI was told: the UI never gets output of a block
+    /// it does not know yet.
+    pub(crate) fn job_started(&self, job: jobs::JobInfo) -> JobOutput {
+        let header = ipc::job_header(&job.id);
+        let (told, after) = oneshot::channel();
+        self.event(SessionEvent::JobStarted { job });
+        let _ = self.queue.send(Out::Mark(told));
         JobOutput {
-            queue: spawn_forwarder(self.channel.clone(), ipc::job_header(id), self.flow.clone()),
+            queue: spawn_forwarder(self.channel.clone(), header, self.flow.clone(), Some(after)),
             flow: self.flow.clone(),
         }
     }
@@ -610,7 +626,7 @@ impl EventSink {
     }
 }
 
-/// Where a background block's output goes (see [`EventSink::job_output`]).
+/// Where a background block's output goes (see [`EventSink::job_started`]).
 pub(crate) struct JobOutput {
     queue: mpsc::UnboundedSender<Out>,
     flow: Arc<flow::Flow>,
@@ -1090,6 +1106,27 @@ mod tests {
         );
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn marks_fire_after_the_output_before_them() {
+        let (tx, rx) = mpsc::unbounded_channel::<Out<&'static str>>();
+        let sent = Arc::new(AtomicUsize::new(0));
+        let counter = sent.clone();
+        tokio::spawn(forward_output(
+            rx,
+            &[],
+            move |b| {
+                counter.fetch_add(b.len(), Ordering::SeqCst);
+                true
+            },
+            |_| true,
+        ));
+        let (told, after) = tokio::sync::oneshot::channel();
+        tx.send(Out::Data(b"abc".to_vec())).expect("send");
+        tx.send(Out::Mark(told)).expect("send");
+        after.await.expect("fired");
+        assert_eq!(sent.load(Ordering::SeqCst), 3);
+    }
+
     /// Whether `flow` lets its session read on now.
     async fn reads_on(flow: &flow::Flow) -> bool {
         tokio::time::timeout(Duration::from_millis(50), flow.ready())
@@ -1102,7 +1139,7 @@ mod tests {
         let flow = Arc::new(flow::Flow::default());
         let ui = SessionChannel::to(|_| Ok(()));
         // A background block's forwarder that ran out of senders (its block ended).
-        let block = spawn_forwarder(ui.clone(), vec![1], flow.clone());
+        let block = spawn_forwarder(ui.clone(), vec![1], flow.clone(), None);
         block.send(Out::Data(b"done".to_vec())).expect("send");
         drop(block);
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1110,7 +1147,7 @@ mod tests {
         assert!(!reads_on(&flow).await);
         // The UI going is what ends the waiting.
         let gone = SessionChannel::to(|_| Err(tauri::Error::FailedToReceiveMessage));
-        let terminal = spawn_forwarder(gone, vec![0], flow.clone());
+        let terminal = spawn_forwarder(gone, vec![0], flow.clone(), None);
         terminal.send(Out::Data(b"x".to_vec())).expect("send");
         assert!(reads_on(&flow).await);
     }
