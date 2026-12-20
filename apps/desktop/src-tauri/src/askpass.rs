@@ -30,7 +30,7 @@ use tauri::AppHandle;
 use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWrite};
 use tokio::io::{AsyncWriteExt as _, BufReader};
 use tokio::sync::{mpsc, oneshot};
-use zeroize::Zeroize as _;
+use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::agent::endpoint;
 use crate::error::{CmdError, CmdResult};
@@ -307,11 +307,17 @@ where
         () = tokio::time::sleep(ANSWER_TIMEOUT) => None,
     };
     drop(over_tx);
-    let mut out = serde_json::to_string(&Reply { answer }).unwrap_or_default();
-    out.push('\n');
-    let _ = w.write_all(out.as_bytes()).await;
-    let _ = w.flush().await;
-    out.zeroize();
+    let mut reply = Reply { answer };
+    // Room for the JSON at its longest (every character escaped as `\uXXXX`), so the buffer
+    // never grows and leaves a copy of the answer behind.
+    let room = reply.answer.as_ref().map_or(0, String::len) * 6 + 32;
+    let mut out = Zeroizing::new(Vec::with_capacity(room));
+    if serde_json::to_writer(&mut *out, &reply).is_ok() {
+        out.push(b'\n');
+        let _ = w.write_all(&out).await;
+        let _ = w.flush().await;
+    }
+    reply.answer.zeroize();
 }
 
 // --- The client: `termwire <question>` started by git or ssh ------------------------------
