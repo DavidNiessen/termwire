@@ -42,6 +42,19 @@ impl ListingFilter {
         Self::default()
     }
 
+    /// Like [`Self::feed`], but passes `data` on as it is (without copying it) when it holds
+    /// no part of a report, as nearly all output does.
+    pub fn feed_owned(&mut self, data: Vec<u8>) -> (Vec<u8>, Vec<Vec<u8>>) {
+        if self.pending.is_empty()
+            && self.report.is_none()
+            && find(&data, MARK).is_none()
+            && mark_start_at_end(&data) == 0
+        {
+            return (data, Vec::new());
+        }
+        self.feed(&data)
+    }
+
     /// The bytes to pass on (without reports), and the reports' payloads.
     pub fn feed(&mut self, data: &[u8]) -> (Vec<u8>, Vec<Vec<u8>>) {
         let mut work = std::mem::take(&mut self.pending);
@@ -83,10 +96,7 @@ impl ListingFilter {
             } else {
                 // Keep an end that may be the start of a mark split across chunks.
                 let rest = &work[i..];
-                let keep = (1..MARK.len().min(rest.len() + 1))
-                    .rev()
-                    .find(|&k| rest.ends_with(&MARK[..k]))
-                    .unwrap_or(0);
+                let keep = mark_start_at_end(rest);
                 out.extend_from_slice(&rest[..rest.len() - keep]);
                 self.pending = rest[rest.len() - keep..].to_vec();
                 i = work.len();
@@ -96,8 +106,26 @@ impl ListingFilter {
     }
 }
 
+/// How many bytes at the end of `data` may be the start of a mark split across chunks.
+fn mark_start_at_end(data: &[u8]) -> usize {
+    (1..MARK.len().min(data.len() + 1))
+        .rev()
+        .find(|&k| data.ends_with(&MARK[..k]))
+        .unwrap_or(0)
+}
+
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    hay.windows(needle.len()).position(|w| w == needle)
+    let (&first, _) = needle.split_first()?;
+    let mut from = 0;
+    // Compared only where its first byte is.
+    while let Some(at) = hay[from..].iter().position(|&b| b == first) {
+        let at = from + at;
+        if hay[at..].starts_with(needle) {
+            return Some(at);
+        }
+        from = at + 1;
+    }
+    None
 }
 
 /// The listing in a report's payload, if it carries `nonce` (an empty nonce accepts none).
@@ -171,16 +199,26 @@ mod tests {
         let mut data = b"ab".to_vec();
         data.extend_from_slice(REPORT);
         data.extend_from_slice(b"cd\x1b]633;P;Files=n1;/x;/h;y\x1b\\ef");
-        for cut in 0..data.len() {
-            for cut2 in cut..data.len() {
+        for (cut, cut2, owned) in (0..data.len())
+            .flat_map(|c| (c..data.len()).map(move |c2| (c, c2)))
+            .flat_map(|(c, c2)| [(c, c2, false), (c, c2, true)])
+        {
+            {
                 let mut f = ListingFilter::new();
-                let (mut out, mut reports) = f.feed(&data[..cut]);
+                let mut feed = |part: &[u8]| {
+                    if owned {
+                        f.feed_owned(part.to_vec())
+                    } else {
+                        f.feed(part)
+                    }
+                };
+                let (mut out, mut reports) = feed(&data[..cut]);
                 for part in [&data[cut..cut2], &data[cut2..]] {
-                    let (o, r) = f.feed(part);
+                    let (o, r) = feed(part);
                     out.extend(o);
                     reports.extend(r);
                 }
-                assert_eq!(out, b"abcdef", "cut at {cut}/{cut2}");
+                assert_eq!(out, b"abcdef", "cut at {cut}/{cut2}, owned: {owned}");
                 assert_eq!(reports.len(), 2, "cut at {cut}/{cut2}");
                 assert_eq!(
                     parse_listing(&reports[1], "n1").expect("a listing").dir,
@@ -198,6 +236,12 @@ mod tests {
         let (rest, _) = f.feed(b"[0m");
         assert!(reports.is_empty());
         assert_eq!([out, rest].concat(), [&data[..], b"[0m"].concat());
+        // Passed on as it is, without a copy.
+        let text = b"\x1b[1mbold\x1b[0m".to_vec();
+        let at = text.as_ptr();
+        let (out, reports) = f.feed_owned(text);
+        assert!(reports.is_empty());
+        assert_eq!(out.as_ptr(), at);
     }
 
     #[test]

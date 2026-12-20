@@ -193,8 +193,8 @@ pub(super) async fn pump(
     // the completer, not to the screen or the recording.
     let mut listings = term_intel::listing::ListingFilter::new();
     let nonce = sink.nonce().to_owned();
-    let mut shown = |d: &[u8]| -> Vec<u8> {
-        let (out, reports) = listings.feed(d);
+    let mut shown = |d: Vec<u8>| -> Vec<u8> {
+        let (out, reports) = listings.feed_owned(d);
         for r in reports {
             if let Some(l) = term_intel::listing::parse_listing(&r, &nonce) {
                 app.state::<crate::commands::complete::CompletionState>()
@@ -204,7 +204,7 @@ pub(super) async fn pump(
         out
     };
     if !early.is_empty() {
-        let early = shown(&early);
+        let early = shown(early);
         rec.output(&early);
         sink.output(early);
     }
@@ -221,7 +221,7 @@ pub(super) async fn pump(
             // holds the server back meanwhile, input still goes through.
             ev = async { sink.writable().await; events.recv().await } => match ev {
                 Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. }) => {
-                    let d = shown(&d);
+                    let d = shown(d);
                     rec.output(&d);
                     sink.output(d);
                 }
