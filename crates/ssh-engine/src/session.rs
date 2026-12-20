@@ -5,7 +5,8 @@ use crate::connection::Connection;
 use crate::error::SshError;
 use crate::x11::{MIT_MAGIC_COOKIE, X11Forward};
 use russh::client::Msg;
-use russh::{ChannelMsg, ChannelWriteHalf, Sig};
+use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Sig};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -108,7 +109,7 @@ fn sig_name(s: &Sig) -> String {
 /// Write side of an interactive shell. Dropping it does not close the channel; call
 /// [`Self::close`].
 pub struct ShellHandle {
-    write: ChannelWriteHalf<Msg>,
+    write: Arc<ChannelWriteHalf<Msg>>,
     x11_refused: bool,
 }
 
@@ -216,6 +217,9 @@ impl Connection {
     ) -> Result<(ShellHandle, mpsc::Receiver<ShellEvent>), SshError> {
         let channel = self.handle().channel_open_session().await?;
         let (mut read, write) = channel.split();
+        // Until the shell runs, any error (or the caller giving up) closes the channel.
+        let guard = StopOnDrop::new(write);
+        let write = guard.write();
         for (k, v) in &req.env {
             write.set_env(false, k.as_str(), v.as_str()).await?;
         }
@@ -231,7 +235,7 @@ impl Connection {
         let mut early_bytes = 0;
         let mut x11_refused = false;
         if let Some(x11) = req.x11 {
-            let x11 = std::sync::Arc::new(x11);
+            let x11 = Arc::new(x11);
             write
                 .request_x11(
                     true,
@@ -287,6 +291,7 @@ impl Connection {
                 None => return Err(SshError::Refused("the channel was closed".into())),
             }
         }
+        let write = guard.disarm();
         let (tx, rx) = mpsc::channel(1024);
         tokio::spawn(async move {
             for e in early {
@@ -330,26 +335,48 @@ impl Connection {
     }
 
     async fn exec_inner(&self, cmd: &str, opts: &ExecOptions) -> Result<ExecOutput, SshError> {
-        let mut channel = self.handle().channel_open_session().await?;
+        let channel = self.handle().channel_open_session().await?;
+        let (mut read, write) = channel.split();
+        // Closes the channel on every early return, and when `exec_with` times out and drops
+        // this future, so the command does not keep running and holding a session slot.
+        let guard = StopOnDrop::new(write);
+        let write = guard.write();
         for (k, v) in &opts.env {
-            channel.set_env(false, k.as_str(), v.as_str()).await?;
+            write.set_env(false, k.as_str(), v.as_str()).await?;
         }
-        channel.exec(true, cmd.as_bytes()).await?;
+        write.exec(true, cmd.as_bytes()).await?;
         let mut out = ExecOutput::default();
         let mut started = false;
         let mut stdin = opts.stdin.as_deref();
+        // stdin is written while the output is read: a command that answers before it read
+        // all its input must not fill the channel's buffer, which would stall the whole
+        // connection (and with it the window adjustments the write waits for).
+        let mut writing: Option<StdinWrite<'_>> = None;
         loop {
-            let Some(msg) = channel.wait().await else {
+            let msg = tokio::select! {
+                msg = read.wait() => msg,
+                res = async {
+                    match writing.as_mut() {
+                        Some(w) => w.await,
+                        None => std::future::pending().await,
+                    }
+                }, if writing.is_some() => {
+                    writing = None;
+                    res?;
+                    continue;
+                }
+            };
+            let Some(msg) = msg else {
                 break;
             };
             match msg {
                 ChannelMsg::Success if !started => {
                     started = true;
                     if let Some(data) = stdin.take() {
-                        channel.data(data).await?;
-                    }
-                    if opts.stdin.is_some() {
-                        channel.eof().await?;
+                        writing = Some(Box::pin(async move {
+                            write.data(data).await?;
+                            write.eof().await
+                        }));
                     }
                 }
                 ChannelMsg::Failure if !started => {
@@ -359,14 +386,12 @@ impl Connection {
                 }
                 ChannelMsg::Data { data } => {
                     if out.stdout.len() + out.stderr.len() + data.len() > opts.max_output {
-                        let _ = channel.close().await;
                         return Err(SshError::OutputLimit(opts.max_output));
                     }
                     out.stdout.extend_from_slice(&data);
                 }
                 ChannelMsg::ExtendedData { data, .. } => {
                     if out.stdout.len() + out.stderr.len() + data.len() > opts.max_output {
-                        let _ = channel.close().await;
                         return Err(SshError::OutputLimit(opts.max_output));
                     }
                     out.stderr.extend_from_slice(&data);
@@ -379,8 +404,58 @@ impl Connection {
                 _ => {}
             }
         }
+        drop(writing);
+        guard.disarm();
         Ok(out)
     }
+}
+
+/// Writing a command's stdin (followed by EOF), concurrently with reading its output.
+type StdinWrite<'a> = std::pin::Pin<Box<dyn Future<Output = Result<(), russh::Error>> + Send + 'a>>;
+
+/// Owns a channel's write half until the channel is known to be in use: dropped while armed,
+/// it sends the command `SIGTERM` and closes the channel. A plain [`russh::Channel`] sends
+/// nothing when dropped, so a channel abandoned on an error or a timeout would stay open on
+/// the server (with its command running) until the connection ends.
+struct StopOnDrop {
+    write: Arc<ChannelWriteHalf<Msg>>,
+    armed: bool,
+}
+
+impl StopOnDrop {
+    fn new(write: ChannelWriteHalf<Msg>) -> Self {
+        Self {
+            write: Arc::new(write),
+            armed: true,
+        }
+    }
+
+    fn write(&self) -> &Arc<ChannelWriteHalf<Msg>> {
+        &self.write
+    }
+
+    /// Keeps the channel open: the caller now owns it.
+    fn disarm(mut self) -> Arc<ChannelWriteHalf<Msg>> {
+        self.armed = false;
+        self.write.clone()
+    }
+}
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        if self.armed
+            && let Ok(rt) = tokio::runtime::Handle::try_current()
+        {
+            rt.spawn(stop(self.write.clone()));
+        }
+    }
+}
+
+/// Stops the command (`SIGTERM`, which servers may ignore) and closes the channel. Both are
+/// ignored by russh for a channel that is already closed.
+async fn stop(write: Arc<ChannelWriteHalf<Msg>>) {
+    let _ = write.signal(Sig::TERM).await;
+    let _ = write.close().await;
 }
 
 /// A command started with [`Connection::exec_events`]: its output, stderr and exit status as
@@ -389,14 +464,19 @@ impl Connection {
 /// [`Self::kill`] (or dropping it before the command ended) sends the command `SIGTERM` and
 /// closes the channel, so a command that is no longer wanted stops on the server.
 pub struct ExecEvents {
-    channel: Option<russh::Channel<Msg>>,
+    /// `None` once the channel closed.
+    read: Option<ChannelReadHalf>,
+    /// Stops the command when this is dropped while the channel is open.
+    stop: Option<StopOnDrop>,
+    /// Writes stdin in the background, so that output is read while it is sent.
+    stdin: Option<tokio::task::JoinHandle<()>>,
     early: std::collections::VecDeque<ShellEvent>,
 }
 
 impl std::fmt::Debug for ExecEvents {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ExecEvents")
-            .field("open", &self.channel.is_some())
+            .field("open", &self.read.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -409,13 +489,13 @@ impl ExecEvents {
             return Some(e);
         }
         loop {
-            let msg = self.channel.as_mut()?.wait().await;
+            let msg = self.read.as_mut()?.wait().await;
             let Some(msg) = msg else {
-                self.channel = None;
+                self.finished();
                 return None;
             };
             if matches!(msg, ChannelMsg::Close) {
-                self.channel = None;
+                self.finished();
             }
             if let Some(e) = to_event(msg) {
                 return Some(e);
@@ -423,70 +503,89 @@ impl ExecEvents {
         }
     }
 
+    /// The channel closed: nothing is left to stop.
+    fn finished(&mut self) {
+        self.read = None;
+        if let Some(stop) = self.stop.take() {
+            stop.disarm();
+        }
+        if let Some(stdin) = self.stdin.take() {
+            stdin.abort();
+        }
+    }
+
     /// Stops the command (`SIGTERM`, which servers may ignore) and closes the channel.
     pub async fn kill(mut self) {
-        if let Some(channel) = self.channel.take() {
-            stop(channel).await;
+        if let Some(stdin) = self.stdin.take() {
+            stdin.abort();
+        }
+        if let Some(guard) = self.stop.take() {
+            stop(guard.disarm()).await;
         }
     }
 }
 
-async fn stop(channel: russh::Channel<Msg>) {
-    let _ = channel.signal(Sig::TERM).await;
-    let _ = channel.close().await;
-}
-
 impl Drop for ExecEvents {
     fn drop(&mut self) {
-        if let Some(channel) = self.channel.take()
-            && let Ok(rt) = tokio::runtime::Handle::try_current()
-        {
-            rt.spawn(stop(channel));
+        // `stop` sends SIGTERM and closes the channel by itself.
+        if let Some(stdin) = self.stdin.take() {
+            stdin.abort();
         }
     }
 }
 
 impl Connection {
-    /// Starts `cmd` (no PTY), writes `stdin` to it (followed by EOF) and returns its events as
-    /// they arrive. Fails if the server refuses to run the command.
+    /// Starts `cmd` (no PTY) and returns its events as they arrive; `stdin` (followed by EOF)
+    /// is written to it in the background meanwhile. Fails if the server refuses to run the
+    /// command.
     pub async fn exec_events(
         &self,
         cmd: &str,
         stdin: Option<&[u8]>,
     ) -> Result<ExecEvents, SshError> {
-        let mut channel = self.handle().channel_open_session().await?;
-        channel.exec(true, cmd.as_bytes()).await?;
+        let channel = self.handle().channel_open_session().await?;
+        let (mut read, write) = channel.split();
+        let guard = StopOnDrop::new(write);
+        guard.write().exec(true, cmd.as_bytes()).await?;
         let mut early = std::collections::VecDeque::new();
         let mut early_bytes = 0;
         loop {
-            match channel.wait().await {
+            match read.wait().await {
                 Some(ChannelMsg::Success) => break,
                 Some(ChannelMsg::Failure) => {
-                    let _ = channel.close().await;
                     return Err(SshError::Refused(
                         "the server refused to execute the command".into(),
                     ));
                 }
                 Some(ChannelMsg::Close) | None => {
+                    guard.disarm();
                     return Err(SshError::Refused("the channel was closed".into()));
                 }
-                Some(msg) => {
-                    if let Err(e) = keep_early(&mut early, &mut early_bytes, to_event(msg)) {
-                        let _ = channel.close().await;
-                        return Err(e);
-                    }
-                }
+                Some(msg) => keep_early(&mut early, &mut early_bytes, to_event(msg))?,
             }
         }
-        let events = ExecEvents {
-            channel: Some(channel),
+        // Written while the caller reads the output: writing everything first would stall the
+        // connection once the command's unread output filled the channel's buffer.
+        let stdin = stdin.map(|data| {
+            let write = guard.write().clone();
+            let data = data.to_vec();
+            tokio::spawn(async move {
+                let res = async {
+                    write.data(data.as_slice()).await?;
+                    write.eof().await
+                }
+                .await;
+                if let Err(e) = res {
+                    tracing::debug!(error = %e, "writing a command's stdin failed");
+                }
+            })
+        });
+        Ok(ExecEvents {
+            read: Some(read),
+            stop: Some(guard),
+            stdin,
             early,
-        };
-        if let (Some(data), Some(channel)) = (stdin, events.channel.as_ref()) {
-            channel.data(data).await?;
-            channel.eof().await?;
-        }
-        Ok(events)
+        })
     }
 }
 
@@ -506,9 +605,11 @@ struct ExecDiagnostics {
 ///
 /// Shutting down the write side sends EOF to the command; reading returns EOF once the
 /// command closed its output. stderr is collected separately (bounded) for diagnostics.
+/// Dropping the stream sends the command `SIGTERM` and closes the channel.
 pub struct ExecStream {
     io: tokio::io::DuplexStream,
     diagnostics: Diagnostics,
+    _stop: StopOnDrop,
 }
 
 impl std::fmt::Debug for ExecStream {
@@ -594,7 +695,8 @@ impl Connection {
 
         let channel = self.handle().channel_open_session().await?;
         let (mut read, write) = channel.split();
-        write.exec(true, cmd.as_bytes()).await?;
+        let guard = StopOnDrop::new(write);
+        guard.write().exec(true, cmd.as_bytes()).await?;
         let diagnostics = Diagnostics::default();
         let (local, remote) = tokio::io::duplex(STREAM_BUFFER);
         let (mut from_app, mut to_app) = tokio::io::split(remote);
@@ -616,39 +718,15 @@ impl Connection {
                 }
                 Some(ChannelMsg::ExtendedData { data, .. }) => lock(&diagnostics).stderr(&data),
                 Some(ChannelMsg::Close) | None => {
+                    guard.disarm();
                     return Err(SshError::Refused("the channel was closed".into()));
                 }
                 Some(_) => {}
             }
         }
-        // Channel → app: stdout into the stream, stderr and exit status into diagnostics.
-        let diag = diagnostics.clone();
-        tokio::spawn(async move {
-            if to_app.write_all(&early).await.is_err() {
-                return;
-            }
-            while let Some(msg) = read.wait().await {
-                match msg {
-                    ChannelMsg::Data { data } => {
-                        if to_app.write_all(&data).await.is_err() {
-                            return;
-                        }
-                    }
-                    ChannelMsg::ExtendedData { data, .. } => lock(&diag).stderr(&data),
-                    ChannelMsg::ExitStatus { exit_status } => {
-                        lock(&diag).exit_status = Some(exit_status);
-                    }
-                    ChannelMsg::Eof => {
-                        let _ = to_app.shutdown().await;
-                    }
-                    ChannelMsg::Close => break,
-                    _ => {}
-                }
-            }
-            let _ = to_app.shutdown().await;
-        });
         // App → channel: the stream's writes become stdin; shutdown becomes EOF.
-        tokio::spawn(async move {
+        let write = guard.write().clone();
+        let writer = tokio::spawn(async move {
             let mut buf = vec![0u8; 32 * 1024];
             loop {
                 match from_app.read(&mut buf).await {
@@ -664,9 +742,37 @@ impl Connection {
                 }
             }
         });
+        // Channel → app: stdout into the stream, stderr and exit status into diagnostics.
+        let diag = diagnostics.clone();
+        tokio::spawn(async move {
+            if to_app.write_all(&early).await.is_ok() {
+                while let Some(msg) = read.wait().await {
+                    match msg {
+                        ChannelMsg::Data { data } => {
+                            if to_app.write_all(&data).await.is_err() {
+                                break;
+                            }
+                        }
+                        ChannelMsg::ExtendedData { data, .. } => lock(&diag).stderr(&data),
+                        ChannelMsg::ExitStatus { exit_status } => {
+                            lock(&diag).exit_status = Some(exit_status);
+                        }
+                        ChannelMsg::Eof => {
+                            let _ = to_app.shutdown().await;
+                        }
+                        ChannelMsg::Close => break,
+                        _ => {}
+                    }
+                }
+            }
+            let _ = to_app.shutdown().await;
+            // The channel is gone: a write waiting for window space would wait forever.
+            writer.abort();
+        });
         Ok(ExecStream {
             io: local,
             diagnostics,
+            _stop: guard,
         })
     }
 }
