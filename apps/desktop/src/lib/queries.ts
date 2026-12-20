@@ -66,8 +66,10 @@ export function useVaultEvents(enabled: boolean): void {
     void onVaultChanged((e) => {
       const key = kindToKey[e.kind];
       void qc.invalidateQueries(key ? { queryKey: key } : undefined);
-      // Open logs that were still being recorded may have ended or grown.
+      // Open logs that were still being recorded may have ended or grown, and output searched
+      // before may have changed (a log ended, or went).
       if (e.kind === 'log') {
+        void qc.invalidateQueries({ queryKey: ['logSearch'] });
         void qc.invalidateQueries({
           queryKey: ['log'],
           predicate: (q) => (q.state.data as LogContent | undefined)?.recording === true,
