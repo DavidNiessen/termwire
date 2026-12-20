@@ -707,10 +707,36 @@ export function JobOutput({
           } as CSSProperties
         }
       >
-        <Lines lines={lines} offset={0} matches={[]} current={null} />
+        <JobLines lines={lines} />
       </div>
     </SchemeContext.Provider>
   );
+}
+
+/** The links of a line of a background block's output, found once per line object. */
+const jobRanges = new WeakMap<StyledLine, Range[]>();
+/** A key that stays with a line object while the lines move up under new output. */
+const jobKeys = new WeakMap<StyledLine, number>();
+let nextJobKey = 0;
+
+/**
+ * What a background block wrote, taken again and again as it writes (see `JobsBar`): lines that
+ * did not change are the same objects, and are neither drawn nor searched for links again.
+ */
+function JobLines({ lines }: { lines: StyledLine[] }) {
+  return lines.map((line) => {
+    let ranges = jobRanges.get(line);
+    if (!ranges) {
+      ranges = lineRanges(line, [], null, null);
+      jobRanges.set(line, ranges);
+    }
+    let key = jobKeys.get(line);
+    if (key === undefined) {
+      key = nextJobKey++;
+      jobKeys.set(line, key);
+    }
+    return <Line key={key} line={line} ranges={ranges} />;
+  });
 }
 
 /**

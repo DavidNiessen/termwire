@@ -8,7 +8,6 @@
  */
 import { ChevronDown, ChevronUp, Square, X } from 'lucide-react';
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -24,16 +23,29 @@ import { cn } from '@/lib/cn';
 
 import { Elapsed, JobOutput, type BlockFont } from './blockView/BlockList';
 import type { ColourScheme, StyledLine } from './blockView/snapshot';
-import { jobLabel, type Job, type JobScreen, type Stop } from './jobs';
+import { jobLabel, reuseLines, type Job, type JobScreen, type Stop } from './jobs';
 
 /** How often an open row takes in what its block wrote, at most. */
 const SNAPSHOT_MS = 100;
+/** Rows of what a block wrote an open row shows, unless asked for all of it. */
+export const TAIL_ROWS = 500;
 
-/** What `screen` shows while `on`, taken again after it changed (at most every [`SNAPSHOT_MS`]). */
-function useScreenLines(screen: JobScreen, on: boolean): StyledLine[] {
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      if (!on) return () => undefined;
+/**
+ * What `screen` shows while `on` (its last `tail` rows, see `JobScreen.lines`), taken again
+ * after it changed (at most every [`SNAPSHOT_MS`]). Lines that did not change keep their
+ * objects, so only the changed ones are drawn again.
+ */
+function useScreenLines(screen: JobScreen, on: boolean, tail?: number): StyledLine[] {
+  const store = useMemo(() => linesStore(screen, tail), [screen, tail]);
+  return useSyncExternalStore(on ? store.subscribe : idle, on ? store.lines : none);
+}
+
+/** What `useScreenLines` reads `screen` through. */
+function linesStore(screen: JobScreen, tail: number | undefined) {
+  let lines: StyledLine[] = [];
+  let taken = -1;
+  return {
+    subscribe: (notify: () => void) => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const off = screen.subscribe(() => {
         timer ??= setTimeout(() => {
@@ -46,13 +58,21 @@ function useScreenLines(screen: JobScreen, on: boolean): StyledLine[] {
         if (timer !== null) clearTimeout(timer);
       };
     },
-    [screen, on],
-  );
-  const version = useSyncExternalStore(subscribe, screen.version);
-  // Taken again for each version (the screen itself changes in place).
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => (on ? screen.lines() : []), [screen, on, version]);
+    // Taken again for each version (the screen itself changes in place).
+    lines: () => {
+      const version = screen.version();
+      if (version !== taken) {
+        taken = version;
+        lines = reuseLines(lines, screen.lines(tail));
+      }
+      return lines;
+    },
+  };
 }
+
+const idle = () => () => undefined;
+const NONE: StyledLine[] = [];
+const none = () => NONE;
 
 function JobRow({
   job,
@@ -69,10 +89,13 @@ function JobRow({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  /** All of what it wrote is shown, not only its last rows. */
+  const [all, setAll] = useState(false);
   const outputRef = useRef<HTMLDivElement>(null);
   // Opened, it follows what the block writes (unless scrolled back).
   const followRef = useRef(true);
-  const output = useScreenLines(job.screen, open);
+  const output = useScreenLines(job.screen, open, all ? undefined : TAIL_ROWS);
+  const cut = open && !all && job.screen.rows() > TAIL_ROWS;
   useLayoutEffect(() => {
     const el = outputRef.current?.firstElementChild;
     if (el && followRef.current) el.scrollTop = el.scrollHeight;
@@ -144,6 +167,16 @@ function JobRow({
         // Links in it open as in the blocks (the keyboard stays with the terminal).
         // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
         <div ref={outputRef} onClick={onLinkClick}>
+          {cut ? (
+            <button
+              type="button"
+              data-testid="job-output-all"
+              onClick={() => setAll(true)}
+              className="text-muted hover:text-text px-2 py-1 text-[12px]"
+            >
+              {t('terminal.jobs.showEarlier')}
+            </button>
+          ) : null}
           {written ? (
             <JobOutput lines={output} font={font} scheme={scheme} />
           ) : (

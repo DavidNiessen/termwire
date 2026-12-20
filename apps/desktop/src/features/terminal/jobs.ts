@@ -50,8 +50,13 @@ export interface JobScreen {
   /** The session's terminal was resized: so was the hidden one. */
   resize: (cols: number, rows: number) => void;
   setScrollback: (lines: number) => void;
-  /** What it shows, its scrollback first, without the empty rows under the last line. */
-  lines: () => StyledLine[];
+  /**
+   * What it shows, its scrollback first, without the empty rows under the last line; with
+   * `tail`, only about its last `tail` rows (from the start of the line the first is part of).
+   */
+  lines: (tail?: number) => StyledLine[];
+  /** Rows its scrollback and screen hold (whether `lines(tail)` leaves some out). */
+  rows: () => number;
   /** Called (at most once per write) after what was written was taken in, or it was resized. */
   subscribe: (listener: () => void) => () => void;
   /** Grows each time listeners are called. */
@@ -108,11 +113,14 @@ export function createJobScreen(o: {
     setScrollback: (lines) => {
       if (!disposed && term.options.scrollback !== lines) term.options.scrollback = lines;
     },
-    lines: () => {
+    lines: (tail) => {
       if (disposed) return [];
       const buf = term.buffer.active;
-      return trimEnd(snapshotLines(buf, 0, buf.length, o.options()));
+      let from = tail === undefined ? 0 : Math.max(0, buf.length - tail);
+      while (from > 0 && buf.getLine(from)?.isWrapped) from--;
+      return trimEnd(snapshotLines(buf, from, buf.length, o.options()));
     },
+    rows: () => (disposed ? 0 : term.buffer.active.length),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -133,6 +141,22 @@ export function createJobScreen(o: {
       term.dispose();
     },
   };
+}
+
+/**
+ * `next` with the lines that are the same as one of `prev` replaced by that one (each used
+ * once): a view of lines taken again and again redraws only those that changed.
+ */
+export function reuseLines(prev: readonly StyledLine[], next: StyledLine[]): StyledLine[] {
+  if (prev.length === 0) return next;
+  const old = new Map<string, StyledLine[]>();
+  for (const line of prev) {
+    const key = JSON.stringify(line);
+    const same = old.get(key);
+    if (same) same.push(line);
+    else old.set(key, [line]);
+  }
+  return next.map((line) => old.get(JSON.stringify(line))?.shift() ?? line);
 }
 
 export interface Job {
