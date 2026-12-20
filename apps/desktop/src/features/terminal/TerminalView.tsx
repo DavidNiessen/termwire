@@ -239,6 +239,7 @@ import {
   type LineSelection,
 } from './keys';
 import { onTyped } from './deadKeys';
+import { inputWriter } from './sessionInput';
 import { heldOptionKeys, optionIsMeta } from './optionKey';
 import { actionFor, isPassedThrough, useKeymap } from '../palette/shortcuts';
 import { requestClose, splitPane } from './tabActions';
@@ -428,19 +429,24 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const pendingInputRef = useRef<string[] | null>(null);
   /** Keys read against the output that came before them (see `keyOrder.ts`). */
   const keyOrderRef = useRef<KeyOrder | null>(null);
+  /** Writes to a session, a long input in parts and all of it in order (see `sessionInput.ts`). */
+  const [sendInput] = useState(() => inputWriter((id, data) => commands.sessionWrite(id, data)));
   /**
    * Writes `data` to the session now (or holds it while the session opens). A paste's bracketed
    * paste marks are dropped here unless the program asked for them (see `pasteKeys`).
    */
-  const writeNow = useCallback((data: string) => {
-    const id = sessionRef.current;
-    if (!id) {
-      pendingInputRef.current?.push(data);
-      return;
-    }
-    const keys = forProgram(data, termRef.current?.modes.bracketedPasteMode ?? false);
-    if (keys) void commands.sessionWrite(id, keys).catch(() => undefined);
-  }, []);
+  const writeNow = useCallback(
+    (data: string) => {
+      const id = sessionRef.current;
+      if (!id) {
+        pendingInputRef.current?.push(data);
+        return;
+      }
+      const keys = forProgram(data, termRef.current?.modes.bracketedPasteMode ?? false);
+      if (keys) sendInput(id, keys);
+    },
+    [sendInput],
+  );
   /**
    * Sends `data` to the session: the one way keys reach the program. After the terminal's
    * answer to what the program asked it before (see `KeyOrder.toSession`).
@@ -1904,7 +1910,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     };
     term.onBinary((data) => {
       const id = sessionRef.current;
-      if (id) void commands.sessionWrite(id, data).catch(() => undefined);
+      if (id) sendInput(id, data);
       else pendingInputRef.current?.push(data);
     });
     term.onResize(({ cols, rows }) => {
@@ -4040,7 +4046,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const geometry = cellGeometry(term, rootRef.current);
       const client = new TmuxClient((text) => {
         const id = sessionRef.current;
-        if (id) void commands.sessionWrite(id, text).catch(() => undefined);
+        if (id) sendInput(id, text);
       });
       tmuxRef.current = client;
       acRef.current?.close();
@@ -4405,7 +4411,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             term.modes.bracketedPasteMode,
           );
           pendingInputRef.current = null;
-          if (pending) void commands.sessionWrite(id, pending).catch(() => undefined);
+          if (pending) sendInput(id, pending);
           // Resized while it opened (fitted to its pane): otherwise the PTY keeps the old size
           // until the next resize, and ConPTY would paint the screen at it.
           if (term.cols !== cols || term.rows !== rows) {
