@@ -113,6 +113,8 @@ pub(crate) async fn authenticate(
     let mut succeeded_partially = vec![false; hop.auth.len()];
     let mut attempts = 0;
     let mut tried_kbd = false;
+    // Configured methods that could not be used (an unreadable key…), for the final error.
+    let mut problems = Vec::new();
 
     while let Some(i) =
         (0..hop.auth.len()).find(|&i| !done[i] && allowed(&remaining, kind_of(&hop.auth[i])))
@@ -126,8 +128,16 @@ pub(crate) async fn authenticate(
         if matches!(method, AuthMethod::KeyboardInteractive) {
             tried_kbd = true;
         }
-        let outcome =
-            try_method(handle, &user, method, ctx, &mut rsa_hash, &mut agent_keys).await?;
+        let outcome = try_method(
+            handle,
+            &user,
+            method,
+            ctx,
+            &mut rsa_hash,
+            &mut agent_keys,
+            &mut problems,
+        )
+        .await?;
         match outcome {
             Outcome::Success => return Ok(agent_keys),
             Outcome::Failure {
@@ -185,9 +195,13 @@ pub(crate) async fn authenticate(
     Err(SshError::AuthFailed {
         hop: ctx.label.clone(),
         remaining: names(&remaining),
+        problems,
     })
 }
 
+/// Tries one configured method. A problem with the method itself (a key that cannot be
+/// read, a certificate that does not match it) is noted in `problems` and skips just this
+/// method, so the others are still tried; only connection errors end the authentication.
 async fn try_method(
     handle: &mut Handle<ClientHandler>,
     user: &str,
@@ -195,6 +209,7 @@ async fn try_method(
     ctx: &AuthContext<'_>,
     rsa_hash: &mut Option<RsaSigAlgs>,
     agent_keys: &mut Vec<AgentKey>,
+    problems: &mut Vec<String>,
 ) -> Result<Outcome, SshError> {
     match method {
         AuthMethod::Password(pw) => Ok(handle
@@ -207,12 +222,27 @@ async fn try_method(
             passphrase,
             certificate,
         } => {
-            let Some(key) = load_key(key_pem, passphrase.as_ref(), ctx).await? else {
-                return Ok(Outcome::Skipped);
+            let key = match load_key(key_pem, passphrase.as_ref(), ctx).await {
+                Ok(Some(key)) => key,
+                Ok(None) => return Ok(Outcome::Skipped),
+                Err(e) => {
+                    tracing::warn!(hop = %ctx.label, "skipping a private key: {e}");
+                    problems.push(format!("private key: {e}"));
+                    return Ok(Outcome::Skipped);
+                }
             };
             let key = Arc::new(key);
-            let cert = match certificate {
-                Some(c) => Some(certificate_for_key(c, key.public_key())?),
+            let cert = match certificate
+                .as_ref()
+                .map(|c| certificate_for_key(c, key.public_key()))
+            {
+                Some(Ok(c)) => Some(c),
+                Some(Err(e)) => {
+                    // The key may still be accepted on its own.
+                    tracing::warn!(hop = %ctx.label, "not using a certificate: {e}");
+                    problems.push(format!("certificate: {e}"));
+                    None
+                }
                 None => None,
             };
             agent_keys.push(AgentKey {
@@ -235,15 +265,17 @@ async fn try_method(
     }
 }
 
+/// Decodes a configured key, asking for its passphrase if needed. `Ok(None)`: the user
+/// cancelled or gave no right passphrase.
 async fn load_key(
     pem: &Zeroizing<String>,
     passphrase: Option<&Zeroizing<String>>,
     ctx: &AuthContext<'_>,
-) -> Result<Option<PrivateKey>, SshError> {
+) -> Result<Option<PrivateKey>, KeyError> {
     match decode_private_key(pem, passphrase.map(|p| p.as_str())) {
         Ok(k) => return Ok(Some(k)),
         Err(KeyError::NeedsPassphrase | KeyError::WrongPassphrase) => {}
-        Err(e) => return Err(e.into()),
+        Err(e) => return Err(e),
     }
     let desc = crate::keys::inspect_private_key(pem, None)
         .ok()
@@ -260,7 +292,7 @@ async fn load_key(
         match decode_private_key(pem, Some(p.as_str())) {
             Ok(k) => return Ok(Some(k)),
             Err(KeyError::WrongPassphrase | KeyError::NeedsPassphrase) => {}
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(e),
         }
     }
     Ok(None)

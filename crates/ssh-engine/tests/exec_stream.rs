@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! [`ssh_engine::Connection::exec_stream`], `exec_events` and `exec_with` against an
-//! in-process russh server (no docker).
+//! [`ssh_engine::Connection::exec_stream`], `exec_events`, `exec_with` and authentication
+//! against an in-process russh server (no docker).
 
 #![allow(clippy::unwrap_used)]
 
@@ -380,4 +380,38 @@ async fn large_stdin_is_written_while_output_is_read() {
     }
     assert!(echoed == data, "exec_events echo differs");
     conn.close().await;
+}
+
+/// A configured key that cannot be read skips just that method.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreadable_key_does_not_stop_password_authentication() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let conn = connect_with(
+        listener,
+        server::Config::default(),
+        Echo::default(),
+        vec![AuthMethod::key("not a key"), AuthMethod::password("pw")],
+    )
+    .await
+    .unwrap();
+    let opts = ExecOptions {
+        stdin: Some(b"in".to_vec()),
+        ..ExecOptions::default()
+    };
+    assert_eq!(conn.exec_with("cat", opts).await.unwrap().stdout, b"in");
+    conn.close().await;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let err = connect_with(
+        listener,
+        server::Config::default(),
+        Echo::default(),
+        vec![AuthMethod::key("not a key")],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&err, SshError::AuthFailed { problems, .. } if problems.len() == 1),
+        "{err:?}"
+    );
 }
