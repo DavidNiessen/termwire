@@ -2,13 +2,13 @@
 /**
  * When git status is read: for a folder (an editor pane's, the project explorer's) and the
  * folders of the files shown, when they show, when the window gets focus, after a save, and
- * every few seconds while they are visible and the window has focus (less often on hosts).
- * Their repositories are also fetched in the background then, when that is on.
+ * every few seconds while they are visible and the window has focus on hosts. Their
+ * repositories are also fetched in the background then, when that is on.
  *
- * Repositories on this device are also watched by the core while they show: what changes them
+ * Repositories on this device are watched by the core while they show: what changes them
  * outside the app (a commit, checkout or stash in a terminal, files another program writes)
  * is read at once, even while the window is in the background, history and branches too when
- * refs moved.
+ * refs moved. So they are read on a timer only rarely, in case the watcher missed something.
  */
 import { useEffect, useId } from 'react';
 
@@ -33,8 +33,13 @@ import {
 } from './status';
 
 /** How often status is read while it is visible (milliseconds). */
-const POLL_LOCAL = 3_000;
 const POLL_REMOTE = 10_000;
+/** Repositories on this device, which the core watches (see above). */
+const POLL_WATCHED = 30_000;
+/** Repositories on this device where nothing watches them (outside the app). */
+const POLL_LOCAL = 3_000;
+/** How often the timer looks (each folder is read at its own interval above). */
+const TICK = 3_000;
 
 let savedHook = false;
 
@@ -131,7 +136,9 @@ export function useGitWatch(root: FileRef | null, docIds: string[], active: bool
         if (poll && knownNotRepo(t.source, t.dir)) continue;
         const local = t.source.type === 'local';
         void refreshGit(t.source, t.dir, {
-          minInterval: poll ? (local ? POLL_LOCAL : POLL_REMOTE) - 200 : 500,
+          minInterval: poll
+            ? (local ? (isTauri() ? POLL_WATCHED : POLL_LOCAL) : POLL_REMOTE) - 200
+            : 500,
         });
         // Fetches in the background when that is on (every few minutes at most).
         autoFetch(t.source, t.dir);
@@ -145,7 +152,7 @@ export function useGitWatch(root: FileRef | null, docIds: string[], active: bool
     window.addEventListener('focus', onFocus);
     const timer = setInterval(() => {
       if (document.hasFocus() && document.visibilityState === 'visible') run(true);
-    }, POLL_LOCAL);
+    }, TICK);
     return () => {
       window.removeEventListener('focus', onFocus);
       clearInterval(timer);
