@@ -73,7 +73,7 @@ import { useApp, type ExplorerTab } from '@/stores/app';
 import { openInEditor } from '../editor/open';
 import { useEditorSettings } from '../editor/settings';
 import { EntryIcon } from '../files/fileIcons';
-import { REMOTE_REFRESH, useFolderWatch } from '../files/listing';
+import { REMOTE_REFRESH, useFolderWatch, useRefreshWhenShown } from '../files/listing';
 import { useRowHeight } from '../files/rowHeight';
 import { requestClose, splitPane } from '../terminal/tabActions';
 
@@ -186,20 +186,25 @@ export function formatSize(n: number | null): string {
   return `${v.toFixed(v < 10 ? 1 : 0)} ${u[i] ?? 'TB'}`;
 }
 
-/** The listing of the folder file explorer `paneId` shows. */
-function useListing(paneId: string, source: PaneSource) {
+/**
+ * The listing of the folder file explorer `paneId` shows. `active`: the explorer is in view
+ * (its tab is shown, it is not a pane hidden behind a maximized one).
+ */
+function useListing(paneId: string, source: PaneSource, active: boolean) {
   const listing = useQuery({
     queryKey: ['sftp', paneId, placeKey(source), source.path],
     queryFn: () => commands.fsList(toFsSource(source), source.path),
     retry: false,
-    // A folder on this device is watched (below); one on a server is read again now and then.
-    refetchInterval: source.kind === 'local' ? false : REMOTE_REFRESH,
+    // A folder on this device is watched (below); one on a server is read again now and then
+    // while it is in view, and when it comes into view again.
+    refetchInterval: source.kind === 'local' || !active ? false : REMOTE_REFRESH,
     refetchOnWindowFocus: true,
     refetchOnMount: 'always',
   });
   const shown = listing.data?.path;
   const { refetch } = listing;
   useFolderWatch(toFsSource(source), shown ? [shown] : [], () => void refetch());
+  useRefreshWhenShown(active && source.kind !== 'local', () => void refetch());
   return listing;
 }
 
@@ -461,9 +466,11 @@ interface PaneProps {
   wsId: string | null;
   /** Shows its own split and close buttons (a split's pane header has them otherwise). */
   controls: boolean;
+  /** The explorer is in view. */
+  active: boolean;
 }
 
-function Pane({ paneId, source, wsId, controls }: PaneProps) {
+function Pane({ paneId, source, wsId, controls, active: shown }: PaneProps) {
   const { t } = useTranslation();
   const hosts = useHosts().data ?? EMPTY;
   const pane: PaneRef = useMemo(() => ({ paneId }), [paneId]);
@@ -498,7 +505,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
   const longPressed = useRef(false);
   const active = useActiveDrop();
 
-  const listing = useListing(paneId, source);
+  const listing = useListing(paneId, source, shown);
   const path = listing.data?.path ?? source.path ?? '';
   // Other panes copy into the folder shown here.
   const loaded = listing.data?.path;
@@ -1408,10 +1415,14 @@ export function ExplorerGlobals() {
   );
 }
 
-/** A file explorer pane; its menus are the compact ones of the tool areas. */
+/**
+ * A file explorer pane; its menus are the compact ones of the tool areas. `active`: it is in
+ * view (a hidden one does not read its folder on a server again every few seconds).
+ */
 export const ExplorerPane = memo(function ExplorerPane(props: {
   pane: ExplorerTab;
   header?: boolean;
+  active?: boolean;
 }) {
   return (
     <DenseMenusProvider>
@@ -1424,7 +1435,15 @@ export const ExplorerPane = memo(function ExplorerPane(props: {
  * A file explorer: a tab of its own, or a pane of a split. `header`: the split draws a pane
  * header with the split and close buttons, so the explorer leaves its own out.
  */
-function ExplorerPaneBody({ pane, header = false }: { pane: ExplorerTab; header?: boolean }) {
+function ExplorerPaneBody({
+  pane,
+  header = false,
+  active = true,
+}: {
+  pane: ExplorerTab;
+  header?: boolean;
+  active?: boolean;
+}) {
   const hosts = useHosts();
   const dir = dirOn(
     pane.place,
@@ -1448,6 +1467,7 @@ function ExplorerPaneBody({ pane, header = false }: { pane: ExplorerTab; header?
         source={pane.place}
         wsId={pane.workspace ?? null}
         controls={!header}
+        active={active}
       />
     </div>
   );

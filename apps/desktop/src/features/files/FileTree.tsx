@@ -29,7 +29,7 @@ import { commands, errorMessage, type FileEntry, type FsSource } from '@/lib/ipc
 import { useEditorSettings } from '../editor/settings';
 import { sourceKey } from '../editor/store';
 import { EntryIcon } from './fileIcons';
-import { listingKey, REMOTE_REFRESH, useFolderWatch } from './listing';
+import { listingKey, REMOTE_REFRESH, useFolderWatch, useRefreshWhenShown } from './listing';
 import { useRowHeight } from './rowHeight';
 
 /** Row height with a mouse (taller with a finger: see rowHeight.ts). */
@@ -197,6 +197,11 @@ export interface FileTreeProps {
    * whether something took them.
    */
   onDropOutside?: (paths: string[], x: number, y: number) => boolean;
+  /**
+   * The tree is shown (default). A hidden one does not read folders on servers again every
+   * few seconds; it reads them when it shows again.
+   */
+  active?: boolean;
 }
 
 function isUnder(dir: string, path: string): boolean {
@@ -217,6 +222,7 @@ export function FileTree({
   label,
   decorate,
   onDropOutside,
+  active = true,
 }: FileTreeProps) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -248,12 +254,16 @@ export function FileTree({
       retry: false,
       // Folders here are watched (below); those on servers are read again now and then. A
       // folder shown again (expanded again, the tree opened again) was not watched meanwhile.
-      refetchInterval: local ? false : REMOTE_REFRESH,
+      refetchInterval: local || !active ? false : REMOTE_REFRESH,
       refetchOnWindowFocus: true,
       refetchOnMount: 'always' as const,
     })),
   });
   useFolderWatch(source, dirs);
+  useRefreshWhenShown(active && !local, () => {
+    for (const d of dirs)
+      void qc.invalidateQueries({ queryKey: listingKey(source, d), exact: true });
+  });
   const byDir = useMemo(() => {
     const m = new Map<string, DirState>();
     dirs.forEach((d, i) => {

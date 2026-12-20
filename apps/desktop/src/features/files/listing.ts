@@ -5,8 +5,9 @@
  * open subfolders, not the whole tree; an explorer's folder), so files and folders that a
  * terminal, a build or another program creates, deletes, renames or makes executable show at
  * once. Folders on servers cannot be watched: their listings are read again every few seconds
- * while the window has focus, and when it gets it. A folder that shows again (expanded again,
- * or its tree opened again) is read again: it was not watched meanwhile.
+ * while they are in view and the window has focus (see lib/windowFocus.ts), and when either
+ * comes back. A folder that shows again (expanded again, or its tree opened again) is read
+ * again: it was not watched meanwhile.
  */
 import { useEffect, useId, useRef } from 'react';
 
@@ -95,4 +96,20 @@ export function useFolderWatch(
       void start().then(() => commands.fsWatch(owner, []).catch(() => undefined));
     };
   }, [owner, local]);
+}
+
+/**
+ * Calls `refresh` when `shown` turns true again: a listing that is not in view is not read
+ * every few seconds, so it is read when it comes back into view.
+ */
+export function useRefreshWhenShown(shown: boolean, refresh: () => void): void {
+  const latest = useRef(refresh);
+  useEffect(() => {
+    latest.current = refresh;
+  });
+  const was = useRef(shown);
+  useEffect(() => {
+    if (shown && !was.current) latest.current();
+    was.current = shown;
+  }, [shown]);
 }

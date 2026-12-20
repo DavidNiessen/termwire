@@ -322,7 +322,7 @@ function Pane({
             <TerminalSlot id={pane.id} visible={active && shown} className="min-h-0 flex-1" />
           ) : (
             <div className="flex min-h-0 flex-1">
-              <ExplorerPane pane={pane} header={header} />
+              <ExplorerPane pane={pane} header={header} active={active && shown} />
             </div>
           )}
         </>

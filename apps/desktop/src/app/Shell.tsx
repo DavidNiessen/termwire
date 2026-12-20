@@ -651,7 +651,7 @@ const SessionTabView = memo(function SessionTabView({
         {tab.kind === 'explorer' ? (
           // A tab or pane dragged onto a plain file explorer tab splits it.
           <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
-            <ExplorerPane pane={tab} />
+            <ExplorerPane pane={tab} active={active} />
           </div>
         ) : null}
         {tab.kind === 'editor' ? (

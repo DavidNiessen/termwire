@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { initI18n } from './lib/i18n';
 import { isTauri } from './lib/ipc';
+import { trackWindowFocus } from './lib/windowFocus';
 import { isQuickWindow } from './lib/windowKind';
 
 async function bootstrap() {
@@ -16,6 +17,7 @@ async function bootstrap() {
     installMockIpc();
   }
   await initI18n();
+  trackWindowFocus();
   const el = document.getElementById('root');
   if (!el) throw new Error('missing #root');
   // The quick terminal's window (see features/quick) shows only its terminal.

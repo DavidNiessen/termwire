@@ -435,6 +435,7 @@ function FilesPane({
         selected={target?.path ?? null}
         reveal={target?.path ?? null}
         className={cn('flex-1 pl-3.5', (searching || collapsed) && 'hidden')}
+        active={!searching && !collapsed}
         onOpen={(e, how) => openInEditor({ source, path: e.path, preview: how.preview, ...opts })}
         menuFor={(e) => [
           ...terminalItems(e),
