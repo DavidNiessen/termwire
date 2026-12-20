@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// The protocol version this build speaks best.
-pub const PROTOCOL_VERSION: u16 = 2;
+pub const PROTOCOL_VERSION: u16 = 3;
 /// The oldest protocol version this build still speaks.
 pub const MIN_PROTOCOL_VERSION: u16 = 1;
 
@@ -307,6 +307,17 @@ pub enum Op {
     /// background block is force quit.
     Kill {
         id: SessionId,
+    },
+    /// Holds the session's output back on this connection, or sends it on again (protocol
+    /// version 3): what a client does while the terminal it shows the session in is behind,
+    /// so that one session's output never waits in the connection ahead of the others' and
+    /// of the replies. Output stays queued in the host meanwhile, and the program waits once
+    /// that queue is full, as with a slow terminal. Only for the attachment made by request
+    /// `attach` (the create or attach), so a late hold cannot hold a later attachment back.
+    Hold {
+        id: SessionId,
+        attach: u32,
+        hold: bool,
     },
 }
 
@@ -715,6 +726,14 @@ mod tests {
                 req: 5,
                 op: Op::List,
             }),
+            Message::Request(Request {
+                req: 6,
+                op: Op::Hold {
+                    id: id(1),
+                    attach: 4,
+                    hold: true,
+                },
+            }),
             Message::Reply(Reply {
                 req: 5,
                 body: ReplyBody::List {
@@ -807,8 +826,9 @@ mod tests {
     #[test]
     fn versions_are_negotiated() {
         assert_eq!(negotiate(1, 1), Some(1));
-        // An older client: Kill is not asked for then.
+        // An older client: Kill and Hold are not asked for then.
         assert_eq!(negotiate(1, 2), Some(2));
+        assert_eq!(negotiate(1, 3), Some(3));
         // A newer client that still speaks this version.
         assert_eq!(negotiate(1, 7), Some(PROTOCOL_VERSION));
         // One that no longer does, or nonsense ranges.

@@ -8,6 +8,7 @@ use super::{EventSink, Input, SessionEvent, SessionPhase};
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::session_host::{Hosts, Meta};
 use portable_pty::CommandBuilder;
+use session_host::client::Events;
 use session_host::{Client, CreateSpec, HostEvent, SessionId, SessionInfo};
 use std::sync::Arc;
 use tauri::Manager as _;
@@ -17,7 +18,7 @@ use tokio::sync::mpsc;
 pub struct Hosted {
     client: Arc<Client>,
     info: SessionInfo,
-    events: mpsc::Receiver<HostEvent>,
+    events: Events,
     reattached: bool,
 }
 
@@ -237,8 +238,7 @@ pub(crate) fn run(
             Close,
             Ended(Option<String>, bool),
         }
-        // Requests whose answers would wait behind output not taken meanwhile (see
-        // `session_host::Client::tell`) are not waited for here.
+        // Resizes are not waited for: nothing here needs their answers.
         let end = loop {
             tokio::select! {
                 msg = input.recv() => match msg {
@@ -255,8 +255,9 @@ pub(crate) fn run(
                     None => break End::Detach,
                     Some(Input::Close) => break End::Close,
                 },
-                // Not while the terminal in the UI is behind (see `flow`): the session host
-                // holds the program back meanwhile, input still goes through.
+                // Not while the terminal in the UI is behind (see `flow`): the session host is
+                // asked to hold the session's output back meanwhile (see `Events`), and the
+                // program waits once the host's queue is full; input still goes through.
                 ev = async { sink.writable().await; events.recv().await } => match ev {
                     Some(HostEvent::Output(d)) => {
                         rec.output(&d);
@@ -278,7 +279,7 @@ pub(crate) fn run(
                 },
             }
         };
-        // Its events are not taken from here: the connection must not wait for them.
+        // Its events are not taken from here: a hold on them ends (see `Events`).
         drop(events);
         let (reason, error) = match end {
             End::Detach => {

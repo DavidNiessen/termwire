@@ -336,7 +336,7 @@ impl Control {
             #[cfg(desktop)]
             Self::Local(p) => p.kill(),
             #[cfg(desktop)]
-            // Its answer may wait behind its output (see `session_host::Client::tell`).
+            // Nothing here needs its answer.
             Self::Hosted { client, id } => {
                 let _ = client.tell_kill(*id).await;
             }
@@ -432,8 +432,8 @@ async fn run(
             },
         }
     };
-    // Its events are not taken from here: the session host's connection must not wait for
-    // them (see `session_host::Client::tell`).
+    // Its events are not taken from here: what reads them ends (and a session host's hold
+    // on them with it, see `session_host::client::Events`).
     drop(events);
     let code = match end {
         Leave::Exited(code) => code,
@@ -608,10 +608,11 @@ mod hosted {
     use super::{Control, Event, Hidden, HostedParent, JobInfo};
     use crate::error::{CmdError, CmdResult};
     use crate::session_host::{JobMeta, Meta};
+    use session_host::client::Events;
     use session_host::{Client, CreateSpec, HostEvent, SessionInfo};
     use std::sync::Arc;
     use term_intel::background::Background;
-    use tokio::sync::{mpsc, mpsc::Receiver};
+    use tokio::sync::mpsc;
 
     /// The environment the hidden shell starts with: the app's, as for the terminal's own
     /// shell (the runner sets the shell's).
@@ -625,12 +626,7 @@ mod hosted {
         env
     }
 
-    fn wire(
-        client: Arc<Client>,
-        info: &SessionInfo,
-        events: Receiver<HostEvent>,
-        fresh: bool,
-    ) -> Hidden {
+    fn wire(client: Arc<Client>, info: &SessionInfo, events: Events, fresh: bool) -> Hidden {
         let (tx, rx) = mpsc::channel(super::EVENT_QUEUE);
         let mut events = events;
         tokio::spawn(async move {

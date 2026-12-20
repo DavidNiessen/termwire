@@ -8,7 +8,9 @@
 //! and sent by one task per attachment, in order. When a connection falls behind by
 //! [`HIGH_WATER`] bytes, the reader stops reading (so the program waits, as with a slow
 //! terminal); once the connection has taken nothing for [`STALL`], it is detached and the
-//! session goes on without it.
+//! session goes on without it. A client may also hold a session's output back while its
+//! terminal is behind ([`Op::Hold`]): its queue then fills and the program waits the same way,
+//! for as long as the hold lasts, while the connection carries the other sessions on.
 //!
 //! The host exits on its own once it has had no session for a while (see [`HostConfig`]).
 
@@ -138,6 +140,10 @@ struct Attachment {
     notify: Arc<Notify>,
     /// Messages its pump has sent so far (see [`STALL`]).
     sent: u64,
+    /// The request that made it (see [`Op::Hold`]).
+    req: u32,
+    /// The client holds its output back (see [`Op::Hold`]).
+    held: bool,
 }
 
 impl Attachment {
@@ -489,7 +495,7 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
                     return;
                 }
             };
-            let (info, generation, notify) = attach(&session, conn, tx, None);
+            let (info, generation, notify) = attach(&session, conn, req.req, tx, None);
             let _ = tx.send(reply(ReplyBody::Created { info })).await;
             tokio::spawn(pump(session, generation, notify, tx.clone()));
         }
@@ -504,7 +510,7 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
                     .await;
                 return;
             }
-            let (info, generation, notify) = attach(&s, conn, tx, Some((cols, rows)));
+            let (info, generation, notify) = attach(&s, conn, req.req, tx, Some((cols, rows)));
             let full_screen = info.full_screen;
             let _ = tx.send(reply(ReplyBody::Attached { info })).await;
             tokio::spawn(pump(s.clone(), generation, notify, tx.clone()));
@@ -535,6 +541,7 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
         Op::Close { id } => {
             let body = match host.get(id) {
                 Some(s) => {
+                    release(&s);
                     let _ = s.killer.lock().kill();
                     ReplyBody::Done
                 }
@@ -545,6 +552,7 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
         Op::Kill { id } => {
             let body = match host.get(id) {
                 Some(s) => {
+                    release(&s);
                     if let Some(pid) = s.pid {
                         let _ =
                             tokio::task::spawn_blocking(move || proc_tree::kill_tree(pid)).await;
@@ -581,15 +589,47 @@ async fn request(host: &Arc<Host>, conn: u64, tx: &mpsc::Sender<Message>, req: R
                 }))
                 .await;
         }
+        Op::Hold { id, attach, hold } => {
+            let body = match host.get(id) {
+                Some(s) => {
+                    let mut st = s.state.lock();
+                    if let Some(a) = st.attached.as_mut()
+                        && a.conn == conn
+                        && a.req == attach
+                        && a.held != hold
+                    {
+                        a.held = hold;
+                        // Its pump sends what waits; a waiting reader sees it go.
+                        a.notify.notify_one();
+                    }
+                    ReplyBody::Done
+                }
+                None => not_found(),
+            };
+            let _ = tx.send(reply(body)).await;
+        }
     }
 }
 
-/// Attaches connection `conn` (writing to `tx`) to session `s`, at `size` if given: its
-/// queue starts with the screen and the program to resume with. Returns the session's info,
-/// the attachment's generation and what wakes its pump.
+/// Sends session `s`'s output on (it is ending: what it wrote last goes out, and its reader
+/// does not wait for a hold).
+fn release(s: &Session) {
+    let mut st = s.state.lock();
+    if let Some(a) = st.attached.as_mut().filter(|a| a.held) {
+        a.held = false;
+        a.notify.notify_one();
+    }
+    drop(st);
+    s.wake.notify_all();
+}
+
+/// Attaches connection `conn` (writing to `tx`) to session `s` for request `req`, at `size`
+/// if given: its queue starts with the screen and the program to resume with. Returns the
+/// session's info, the attachment's generation and what wakes its pump.
 fn attach(
     s: &Arc<Session>,
     conn: u64,
+    req: u32,
     tx: &mpsc::Sender<Message>,
     size: Option<(u16, u16)>,
 ) -> (SessionInfo, u64, Arc<Notify>) {
@@ -613,6 +653,8 @@ fn attach(
         bytes: 0,
         notify: notify.clone(),
         sent: 0,
+        req,
+        held: false,
     };
     let mut screen = 0;
     if size.is_some() {
@@ -637,12 +679,13 @@ fn attach(
 }
 
 /// Sends an attachment's queue to its connection, in order, until the session ends or the
-/// attachment is replaced or dropped.
+/// attachment is replaced or dropped; nothing while it is held (see [`Op::Hold`]).
 async fn pump(s: Arc<Session>, generation: u64, notify: Arc<Notify>, tx: mpsc::Sender<Message>) {
     loop {
         let items: Option<Vec<Item>> = {
             let mut st = s.state.lock();
             match st.attached.as_mut() {
+                Some(a) if a.generation == generation && a.held => Some(Vec::new()),
                 Some(a) if a.generation == generation => {
                     a.bytes = 0;
                     Some(a.queue.drain(..).collect())
@@ -845,13 +888,15 @@ fn read_output(s: &Arc<Session>, mut reader: Box<dyn io::Read + Send>) {
             if let Some(program) = resume {
                 a.push(Item::Event(EventBody::Resume { program }));
             }
-            // The connection is behind: wait for it, while it keeps taking output.
+            // The connection is behind: wait for it, while it keeps taking output or holds
+            // the output back on purpose (its terminal is behind).
             let mut deadline = Instant::now() + STALL;
             let mut sent = st.attached.as_ref().map(|a| a.sent);
             while st.attached.as_ref().is_some_and(|a| a.bytes > HIGH_WATER) {
                 let timed_out = s.wake.wait_until(&mut st, deadline).timed_out();
                 let now_sent = st.attached.as_ref().map(|a| a.sent);
-                if now_sent != sent {
+                let held = st.attached.as_ref().is_some_and(|a| a.held);
+                if now_sent != sent || held {
                     sent = now_sent;
                     deadline = Instant::now() + STALL;
                 } else if timed_out {
