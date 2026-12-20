@@ -38,10 +38,14 @@ pub struct Proc {
 /// How many times the processes are looked at again for ones started meanwhile.
 const ROUNDS: usize = 4;
 
-/// The processes of `root`'s tree in `procs` (`root` first, if it is there).
+/// The processes of `root`'s tree in `procs`, `root` first; empty when `root` is not there
+/// (it ended: its id may belong to another process by the time anything is done with it).
 #[must_use]
 pub fn tree_in(procs: &[Proc], root: u32) -> Vec<u32> {
     let by_pid: HashMap<u32, &Proc> = procs.iter().map(|p| (p.pid, p)).collect();
+    if !by_pid.contains_key(&root) {
+        return Vec::new();
+    }
     let mut children: HashMap<u32, Vec<&Proc>> = HashMap::new();
     for p in procs {
         if p.parent != p.pid {
@@ -85,7 +89,7 @@ pub fn tree_in(procs: &[Proc], root: u32) -> Vec<u32> {
 }
 
 /// `root` and every process it started (see the [crate docs](crate)), `root` first. Empty
-/// when the processes cannot be listed; just `root` when it has ended.
+/// when `root` has ended; just `root` when the processes cannot be listed.
 #[must_use]
 pub fn tree(root: u32) -> Vec<u32> {
     match snapshot() {
@@ -95,7 +99,8 @@ pub fn tree(root: u32) -> Vec<u32> {
 }
 
 /// Kills `root` and every process it started (see the [crate docs](crate)). Returns how many
-/// processes were sent the kill.
+/// processes were sent the kill. Nothing is killed when `root` has ended: its id may have
+/// gone to an unrelated process (only `root` is, when the processes cannot be listed).
 pub fn kill_tree(root: u32) -> usize {
     if root <= 1 || root == std::process::id() {
         return 0;
@@ -103,8 +108,17 @@ pub fn kill_tree(root: u32) -> usize {
     let mut found: Vec<u32> = Vec::new();
     #[cfg(windows)]
     let mut started: HashMap<u32, u64> = HashMap::new();
-    for _ in 0..ROUNDS {
-        let Some(procs) = snapshot() else { break };
+    for round in 0..ROUNDS {
+        let Some(procs) = snapshot() else {
+            if round == 0 {
+                // Nothing to tell its descendants by: the caller's own process, at least.
+                found.push(root);
+            }
+            break;
+        };
+        if round == 0 && !procs.iter().any(|p| p.pid == root) {
+            return 0;
+        }
         #[cfg(windows)]
         for p in &procs {
             if let Some(s) = p.started {
@@ -125,9 +139,6 @@ pub fn kill_tree(root: u32) -> usize {
         if more == 0 {
             break;
         }
-    }
-    if found.is_empty() {
-        found.push(root);
     }
     let mut killed = 0;
     for &p in &found {
@@ -375,6 +386,25 @@ mod tests {
         // 30 took the id of an earlier process: 31 was that one's child, not 30's.
         let procs = [w(30, 4, 100), w(31, 30, 50), w(32, 30, 150)];
         assert_eq!(tree_in(&procs, 30), [30, 32]);
+    }
+
+    #[test]
+    fn an_ended_root_has_no_tree() {
+        // 100 ended: its id is not taken to be anyone's, though another process may get it.
+        let procs = [p(101, 1, 100, 100), p(200, 1, 200, 200)];
+        assert!(tree_in(&procs, 100).is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn kills_nothing_for_an_ended_root() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        // Reaped: unless the id was taken again already, nothing has it.
+        if !snapshot().unwrap().iter().any(|p| p.pid == pid) {
+            assert_eq!(kill_tree(pid), 0);
+        }
     }
 
     #[test]
