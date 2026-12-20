@@ -9,6 +9,9 @@
 //! saved when the session ends. A session that showed nothing (only escape sequences and
 //! whitespace, see [`session_log::VisibleText`]) is never listed, and its file is deleted when
 //! it ends.
+//!
+//! All of it happens on a thread of the recording's own (see [`Recorder`]): sealing a chunk
+//! (compressing, encrypting, writing) never holds up the session's output.
 
 use crate::commands::complete::CompletionState;
 use crate::commands::logs::{
@@ -18,11 +21,10 @@ use crate::commands::logs::{
 use crate::prefs::LoggingPrefs;
 use crate::state::AppState;
 use core_model::HostId;
-use parking_lot::Mutex;
 use session_log::{CastHeader, LogId, LogMetadata, LogWriter, SessionKind, WriterOptions};
 use std::fs::File;
 use std::io::BufWriter;
-use std::sync::{Arc, Weak};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 use term_intel::shell::{ShellEvent, ShellIntegrationParser};
@@ -37,11 +39,23 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Records one session. Clones share the recording; it ends with [`Self::finish`], or when
-/// the last clone is dropped.
+/// Output chunks (and resizes) a recording's thread may be behind by before the session
+/// waits for it.
+const QUEUE: usize = 256;
+
+/// What the recording's thread is asked to do.
+enum Msg {
+    Output(Vec<u8>),
+    Resize(u16, u16),
+    /// End the recording, then say so.
+    Finish(std::sync::mpsc::Sender<()>),
+}
+
+/// Records one session on a thread of its own. Clones share the recording; it ends with
+/// [`Self::finish`], or when the last clone is dropped.
 #[derive(Clone)]
 pub struct Recorder {
-    inner: Arc<Mutex<Inner>>,
+    tx: SyncSender<Msg>,
 }
 
 struct Inner {
@@ -87,30 +101,75 @@ impl Recorder {
             listed: false,
             finished: false,
         };
-        let recording = inner.writer.is_some();
-        let inner = Arc::new(Mutex::new(inner));
-        if recording {
-            spawn_flusher(Arc::downgrade(&inner));
+        let (tx, rx) = sync_channel(QUEUE);
+        let spawned = std::thread::Builder::new()
+            .name("session-recorder".into())
+            .spawn(move || record(inner, &rx));
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "could not start recording a session");
         }
-        Self { inner }
+        Self { tx }
     }
 
     /// Feeds terminal output.
     pub fn output(&self, data: &[u8]) {
-        self.inner.lock().output(data);
+        let _ = self.tx.send(Msg::Output(data.to_vec()));
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {
-        if let Some(w) = self.inner.lock().writer.as_mut() {
-            let _ = w.resize(cols, rows);
-        }
+        let _ = self.tx.send(Msg::Resize(cols, rows));
     }
 
-    /// Finalizes the log, applies retention and stores command history. Later calls (from
-    /// clones) do nothing.
+    /// Finalizes the log, applies retention and stores command history, once what was fed
+    /// before is recorded. Later calls (from clones) do nothing.
     pub fn finish(&self) {
-        self.inner.lock().finish();
+        let (done, finished) = std::sync::mpsc::channel();
+        if self.tx.send(Msg::Finish(done)).is_ok() {
+            let _ = finished.recv();
+        }
     }
+}
+
+/// The recording's thread: records what arrives on `rx` and seals buffered output every
+/// [`FLUSH_TICK`], so output of an idle session reaches the file (and survives the app
+/// quitting) without waiting for more output. Ends with the recording.
+fn record(mut inner: Inner, rx: &Receiver<Msg>) {
+    let mut next_tick = std::time::Instant::now() + FLUSH_TICK;
+    loop {
+        let msg = if inner.writer.is_some() {
+            match rx.recv_timeout(next_tick.saturating_duration_since(std::time::Instant::now())) {
+                Ok(msg) => Some(msg),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            match rx.recv() {
+                Ok(msg) => Some(msg),
+                Err(_) => break,
+            }
+        };
+        match msg {
+            Some(Msg::Output(data)) => inner.output(&data),
+            Some(Msg::Resize(cols, rows)) => {
+                if let Some(w) = inner.writer.as_mut() {
+                    let _ = w.resize(cols, rows);
+                }
+            }
+            Some(Msg::Finish(done)) => {
+                inner.finish();
+                let _ = done.send(());
+                return;
+            }
+            None => {}
+        }
+        if std::time::Instant::now() >= next_tick {
+            next_tick = std::time::Instant::now() + FLUSH_TICK;
+            if let Some(w) = inner.writer.as_mut() {
+                let _ = w.poll_flush();
+            }
+        }
+    }
+    // Every clone is gone: `Inner`'s drop saves the log.
 }
 
 /// Creates the log file and its writer, or `None` if logging is off or impossible. The log
@@ -156,24 +215,6 @@ fn open_writer(
     writer
 }
 
-/// Seals buffered output every [`FLUSH_TICK`] while the recording lasts, so output of an idle
-/// session reaches the file (and survives the app quitting) without waiting for more output.
-fn spawn_flusher(inner: Weak<Mutex<Inner>>) {
-    tauri::async_runtime::spawn(async move {
-        let mut tick = tokio::time::interval(FLUSH_TICK);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            tick.tick().await;
-            let Some(inner) = inner.upgrade() else { break };
-            let mut guard = inner.lock();
-            let Some(w) = guard.writer.as_mut() else {
-                break;
-            };
-            let _ = w.poll_flush();
-        }
-    });
-}
-
 impl Inner {
     fn metadata(&self, ended_at: Option<i64>, bytes: u64) -> LogMetadata {
         LogMetadata {
@@ -191,8 +232,7 @@ impl Inner {
     }
 
     /// Lists the log as recording. The index is a vault document: it is saved on a blocking
-    /// thread of its own, so the session's output (read on the thread calling this, or on an
-    /// async task) does not wait for the vault.
+    /// thread of its own, so the recording does not wait for the vault.
     fn index_start(&mut self) {
         self.listed = true;
         let app = self.app.clone();
