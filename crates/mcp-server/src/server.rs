@@ -6,12 +6,16 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 /// Largest accepted message (a line). Longer lines close the connection.
 const MAX_MESSAGE: usize = 8 * 1024 * 1024;
+/// How long calls in flight may still take once the client has closed its input; the rest
+/// are cancelled (one may wait for the user's approval that never comes).
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
@@ -206,10 +210,22 @@ where
                     client: client.lock().map(|c| c.clone()).unwrap_or_default(),
                     connection_id,
                 };
+                let key = id_key(&id);
+                // Locked until the call is listed: one that ends at once takes itself off
+                // after that, not before.
+                let Ok(mut in_flight) = running.lock() else {
+                    let _ = out_tx.send(error(&id, INVALID_REQUEST, "server error"));
+                    continue;
+                };
+                if in_flight.contains_key(&key) {
+                    // A cancellation could not tell the two apart.
+                    drop(in_flight);
+                    let _ = out_tx.send(error(&id, INVALID_REQUEST, "duplicate request id"));
+                    continue;
+                }
                 let handler = handler.clone();
                 let out = out_tx.clone();
                 let running2 = running.clone();
-                let key = id_key(&id);
                 let key2 = key.clone();
                 let abort = tasks.spawn(async move {
                     let result: ToolResult = handler.call(ctx, name, arguments).await;
@@ -219,9 +235,8 @@ where
                     let value = serde_json::to_value(result).unwrap_or(Value::Null);
                     let _ = out.send(response(&id, &value));
                 });
-                if let Ok(mut r) = running.lock() {
-                    r.insert(key, abort);
-                }
+                in_flight.insert(key, abort);
+                drop(in_flight);
             }
             other => {
                 let _ = out_tx.send(error(
@@ -236,11 +251,20 @@ where
     };
 
     if result.is_ok() {
-        // The client closed its input: finish the calls in flight (it waits for us to exit).
-        while tasks.join_next().await.is_some() {}
+        // The client closed its input: finish the calls in flight (it waits for us to exit),
+        // for a while.
+        let drained = tokio::time::timeout(DRAIN_TIMEOUT, async {
+            while tasks.join_next().await.is_some() {}
+        })
+        .await;
+        if drained.is_err() {
+            tasks.abort_all();
+        }
     } else {
         tasks.abort_all();
     }
+    // Aborted calls are over before the connection's grants go.
+    while tasks.join_next().await.is_some() {}
     handler.disconnected(connection_id);
     drop(out_tx);
     let _ = writer_task.await;
@@ -368,6 +392,42 @@ mod tests {
         ))
         .await;
         assert!(out.iter().any(|m| m["id"] == json!(7)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn calls_still_waiting_after_the_input_closed_are_cancelled() {
+        let out = run(concat!(
+            r#"{"jsonrpc":"2.0","id":"s","method":"tools/call","params":{"name":"sleep"}}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":"e","method":"tools/call","params":{"name":"echo","arguments":{}}}"#,
+            "\n",
+        ))
+        .await;
+        assert!(out.iter().any(|m| m["id"] == json!("e")));
+        assert!(out.iter().all(|m| m["id"] != json!("s")));
+    }
+
+    #[tokio::test]
+    async fn a_request_id_in_flight_is_not_taken_twice() {
+        let out = run(concat!(
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"slow":true}}}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{}}}"#,
+            "\n",
+        ))
+        .await;
+        let answers: Vec<_> = out.iter().filter(|m| m["id"] == json!(1)).collect();
+        assert_eq!(answers.len(), 2, "{out:?}");
+        assert!(
+            answers
+                .iter()
+                .any(|m| m["error"]["code"] == INVALID_REQUEST)
+        );
+        assert!(
+            answers
+                .iter()
+                .any(|m| m["result"]["structuredContent"]["args"]["slow"] == true)
+        );
     }
 
     #[tokio::test]
