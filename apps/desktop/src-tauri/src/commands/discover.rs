@@ -291,12 +291,24 @@ async fn git_dir(fs: &dyn FileSystem, cwd: &str) -> Option<String> {
         return Some(path);
     }
     let text = read_text(fs, &path).await?;
-    let target = text.trim().strip_prefix("gitdir:")?.trim().to_owned();
-    Some(if target.starts_with('/') {
-        target
-    } else {
-        join(&parent(&path)?, &target)
-    })
+    let target = text
+        .trim()
+        .strip_prefix("gitdir:")?
+        .trim()
+        .replace('\\', "/");
+    // Looking at a UNC path on Windows connects to that server: a repository cannot send
+    // this there.
+    if super::complete::is_unc(&target) {
+        return None;
+    }
+    // A Windows worktree names its git directory `C:/…`.
+    Some(
+        if target.starts_with('/') || super::complete::is_windows_absolute(&target) {
+            target
+        } else {
+            join(&parent(&path)?, &target)
+        },
+    )
 }
 
 /// The checked-out branch of the repository containing `cwd`, or the short commit id when
@@ -461,6 +473,34 @@ pub async fn values(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn git_files_name_their_directory_relative_or_absolute() {
+        let tmp = tempfile::tempdir().expect("ok");
+        let root = tmp.path().to_string_lossy().replace('\\', "/");
+        let wt = format!("{root}/wt");
+        std::fs::create_dir_all(&wt).expect("ok");
+        let fs = sftp_engine::Local;
+        for (gitdir, expected) in [
+            (
+                "../main/.git/worktrees/wt",
+                Some(format!("{wt}/../main/.git/worktrees/wt")),
+            ),
+            (
+                "/srv/main/.git/worktrees/wt",
+                Some("/srv/main/.git/worktrees/wt".to_owned()),
+            ),
+            (
+                "C:/src/main/.git/worktrees/wt",
+                Some("C:/src/main/.git/worktrees/wt".to_owned()),
+            ),
+            ("C:\\src\\main\\.git", Some("C:/src/main/.git".to_owned())),
+            ("\\\\server\\share\\.git", None),
+        ] {
+            std::fs::write(format!("{wt}/.git"), format!("gitdir: {gitdir}\n")).expect("ok");
+            assert_eq!(git_dir(&fs, &wt).await, expected, "{gitdir}");
+        }
+    }
 
     #[test]
     fn command_dirs_follow_path_then_extras() {

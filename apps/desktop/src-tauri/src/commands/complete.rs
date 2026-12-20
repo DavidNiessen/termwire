@@ -494,7 +494,7 @@ fn to_list(line: &str, cursor: usize, completion: Completion) -> CompletionList 
 }
 
 /// Whether `p` is an absolute Windows path: `C:\\…`, `C:/…` or a UNC path `\\\\server\\…`.
-fn is_windows_absolute(p: &str) -> bool {
+pub(crate) fn is_windows_absolute(p: &str) -> bool {
     let b = p.as_bytes();
     (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
         || p.starts_with("\\\\")
@@ -504,7 +504,7 @@ fn is_windows_absolute(p: &str) -> bool {
 /// `//server/…`, `\\\\?\\…`, `\\\\.\\…`, `/\\…`. On Windows, looking at such a path connects to
 /// the server (SMB, sending the user's NTLM credentials), so paths the terminal reports or
 /// the user's line names are never one.
-fn is_unc(p: &str) -> bool {
+pub(crate) fn is_unc(p: &str) -> bool {
     let b = p.as_bytes();
     b.len() >= 2 && matches!(b[0], b'\\' | b'/') && matches!(b[1], b'\\' | b'/')
 }
