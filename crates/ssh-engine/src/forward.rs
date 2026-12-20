@@ -384,10 +384,31 @@ impl Connection {
     ) -> Result<ForwardHandle, SshError> {
         let (tx, mut rx) = mpsc::unbounded_channel::<ForwardedChannel>();
         let requested = u32::from(bind_port);
+        let shared = &self.inner.shared;
+        // The server reports connections to a port it chose with that port, not 0. One such
+        // request at a time: then a connection to `bind_addr` that arrives before the reply
+        // (while the forward is still registered under port 0) can only be for this one.
+        let choosing = if requested == 0 {
+            Some(shared.remote_port_choice.lock().await)
+        } else {
+            None
+        };
+        let key = (bind_addr.clone(), requested);
         // Register before the request so early connections are not lost.
-        if let Ok(mut m) = self.inner.shared.remote_forwards.lock() {
-            m.insert((bind_addr.clone(), requested), tx.clone());
+        if let Ok(mut m) = shared.remote_forwards.lock() {
+            if m.contains_key(&key) {
+                // Replacing it would take the connections of the forward already there.
+                return Err(SshError::Refused(format!(
+                    "{bind_addr}:{bind_port} is already forwarded"
+                )));
+            }
+            m.insert(key.clone(), tx.clone());
         }
+        let unregister = || {
+            if let Ok(mut m) = shared.remote_forwards.lock() {
+                m.remove(&key);
+            }
+        };
         let bound = match self
             .handle()
             .tcpip_forward(bind_addr.clone(), requested)
@@ -401,9 +422,7 @@ impl Connection {
                 }
             }
             Err(e) => {
-                if let Ok(mut m) = self.inner.shared.remote_forwards.lock() {
-                    m.remove(&(bind_addr.clone(), requested));
-                }
+                unregister();
                 return Err(match e {
                     russh::Error::RequestDenied => SshError::Refused(format!(
                         "the server refused to listen on {bind_addr}:{bind_port}"
@@ -414,9 +433,7 @@ impl Connection {
         };
         // The reply carries a 32-bit number; a port past 65535 is not one.
         let Ok(bound_port) = u16::try_from(bound) else {
-            if let Ok(mut m) = self.inner.shared.remote_forwards.lock() {
-                m.remove(&(bind_addr.clone(), requested));
-            }
+            unregister();
             let _ = self
                 .handle()
                 .cancel_tcpip_forward(bind_addr.clone(), bound)
@@ -425,12 +442,13 @@ impl Connection {
                 "the server reported listening on port {bound}, which does not exist"
             )));
         };
-        if bound != requested
-            && let Ok(mut m) = self.inner.shared.remote_forwards.lock()
-        {
-            m.remove(&(bind_addr.clone(), requested));
-            m.insert((bind_addr.clone(), bound), tx);
+        if bound != requested {
+            unregister();
+            if let Ok(mut m) = shared.remote_forwards.lock() {
+                m.insert((bind_addr.clone(), bound), tx);
+            }
         }
+        drop(choosing);
         let stats = Arc::new(ForwardStats::default());
         let (stop, mut stop_rx) = watch::channel(false);
         let st = stats.clone();
