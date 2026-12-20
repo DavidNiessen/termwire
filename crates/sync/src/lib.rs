@@ -50,5 +50,8 @@ pub use engine::{
     CompactOptions, CompactReport, Issue, SyncEngine, SyncOptions, SyncReport, Uploaded,
 };
 pub use error::SyncError;
-pub use export::{ExportInfo, export_file, export_file_with, import_file, inspect_file};
+pub use export::{
+    ExportInfo, ExportKey, export_file, export_file_keyed, export_file_with, import_file,
+    inspect_file,
+};
 pub use state::{Head, STATE_SETTINGS_PREFIX, SyncState};

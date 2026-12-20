@@ -7,7 +7,10 @@
 mod common;
 
 use common::{add_host, labels, new_vault, opts};
-use sync::{SyncError, export_file, export_file_with, import_file, inspect_file};
+use sync::{
+    ExportKey, SyncError, export_file, export_file_keyed, export_file_with, import_file,
+    inspect_file,
+};
 use vault::{KdfParams, Vault};
 
 #[test]
@@ -73,6 +76,20 @@ fn export_import_roundtrip_and_failures() {
     assert_eq!(labels(&reopened), vec!["db", "web"]);
 
     assert!(export_file_with(&a, b"", KdfParams::insecure_for_tests()).is_err());
+}
+
+#[test]
+fn export_with_a_key_derived_beforehand() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut a = new_vault(tmp.path(), "a.db");
+    add_host(&mut a, "web");
+    assert!(ExportKey::derive_with(b"", KdfParams::insecure_for_tests()).is_err());
+    // Derived without the vault (as the app does before it takes the vault's lock).
+    let key = ExportKey::derive_with(b"correct horse", KdfParams::insecure_for_tests()).unwrap();
+    let file = export_file_keyed(&a, &key).unwrap();
+    assert!(import_file(&file, b"wrong", &tmp.path().join("x.db"), &opts()).is_err());
+    let b = import_file(&file, b"correct horse", &tmp.path().join("b.db"), &opts()).unwrap();
+    assert_eq!(labels(&b), vec!["web"]);
 }
 
 #[test]
