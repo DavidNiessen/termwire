@@ -2308,6 +2308,15 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           const p = editing() ? promptLine() : null;
           const sel = p ? selectionInLine(p) : null;
           if (p && sel) deleteSelection(p, sel);
+          // A key that waited for output (see above) had its default prevented, so no paste
+          // event follows it: it pastes from the clipboard itself, as the Paste shortcut does.
+          if (replayed.has(e)) {
+            void readText()
+              .then((text) => {
+                if (text) pasteRef.current(text);
+              })
+              .catch(() => undefined);
+          }
           return false;
         }
         default:
