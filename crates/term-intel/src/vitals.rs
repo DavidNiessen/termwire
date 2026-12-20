@@ -21,25 +21,30 @@ pub fn load_1m(loadavg: &str) -> Option<f64> {
         .filter(|v: &f64| v.is_finite() && *v >= 0.0)
 }
 
-/// Memory in bytes: `(total, available)`, from `/proc/meminfo`.
+/// Memory in bytes: `(total, available)`, from `/proc/meminfo`. `None` for values past
+/// `u64` (the file is read from the server, which may send anything).
 #[must_use]
 pub fn memory(meminfo: &str) -> Option<(u64, u64)> {
     let field = |name: &str| {
         meminfo.lines().find_map(|l| {
             let rest = l.strip_prefix(name)?.strip_prefix(':')?;
             let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
-            Some(kb.saturating_mul(1024))
+            Some(kb.checked_mul(1024))
         })
     };
-    let total = field("MemTotal")?;
+    let total = field("MemTotal")??;
     // Kernels before 3.14 have no MemAvailable: free plus caches is close.
-    let available = field("MemAvailable").or_else(|| {
-        Some(field("MemFree")? + field("Buffers").unwrap_or(0) + field("Cached").unwrap_or(0))
-    })?;
+    let available = match field("MemAvailable") {
+        Some(a) => a?,
+        None => field("MemFree")??
+            .checked_add(field("Buffers").unwrap_or(Some(0))?)?
+            .checked_add(field("Cached").unwrap_or(Some(0))?)?,
+    };
     (total > 0).then_some((total, available.min(total)))
 }
 
 /// CPU time counters from the `cpu` line of `/proc/stat`: `(busy, total)` in clock ticks.
+/// `None` if they add up past `u64`.
 #[must_use]
 pub fn cpu_times(stat: &str) -> Option<(u64, u64)> {
     let line = stat.lines().find(|l| l.starts_with("cpu "))?;
@@ -52,8 +57,8 @@ pub fn cpu_times(stat: &str) -> Option<(u64, u64)> {
     if v.len() < 4 {
         return None;
     }
-    let total: u64 = v.iter().sum();
-    // idle + iowait.
+    let total = v.iter().try_fold(0u64, |sum, &x| sum.checked_add(x))?;
+    // idle + iowait (no more than the total, which counts them).
     let idle = v[3] + v.get(4).copied().unwrap_or(0);
     Some((total.saturating_sub(idle), total))
 }
@@ -106,6 +111,18 @@ mod tests {
         let old = "MemTotal: 1000 kB\nMemFree: 100 kB\nBuffers: 50 kB\nCached: 250 kB\n";
         assert_eq!(memory(old), Some((1_024_000, 409_600)));
         assert_eq!(memory("garbage"), None);
+        let max = u64::MAX;
+        assert_eq!(memory(&format!("MemTotal: {max} kB\n")), None);
+        let huge = format!(
+            "MemTotal: 1000 kB\nMemFree: {} kB\nCached: {} kB\n",
+            max / 1024,
+            max / 1024
+        );
+        assert_eq!(memory(&huge), None);
+        assert_eq!(
+            memory(&format!("MemTotal: 1000 kB\nMemAvailable: {max} kB\n")),
+            None
+        );
     }
 
     #[test]
@@ -113,6 +130,12 @@ mod tests {
         let stat = "cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 50 0 50 350 50 0 0 0\ncpu1 50 0 50 350 50 0 0 0\nintr 1\n";
         assert_eq!(cpu_times(stat), Some((200, 1000)));
         assert_eq!(cpu_count(stat), Some(2));
+        let max = u64::MAX;
+        assert_eq!(cpu_times(&format!("cpu  1 0 1 {max} 1\n")), None);
+        assert_eq!(
+            cpu_times(&format!("cpu  0 0 0 {} {}\n", max / 2 + 1, max / 2)),
+            Some((0, max))
+        );
         assert_eq!(cpu_percent((200, 1000), (300, 1200)), Some(50.0));
         assert_eq!(cpu_percent((300, 1200), (200, 1000)), None);
         assert_eq!(cpu_percent((0, 10), (0, 10)), None);
