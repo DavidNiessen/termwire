@@ -82,6 +82,24 @@ struct Lines {
     omitted: usize,
 }
 
+/// Keeps a completed output line: in the running block's lines and the recent ones (whose
+/// oldest line's buffer it reuses once they are full).
+fn complete_line(running: &mut Option<(Block, Lines)>, tail: &mut VecDeque<String>, line: &str) {
+    let line = line.trim_end();
+    if let Some((_, lines)) = running {
+        lines.push(line.to_owned());
+    }
+    let kept = if tail.len() < MAX_TAIL_LINES {
+        line.to_owned()
+    } else {
+        let mut old = tail.pop_front().unwrap_or_default();
+        old.clear();
+        old.push_str(line);
+        old
+    };
+    tail.push_back(kept);
+}
+
 impl Lines {
     fn push(&mut self, line: String) {
         let half = MAX_BLOCK_LINES / 2;
@@ -200,11 +218,8 @@ impl BlockRecorder {
                 if self.phase == Phase::Input {
                     self.input.print(t, &mut |_| {});
                 }
-                let mut done = Vec::new();
-                self.line.print(t, &mut |l| done.push(l.to_owned()));
-                for l in &done {
-                    self.complete_line(l);
-                }
+                let (running, tail) = (&mut self.running, &mut self.tail);
+                self.line.print(t, &mut |l| complete_line(running, tail, l));
             }
             VtEvent::Control(c) => {
                 if c == 0x07 && self.last_bell.is_none_or(|t| now - t >= BELL_INTERVAL_MS) {
@@ -214,11 +229,9 @@ impl BlockRecorder {
                 if self.phase == Phase::Input && c != b'\n' && c != b'\r' {
                     self.input.control(c, &mut |_| {});
                 }
-                let mut done = Vec::new();
-                self.line.control(c, &mut |l| done.push(l.to_owned()));
-                for l in &done {
-                    self.complete_line(l);
-                }
+                let (running, tail) = (&mut self.running, &mut self.tail);
+                self.line
+                    .control(c, &mut |l| complete_line(running, tail, l));
             }
             VtEvent::Osc(payload) => {
                 if let Some(e) =
@@ -242,17 +255,6 @@ impl BlockRecorder {
     /// What happened since the last call, oldest first (at most the last 64 notices are kept).
     pub fn take_notices(&mut self) -> Vec<Notice> {
         std::mem::take(&mut self.notices)
-    }
-
-    fn complete_line(&mut self, line: &str) {
-        let line = line.trim_end().to_owned();
-        if let Some((_, lines)) = &mut self.running {
-            lines.push(line.clone());
-        }
-        self.tail.push_back(line);
-        if self.tail.len() > MAX_TAIL_LINES {
-            self.tail.pop_front();
-        }
     }
 
     fn event(&mut self, e: ShellEvent, now: i64) {
