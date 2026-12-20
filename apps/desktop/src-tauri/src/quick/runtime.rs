@@ -323,7 +323,7 @@ pub fn toggle(app: &AppHandle) {
                     hide_window(&app, &q, &w, true)
                 } else {
                     q.state.lock().shown_at = Some(Instant::now());
-                    w.set_focus()
+                    focus(&w)
                 }
             }
             _ => show_window(&app, &q),
@@ -440,7 +440,7 @@ fn show_window(app: &AppHandle, q: &Arc<QuickTerminal>) -> tauri::Result<()> {
     // Some window managers place a window themselves when it maps; and a move onto a screen
     // with other scaling lets the OS resize it: placed again, and checked.
     place(app, q, &window, true)?;
-    window.set_focus()?;
+    focus(&window)?;
     app.emit_to(LABEL, SHOWN_EVENT, ())?;
     watch(app, q, shows);
     Ok(())
@@ -475,12 +475,27 @@ fn hide_window(
             let _ = main.set_focus();
         }
     } else {
-        // macOS gives the focus to the app's next window, not back to the app that had it:
-        // hiding the app hands it back. Elsewhere the window manager does that by itself.
+        // The quick terminal's panel never activated the app, so the app the user was in still
+        // is the active one and gets the keyboard back by itself, as it does elsewhere from the
+        // window manager. Only a window shown the usual way (it could not be made a panel)
+        // activated the app: macOS would then give the focus to the app's next window, and
+        // hiding the app hands it back.
         #[cfg(target_os = "macos")]
-        let _ = app.hide();
+        if !super::macos::is_panel() {
+            let _ = app.hide();
+        }
     }
     Ok(())
+}
+
+/// Gives the window the keyboard. On macOS without activating the app: activating it would
+/// bring all of its windows to the front with the quick terminal (see `quick/macos.rs`).
+fn focus(window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    if super::macos::is_panel() {
+        return super::macos::make_key(window);
+    }
+    window.set_focus()
 }
 
 /// Focus went to another window: hides the quick terminal if its settings say so.
@@ -551,7 +566,7 @@ fn create(app: &AppHandle, q: &Arc<QuickTerminal>) -> tauri::Result<WebviewWindo
         _ => {}
     });
     #[cfg(target_os = "macos")]
-    super::macos::show_over_full_screen(&window);
+    super::macos::make_panel(&window);
     Ok(window)
 }
 

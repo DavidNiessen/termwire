@@ -64,7 +64,7 @@ These settings belong to this device and are kept outside the vault, so they are
 ## Its shell
 
 - When the shell exits (`exit` or <kbd>Ctrl</kbd>+<kbd>D</kbd>), the quick terminal hides; the next time it opens, a new shell starts.
-- When it hides, the app you were in gets the focus back. On macOS it also appears over apps in full screen.
+- It comes up alone: Termwire's other windows stay where they are, behind the app you are in. When it hides, that app gets the focus back. On macOS it also appears over apps in full screen.
 - While Termwire is locked, the quick terminal shows **Unlock**, which opens the main window to unlock, and the shell starts once the vault is open. Locking the vault, by hand or with auto-lock, ends the quick terminal's shell like every other session. Typing in the quick terminal counts as activity for auto-lock.
 - Unlike other local terminals, it does not keep running as a [background terminal](/guide/background-terminals) when you quit Termwire: it starts a new shell each time Termwire starts.
 
