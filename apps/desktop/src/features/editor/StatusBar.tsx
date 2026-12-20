@@ -13,7 +13,7 @@ import { cn } from '@/lib/cn';
 
 import { arrowFocus } from '../focus/arrowFocus';
 import { editorOfPane, useCursor } from './CodeEditor';
-import { modelOf } from './documents';
+import { modelOf, setDocEncoding } from './documents';
 import { languageName } from './languageNames';
 import { LspStatus } from './lsp/LspStatus';
 import { monacoIfLoaded } from './monaco/loader';
@@ -203,10 +203,7 @@ export function StatusLine({
             label={t('editor.encoding')}
             items={ENCODINGS.map((e) => ({
               label: e.label,
-              onSelect: () => {
-                if (e.id !== textDoc.encoding)
-                  updateDoc(textDoc.id, { encoding: e.id, dirty: true });
-              },
+              onSelect: () => setDocEncoding(textDoc.id, e.id),
             }))}
           >
             {ENCODINGS.find((e) => e.id === textDoc.encoding)?.label ?? textDoc.encoding}

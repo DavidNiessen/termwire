@@ -50,7 +50,10 @@ const CHUNK = 2 * 1024 * 1024;
 const MAX_TEXT_MB = 64;
 
 const models = new Map<string, MonacoEditor.ITextModel>();
+/** The model version (`getAlternativeVersionId`) whose text the file holds; -1: none does. */
 const savedVersion = new Map<string, number>();
+/** The encoding each document's file was last read or written in (another one is unsaved). */
+const diskEncoding = new Map<string, string>();
 const listeners = new Map<string, IDisposable>();
 const loads = new Map<string, Promise<void>>();
 /** Documents that are not files, hooked up with `hookDoc`. */
@@ -73,8 +76,21 @@ export function modelOf(docId: string): MonacoEditor.ITextModel | null {
 /** The document whose model has URI `uri` (go to definition, problems…). */
 export function docOfUri(uri: Uri): string | null {
   const s = uri.toString();
-  for (const [id, m] of models) if (m.uri.toString() === s) return id;
+  for (const [id, m] of models) if (!m.isDisposed() && m.uri.toString() === s) return id;
   return null;
+}
+
+/**
+ * The id of file `ref`'s document: its key, or that of the open document whose model is the
+ * same file under another spelling of its path (`c:\a.ts` from a language server for
+ * `C:\a.ts`), so that a file never gets two documents (and two models for one URI).
+ */
+function idForRef(ref: FileRef): string {
+  const id = docKey(ref);
+  if (useEditor.getState().docs[id]) return id;
+  const monaco = monacoIfLoaded();
+  if (!monaco) return id;
+  return docOfUri(uriFor(monaco, ref, fileName(ref.path))) ?? id;
 }
 
 function remotePath(path: string): string {
@@ -129,25 +145,43 @@ function freshDoc(id: string, ref: FileRef | null, name: string, viewer: ViewerK
   };
 }
 
+/** Whether document `id` (with `model`) differs from its file: in its text or its encoding. */
+function isDirty(id: string, model: MonacoEditor.ITextModel): boolean {
+  if (model.getAlternativeVersionId() !== savedVersion.get(id)) return true;
+  const disk = diskEncoding.get(id);
+  return disk !== undefined && useEditor.getState().docs[id]?.encoding !== disk;
+}
+
+/** Updates the unsaved mark of document `id`; one with changes is pinned and auto saved. */
+function refreshDirty(id: string, model: MonacoEditor.ITextModel): void {
+  const dirty = isDirty(id, model);
+  const doc = useEditor.getState().docs[id];
+  if (doc && doc.dirty !== dirty) updateDoc(id, { dirty });
+  if (dirty) {
+    pinEverywhere(id);
+    scheduleAutoSave(id);
+  }
+}
+
 function trackDirty(id: string, model: MonacoEditor.ITextModel): void {
   listeners.get(id)?.dispose();
   savedVersion.set(id, model.getAlternativeVersionId());
   listeners.set(
     id,
-    model.onDidChangeContent(() => {
-      const dirty = model.getAlternativeVersionId() !== savedVersion.get(id);
-      const doc = useEditor.getState().docs[id];
-      if (doc && doc.dirty !== dirty) updateDoc(id, { dirty });
-      if (dirty) {
-        pinEverywhere(id);
-        scheduleAutoSave(id);
-      }
-    }),
+    model.onDidChangeContent(() => refreshDirty(id, model)),
   );
 }
 
-/** Creates (or refills) the model of document `id` with `text`. */
-async function fillModel(id: string, text: string, language: string): Promise<void> {
+/**
+ * Creates (or refills) the model of document `id` with `text`. With `unsaved`, the text is not
+ * what the file holds (it stays marked unsaved until it is saved).
+ */
+async function fillModel(
+  id: string,
+  text: string,
+  language: string,
+  unsaved = false,
+): Promise<void> {
   const monaco = await loadMonaco();
   registerExtraLanguages(monaco);
   const doc = useEditor.getState().docs[id];
@@ -168,7 +202,13 @@ async function fillModel(id: string, text: string, language: string): Promise<vo
       : id.startsWith(LIBRARY_PREFIX)
         ? monaco.Uri.parse(id.slice(LIBRARY_PREFIX.length))
         : uriFor(monaco, doc.ref, doc.name);
-    monaco.editor.getModel(uri)?.dispose();
+    const other = monaco.editor.getModel(uri);
+    if (other) {
+      // Never take another document's model away (its text, unsaved changes and all).
+      const owner = docOfUri(uri);
+      if (owner !== null && owner !== id) throw new Error(i18n.t('editor.openElsewhere'));
+      other.dispose();
+    }
     model = monaco.editor.createModel(text, lang, uri);
     models.set(id, model);
   }
@@ -179,11 +219,10 @@ async function fillModel(id: string, text: string, language: string): Promise<vo
     model.updateOptions({ tabSize: settings.tabSize, insertSpaces: settings.insertSpaces });
   }
   trackDirty(id, model);
-  updateDoc(id, {
-    language: lang,
-    eol: model.getEOL() === '\r\n' ? 'CRLF' : 'LF',
-    dirty: false,
-  });
+  if (unsaved) savedVersion.set(id, -1);
+  updateDoc(id, { language: lang, eol: model.getEOL() === '\r\n' ? 'CRLF' : 'LF' });
+  updateDoc(id, { dirty: isDirty(id, model) });
+  if (unsaved) scheduleAutoSave(id);
 }
 
 async function loadText(id: string, ref: FileRef): Promise<void> {
@@ -208,6 +247,8 @@ async function loadText(id: string, ref: FileRef): Promise<void> {
   const monaco = await loadMonaco();
   registerExtraLanguages(monaco);
   const language = detectLanguage(ref.path, file.text, knownLanguages(monaco));
+  diskEncoding.set(id, file.encoding);
+  updateDoc(id, { encoding: file.encoding });
   await fillModel(id, file.text, language);
   updateDoc(id, {
     ...base,
@@ -289,7 +330,7 @@ function load(id: string): Promise<void> {
  * document is shown (restored tabs).
  */
 export function ensureDoc(ref: FileRef, viewer?: ViewerKind, lazy = false): string {
-  const id = docKey(ref);
+  const id = idForRef(ref);
   const existing = useEditor.getState().docs[id];
   if (existing) {
     if (viewer && existing.viewer !== viewer) switchViewer(id, viewer);
@@ -327,9 +368,8 @@ export function newUntitled(language = 'plaintext', text = ''): string {
   const name = i18n.t('editor.untitled', { n: untitledCount });
   const id = `untitled:${String(untitledCount)}`;
   addDoc({ ...freshDoc(id, null, name, 'text'), language, state: 'loading' });
-  void fillModel(id, text, language).then(() => {
-    updateDoc(id, { state: 'ready', dirty: text.length > 0 });
-    if (text.length > 0) savedVersion.set(id, -1);
+  void fillModel(id, text, language, text.length > 0).then(() => {
+    updateDoc(id, { state: 'ready' });
   });
   return id;
 }
@@ -641,12 +681,19 @@ export async function writeBytes(ref: FileRef, bytes: Uint8Array, mode: SaveMode
   });
 }
 
+/** Where to save a document, and whether the system's save dialog asked about replacing it. */
+interface SaveTarget {
+  path: string;
+  /** The system's save dialog chose it: it has asked about replacing a file already there. */
+  asked: boolean;
+}
+
 /** Asks where to save a document (local: the system's save dialog; remote: a path). */
-export async function askSavePath(
+async function askSaveTarget(
   name: string,
   source: FsSource,
   dir: string | null,
-): Promise<string | null> {
+): Promise<SaveTarget | null> {
   if (source.type === 'local' && hasNativeDialogs()) {
     try {
       const { save } = await import('@tauri-apps/plugin-dialog');
@@ -654,7 +701,7 @@ export async function askSavePath(
         title: i18n.t('editor.saveAs'),
         defaultPath: dir ? `${dir}/${name}` : name,
       });
-      return picked;
+      return picked ? { path: picked, asked: true } : null;
     } catch {
       // No native dialog (browser mock): ask for the path instead.
     }
@@ -665,7 +712,39 @@ export async function askSavePath(
     initial: dir ? `${dir.replace(/[\\/]+$/, '')}/${name}` : name,
     confirm: i18n.t('common.save'),
   });
-  return p?.trim() ? p.trim() : null;
+  return p?.trim() ? { path: p.trim(), asked: false } : null;
+}
+
+/** Asks where to save a document (local: the system's save dialog; remote: a path). */
+export async function askSavePath(
+  name: string,
+  source: FsSource,
+  dir: string | null,
+): Promise<string | null> {
+  return (await askSaveTarget(name, source, dir))?.path ?? null;
+}
+
+/**
+ * Writes with `write` in `mode`. A new file (Save as to a path that was typed in) that exists
+ * already is only replaced once the user agrees; resolves `null` when they do not.
+ */
+async function writeAsking<T>(
+  path: string,
+  mode: SaveMode,
+  write: (mode: SaveMode) => Promise<T>,
+): Promise<T | null> {
+  try {
+    return await write(mode);
+  } catch (e) {
+    if (mode.type !== 'new' || (e as { code?: string } | null)?.code !== 'conflict') throw e;
+    const answer = await askChoice({
+      title: i18n.t('editor.replaceExisting'),
+      description: path,
+      choices: [{ value: 'overwrite', label: i18n.t('editor.overwrite'), variant: 'danger' }],
+    });
+    if (answer !== 'overwrite') return null;
+    return write({ type: 'overwrite' });
+  }
 }
 
 export interface SaveOptions {
@@ -684,8 +763,18 @@ export interface SaveOptions {
   where?: FileRef | null;
 }
 
+/** The encoded content of an edited binary document, as of when it was encoded. */
+export interface BinaryContent {
+  bytes: Uint8Array;
+  /**
+   * Called once `bytes` are the document's file, at `version`. Returns whether the document
+   * has edits made since it was encoded (it stays unsaved then).
+   */
+  saved: (version: string) => boolean;
+}
+
 /** Encodes an edited binary document (an image) for the file at `path`. */
-export type BinaryEncoder = (path: string) => Promise<Uint8Array>;
+export type BinaryEncoder = (path: string) => Promise<BinaryContent>;
 
 const binaryEncoders = new Map<string, BinaryEncoder>();
 
@@ -707,25 +796,39 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
+/**
+ * Where a save writes: the document's file, or (Save as, or a document without one) a file to
+ * ask for; with the mode to write it in. `null` when no file was chosen.
+ */
+async function saveTarget(
+  doc: EditorDoc,
+  opts: SaveOptions,
+): Promise<{ ref: FileRef; mode: SaveMode } | null> {
+  const mode: SaveMode =
+    opts.force || !doc.version
+      ? { type: 'overwrite' }
+      : { type: 'unchanged', version: doc.version };
+  if (doc.ref && !opts.saveAs) return { ref: doc.ref, mode };
+  const source = doc.ref?.source ?? opts.where?.source ?? { type: 'local' as const };
+  const dir = doc.ref ? doc.ref.path.replace(/[\\/][^\\/]*$/, '') : (opts.where?.path ?? null);
+  const target = await askSaveTarget(doc.name, source, dir);
+  if (!target) return null;
+  const ref = { source, path: target.path };
+  // Another file than the document's own is replaced only if the user said so.
+  const replace = target.asked || idForRef(ref) === doc.id;
+  return { ref, mode: replace ? { type: 'overwrite' } : { type: 'new' } };
+}
+
 /** Saves a binary document (see [`registerBinaryEncoder`]). */
 async function saveBinary(
   doc: EditorDoc,
   encode: BinaryEncoder,
   opts: SaveOptions,
 ): Promise<boolean> {
-  let ref = doc.ref;
-  let mode: SaveMode =
-    opts.force || !doc.version
-      ? { type: 'overwrite' }
-      : { type: 'unchanged', version: doc.version };
-  if (!ref || opts.saveAs) {
-    const source = ref?.source ?? opts.where?.source ?? { type: 'local' as const };
-    const dir = ref ? ref.path.replace(/[\\/][^\\/]*$/, '') : (opts.where?.path ?? null);
-    const path = await askSavePath(doc.name, source, dir);
-    if (!path) return false;
-    ref = { source, path };
-    mode = { type: 'overwrite' };
-  }
+  const target = await saveTarget(doc, opts);
+  if (!target) return false;
+  const { ref } = target;
+  let { mode } = target;
   updateDoc(doc.id, { saving: true });
   try {
     if (mode.type === 'unchanged') {
@@ -743,19 +846,18 @@ async function saveBinary(
         return false;
       }
     }
-    const { staged, rest } = await stage(toBase64(await encode(ref.path)));
-    const saved = await commands.fsWriteText({
-      source: ref.source,
-      path: ref.path,
-      text: rest,
-      encoding: 'base64',
-      mode,
-      staged,
-    });
-    if (docKey(ref) === doc.id) {
+    const content = await encode(ref.path);
+    const saved = await writeAsking(ref.path, mode, (m) => writeBytes(ref, content.bytes, m));
+    if (!saved) {
+      updateDoc(doc.id, { saving: false });
+      return false;
+    }
+    if (idForRef(ref) === doc.id) {
+      // Edits made while it was written are still unsaved.
+      const dirty = doc.id in useEditor.getState().docs && content.saved(saved.version);
       updateDoc(doc.id, {
         saving: false,
-        dirty: false,
+        dirty,
         version: saved.version,
         size: saved.size,
         changedOnDisk: false,
@@ -766,7 +868,7 @@ async function saveBinary(
       updateDoc(doc.id, { saving: false });
       ensureDoc(ref);
       rememberRecent(ref);
-      savedAs.forEach((l) => l(doc.id, docKey(ref)));
+      savedAs.forEach((l) => l(doc.id, idForRef(ref)));
     }
     if (!opts.quiet) toast.success(i18n.t('editor.saved', { name: fileName(ref.path) }));
     return true;
@@ -802,50 +904,57 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
   if (!doc || !model || doc.saving) return false;
   // This save covers the pause auto save was waiting for.
   clearAutoSaveTimer(id);
-  let ref = doc.ref;
-  let mode: SaveMode =
-    opts.force || !doc.version
-      ? { type: 'overwrite' }
-      : { type: 'unchanged', version: doc.version };
-  if (!ref || opts.saveAs) {
-    const source = ref?.source ?? opts.where?.source ?? { type: 'local' as const };
-    const dir = ref ? ref.path.replace(/[\\/][^\\/]*$/, '') : (opts.where?.path ?? null);
-    const path = await askSavePath(doc.name, source, dir);
-    if (!path) return false;
-    ref = { source, path };
-    mode = { type: 'overwrite' };
-  }
+  const target = await saveTarget(doc, opts);
+  if (!target) return false;
+  const { ref, mode } = target;
+  /** The document still has this model (it was not closed or reloaded meanwhile). */
+  const alive = () => models.get(id) === model && !model.isDisposed();
   updateDoc(id, { saving: true });
   try {
     await beforeSave(model, id, opts.auto ?? null);
-    const { staged, rest } = await stage(model.getValue());
-    const saved = await commands.fsWriteText({
-      source: ref.source,
-      path: ref.path,
-      text: rest,
-      encoding: doc.encoding,
-      mode,
-      staged,
-    });
-    savedVersion.set(id, model.getAlternativeVersionId());
+    if (!alive()) {
+      updateDoc(id, { saving: false });
+      return false;
+    }
+    // What is written: the text and encoding as of now (typing goes on while it is written).
+    const text = model.getValue();
+    const altVersion = model.getAlternativeVersionId();
+    const encoding = useEditor.getState().docs[id]?.encoding ?? doc.encoding;
+    const saved = await writeAsking(ref.path, mode, (m) => writeText(ref, text, encoding, m));
+    if (!saved) {
+      updateDoc(id, { saving: false });
+      return false;
+    }
+    if (fileName(ref.path) === '.editorconfig') clearEditorConfigCache();
+    if (!opts.quiet) toast.success(i18n.t('editor.saved', { name: fileName(ref.path) }));
+    // Closed while it was written: nothing left to mark saved.
+    if (!alive()) return true;
     autoSavePaused.delete(id);
     for (const listener of savedListeners) listener(model);
-    if (fileName(ref.path) === '.editorconfig') clearEditorConfigCache();
     const patch = {
       saving: false,
-      dirty: false,
       version: saved.version,
       size: saved.size,
       changedOnDisk: false,
       deleted: false,
     };
-    if (docKey(ref) !== id) {
-      // A new name: the document moves to its new identity (and model URI).
-      await rekeyDoc(id, ref, patch, doc.ref ? doc.language : languageFor(fileName(ref.path)));
+    const newId = idForRef(ref);
+    if (newId !== id) {
+      // A new name: the document moves to its new identity (and model URI), unsaved if it
+      // was changed while it was written.
+      const changed =
+        model.getAlternativeVersionId() !== altVersion ||
+        useEditor.getState().docs[id]?.encoding !== encoding;
+      await rekeyDoc(id, ref, patch, doc.ref ? doc.language : languageFor(fileName(ref.path)), {
+        unsaved: changed,
+        encoding,
+      });
     } else {
+      savedVersion.set(id, altVersion);
+      diskEncoding.set(id, encoding);
       updateDoc(id, patch);
+      refreshDirty(id, model);
     }
-    if (!opts.quiet) toast.success(i18n.t('editor.saved', { name: fileName(ref.path) }));
     return true;
   } catch (e) {
     updateDoc(id, { saving: false });
@@ -875,17 +984,20 @@ export async function saveDoc(id: string, opts: SaveOptions = {}): Promise<boole
 /**
  * Gives text document `id` the identity of file `ref` (another path): its tabs, model (with its
  * text, unsaved changes included) and name follow, with `patch` applied and language `language`.
+ * `unsaved`: its text is not what the file holds; `encoding`: the file's encoding (by default
+ * that of the file it had).
  */
 async function rekeyDoc(
   id: string,
   ref: FileRef,
   patch: Partial<EditorDoc>,
   language: string,
+  { unsaved, encoding = diskEncoding.get(id) }: { unsaved: boolean; encoding?: string },
 ): Promise<string> {
   const doc = useEditor.getState().docs[id];
   const model = models.get(id);
-  const newId = docKey(ref);
-  if (!doc || !model || newId === id) return id;
+  const newId = idForRef(ref);
+  if (!doc || !model || model.isDisposed() || newId === id) return id;
   const name = fileName(ref.path);
   const text = model.getValue();
   const viewer = viewerFor(name);
@@ -897,23 +1009,30 @@ async function rekeyDoc(
     name,
     viewer: viewer === 'markdown' || viewer === 'notebook' ? viewer : 'text',
   });
+  // (The model's URI is the file's: the new one needs a model of its own, with a new history.)
   disposeModel(id);
-  await fillModel(newId, text, language);
+  if (encoding !== undefined) diskEncoding.set(newId, encoding);
+  await fillModel(newId, text, language, unsaved);
   rememberRecent(ref);
   return newId;
 }
 
 /**
  * Makes the open document of file `from` (if any) follow it to `to` after it was moved or
- * renamed on disk (by a refactoring). A new file extension brings its language. Resolves the
- * document's id then (or `null` when the file was not open).
+ * renamed on disk (by a refactoring). A new file extension brings its language. Changes it has
+ * that are not saved (the refactoring's own edits too) stay unsaved. Resolves the document's id
+ * then (or `null` when the file was not open).
  */
 export async function followMove(from: FileRef, to: FileRef): Promise<string | null> {
-  const id = docKey(from);
+  const id = idForRef(from);
   const doc = useEditor.getState().docs[id];
-  if (!doc || !models.has(id)) return null;
+  const model = models.get(id);
+  if (!doc || !model || model.isDisposed()) return null;
   const sameKind = languageFor(fileName(from.path)) === languageFor(fileName(to.path));
-  return rekeyDoc(id, to, {}, sameKind ? doc.language : languageFor(fileName(to.path)));
+  const unsaved = model.getAlternativeVersionId() !== savedVersion.get(id);
+  return rekeyDoc(id, to, {}, sameKind ? doc.language : languageFor(fileName(to.path)), {
+    unsaved,
+  });
 }
 
 /** Whether a save failed because the file (or its folder) may not be written. */
@@ -925,21 +1044,35 @@ export function isPermissionDenied(e: unknown): boolean {
 
 /**
  * Records that document `id` was saved some other way (with `sudo`): its text as of model
- * version `altVersion` is now the file, at `version`.
+ * version `altVersion` is now the file, in `encoding`, at `version`.
  */
-export function markSaved(id: string, altVersion: number, version: string, size: number): void {
+export function markSaved(
+  id: string,
+  altVersion: number,
+  encoding: string,
+  version: string,
+  size: number,
+): void {
   const model = models.get(id);
-  if (!model) return;
+  if (!model || model.isDisposed()) return;
   savedVersion.set(id, altVersion);
+  diskEncoding.set(id, encoding);
   // It takes `sudo` to write: auto save would only fail.
   autoSavePaused.add(id);
-  updateDoc(id, {
-    dirty: model.getAlternativeVersionId() !== altVersion,
-    version,
-    size,
-    changedOnDisk: false,
-    deleted: false,
-  });
+  updateDoc(id, { version, size, changedOnDisk: false, deleted: false });
+  updateDoc(id, { dirty: isDirty(id, model) });
+}
+
+/**
+ * Sets the encoding document `id` is saved in. It is unsaved while that is not its file's
+ * encoding (and auto saved like a change of its text).
+ */
+export function setDocEncoding(id: string, encoding: string): void {
+  const doc = useEditor.getState().docs[id];
+  if (!doc || doc.encoding === encoding) return;
+  updateDoc(id, { encoding });
+  const model = models.get(id);
+  if (model && !model.isDisposed()) refreshDirty(id, model);
 }
 
 /** Saves every unsaved document that is open. */
@@ -965,16 +1098,27 @@ export async function reloadDoc(id: string): Promise<void> {
  * silently; documents with unsaved changes get a notice (keep / reload / compare).
  */
 export async function checkOnDisk(ids: Iterable<string>): Promise<void> {
+  const checkable = (
+    d: EditorDoc | undefined,
+  ): d is EditorDoc & { ref: FileRef; version: string } =>
+    Boolean(d?.ref && d.version && !d.saving && d.state === 'ready' && !loads.has(d.id));
   for (const id of ids) {
-    const doc = useEditor.getState().docs[id];
-    if (!doc?.ref || !doc.version || doc.saving || doc.state !== 'ready' || loads.has(id)) continue;
-    let version: string;
+    const before = useEditor.getState().docs[id];
+    if (!checkable(before)) continue;
+    let version: string | null = null;
     try {
-      const e = await commands.fsStat(doc.ref.source, doc.ref.path);
+      const e = await commands.fsStat(before.ref.source, before.ref.path);
       version = `${String(e.size ?? 0)}:${String(e.modified ?? 0)}`;
     } catch (err) {
-      if ((err as { code?: string } | null)?.code === 'notFound' && !doc.deleted)
-        updateDoc(id, { deleted: true });
+      if ((err as { code?: string } | null)?.code !== 'notFound') continue;
+    }
+    // What the document is now: it may have been saved, reloaded or typed in meanwhile (a
+    // save's new version is no change on disk, nor is the file of a document that moved).
+    const doc = useEditor.getState().docs[id];
+    if (!checkable(doc) || doc.version !== before.version || doc.ref.path !== before.ref.path)
+      continue;
+    if (version === null) {
+      if (!doc.deleted) updateDoc(id, { deleted: true });
       continue;
     }
     if (doc.deleted) updateDoc(id, { deleted: false });
@@ -1027,6 +1171,7 @@ function disposeModel(id: string): void {
   listeners.get(id)?.dispose();
   listeners.delete(id);
   savedVersion.delete(id);
+  diskEncoding.delete(id);
   const model = models.get(id);
   if (model) releaseFromDiffs(model);
   model?.dispose();

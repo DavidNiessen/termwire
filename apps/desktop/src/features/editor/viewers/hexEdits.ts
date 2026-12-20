@@ -249,7 +249,12 @@ function ensureEncoder(id: string): void {
         if (!doc?.ref || !s || doc.size === null) throw new Error(i18n.t('viewer.hexNotReady'));
         const data = await readBytes(doc.ref.source, doc.ref.path, 0, doc.size);
         if (data.length !== doc.size) throw new Error(i18n.t('viewer.hexNotReady'));
-        return patched(data, 0, s.bytes);
+        // The edits as of now are written; those made meanwhile stay (see `afterSave`).
+        const written = hexSession(id) ?? s;
+        return {
+          bytes: patched(data, 0, written.bytes),
+          saved: (version) => afterSave(id, data, written, version),
+        };
       }),
     );
   }
@@ -260,6 +265,39 @@ function ensureEncoder(id: string): void {
       if (!d || (d.version !== s.version && !d.saving)) discardHex(sid);
     }
   });
+}
+
+/**
+ * The edits of `now` still to save once the file is `base` with the edits of `written` (those
+ * made, undone or redone since): offset → byte, in offset order.
+ */
+export function editsSince(
+  base: Uint8Array,
+  written: ReadonlyMap<number, number>,
+  now: ReadonlyMap<number, number>,
+): [number, number][] {
+  const out: [number, number][] = [];
+  for (const offset of new Set([...written.keys(), ...now.keys()])) {
+    const want = now.get(offset) ?? base[offset];
+    const has = written.get(offset) ?? base[offset];
+    if (want !== undefined && want !== has) out.push([offset, want]);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * Document `id`'s file is now `base` with the edits of `written`, at `version`. Edits made
+ * while it was written start a session of their own against that version (the undo history
+ * before the save ends). Returns whether there are such edits.
+ */
+function afterSave(id: string, base: Uint8Array, written: HexSession, version: string): boolean {
+  const now = hexSession(id);
+  if (!now || now === written) return false;
+  const left = editsSince(base, written.bytes, now.bytes);
+  if (left.length === 0) return false;
+  const empty: HexSession = { bytes: new Map(), steps: [], at: 0, version };
+  useHexEdits.setState((st) => ({ sessions: { ...st.sessions, [id]: withEdits(empty, left) } }));
+  return true;
 }
 
 /** A value of the data inspector: its label and the bytes at the cursor read as it. */
