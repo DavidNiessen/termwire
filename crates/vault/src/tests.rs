@@ -1548,3 +1548,45 @@ fn slots_sealed_outside_the_handle() {
     assert!(v.add_sealed(late).is_err());
     assert_eq!(v.slots().len(), 1);
 }
+
+#[test]
+fn batches_commit_together_or_not_at_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let kept = Host::new("kept", "10.0.0.1");
+    v.put(&kept).unwrap();
+    let mut changed = kept.clone();
+    changed.label = "renamed".into();
+    let a = Host::new("a", "10.0.0.2");
+    let b = Host::new("b", "10.0.0.3");
+
+    // A failed batch leaves nothing behind, in memory or in the file.
+    let failed: Result<(), VaultError> = v.batch(|v| {
+        v.put(&a)?;
+        v.put(&changed)?;
+        v.put_secret(b"x", false)?;
+        Err(VaultError::Invalid("stop".into()))
+    });
+    assert!(failed.is_err());
+    assert_eq!(v.list::<Host>().unwrap(), vec![kept.clone()]);
+    let (ops, _) = v.local_ops_since(0).unwrap();
+
+    let n: Result<usize, VaultError> = v.batch(|v| {
+        let mut n = 0;
+        for h in [&a, &b, &changed] {
+            n += usize::from(v.put(h)?);
+        }
+        // Reads inside the batch see its writes.
+        assert_eq!(v.get::<Host>(&a.id.to_string())?.unwrap(), a);
+        Ok(n)
+    });
+    assert_eq!(n.unwrap(), 3);
+    assert!(v.local_ops_since(0).unwrap().0.len() > ops.len());
+    drop(v);
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    let mut hosts = v.list::<Host>().unwrap();
+    hosts.sort_by(|x, y| x.label.cmp(&y.label));
+    assert_eq!(hosts, vec![a, b, changed]);
+}

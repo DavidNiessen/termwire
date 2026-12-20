@@ -415,6 +415,9 @@ pub struct Vault {
     state: Option<Unlocked>,
     /// Tampering found in the header by this handle (see [`crate::integrity`]).
     integrity_issues: Vec<String>,
+    /// Inside [`Self::batch`]: the cached documents as they were before the batch wrote them
+    /// (`None`: not cached), put back if it rolls back.
+    batch: Option<HashMap<String, Option<Doc>>>,
 }
 
 impl std::fmt::Debug for Vault {
@@ -578,6 +581,7 @@ impl Vault {
                 docs: HashMap::new(),
             }),
             integrity_issues: Vec::new(),
+            batch: None,
         })
     }
 
@@ -610,6 +614,7 @@ impl Vault {
             clock: Clock::new(DeviceId(device)),
             state: None,
             integrity_issues: Vec::new(),
+            batch: None,
         })
     }
 
@@ -1471,6 +1476,52 @@ impl Vault {
         self.delete_record(T::KIND, &record)
     }
 
+    /// Runs `f` with every entity, settings and secret write it makes in one database
+    /// transaction (e.g. an import of many records: one commit instead of one per record).
+    /// If `f` fails, nothing it wrote is kept. Other changes (unlock methods, sync) are not
+    /// allowed inside. A batch inside a batch is part of the outer one.
+    pub fn batch<R, E: From<VaultError>>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.unlocked()?;
+        if self.batch.is_some() {
+            return f(self);
+        }
+        self.conn
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(VaultError::from)?;
+        self.batch = Some(HashMap::new());
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        let undo = self.batch.take().unwrap_or_default();
+        let committed = match &out {
+            Ok(Ok(_)) => self.conn.execute_batch("COMMIT").map_err(VaultError::from),
+            _ => Err(VaultError::Invalid("the batch failed".into())),
+        };
+        if let Err(e) = committed {
+            if !self.conn.is_autocommit() {
+                let _ = self.conn.execute_batch("ROLLBACK");
+            }
+            if let Some(state) = self.state.as_mut() {
+                for (record, doc) in undo {
+                    match doc {
+                        Some(d) => state.docs.insert(record, d),
+                        None => state.docs.remove(&record),
+                    };
+                }
+            }
+            match out {
+                Ok(Ok(_)) => return Err(e.into()),
+                Ok(Err(e)) => return Err(e),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        match out {
+            Ok(r) => r,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+
     // ----- settings -----------------------------------------------------------------------
 
     /// Stores a settings document (an arbitrary JSON object) under `name`.
@@ -1942,26 +1993,31 @@ impl Vault {
     ) -> Result<(), VaultError> {
         let vault_id = self.header.vault_id;
         let key = self.unlocked()?.key.clone();
-        let tx = self.conn.unchecked_transaction()?;
+        // Inside a batch, its transaction holds the writes.
+        let own = match self.batch {
+            Some(_) => None,
+            None => Some(self.conn.unchecked_transaction()?),
+        };
+        let conn: &Connection = own.as_deref().unwrap_or(&self.conn);
         for op in if local { &[] } else { ops } {
             let blob = key.seal(op_aad(vault_id, op.id).as_bytes(), &serde_json::to_vec(op)?)?;
-            tx.execute(
-                "INSERT INTO ops (id, local, remote, blob) VALUES (?1, 0, 0, ?2)",
-                params![op.id.to_string(), blob],
-            )?;
+            conn.prepare_cached("INSERT INTO ops (id, local, remote, blob) VALUES (?1, 0, 0, ?2)")?
+                .execute(params![op.id.to_string(), blob])?;
         }
         let blob = key.seal(
             doc_aad(vault_id, record).as_bytes(),
             &serde_json::to_vec(&doc)?,
         )?;
-        tx.execute(
-            "INSERT INTO docs (record, blob) VALUES (?1, ?2)
-             ON CONFLICT(record) DO UPDATE SET blob = excluded.blob",
-            params![record, blob],
-        )?;
-        tx.commit()?;
+        conn.prepare_cached(UPSERT_DOC)?
+            .execute(params![record, blob])?;
+        if let Some(tx) = own {
+            tx.commit()?;
+        }
         if cache && let Some(state) = self.state.as_mut() {
-            state.docs.insert(record.to_owned(), doc);
+            let before = state.docs.insert(record.to_owned(), doc);
+            if let Some(undo) = self.batch.as_mut() {
+                undo.entry(record.to_owned()).or_insert(before);
+            }
         }
         Ok(())
     }
@@ -2017,6 +2073,9 @@ fn read_doc_raw(
         }
     }
 }
+
+const UPSERT_DOC: &str = "INSERT INTO docs (record, blob) VALUES (?1, ?2)
+     ON CONFLICT(record) DO UPDATE SET blob = excluded.blob";
 
 fn doc_aad(vault_id: Uuid, record: &str) -> String {
     format!("termwire/doc/v1|{vault_id}|{record}")
