@@ -3897,6 +3897,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         });
       });
     };
+    // Rows scrolled back to are coloured once shown (only rows near the viewport are kept).
+    const highlightOnScroll = term.onScroll(() => {
+      if (settingsRef.current.highlightKeywords) highlightSoon();
+    });
     /** Output for the terminal itself (not tmux control mode). */
     const showOutput = (raw: Uint8Array, shown?: () => void) => {
       lastOutputRef.current = Date.now();
@@ -4081,6 +4085,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setResumeNote({ kind: 'ask', program: waiting });
         return () => {
           disposed = true;
+          highlightOnScroll.dispose();
         };
       }
       firstResume = takeResume();
@@ -4366,6 +4371,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       useProgramStatus.getState().ended(tab.id);
       clearTimeout(opening);
       cancelAnimationFrame(highlightFrame);
+      highlightOnScroll.dispose();
       pendingInputRef.current = null;
       tmuxRef.current?.dispose();
       tmuxRef.current = null;

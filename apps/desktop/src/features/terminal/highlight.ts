@@ -9,7 +9,7 @@
  * red, warnings in its yellow, …), so they look at home in every scheme, light or dark, and follow
  * it when it changes (see `recolourHighlights`). The user's own rules keep the colour they chose.
  */
-import type { IDecoration, ITheme, Terminal } from '@xterm/xterm';
+import type { IBuffer, IDecoration, IMarker, ITheme, Terminal } from '@xterm/xterm';
 
 import { palette } from './blockView/snapshot';
 import { solidColor } from './inputHighlight';
@@ -138,9 +138,28 @@ interface Drawn {
   fg: string;
 }
 
-const scanned = new WeakMap<Terminal, number>();
-const live = new WeakMap<Terminal, Drawn[]>();
-const MAX_DECORATIONS = 2000;
+/** A row with matches: one marker for all of them. */
+interface Row {
+  marker: IMarker;
+  drawn: Drawn[];
+}
+
+/**
+ * What is coloured in a terminal: the rows from `lo` up to (not including) `hi` were looked at,
+ * and `rows` (top to bottom) are those of them with matches. Each marker costs xterm work for
+ * every line the scrollback drops, so only the rows near the viewport are kept (see
+ * {@link KEEP_SCREENS}); rows scrolled back to are coloured once they are shown.
+ */
+interface Coloured {
+  lo: IMarker;
+  hi: IMarker;
+  rows: Row[];
+}
+
+/** By buffer: the normal buffer's stay while a program uses the alternate one. */
+const coloured = new WeakMap<IBuffer, Coloured>();
+/** Screens above (and below) the viewport whose rows stay coloured. */
+const KEEP_SCREENS = 2;
 /** Matches decorated per line at most (very busy lines are left alone). */
 const MAX_PER_LINE = 40;
 
@@ -150,6 +169,23 @@ export interface LineMatch {
   width: number;
   color: HighlightColour;
 }
+
+// Per UTF-16 unit of the line being matched: its cell's column and width, and whether the
+// program coloured it. Reused from line to line.
+let unitCol = new Int32Array(512);
+let unitWidth = new Uint8Array(512);
+let unitColoured = new Uint8Array(512);
+
+function ensureUnits(n: number): void {
+  if (n <= unitCol.length) return;
+  const size = Math.max(n, unitCol.length * 2);
+  unitCol = new Int32Array(size);
+  unitWidth = new Uint8Array(size);
+  unitColoured = new Uint8Array(size);
+}
+
+/** The built-in rules, the most specific first (where matches overlap, it wins). */
+const DEFAULTS_FIRST = [...DEFAULT_RULES].reverse().map((rule) => ({ rule, own: false }));
 
 /**
  * What the rules colour in row `y` of the buffer. The built-in rules leave text the program
@@ -163,9 +199,9 @@ export function lineMatches(term: Terminal, y: number, extra: Rule[] = []): Line
   // The text, with the column, width and colouring of the cell each character is in.
   const cell = buf.getNullCell();
   let text = '';
-  const cols: number[] = [];
-  const widths: number[] = [];
-  const coloured: boolean[] = [];
+  let units = 0;
+  // A cell holds at most a couple of UTF-16 units (more for combining marks).
+  ensureUnits(line.length * 2);
   for (let x = 0; x < line.length; x++) {
     line.getCell(x, cell);
     const width = cell.getWidth();
@@ -174,19 +210,27 @@ export function lineMatches(term: Terminal, y: number, extra: Rule[] = []): Line
     const chars = cell.getChars() || ' ';
     // One entry for each UTF-16 unit, as the matches count them.
     const n = chars.length;
-    cols.push(...Array<number>(n).fill(x));
-    widths.push(...Array<number>(n).fill(width));
-    coloured.push(...Array<boolean>(n).fill(!cell.isFgDefault()));
+    ensureUnits(units + n);
+    const own = cell.isFgDefault() ? 0 : 1;
+    for (let k = 0; k < n; k++, units++) {
+      unitCol[units] = x;
+      unitWidth[units] = width;
+      unitColoured[units] = own;
+    }
     text += chars;
   }
   text = text.trimEnd();
   if (text.length === 0 || text.length > 2000) return [];
-  const rules = [
-    ...extra.map((rule) => ({ rule, own: true })).reverse(),
-    ...[...DEFAULT_RULES].reverse().map((rule) => ({ rule, own: false })),
-  ];
+  const rules =
+    extra.length === 0
+      ? DEFAULTS_FIRST
+      : [...extra.map((rule) => ({ rule, own: true })).reverse(), ...DEFAULTS_FIRST];
   const taken: [number, number][] = [];
   const out: LineMatch[] = [];
+  const programColoured = (from: number, to: number) => {
+    for (let i = from; i < to; i++) if (unitColoured[i]) return true;
+    return false;
+  };
   for (const { rule, own } of rules) {
     rule.re.lastIndex = 0;
     let m: RegExpExecArray | null;
@@ -198,11 +242,11 @@ export function lineMatches(term: Terminal, y: number, extra: Rule[] = []): Line
       const from = m.index;
       const to = from + m[0].length;
       if (taken.some(([a, b]) => from < b && to > a)) continue;
-      if (!own && coloured.slice(from, to).some(Boolean)) continue;
+      if (!own && programColoured(from, to)) continue;
       taken.push([from, to]);
-      const x = cols[from] ?? 0;
+      const x = unitCol[from] ?? 0;
       const last = to - 1;
-      out.push({ x, width: (cols[last] ?? x) + (widths[last] ?? 1) - x, color: rule.color });
+      out.push({ x, width: (unitCol[last] ?? x) + (unitWidth[last] ?? 1) - x, color: rule.color });
     }
   }
   return out;
@@ -218,35 +262,65 @@ export interface HighlightOptions {
 }
 
 /**
- * Decorates lines written since the last call. Cheap enough to call after every write (once
- * xterm has parsed it). Rows for which `isPromptRow` holds are left alone: prompts and command
- * lines are not output, and the command-line highlighter colours those.
+ * Colours the rows near the viewport that are not coloured yet, and drops the colours of rows
+ * far from it. Cheap enough to call after every write (once xterm has parsed it) and every
+ * scroll: each row is looked at once while it stays near. The row the cursor is in is left for
+ * later (it may still be written to), as are rows for which `isPromptRow` holds: prompts and
+ * command lines are not output, and the command-line highlighter colours those.
  */
 export function highlightKeywords(
   term: Terminal,
   { scheme, rules = [], isPromptRow = () => false }: HighlightOptions,
 ): void {
   const buf = term.buffer.active;
-  const end = buf.baseY + buf.cursorY;
-  const start = Math.max(scanned.get(term) ?? 0, end - term.rows);
-  scanned.set(term, end);
-  const drawn = live.get(term) ?? [];
-  for (let y = start; y < end; y++) {
-    if (buf.getLine(y)?.isWrapped || isPromptRow(y)) continue;
-    for (const { x, width, color } of lineMatches(term, y, rules)) {
-      const marker = term.registerMarker(y - (buf.baseY + buf.cursorY));
-      const fg = resolveHighlightColour(color, scheme);
-      const deco = term.registerDecoration({ marker, x, width, foregroundColor: fg });
-      if (deco) drawn.push({ deco, x, width, color, fg });
+  const cursor = buf.baseY + buf.cursorY;
+  const margin = KEEP_SCREENS * term.rows;
+  const from = Math.max(0, buf.viewportY - margin);
+  const to = Math.min(cursor, buf.viewportY + term.rows + margin);
+  const was = coloured.get(buf);
+  // What was looked at, unless the scrollback dropped all of it.
+  const lo = was && !was.lo.isDisposed ? was.lo.line : 0;
+  const hi = was && !was.hi.isDisposed ? was.hi.line : -1;
+  const overlaps = was !== undefined && hi > lo && hi > from && lo < to;
+  const kept: Row[] = [];
+  for (const row of was?.rows ?? []) {
+    const line = row.marker.line;
+    if (overlaps && !row.marker.isDisposed && line >= from && line < to) kept.push(row);
+    else dropRow(row);
+  }
+  const scan = (start: number, end: number): Row[] => {
+    const out: Row[] = [];
+    for (let y = start; y < end; y++) {
+      if (buf.getLine(y)?.isWrapped || isPromptRow(y)) continue;
+      const matches = lineMatches(term, y, rules);
+      if (matches.length === 0) continue;
+      const marker = term.registerMarker(y - cursor);
+      const drawn: Drawn[] = [];
+      for (const { x, width, color } of matches) {
+        const fg = resolveHighlightColour(color, scheme);
+        const deco = term.registerDecoration({ marker, x, width, foregroundColor: fg });
+        if (deco) drawn.push({ deco, x, width, color, fg });
+      }
+      if (drawn.length > 0) out.push({ marker, drawn });
       else marker.dispose();
     }
-  }
-  while (drawn.length > MAX_DECORATIONS) {
-    const d = drawn.shift();
-    d?.deco.dispose();
-    d?.deco.marker.dispose();
-  }
-  live.set(term, drawn);
+    return out;
+  };
+  const rows = overlaps
+    ? [...scan(from, Math.min(lo, to)), ...kept, ...scan(Math.max(hi, from), to)]
+    : scan(from, to);
+  was?.lo.dispose();
+  was?.hi.dispose();
+  coloured.set(buf, {
+    lo: term.registerMarker(from - cursor),
+    hi: term.registerMarker(Math.max(from, to) - cursor),
+    rows,
+  });
+}
+
+function dropRow(row: Row): void {
+  for (const d of row.drawn) d.deco.dispose();
+  row.marker.dispose();
 }
 
 /**
@@ -256,22 +330,31 @@ export function highlightKeywords(
  * by a new decoration on the same marker.
  */
 export function recolourHighlights(term: Terminal, scheme: ITheme): void {
-  const drawn = live.get(term);
-  if (!drawn) return;
-  const kept: Drawn[] = [];
-  for (const d of drawn) {
-    // Its line left the scrollback (which disposed the decoration with the marker).
-    if (d.deco.marker.isDisposed) continue;
-    const fg = resolveHighlightColour(d.color, scheme);
-    if (fg === d.fg) {
-      kept.push(d);
-      continue;
+  for (const buf of [term.buffer.normal, term.buffer.alternate]) {
+    const state = coloured.get(buf);
+    if (state) recolour(term, state, scheme);
+  }
+}
+
+function recolour(term: Terminal, state: Coloured, scheme: ITheme): void {
+  const rows: Row[] = [];
+  for (const row of state.rows) {
+    // Its line left the scrollback (which disposed its decorations with the marker).
+    if (row.marker.isDisposed) continue;
+    const { marker } = row;
+    const drawn: Drawn[] = [];
+    for (const d of row.drawn) {
+      const fg = resolveHighlightColour(d.color, scheme);
+      if (fg === d.fg) {
+        drawn.push(d);
+        continue;
+      }
+      d.deco.dispose();
+      const deco = term.registerDecoration({ marker, x: d.x, width: d.width, foregroundColor: fg });
+      if (deco) drawn.push({ ...d, deco, fg });
     }
-    d.deco.dispose();
-    const { marker } = d.deco;
-    const deco = term.registerDecoration({ marker, x: d.x, width: d.width, foregroundColor: fg });
-    if (deco) kept.push({ ...d, deco, fg });
+    if (drawn.length > 0) rows.push({ marker, drawn });
     else marker.dispose();
   }
-  live.set(term, kept);
+  state.rows = rows;
 }

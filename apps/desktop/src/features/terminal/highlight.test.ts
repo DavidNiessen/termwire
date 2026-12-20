@@ -201,6 +201,40 @@ describe('highlighting in the terminal', () => {
     term.dispose();
   });
 
+  it('keeps colours near the viewport only, and colours rows scrolled back to', async () => {
+    const term = new Terminal({ cols: 80, rows: 5, allowProposedApi: true });
+    const lines = Array.from({ length: 100 }, (_, i) => `line ${String(i)} ERROR\r\n`).join('');
+    await new Promise<void>((done) => term.write(lines, done));
+    /** The rows with a decoration. */
+    const decorated = new Set<number>();
+    const markers = vi.spyOn(term, 'registerMarker');
+    const decorate = term.registerDecoration.bind(term);
+    vi.spyOn(term, 'registerDecoration').mockImplementation((o: IDecorationOptions) => {
+      const deco = decorate(o);
+      if (deco) {
+        const line = o.marker.line;
+        decorated.add(line);
+        deco.onDispose(() => decorated.delete(line));
+      }
+      return deco;
+    });
+    const rowsColoured = () => [...decorated].sort((a, b) => a - b);
+    highlightKeywords(term, { scheme: pulse });
+    // Rows 96–100 shown, the cursor on the last: the screen and two more above it.
+    expect(rowsColoured()).toEqual(Array.from({ length: 14 }, (_, i) => 86 + i));
+    // One marker a row, and one for each end of what was looked at.
+    expect(markers).toHaveBeenCalledTimes(14 + 2);
+    // Nothing new: nothing looked at again.
+    markers.mockClear();
+    highlightKeywords(term, { scheme: pulse });
+    expect(markers).toHaveBeenCalledTimes(2);
+    // Scrolled back to the top: coloured there, no longer at the bottom.
+    term.scrollToTop();
+    highlightKeywords(term, { scheme: pulse });
+    expect(rowsColoured()).toEqual(Array.from({ length: 15 }, (_, i) => i));
+    term.dispose();
+  });
+
   it('recolours what it drew when the scheme changes', async () => {
     const { term, colours, registerDecoration } = await terminalWith('ERROR 10.0.0.1 prod-db\r\n');
     const rules = compileRules([{ pattern: 'prod-\\w+', color: '#123456', caseSensitive: false }]);
