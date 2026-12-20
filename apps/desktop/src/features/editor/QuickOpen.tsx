@@ -6,8 +6,9 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
 
 import { Dialog } from '@/components/ui/overlay';
 import { commands } from '@/lib/ipc';
@@ -72,14 +73,72 @@ export function Highlight({
   return <>{parts}</>;
 }
 
+/**
+ * A file "Go to file" offers: a file opened or open (`ref`), or one found in the folder
+ * (`ref` null: `label` is its path in the folder, see `candidateRef`).
+ */
+export interface Candidate {
+  ref: FileRef | null;
+  label: string;
+  recent: boolean;
+}
+
+/** The file of candidate `c` in folder `root` (built only for the candidates shown). */
+export function candidateRef(c: Candidate, root: FileRef | null): FileRef {
+  return (
+    c.ref ?? {
+      source: root?.source ?? { type: 'local' },
+      path: joinPath(root?.path ?? '', c.label),
+    }
+  );
+}
+
+/**
+ * The files "Go to file" offers, each once: the open files, the recent ones, then those found
+ * in folder `root` (`files`, relative to it).
+ */
+export function quickOpenCandidates(
+  root: FileRef | null,
+  open: readonly (FileRef | null)[],
+  recent: readonly FileRef[],
+  files: readonly string[] | null,
+): Candidate[] {
+  const seen = new Set<string>();
+  // The open and recent files in the folder, by their path in it.
+  const inRoot = new Set<string>();
+  const items: Candidate[] = [];
+  const add = (ref: FileRef) => {
+    const k = docKey(ref);
+    if (seen.has(k)) return;
+    seen.add(k);
+    let label = ref.path;
+    if (root && sameSource(root.source, ref.source) && ref.path.startsWith(root.path)) {
+      label = ref.path.slice(root.path.length).replace(/^[\\/]+/, '');
+      if (joinPath(root.path, label) === ref.path) inRoot.add(label);
+    }
+    items.push({ ref, label, recent: true });
+  };
+  for (const ref of open) if (ref) add(ref);
+  for (const ref of recent) add(ref);
+  if (root && files)
+    for (const f of files) {
+      if (inRoot.has(f)) continue;
+      inRoot.add(f);
+      items.push({ ref: null, label: f, recent: false });
+    }
+  return items;
+}
+
 function FilesMode({ tabId, close }: { tabId: string; close: () => void }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
+  // The list follows the field when it can: typing is not held up by filtering many files.
+  const deferredQuery = useDeferredValue(query);
   const tab = useApp((s) => s.tabs.find((x) => x.id === tabId));
   const paneRoot = useEditor((s) => s.panes[tabId]?.root ?? null);
   const root = paneRoot ?? (tab?.kind === 'editor' ? tab.root : null);
   const recent = useEditor((s) => s.recent);
-  const docs = useEditor((s) => s.docs);
+  const open = useEditor(useShallow((s) => Object.values(s.docs).map((d) => d.ref)));
   const found = useQuery({
     queryKey: ['fsFind', root ? sourceKey(root.source) : 'none', root?.path ?? ''],
     queryFn: () => (root ? commands.fsFind(root.source, root.path) : Promise.resolve(null)),
@@ -87,35 +146,39 @@ function FilesMode({ tabId, close }: { tabId: string; close: () => void }) {
     staleTime: 30_000,
     retry: false,
   });
-  const { path: q, line, column } = parseLineSuffix(query);
+  const { line, column } = parseLineSuffix(query);
+  const q = parseLineSuffix(deferredQuery).path;
 
-  const results = (() => {
-    const seen = new Set<string>();
-    const items: { ref: FileRef; label: string; recent: boolean }[] = [];
-    const add = (ref: FileRef, label: string, isRecent: boolean) => {
-      const k = docKey(ref);
-      if (seen.has(k)) return;
-      seen.add(k);
-      items.push({ ref, label, recent: isRecent });
-    };
-    const rel = (ref: FileRef) =>
-      root && sameSource(root.source, ref.source) && ref.path.startsWith(root.path)
-        ? ref.path.slice(root.path.length).replace(/^[\\/]+/, '')
-        : ref.path;
-    for (const d of Object.values(docs)) if (d.ref) add(d.ref, rel(d.ref), true);
-    for (const r of recent) add(r, rel(r), true);
-    if (root && found.data)
-      for (const f of found.data.files)
-        add({ source: root.source, path: joinPath(root.path, f) }, f, false);
-    if (!q) return items.slice(0, 60).map((item) => ({ item, positions: [] as number[] }));
-    return fuzzyFilter(q, items, (i) => i.label, 80).map((r) => ({
-      item: r.item,
-      positions: r.match.positions,
-    }));
-  })();
+  const files = found.data?.files ?? null;
+  const items = useMemo(
+    () => quickOpenCandidates(root, open, recent, files),
+    [root, open, recent, files],
+  );
+  const results = useMemo(() => {
+    const shown = q
+      ? fuzzyFilter(q, items, (i) => i.label, 80).map((r) => ({
+          item: r.item,
+          positions: r.match.positions,
+        }))
+      : items.slice(0, 60).map((item) => ({ item, positions: [] as number[] }));
+    return shown.map((r) => ({ ...r, ref: candidateRef(r.item, root) }));
+  }, [items, q, root]);
+  // The highlighted result: the first one for each query (the list may come a moment after the
+  // field changed, or fill in as the folder is searched), else the one moved to.
+  const [picked, setPicked] = useState<{ q: string; value: string } | null>(null);
+  const first = results[0] ? docKey(results[0].ref) : '';
+  const selected =
+    picked?.q === q && results.some((r) => docKey(r.ref) === picked.value) ? picked.value : first;
 
   return (
-    <Command label={t('editor.quickOpen')} className="-mx-2" loop shouldFilter={false}>
+    <Command
+      label={t('editor.quickOpen')}
+      className="-mx-2"
+      loop
+      shouldFilter={false}
+      value={selected}
+      onValueChange={(value) => setPicked({ q, value })}
+    >
       <Command.Input
         autoFocus
         value={query}
@@ -127,17 +190,17 @@ function FilesMode({ tabId, close }: { tabId: string; close: () => void }) {
         <Command.Empty className="text-subtle py-6 text-center text-[13px]">
           {found.isLoading ? t('common.loading') : t('editor.noFilesFound')}
         </Command.Empty>
-        {results.map(({ item, positions }) => {
+        {results.map(({ item, positions, ref }) => {
           const name = fileName(item.label);
           const dirLen = item.label.length - name.length;
           return (
             <Command.Item
-              key={docKey(item.ref)}
-              value={docKey(item.ref)}
+              key={docKey(ref)}
+              value={docKey(ref)}
               onSelect={() => {
                 close();
                 openInEditor({
-                  ...item.ref,
+                  ...ref,
                   tabId,
                   ...(line ? { line } : {}),
                   ...(column ? { column } : {}),
