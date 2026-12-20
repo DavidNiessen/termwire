@@ -55,15 +55,25 @@ export function GlobalPrompts() {
 
   const current = queue[0];
   if (!current) return null;
-  const done = () => setQueue((q) => q.slice(1));
+  const { promptId } = current.event;
+  /**
+   * Answers the prompt shown and takes it (by its id: one withdrawn meanwhile may have gone
+   * from the queue already) off the queue. An answer that comes too late says so.
+   */
+  const answer = (response: Parameters<typeof commands.promptRespond>[1]) => {
+    setQueue((q) => q.filter((p) => p.event.promptId !== promptId));
+    commands
+      .promptRespond(promptId, response)
+      .catch((err: unknown) => toast.error(errorMessage(err)));
+  };
 
   if (current.kind === 'hostKey') {
     const respond = (accept: boolean, remember: boolean) => {
-      void commands.promptRespond(current.event.promptId, { type: 'hostKey', accept, remember });
-      done();
+      answer({ type: 'hostKey', accept, remember });
     };
     return (
       <HostKeyDialog
+        key={promptId}
         event={current.event}
         onAccept={(remember) => respond(true, remember)}
         onReject={() => respond(false, false)}
@@ -72,14 +82,13 @@ export function GlobalPrompts() {
   }
   return (
     <AuthPromptDialog
+      key={promptId}
       event={current.event}
       onSubmit={(answers) => {
-        void commands.promptRespond(current.event.promptId, { type: 'auth', answers });
-        done();
+        answer({ type: 'auth', answers });
       }}
       onCancel={() => {
-        void commands.promptRespond(current.event.promptId, { type: 'auth', answers: null });
-        done();
+        answer({ type: 'auth', answers: null });
       }}
     />
   );
