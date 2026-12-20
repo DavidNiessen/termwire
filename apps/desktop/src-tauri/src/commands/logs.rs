@@ -391,27 +391,29 @@ pub fn list_logs(state: State<'_, AppState>, logs: State<'_, LogState>) -> CmdRe
 /// Bookmarks (keeps) a log, optionally with a comment.
 #[tauri::command]
 #[specta::specta]
-pub fn log_bookmark(
+pub async fn log_bookmark(
     app: AppHandle,
-    state: State<'_, AppState>,
     id: String,
     bookmarked: bool,
     comment: Option<String>,
 ) -> CmdResult<()> {
     let lid = parse_id(&id)?;
-    state.with_vault(|v| {
-        let mut idx = load_index(v)?;
-        let m = idx
-            .logs
-            .iter_mut()
-            .find(|m| m.id == lid)
-            .ok_or_else(|| CmdError::not_found("log not found"))?;
-        m.bookmarked = bookmarked;
-        if comment.is_some() || !bookmarked {
-            m.comment = comment.filter(|c| !c.trim().is_empty());
-        }
-        save_index(v, &idx)
-    })?;
+    blocking(app.clone(), move |state| {
+        state.with_vault(|v| {
+            let mut idx = load_index(v)?;
+            let m = idx
+                .logs
+                .iter_mut()
+                .find(|m| m.id == lid)
+                .ok_or_else(|| CmdError::not_found("log not found"))?;
+            m.bookmarked = bookmarked;
+            if comment.is_some() || !bookmarked {
+                m.comment = comment.filter(|c| !c.trim().is_empty());
+            }
+            save_index(v, &idx)
+        })
+    })
+    .await?;
     notify_changed(&app);
     Ok(())
 }
@@ -419,30 +421,30 @@ pub fn log_bookmark(
 /// Deletes a log that is not bookmarked.
 #[tauri::command]
 #[specta::specta]
-pub fn log_delete(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    logs: State<'_, LogState>,
-    id: String,
-) -> CmdResult<()> {
+pub async fn log_delete(app: AppHandle, id: String) -> CmdResult<()> {
     let lid = parse_id(&id)?;
-    if logs.recording().contains(&lid) {
+    if app.state::<LogState>().recording().contains(&lid) {
         return Err(CmdError::invalid(
             "this session is still being recorded: close it before deleting its log",
         ));
     }
-    let dir = logs_dir(&state);
-    state.with_vault(|v| {
-        let mut idx = load_index(v)?;
-        if idx.logs.iter().any(|m| m.id == lid && m.bookmarked) {
-            return Err(CmdError::invalid(
-                "remove the bookmark before deleting this log",
-            ));
-        }
-        idx.logs.retain(|m| m.id != lid);
+    blocking(app.clone(), move |state| {
+        let dir = logs_dir(state);
+        state.with_vault(|v| {
+            let mut idx = load_index(v)?;
+            if idx.logs.iter().any(|m| m.id == lid && m.bookmarked) {
+                return Err(CmdError::invalid(
+                    "remove the bookmark before deleting this log",
+                ));
+            }
+            idx.logs.retain(|m| m.id != lid);
+            save_index(v, &idx)
+        })?;
+        // Out of the index first: the file is removed without the vault lock.
         let _ = std::fs::remove_file(log_path(&dir, lid));
-        save_index(v, &idx)
-    })?;
+        Ok(())
+    })
+    .await?;
     notify_changed(&app);
     Ok(())
 }
@@ -451,20 +453,22 @@ pub fn log_delete(
 /// deleted.
 #[tauri::command]
 #[specta::specta]
-pub fn log_delete_all(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    logs: State<'_, LogState>,
-) -> CmdResult<u32> {
-    let dir = logs_dir(&state);
-    let deleted = state.with_vault(|v| {
-        let mut idx = load_index(v)?;
-        let deleted = delete_unkept(&mut idx, &dir, &logs.recording());
-        if deleted > 0 {
-            save_index(v, &idx)?;
-        }
-        Ok(deleted)
-    })?;
+pub async fn log_delete_all(app: AppHandle) -> CmdResult<u32> {
+    let handle = app.clone();
+    let deleted = blocking(app.clone(), move |state| {
+        let dir = logs_dir(state);
+        state.with_vault(|v| {
+            // Taken with the vault held: a recording that starts now is not in the index yet.
+            let recording = handle.state::<LogState>().recording();
+            let mut idx = load_index(v)?;
+            let deleted = delete_unkept(&mut idx, &dir, &recording);
+            if deleted > 0 {
+                save_index(v, &idx)?;
+            }
+            Ok(deleted)
+        })
+    })
+    .await?;
     if deleted > 0 {
         notify_changed(&app);
     }
@@ -701,12 +705,12 @@ fn create_private_file(
 /// its open sessions ran are included (they are stored when the session ends).
 #[tauri::command]
 #[specta::specta]
-pub fn history_list(
-    state: State<'_, AppState>,
-    completions: State<'_, crate::commands::complete::CompletionState>,
+pub async fn history_list(
+    app: AppHandle,
     host_id: Option<String>,
     limit: u32,
 ) -> CmdResult<Vec<HistoryItem>> {
+    let completions = app.state::<crate::commands::complete::CompletionState>();
     let recent = completions.recent(
         host_id
             .as_deref()
@@ -719,36 +723,38 @@ pub fn history_list(
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
         .take(64)
         .collect();
-    state.with_vault(|v| {
-        let mut index: term_intel::history::HistoryIndex = v
-            .get_device_settings(&name)?
-            .and_then(|j| serde_json::from_value(j).ok())
-            .unwrap_or_default();
-        for (cmd, ts) in &recent {
-            index.record(cmd, Some(*ts));
-        }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        Ok(index
-            .prefix_matches("", now, limit as usize)
-            .into_iter()
-            .map(|(e, _)| HistoryItem {
-                command: e.command.clone(),
-                count: e.count,
-                last_used: e.last_used as f64,
-            })
-            .collect())
+    blocking(app.clone(), move |state| {
+        state.with_vault(|v| {
+            let mut index: term_intel::history::HistoryIndex = v
+                .get_device_settings(&name)?
+                .and_then(|j| serde_json::from_value(j).ok())
+                .unwrap_or_default();
+            for (cmd, ts) in &recent {
+                index.record(cmd, Some(*ts));
+            }
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as i64);
+            Ok(index
+                .prefix_matches("", now, limit as usize)
+                .into_iter()
+                .map(|(e, _)| HistoryItem {
+                    command: e.command.clone(),
+                    count: e.count,
+                    last_used: e.last_used as f64,
+                })
+                .collect())
+        })
     })
+    .await
 }
 
 /// Removes a command from the history of a host (or of sessions without a saved host): it is
 /// no longer listed or suggested.
 #[tauri::command]
 #[specta::specta]
-pub fn history_remove(
-    state: State<'_, AppState>,
-    completions: State<'_, crate::commands::complete::CompletionState>,
+pub async fn history_remove(
+    app: AppHandle,
     host_id: Option<String>,
     command: String,
 ) -> CmdResult<()> {
@@ -759,12 +765,17 @@ pub fn history_remove(
     if host_id.is_some() && host.is_none() {
         return Ok(());
     }
-    state.with_vault(|v| {
-        update_history(v, host, |index| {
-            index.remove(&command);
+    let removed = command.clone();
+    blocking(app.clone(), move |state| {
+        state.with_vault(|v| {
+            update_history(v, host, |index| {
+                index.remove(&removed);
+            })
         })
-    })?;
-    completions.forget(host, &command);
+    })
+    .await?;
+    app.state::<crate::commands::complete::CompletionState>()
+        .forget(host, &command);
     Ok(())
 }
 

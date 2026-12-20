@@ -129,15 +129,19 @@ pub async fn file_associations_set(
 /// the terminal and for file types alike.
 #[tauri::command]
 #[specta::specta]
-pub fn default_terminal_open_settings(app: tauri::AppHandle) -> CmdResult<()> {
+pub async fn default_terminal_open_settings(app: tauri::AppHandle) -> CmdResult<()> {
     #[cfg(desktop)]
     {
         use tauri_plugin_opener::OpenerExt;
         let url = crate::launch::integration::os_settings_url()
             .ok_or_else(|| CmdError::invalid("this OS has no such settings page"))?;
-        app.opener()
-            .open_url(url, None::<&str>)
-            .map_err(|e| CmdError::internal(e.to_string()))
+        // Starts a program (e.g. `xdg-open`): not on the main thread.
+        crate::commands::run_blocking(move || {
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|e| CmdError::internal(e.to_string()))
+        })
+        .await
     }
     #[cfg(mobile)]
     {

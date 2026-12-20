@@ -4,8 +4,8 @@
 //! Secrets flow **one way**: the UI can store a secret and receives an opaque [`SecretRef`],
 //! but there is no command that returns secret material to the UI.
 
+use crate::commands::blocking;
 use crate::error::{CmdError, CmdResult, JsonValue};
-use crate::state::AppState;
 use core_model::{
     Group, GroupId, Host, HostId, Identity, KeyMeta, KnownHost, PackageId, PortForwardRule,
     ResolvedConfig, Resolver, Runbook, SecretRef, Snippet, SnippetPackage,
@@ -13,7 +13,7 @@ use core_model::{
 use serde::Serialize;
 use specta::Type;
 use std::collections::BTreeSet;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter};
 use vault::Vault;
 use zeroize::Zeroizing;
 
@@ -132,20 +132,24 @@ macro_rules! crud {
     ($ty:ty, $list:ident, $save:ident, $delete:ident, $kind:literal, $guard:path, |$e:ident| $touch:block) => {
         #[tauri::command]
         #[specta::specta]
-        pub fn $list(state: State<'_, AppState>) -> CmdResult<Vec<$ty>> {
-            state.with_vault(|v| Ok(v.list::<$ty>()?))
+        pub async fn $list(app: AppHandle) -> CmdResult<Vec<$ty>> {
+            blocking(app, |state| state.with_vault(|v| Ok(v.list::<$ty>()?))).await
         }
 
         #[tauri::command]
         #[specta::specta]
-        pub fn $save(app: AppHandle, state: State<'_, AppState>, entity: $ty) -> CmdResult<$ty> {
+        pub async fn $save(app: AppHandle, entity: $ty) -> CmdResult<$ty> {
             let mut $e = entity;
             $touch;
-            let saved = $e.clone();
-            let changed = state.with_vault(|v| {
-                $guard(v, &saved)?;
-                Ok(v.put(&saved)?)
-            })?;
+            let saved = $e;
+            let (changed, saved) = blocking(app.clone(), move |state| {
+                let changed = state.with_vault(|v| {
+                    $guard(v, &saved)?;
+                    Ok(v.put(&saved)?)
+                })?;
+                Ok((changed, saved))
+            })
+            .await?;
             if changed {
                 notify(&app, $kind);
             }
@@ -155,8 +159,11 @@ macro_rules! crud {
         #[allow(dead_code, reason = "some kinds wrap deletion in a custom command")]
         #[tauri::command]
         #[specta::specta]
-        pub fn $delete(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
-            let deleted = state.with_vault(|v| Ok(v.delete::<$ty>(&id)?))?;
+        pub async fn $delete(app: AppHandle, id: String) -> CmdResult<bool> {
+            let deleted = blocking(app.clone(), move |state| {
+                state.with_vault(|v| Ok(v.delete::<$ty>(&id)?))
+            })
+            .await?;
             if deleted {
                 notify(&app, $kind);
             }
@@ -304,52 +311,59 @@ crud!(
 /// Saves a group, rejecting parent changes that would create a cycle.
 #[tauri::command]
 #[specta::specta]
-pub fn save_group(app: AppHandle, state: State<'_, AppState>, entity: Group) -> CmdResult<Group> {
-    state.with_vault(|v| {
-        let hosts = v.list::<Host>()?;
-        let mut groups = v.list::<Group>()?;
-        groups.retain(|g| g.id != entity.id);
-        groups.push(entity.clone());
-        let r = Resolver::new(&hosts, &groups);
-        if let Some(parent) = entity.parent
-            && r.would_create_cycle(entity.id, Some(parent))
-        {
-            return Err(CmdError::invalid(
-                "a group cannot be moved into its own subgroup",
-            ));
-        }
-        Ok(())
-    })?;
-    save_group_record(app, state, entity)
+pub async fn save_group(app: AppHandle, entity: Group) -> CmdResult<Group> {
+    let checked = entity.clone();
+    blocking(app.clone(), move |state| {
+        state.with_vault(|v| {
+            let hosts = v.list::<Host>()?;
+            let mut groups = v.list::<Group>()?;
+            groups.retain(|g| g.id != checked.id);
+            groups.push(checked.clone());
+            let r = Resolver::new(&hosts, &groups);
+            if let Some(parent) = checked.parent
+                && r.would_create_cycle(checked.id, Some(parent))
+            {
+                return Err(CmdError::invalid(
+                    "a group cannot be moved into its own subgroup",
+                ));
+            }
+            Ok(())
+        })
+    })
+    .await?;
+    save_group_record(app, entity).await
 }
 
 /// Deletes a group. Child groups and hosts move up to the deleted group's parent.
 #[tauri::command]
 #[specta::specta]
-pub fn delete_group(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
+pub async fn delete_group(app: AppHandle, id: String) -> CmdResult<bool> {
     let gid: GroupId = id
         .parse()
         .map_err(|_| CmdError::invalid("invalid group id"))?;
-    let deleted = state.with_vault(|v| {
-        let Some(group) = v.get::<Group>(&id)? else {
-            return Ok(false);
-        };
-        for mut h in v.list::<Host>()? {
-            if h.group == Some(gid) {
-                h.group = group.parent;
-                h.updated_at = now_ms();
-                v.put(&h)?;
+    let deleted = blocking(app.clone(), move |state| {
+        state.with_vault(|v| {
+            let Some(group) = v.get::<Group>(&id)? else {
+                return Ok(false);
+            };
+            for mut h in v.list::<Host>()? {
+                if h.group == Some(gid) {
+                    h.group = group.parent;
+                    h.updated_at = now_ms();
+                    v.put(&h)?;
+                }
             }
-        }
-        for mut g in v.list::<Group>()? {
-            if g.parent == Some(gid) {
-                g.parent = group.parent;
-                g.updated_at = now_ms();
-                v.put(&g)?;
+            for mut g in v.list::<Group>()? {
+                if g.parent == Some(gid) {
+                    g.parent = group.parent;
+                    g.updated_at = now_ms();
+                    v.put(&g)?;
+                }
             }
-        }
-        Ok(v.delete::<Group>(&id)?)
-    })?;
+            Ok(v.delete::<Group>(&id)?)
+        })
+    })
+    .await?;
     if deleted {
         notify(&app, "group");
         notify(&app, "host");
@@ -360,28 +374,31 @@ pub fn delete_group(app: AppHandle, state: State<'_, AppState>, id: String) -> C
 /// Deletes a host together with its inline secrets and port-forwarding rules.
 #[tauri::command]
 #[specta::specta]
-pub fn delete_host(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
+pub async fn delete_host(app: AppHandle, id: String) -> CmdResult<bool> {
     let hid: HostId = id
         .parse()
         .map_err(|_| CmdError::invalid("invalid host id"))?;
-    let deleted = state.with_vault(|v| {
-        let Some(host) = v.get::<Host>(&id)? else {
-            return Ok(false);
-        };
-        if let Some(core_model::Credential::Inline {
-            password: Some(secret),
-            ..
-        }) = &host.config.ssh.credential
-        {
-            v.delete_secret(*secret)?;
-        }
-        for rule in v.list::<PortForwardRule>()? {
-            if rule.host == hid {
-                v.delete::<PortForwardRule>(&rule.id.to_string())?;
+    let deleted = blocking(app.clone(), move |state| {
+        state.with_vault(|v| {
+            let Some(host) = v.get::<Host>(&id)? else {
+                return Ok(false);
+            };
+            if let Some(core_model::Credential::Inline {
+                password: Some(secret),
+                ..
+            }) = &host.config.ssh.credential
+            {
+                v.delete_secret(*secret)?;
             }
-        }
-        Ok(v.delete::<Host>(&id)?)
-    })?;
+            for rule in v.list::<PortForwardRule>()? {
+                if rule.host == hid {
+                    v.delete::<PortForwardRule>(&rule.id.to_string())?;
+                }
+            }
+            Ok(v.delete::<Host>(&id)?)
+        })
+    })
+    .await?;
     if deleted {
         notify(&app, "host");
         notify(&app, "forward");
@@ -392,23 +409,26 @@ pub fn delete_host(app: AppHandle, state: State<'_, AppState>, id: String) -> Cm
 /// Deletes a snippet package. Its snippets stay and no longer belong to a package.
 #[tauri::command]
 #[specta::specta]
-pub fn delete_package(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
+pub async fn delete_package(app: AppHandle, id: String) -> CmdResult<bool> {
     let pid: PackageId = id
         .parse()
         .map_err(|_| CmdError::invalid("invalid package id"))?;
-    let deleted = state.with_vault(|v| {
-        if v.get::<SnippetPackage>(&id)?.is_none() {
-            return Ok(false);
-        }
-        for mut s in v.list::<Snippet>()? {
-            if s.package == Some(pid) {
-                s.package = None;
-                s.updated_at = now_ms();
-                v.put(&s)?;
+    let deleted = blocking(app.clone(), move |state| {
+        state.with_vault(|v| {
+            if v.get::<SnippetPackage>(&id)?.is_none() {
+                return Ok(false);
             }
-        }
-        Ok(v.delete::<SnippetPackage>(&id)?)
-    })?;
+            for mut s in v.list::<Snippet>()? {
+                if s.package == Some(pid) {
+                    s.package = None;
+                    s.updated_at = now_ms();
+                    v.put(&s)?;
+                }
+            }
+            Ok(v.delete::<SnippetPackage>(&id)?)
+        })
+    })
+    .await?;
     if deleted {
         notify(&app, "package");
         notify(&app, "snippet");
@@ -419,65 +439,80 @@ pub fn delete_package(app: AppHandle, state: State<'_, AppState>, id: String) ->
 /// Returns the effective configuration of a host after group inheritance.
 #[tauri::command]
 #[specta::specta]
-pub fn resolve_host(state: State<'_, AppState>, id: String) -> CmdResult<ResolvedConfig> {
+pub async fn resolve_host(app: AppHandle, id: String) -> CmdResult<ResolvedConfig> {
     let hid: HostId = id
         .parse()
         .map_err(|_| CmdError::invalid("invalid host id"))?;
-    state.with_vault(|v| {
-        let hosts = v.list::<Host>()?;
-        let groups = v.list::<Group>()?;
-        Ok(Resolver::new(&hosts, &groups).resolve(hid)?)
+    blocking(app, move |state| {
+        state.with_vault(|v| {
+            let hosts = v.list::<Host>()?;
+            let groups = v.list::<Group>()?;
+            Ok(Resolver::new(&hosts, &groups).resolve(hid)?)
+        })
     })
+    .await
 }
 
 /// Stores a secret (password, token, passphrase). Returns an opaque reference.
 #[tauri::command]
 #[specta::specta]
-pub fn store_secret(
-    state: State<'_, AppState>,
+pub async fn store_secret(
+    app: AppHandle,
     value: String,
     existing: Option<SecretRef>,
     device_only: bool,
 ) -> CmdResult<SecretRef> {
     let value = Zeroizing::new(value);
-    state.with_vault(|v| {
-        if let Some(id) = existing {
-            v.update_secret(id, value.as_bytes(), device_only)?;
-            return Ok(id);
-        }
-        let id = v.put_secret(value.as_bytes(), device_only)?;
-        FRESH_SECRETS.lock().insert(id);
-        Ok(id)
+    blocking(app, move |state| {
+        state.with_vault(|v| {
+            if let Some(id) = existing {
+                v.update_secret(id, value.as_bytes(), device_only)?;
+                return Ok(id);
+            }
+            let id = v.put_secret(value.as_bytes(), device_only)?;
+            FRESH_SECRETS.lock().insert(id);
+            Ok(id)
+        })
     })
+    .await
 }
 
 /// Deletes a stored secret.
 #[tauri::command]
 #[specta::specta]
-pub fn delete_secret(state: State<'_, AppState>, id: SecretRef) -> CmdResult<bool> {
-    state.with_vault(|v| Ok(v.delete_secret(id)?))
+pub async fn delete_secret(app: AppHandle, id: SecretRef) -> CmdResult<bool> {
+    blocking(app, move |state| {
+        state.with_vault(|v| Ok(v.delete_secret(id)?))
+    })
+    .await
 }
 
 /// Reads a settings document (non-secret application preferences).
 #[tauri::command]
 #[specta::specta]
-pub fn get_settings(state: State<'_, AppState>, name: String) -> CmdResult<Option<JsonValue>> {
+pub async fn get_settings(app: AppHandle, name: String) -> CmdResult<Option<JsonValue>> {
     validate_settings_name(&name)?;
-    state.with_vault(|v| Ok(v.get_settings(&name)?.map(JsonValue)))
+    blocking(app, move |state| {
+        state.with_vault(|v| Ok(v.get_settings(&name)?.map(JsonValue)))
+    })
+    .await
 }
 
 /// Writes a settings document.
 #[tauri::command]
 #[specta::specta]
-pub fn save_settings(
+pub async fn save_settings(
     app: AppHandle,
-    state: State<'_, AppState>,
     name: String,
     value: JsonValue,
     device_only: bool,
 ) -> CmdResult<()> {
     validate_settings_name(&name)?;
-    let changed = state.with_vault(|v| Ok(v.put_settings(&name, &value.0, device_only)?))?;
+    let doc = name.clone();
+    let changed = blocking(app.clone(), move |state| {
+        state.with_vault(|v| Ok(v.put_settings(&doc, &value.0, device_only)?))
+    })
+    .await?;
     if changed {
         notify(&app, "settings");
     }
@@ -488,9 +523,13 @@ pub fn save_settings(
 /// [`vault::Vault::delete_settings`]).
 #[tauri::command]
 #[specta::specta]
-pub fn delete_settings(app: AppHandle, state: State<'_, AppState>, name: String) -> CmdResult<()> {
+pub async fn delete_settings(app: AppHandle, name: String) -> CmdResult<()> {
     validate_settings_name(&name)?;
-    let changed = state.with_vault(|v| Ok(v.delete_settings(&name)?))?;
+    let doc = name.clone();
+    let changed = blocking(app.clone(), move |state| {
+        state.with_vault(|v| Ok(v.delete_settings(&doc)?))
+    })
+    .await?;
     if changed {
         notify(&app, "settings");
     }
@@ -501,7 +540,7 @@ pub fn delete_settings(app: AppHandle, state: State<'_, AppState>, name: String)
 /// terminals, to remove those no tab will show again). Those of the core are left out.
 #[tauri::command]
 #[specta::specta]
-pub fn list_settings(state: State<'_, AppState>, prefix: String) -> CmdResult<Vec<String>> {
+pub async fn list_settings(app: AppHandle, prefix: String) -> CmdResult<Vec<String>> {
     // A prefix of a name the UI may use (see `validate_settings_name`).
     if prefix.is_empty()
         || prefix.len() > 64
@@ -511,7 +550,10 @@ pub fn list_settings(state: State<'_, AppState>, prefix: String) -> CmdResult<Ve
     {
         return Err(CmdError::invalid("invalid settings name"));
     }
-    let names = state.with_vault(|v| Ok(v.settings_names(&prefix)?))?;
+    let names = blocking(app, move |state| {
+        state.with_vault(|v| Ok(v.settings_names(&prefix)?))
+    })
+    .await?;
     Ok(names
         .into_iter()
         .filter(|n| !core_owned_settings(n))

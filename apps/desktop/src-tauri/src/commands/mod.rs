@@ -28,3 +28,26 @@ pub mod sessions;
 pub mod sync;
 pub mod update;
 pub mod vault;
+
+use crate::error::{CmdError, CmdResult};
+use crate::state::AppState;
+use tauri::{AppHandle, Manager};
+
+/// Runs `f` on a blocking thread with the app state. A command that is not `async` runs on
+/// the main thread, which draws every window: vault reads and writes (SQLite, decryption),
+/// file I/O and process spawns go through here instead.
+pub async fn blocking<T: Send + 'static>(
+    app: AppHandle,
+    f: impl FnOnce(&AppState) -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    run_blocking(move || f(&app.state::<AppState>())).await
+}
+
+/// [`blocking`] without the app state.
+pub async fn run_blocking<T: Send + 'static>(
+    f: impl FnOnce() -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| CmdError::internal(e.to_string()))?
+}

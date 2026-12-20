@@ -2,6 +2,7 @@
 //! Keychain commands: generate, import and enroll SSH keys. Private key material is parsed and
 //! stored only in the Rust core; the UI receives public metadata.
 
+use crate::commands::blocking;
 use crate::commands::entities::{VAULT_CHANGED, VaultChanged};
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::net;
@@ -193,11 +194,7 @@ fn store_imported(
 /// Imports a private key (OpenSSH, PEM or PuTTY).
 #[tauri::command]
 #[specta::specta]
-pub fn key_import(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    request: ImportKeyRequest,
-) -> CmdResult<String> {
+pub async fn key_import(app: AppHandle, request: ImportKeyRequest) -> CmdResult<String> {
     let pem = Zeroizing::new(request.private_key);
     let options = ImportOptions {
         label: request.label,
@@ -205,7 +202,10 @@ pub fn key_import(
         certificate: request.certificate,
         save_passphrase: request.save_passphrase,
     };
-    import_pem(&app, &state, &pem, options)
+    blocking(app.clone(), move |state| {
+        import_pem(&app, state, &pem, options)
+    })
+    .await
 }
 
 /// Options for importing a key file picked with [`key_pick_file`].
@@ -317,16 +317,15 @@ pub async fn key_pick_file(
 /// the file stays chosen, so the import can be retried.
 #[tauri::command]
 #[specta::specta]
-pub fn key_import_picked(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    request: ImportOptions,
-) -> CmdResult<String> {
+pub async fn key_import_picked(app: AppHandle, request: ImportOptions) -> CmdResult<String> {
     let pem = PICKED_KEY
         .lock()
         .clone()
         .ok_or_else(|| CmdError::invalid("choose a key file first"))?;
-    let id = import_pem(&app, &state, &pem, request)?;
+    let id = blocking(app.clone(), move |state| {
+        import_pem(&app, state, &pem, request)
+    })
+    .await?;
     *PICKED_KEY.lock() = None;
     Ok(id)
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Serverless sync: user-owned storage targets, encrypted export/import and device pairing.
 
+use crate::commands::blocking;
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::{AppState, OpenVault};
 use core_model::{Credential, SecretRef};
@@ -141,20 +142,32 @@ fn save_targets(v: &mut Vault, list: &TargetList) -> CmdResult<()> {
 /// Lists configured sync targets.
 #[tauri::command]
 #[specta::specta]
-pub fn sync_list_targets(state: State<'_, AppState>) -> CmdResult<Vec<SyncTarget>> {
-    state.with_vault(|v| Ok(load_targets(v)?.targets))
+pub async fn sync_list_targets(app: AppHandle) -> CmdResult<Vec<SyncTarget>> {
+    blocking(app, |state| {
+        state.with_vault(|v| Ok(load_targets(v)?.targets))
+    })
+    .await
 }
 
 /// Adds a sync target. `secret` is the WebDAV password or S3 secret key.
 #[tauri::command]
 #[specta::specta]
-pub fn sync_add_target(
-    state: State<'_, AppState>,
+pub async fn sync_add_target(
+    app: tauri::AppHandle,
     label: String,
     config: SyncTargetConfig,
     secret: Option<String>,
 ) -> CmdResult<SyncTarget> {
     let secret = secret.map(Zeroizing::new);
+    blocking(app, move |state| add_target(state, label, config, secret)).await
+}
+
+fn add_target(
+    state: &AppState,
+    label: String,
+    config: SyncTargetConfig,
+    secret: Option<Zeroizing<String>>,
+) -> CmdResult<SyncTarget> {
     match &config {
         SyncTargetConfig::Folder { path } => {
             if !std::path::Path::new(path).is_dir() {
@@ -209,7 +222,11 @@ pub fn sync_add_target(
 /// Removes a sync target (data already uploaded is left untouched).
 #[tauri::command]
 #[specta::specta]
-pub fn sync_remove_target(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+pub async fn sync_remove_target(app: tauri::AppHandle, id: String) -> CmdResult<()> {
+    blocking(app, move |state| remove_target(state, &id)).await
+}
+
+fn remove_target(state: &AppState, id: &str) -> CmdResult<()> {
     state.with_vault(|v| {
         let mut list = load_targets(v)?;
         if let Some(t) = list.targets.iter().find(|t| t.id == id)
@@ -221,7 +238,7 @@ pub fn sync_remove_target(state: State<'_, AppState>, id: String) -> CmdResult<(
         save_targets(v, &list)
     })?;
     // The local Git working repository is only a cache of the remote.
-    if let Ok(dir) = crate::sync_git::repo_dir(&state.data_dir, &id)
+    if let Ok(dir) = crate::sync_git::repo_dir(&state.data_dir, id)
         && dir.exists()
     {
         let _ = std::fs::remove_dir_all(dir);

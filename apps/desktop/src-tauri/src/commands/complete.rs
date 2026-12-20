@@ -952,13 +952,19 @@ pub struct KnownCommandsRequest {
 /// The commands found on the machine of a terminal.
 #[tauri::command]
 #[specta::specta]
-pub fn term_commands(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    completions: State<'_, CompletionState>,
-    files: State<'_, FilesState>,
-    req: KnownCommandsRequest,
-) -> KnownCommands {
+pub async fn term_commands(app: AppHandle, req: KnownCommandsRequest) -> KnownCommands {
+    // Reads the vault and may parse the specs: not on the main thread.
+    tauri::async_runtime::spawn_blocking(move || known_commands(&app, req))
+        .await
+        .unwrap_or_default()
+}
+
+fn known_commands(app: &AppHandle, req: KnownCommandsRequest) -> KnownCommands {
+    let (state, completions, files) = (
+        app.state::<AppState>(),
+        app.state::<CompletionState>(),
+        app.state::<FilesState>(),
+    );
     let Some(m) = machine(
         &completions,
         &files,
@@ -972,9 +978,9 @@ pub fn term_commands(
     if !lists_commands(&m, dialect) {
         return KnownCommands::default();
     }
-    match completions.commands(&m.key, &m.fs, m.local, &app) {
+    match completions.commands(&m.key, &m.fs, m.local, app) {
         Some(found) => {
-            let mut names: Vec<String> = found.iter().map(|c| c.name.clone()).collect();
+            let mut names: Vec<String> = found.commands.iter().map(|c| c.name.clone()).collect();
             names.extend(
                 term_intel::generators::shell_builtins(dialect)
                     .iter()

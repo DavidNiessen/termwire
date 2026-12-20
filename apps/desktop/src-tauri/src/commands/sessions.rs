@@ -177,14 +177,16 @@ fn saved_password(
 /// password prompt. Never returns the password.
 #[tauri::command]
 #[specta::specta]
-pub fn session_has_password(
-    app: AppHandle,
-    manager: State<'_, SessionManager>,
-    id: String,
-) -> bool {
-    manager
-        .get(&id)
-        .is_some_and(|(info, _)| saved_password(&app, &info).ok().flatten().is_some())
+pub async fn session_has_password(app: AppHandle, id: String) -> bool {
+    let Some((info, _)) = app.state::<SessionManager>().get(&id) else {
+        return false;
+    };
+    // Plans the connection from the vault: not on the main thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        saved_password(&app, &info).ok().flatten().is_some()
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// Types the password saved for the session's host into the session, followed by Enter, when

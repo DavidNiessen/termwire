@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Importing from other clients and cloud inventories.
 
+use crate::commands::blocking;
 use crate::commands::entities::{VAULT_CHANGED, VaultChanged};
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::AppState;
@@ -154,9 +155,14 @@ fn ssh_dir() -> Option<PathBuf> {
 /// Path of the user's OpenSSH client configuration, if it exists.
 #[tauri::command]
 #[specta::specta]
-pub fn default_ssh_config_path() -> Option<String> {
-    let p = ssh_dir()?.join("config");
-    p.is_file().then(|| p.to_string_lossy().into_owned())
+pub async fn default_ssh_config_path() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let p = ssh_dir()?.join("config");
+        p.is_file().then(|| p.to_string_lossy().into_owned())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Stores an import bundle in the vault (secrets first, then entities).
@@ -211,9 +217,18 @@ fn apply_bundle(state: &AppState, bundle: ImportBundle) -> CmdResult<ImportSumma
 /// Imports a file from another client. `format` is detected when `None`.
 #[tauri::command]
 #[specta::specta]
-pub fn import_file(
+pub async fn import_file(
     app: AppHandle,
-    state: State<'_, AppState>,
+    path: String,
+    format: Option<ImportFormat>,
+) -> CmdResult<ImportSummary> {
+    let summary = blocking(app.clone(), move |state| import(state, path, format)).await?;
+    notify_all(&app);
+    Ok(summary)
+}
+
+fn import(
+    state: &AppState,
     path: String,
     format: Option<ImportFormat>,
 ) -> CmdResult<ImportSummary> {
@@ -249,9 +264,7 @@ pub fn import_file(
         importers::import(format, &bytes)
     }
     .map_err(|e| CmdError::invalid(e.to_string()))?;
-    let summary = apply_bundle(&state, bundle)?;
-    notify_all(&app);
-    Ok(summary)
+    apply_bundle(state, bundle)
 }
 
 /// Settings key under which cloud reconciliation state is kept.
