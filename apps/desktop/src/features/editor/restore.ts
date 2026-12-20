@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { commands } from '@/lib/ipc';
+import { deleteSettings, saveSettings } from '@/lib/settingsWrites';
 import { useApp, type EditorTab, type FileRef } from '@/stores/app';
 
 import { ensureDoc } from './documents';
@@ -166,7 +167,7 @@ export function useEditorRestore(): void {
   useEffect(() => {
     if (loading || (enabled && !read)) return;
     if (!enabled) {
-      void commands.deleteSettings(OPEN_FILES_DOC).catch(() => undefined);
+      void deleteSettings(OPEN_FILES_DOC).catch(() => undefined);
       return;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -176,7 +177,7 @@ export function useEditorRestore(): void {
       const json = JSON.stringify(snap);
       if (json === last) return;
       last = json;
-      void commands.saveSettings(OPEN_FILES_DOC, snap, true).catch(() => undefined);
+      void saveSettings(OPEN_FILES_DOC, snap, true).catch(() => undefined);
     };
     const schedule = () => {
       if (timer) clearTimeout(timer);

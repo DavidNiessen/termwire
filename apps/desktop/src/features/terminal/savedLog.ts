@@ -77,6 +77,8 @@ export class LogSaver {
   /** The cards saved last (`null`: none yet). */
   private saved: readonly Card[] | null = null;
   private writing: Promise<void> = Promise.resolve();
+  /** Writes started or waiting for the one before (`writing` settles after the last). */
+  private writes = 0;
 
   constructor(
     private readonly cards: () => readonly Card[],
@@ -120,10 +122,20 @@ export class LogSaver {
     const last = this.saved;
     if (last?.length === kept.length && kept.every((c, i) => c === last[i])) return this.writing;
     this.saved = kept;
-    this.writing = this.write(logOf(kept, Date.now(), this.maxLines)).catch(() => {
-      // Not saved: the next change saves them again.
-      if (this.saved === kept) this.saved = null;
-    });
+    const log = logOf(kept, Date.now(), this.maxLines);
+    const write = () => this.write(log);
+    // After a write still under way (a flush while one runs): never two at once, and the
+    // newer output is the one stored last.
+    const started = this.writes > 0 ? this.writing.then(write) : write();
+    this.writes++;
+    this.writing = started
+      .catch(() => {
+        // Not saved: the next change saves them again.
+        if (this.saved === kept) this.saved = null;
+      })
+      .finally(() => {
+        this.writes--;
+      });
     return this.writing;
   }
 }

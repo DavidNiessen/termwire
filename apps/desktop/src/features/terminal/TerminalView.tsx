@@ -71,6 +71,7 @@ import {
 import { useFontsLoaded, useTerminalFont } from '@/features/appearance/fonts';
 import { useActiveTheme } from '@/features/appearance/resolve';
 import { useGroups, useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
+import { deleteSettings, saveSettings } from '@/lib/settingsWrites';
 import { clearedTab, useApp, type TerminalTab } from '@/stores/app';
 
 import { AccessoryBar, showsAccessoryBar } from './AccessoryBar';
@@ -3096,18 +3097,18 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (loadingSettings) return;
     const doc = logDoc(tab.id);
     if (!settings.restoreTabs || !settings.restoreOutput) {
-      void logWrittenRef.current.then(() => commands.deleteSettings(doc)).catch(() => undefined);
+      void logWrittenRef.current.then(() => deleteSettings(doc)).catch(() => undefined);
       return;
     }
     const saver = new LogSaver(
       () => cardsRef.current,
       (log) =>
-        commands.saveSettings(doc, log, true).then(() => {
+        saveSettings(doc, log, true).then(() => {
           // Saved under this tab's id now: the restored session's document is not needed.
           const from = restoredLogRef.current;
           if (from && from !== tab.id) {
             restoredLogRef.current = tab.id;
-            void commands.deleteSettings(logDoc(from)).catch(() => undefined);
+            void deleteSettings(logDoc(from)).catch(() => undefined);
           }
         }),
     );
@@ -3136,7 +3137,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (restoreOutput) keepClosedOutput(tab.id, logOf(cardsRef.current, Date.now()));
       if (restoreTabs && restoreOutput) {
         void logWrittenRef.current
-          .then(() => commands.deleteSettings(logDoc(tab.id)))
+          .then(() => deleteSettings(logDoc(tab.id)))
           .catch(() => undefined);
       }
     },

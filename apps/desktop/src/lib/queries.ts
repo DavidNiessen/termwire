@@ -28,6 +28,7 @@ import {
   type SnippetPackage,
   type VaultChanged,
 } from './ipc';
+import { readSettings, saveSettings } from './settingsWrites';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -176,28 +177,28 @@ export function useSettings<T extends object>(name: string, defaults: T) {
   const query = useQuery({
     queryKey: ['settings', name],
     queryFn: async () => {
-      const v = await commands.getSettings(name);
+      // Not older than a change still being saved (see `update`).
+      const v = await readSettings(name);
       return { ...defaults, ...((v ?? {}) as Partial<T>) };
     },
   });
-  const mutation = useMutation({
-    mutationFn: async (value: T) => {
-      await commands.saveSettings(name, value, false);
-      return value;
-    },
-    onMutate: (value) => {
-      qc.setQueryData(['settings', name], value);
-    },
-  });
+  const key = ['settings', name];
+  // Shown at once, saved one after the other: a second change made before the first one is
+  // stored must neither be overwritten by it nor leave it out.
+  const save = (value: T) => {
+    qc.setQueryData(key, value);
+    saveSettings(name, value, false).catch((e: unknown) => toast.error(errorMessage(e)));
+  };
   return {
     settings: query.data ?? defaults,
     loading: query.isLoading,
     update: (patch: Partial<T>) => {
-      mutation.mutate({ ...(query.data ?? defaults), ...patch });
+      // Onto the latest value, which a change made since this render already holds.
+      save({ ...(qc.getQueryData<T>(key) ?? query.data ?? defaults), ...patch });
     },
     /** Saves `value` as the whole document (`update` merges, so it cannot remove a key). */
     replace: (value: T) => {
-      mutation.mutate(value);
+      save(value);
     },
   };
 }

@@ -109,18 +109,18 @@ describe('saving the output', () => {
     saver.dispose();
   });
 
-  it('does not save the same cards twice', () => {
+  it('does not save the same cards twice', async () => {
     const { saver, writes, set } = setup();
     const a = card(1, 'old', ['a', 'b']);
     const b = card(2, 'new', ['c']);
     set([a, b]);
-    vi.advanceTimersByTime(SAVE_IDLE_MS);
+    await vi.advanceTimersByTimeAsync(SAVE_IDLE_MS);
     // Changed, but not what is kept (the newest 3 lines).
     set([card(0, 'gone', ['x']), a, b]);
-    vi.advanceTimersByTime(SAVE_IDLE_MS);
+    await vi.advanceTimersByTimeAsync(SAVE_IDLE_MS);
     expect(writes).toHaveLength(1);
     set([a, { ...b }]);
-    vi.advanceTimersByTime(SAVE_IDLE_MS);
+    await vi.advanceTimersByTimeAsync(SAVE_IDLE_MS);
     expect(writes).toHaveLength(2);
     saver.dispose();
   });
@@ -157,6 +157,46 @@ describe('saving the output', () => {
     saver.dispose();
     vi.advanceTimersByTime(SAVE_MAX_WAIT_MS);
     expect(writes).toHaveLength(1);
+  });
+
+  it('writes a flush made during a save after it, never both at once', async () => {
+    vi.useFakeTimers();
+    let cards: Card[] = [card(1, 'ls', [])];
+    const started: string[] = [];
+    const finish: (() => void)[] = [];
+    const saver = new LogSaver(
+      () => cards,
+      (log) => {
+        started.push(log.cards.map((c) => c.command).join());
+        return new Promise<void>((resolve) => finish.push(resolve));
+      },
+      3,
+    );
+    saver.changed();
+    vi.advanceTimersByTime(SAVE_IDLE_MS);
+    expect(started).toEqual(['ls']);
+    cards = [card(2, 'pwd', [])];
+    saver.changed();
+    const flushed = saver.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    // Waits for the first write.
+    expect(started).toEqual(['ls']);
+    finish[0]?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started).toEqual(['ls', 'pwd']);
+    const done = vi.fn();
+    void flushed.then(done);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).not.toHaveBeenCalled();
+    finish[1]?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toHaveBeenCalled();
+    // Nothing under way any more: the next save starts at once.
+    cards = [card(3, 'id', [])];
+    saver.changed();
+    vi.advanceTimersByTime(SAVE_IDLE_MS);
+    expect(started).toEqual(['ls', 'pwd', 'id']);
+    saver.dispose();
   });
 
   it('does not wait long for a save that does not finish', async () => {

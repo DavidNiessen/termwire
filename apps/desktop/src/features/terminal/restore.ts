@@ -16,6 +16,7 @@ import { useEffect, useRef } from 'react';
 
 import { commands, newId } from '@/lib/ipc';
 import { useSettings } from '@/lib/queries';
+import { deleteSettings, readSettings, saveSettings } from '@/lib/settingsWrites';
 import {
   clearingTabs,
   useApp,
@@ -363,7 +364,7 @@ const PRUNE_DELAY_MS = 5000;
 export async function pruneSavedLogs(): Promise<void> {
   const names = await commands.listSettings(LOG_DOC_PREFIX);
   if (names.length === 0) return;
-  const saved = (await commands.getSettings(OPEN_TABS_DOC)) as SavedTabs | null;
+  const saved = (await readSettings(OPEN_TABS_DOC)) as SavedTabs | null;
   const keep = new Set(savedLogs(saved).map(logDoc));
   for (const t of useApp.getState().tabs) {
     if (t.kind !== 'terminal') continue;
@@ -372,7 +373,7 @@ export async function pruneSavedLogs(): Promise<void> {
   }
   // One at a time: each is a write to the vault.
   for (const name of names) {
-    if (!keep.has(name)) await commands.deleteSettings(name).catch(() => undefined);
+    if (!keep.has(name)) await deleteSettings(name).catch(() => undefined);
   }
 }
 
@@ -447,8 +448,7 @@ export function useTabRestore(): void {
     if (loading) return;
     if (!enabled) {
       // The saved tabs go, and the output kept for them with them.
-      void commands
-        .deleteSettings(OPEN_TABS_DOC)
+      void deleteSettings(OPEN_TABS_DOC)
         .catch(() => undefined)
         .finally(() => pruneSoon());
       return;
@@ -461,7 +461,7 @@ export function useTabRestore(): void {
       const json = JSON.stringify(snap);
       if (json === last) return;
       last = json;
-      void commands.saveSettings(OPEN_TABS_DOC, snap, true).catch(() => undefined);
+      void saveSettings(OPEN_TABS_DOC, snap, true).catch(() => undefined);
     };
     // Only once the reopened tabs are in (saving before would replace them with none).
     saveRef.current = () => {
