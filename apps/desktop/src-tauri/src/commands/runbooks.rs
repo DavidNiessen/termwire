@@ -344,19 +344,26 @@ async fn execute(
     // Connect to every host at once.
     let mut conns: Vec<Option<ssh_engine::Connection>> = vec![None; hosts.len()];
     let mut set = JoinSet::new();
+    // Which host each task is for, to tell which one a task that failed (panicked) was for.
+    let mut tasks = HashMap::new();
     for (i, host) in hosts.iter().enumerate() {
         let (app, host) = (app.clone(), host.clone());
-        set.spawn(async move { (i, connect(&app, &host).await) });
+        let task = set.spawn(async move { (i, connect(&app, &host).await) });
+        tasks.insert(task.id(), i);
     }
     let mut stopped = false;
     loop {
         tokio::select! {
-            joined = set.join_next() => match joined {
-                Some(Ok((i, Ok(conn)))) => conns[i] = Some(conn),
-                Some(Ok((i, Err(e)))) => update(app, id, |r| {
+            joined = set.join_next_with_id() => match joined {
+                Some(Ok((_, (i, Ok(conn))))) => conns[i] = Some(conn),
+                Some(Ok((_, (i, Err(e))))) => update(app, id, |r| {
                     skip_rest(r, i, 0, &format!("could not connect: {e}"));
                 }),
-                Some(Err(_)) => {}
+                Some(Err(e)) => {
+                    if let Some(&i) = tasks.get(&e.id()) {
+                        update(app, id, |r| skip_rest(r, i, 0, "could not connect"));
+                    }
+                }
                 None => break,
             },
             () = cancelled(&mut cancel) => {
@@ -418,10 +425,11 @@ async fn execute(
                 .unwrap_or(RunbookStep::DEFAULT_TIMEOUT_SECS),
         ));
         let mut set = JoinSet::new();
+        let mut tasks = HashMap::new();
         for (h, conn) in conns.iter().enumerate() {
             let Some(conn) = conn.clone() else { continue };
             let script = script.clone();
-            set.spawn(async move {
+            let task = set.spawn(async move {
                 let opts = ssh_engine::ExecOptions {
                     max_output: MAX_EXEC_OUTPUT,
                     stdin: None,
@@ -430,18 +438,26 @@ async fn execute(
                 };
                 (h, conn.exec_with(&script, opts).await)
             });
+            tasks.insert(task.id(), h);
         }
         loop {
             tokio::select! {
-                joined = set.join_next() => {
-                    let Some(Ok((h, result))) = joined else {
-                        if joined.is_none() { break }
-                        continue;
+                joined = set.join_next_with_id() => {
+                    let (h, (status, exit, output, note), panicked) = match joined {
+                        None => break,
+                        Some(Ok((_, (h, result)))) => (h, finish_step(step, result), false),
+                        // The task failed (panicked): the step failed, and the host's
+                        // connection is not used for the steps after it.
+                        Some(Err(e)) => {
+                            let Some(&h) = tasks.get(&e.id()) else { continue };
+                            let note = Some("the step stopped unexpectedly".to_owned());
+                            (h, (StepStatus::Failed, None, String::new(), note), true)
+                        }
                     };
-                    let (status, exit, output, note) = finish_step(step, result);
                     let failed = status == StepStatus::Failed;
-                    if failed && !step.continue_on_error {
-                        conns[h] = None;
+                    let drop_host = panicked || failed && !step.continue_on_error;
+                    if drop_host && let Some(conn) = conns[h].take() {
+                        conn.close().await;
                     }
                     update(app, id, |r| {
                         if let Some(s) = r.hosts.get_mut(h).and_then(|x| x.steps.get_mut(si)) {
@@ -451,7 +467,7 @@ async fn execute(
                             s.note = note;
                             s.finished_at = Some(now_ms());
                         }
-                        if failed && !step.continue_on_error {
+                        if drop_host {
                             skip_rest(r, h, si + 1, "an earlier step failed");
                         }
                     });
