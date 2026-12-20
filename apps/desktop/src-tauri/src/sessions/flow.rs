@@ -32,6 +32,8 @@ struct Counter {
     closed: bool,
     /// The last acknowledgement (or the start).
     last_ack: Instant,
+    /// When the session paused last: a UI that was idle before is waited for from then on.
+    paused_at: Instant,
     /// The UI stopped acknowledging (see [`STUCK`]): not paused until it acknowledges again.
     stuck: bool,
 }
@@ -43,14 +45,22 @@ impl Counter {
             paused: false,
             closed: false,
             last_ack: now,
+            paused_at: now,
             stuck: false,
         }
     }
 
-    fn sent(&mut self, n: usize) {
+    fn sent(&mut self, n: usize, now: Instant) {
         self.unacked = self.unacked.saturating_add(n);
         if !self.closed && !self.stuck && self.unacked > HIGH_WATER {
+            self.pause(now);
+        }
+    }
+
+    fn pause(&mut self, now: Instant) {
+        if !self.paused {
             self.paused = true;
+            self.paused_at = now;
         }
     }
 
@@ -65,7 +75,7 @@ impl Counter {
         }
         // What was sent while it was stuck still waits.
         if !self.closed && self.unacked > HIGH_WATER {
-            self.paused = true;
+            self.pause(now);
         }
         false
     }
@@ -80,7 +90,9 @@ impl Counter {
         if !self.paused {
             return Ok(());
         }
-        let deadline = self.last_ack + STUCK;
+        // From the later of the last acknowledgement and the pause: after an idle spell (no
+        // output, so nothing to acknowledge) the UI gets its full time.
+        let deadline = self.last_ack.max(self.paused_at) + STUCK;
         if now >= deadline {
             log::warn!("the terminal stopped acknowledging its output: reading on regardless");
             self.paused = false;
@@ -115,7 +127,7 @@ impl Default for Flow {
 impl Flow {
     /// `n` bytes were queued for the UI.
     pub fn sent(&self, n: usize) {
-        self.counter.lock().sent(n);
+        self.counter.lock().sent(n, Instant::now());
     }
 
     /// The UI parsed `n` bytes.
@@ -168,9 +180,9 @@ mod tests {
     fn pauses_above_the_high_water_mark_and_resumes_at_the_low_one() {
         let start = Instant::now();
         let mut c = Counter::new(start);
-        c.sent(HIGH_WATER);
+        c.sent(HIGH_WATER, start);
         assert!(c.check(start).is_ok());
-        c.sent(1);
+        c.sent(1, start);
         assert!(c.check(start).is_err());
         // Down, but not far enough.
         assert!(!c.acked(HIGH_WATER - LOW_WATER, start));
@@ -184,10 +196,10 @@ mod tests {
     fn acknowledging_more_than_was_sent_does_not_underflow() {
         let now = Instant::now();
         let mut c = Counter::new(now);
-        c.sent(10);
+        c.sent(10, now);
         c.acked(100, now);
         assert_eq!(c.unacked, 0);
-        c.sent(HIGH_WATER);
+        c.sent(HIGH_WATER, now);
         assert!(c.check(now).is_ok());
     }
 
@@ -195,11 +207,11 @@ mod tests {
     fn a_closed_session_never_waits() {
         let now = Instant::now();
         let mut c = Counter::new(now);
-        c.sent(HIGH_WATER + 1);
+        c.sent(HIGH_WATER + 1, now);
         assert!(c.check(now).is_err());
         c.close();
         assert!(c.check(now).is_ok());
-        c.sent(HIGH_WATER);
+        c.sent(HIGH_WATER, now);
         assert!(c.check(now).is_ok());
     }
 
@@ -207,11 +219,11 @@ mod tests {
     fn a_ui_that_stops_acknowledging_does_not_freeze_the_session() {
         let start = Instant::now();
         let mut c = Counter::new(start);
-        c.sent(HIGH_WATER + 1);
+        c.sent(HIGH_WATER + 1, start);
         assert_eq!(c.check(start + STUCK / 2), Err(start + STUCK));
         assert!(c.check(start + STUCK).is_ok());
         // Reads on while stuck, however much it sends.
-        c.sent(HIGH_WATER * 4);
+        c.sent(HIGH_WATER * 4, start + STUCK);
         assert!(c.check(start + STUCK).is_ok());
         // Acknowledging again: what it has yet to parse counts again.
         let later = start + STUCK * 2;
@@ -219,6 +231,24 @@ mod tests {
         assert!(c.check(later).is_err());
         assert!(c.acked(HIGH_WATER * 5, later));
         assert!(c.check(later).is_ok());
+    }
+
+    #[test]
+    fn a_ui_idle_before_the_flood_gets_its_full_time() {
+        let start = Instant::now();
+        let mut c = Counter::new(start);
+        // Nothing to acknowledge for a while, then a flood.
+        let flood = start + STUCK * 3;
+        c.sent(HIGH_WATER + 1, flood);
+        assert_eq!(c.check(flood), Err(flood + STUCK));
+        assert!(!c.stuck);
+        // A pause after an acknowledgement waits from the later of the two.
+        assert!(c.acked(HIGH_WATER, flood + STUCK / 2));
+        let again = flood + STUCK / 2 + Duration::from_secs(1);
+        c.sent(HIGH_WATER, again);
+        assert_eq!(c.check(again), Err(again + STUCK));
+        assert!(c.check(again + STUCK).is_ok());
+        assert!(c.stuck);
     }
 
     #[tokio::test]
