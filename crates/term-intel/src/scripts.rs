@@ -1161,6 +1161,61 @@ mod tests {
         );
     }
 
+    /// A line the user's `PROMPT_COMMAND` takes from another shell's history (`history -a;
+    /// history -n`) is not reported as the next command when bash does not record that one.
+    /// From bash 5.1 also with `PROMPT_COMMAND` an array, whose commands all run before the
+    /// integration's last one.
+    #[test]
+    fn bash_reports_no_line_of_another_shell() {
+        use crate::{ShellEvent, ShellIntegrationParser};
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let Some(version) = bash_version().filter(|v| *v >= (4, 4)) else {
+            return;
+        };
+        let other = r#"history -a; echo "echo other shell" >>"$HISTFILE"; history -n"#;
+        let mut setups = vec![format!("PROMPT_COMMAND='{other}'")];
+        if version >= (5, 1) {
+            setups.push(format!("PROMPT_COMMAND=(':' '{other}' ':')"));
+        }
+        for (i, setup) in setups.iter().enumerate() {
+            let tmp = std::env::temp_dir().join(format!("sshc-si-hist-{}-{i}", std::process::id()));
+            std::fs::create_dir_all(&tmp).unwrap();
+            let script = tmp.join("bash.sh");
+            std::fs::write(&script, BASH).unwrap();
+            let rc = tmp.join("rc");
+            let source = sh_quote(&script.to_string_lossy());
+            std::fs::write(&rc, format!("{setup}\n. {source}\n")).unwrap();
+            let out = Command::new("bash")
+                .args(["--rcfile", &rc.to_string_lossy(), "-i"])
+                .env(ENABLE_VAR, crate::test_nonce())
+                .env("HOME", &tmp)
+                .env("HISTFILE", tmp.join("history"))
+                .env("HISTCONTROL", "ignorespace")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .and_then(|mut c| {
+                    c.stdin
+                        .take()
+                        .unwrap()
+                        .write_all(b"echo a\n echo hidden\n echo hidden\necho b\nexit\n")?;
+                    c.wait_with_output()
+                });
+            let _ = std::fs::remove_dir_all(&tmp);
+            let Ok(out) = out else { return };
+            let mut parser = ShellIntegrationParser::with_nonce(crate::test_nonce());
+            let mut commands = Vec::new();
+            for ev in parser.feed(&[out.stdout, out.stderr].concat()) {
+                if let ShellEvent::CommandExecuted { command: Some(c) } = ev {
+                    commands.push(c);
+                }
+            }
+            assert_eq!(commands, ["echo a", "echo b", "exit"], "{setup}");
+        }
+    }
+
     /// The git chips run in whatever repository the user is in: none of its filter drivers may
     /// run, and where git cannot list them (it has no `--name-only` before 2.6), the changes are
     /// not counted. Outside of any repository, no chip shows. Each installed shell.

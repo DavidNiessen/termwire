@@ -177,6 +177,9 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   # typed on. PS2 (a command left open) marks its input too; Termwire's prompt shows none.
   # When Termwire edits the line, every drawing of the prompt is marked where it starts.
   __sshc_ps1() {
+    # After the user's commands: a line `history -n` took from another shell's history is not
+    # this shell's next command (see __sshc_preexec).
+    __sshc_histno
     [[ ${TERMWIRE_PROMPT-} == 1 ]] && PS1='\n\n\[\e]133;B\a\]' PS2='\[\e]133;B\a\]'
     [[ $PS2 == *'\e]133;B'* ]] || PS2+='\[\e]133;B\a\]'
     if [[ -n ${__sshc_editor-} && $PS1 != *'\e]133;P;k=i'* ]]; then
@@ -209,7 +212,6 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
       unset __sshc_bgc __sshc_rw
     fi
     # Slow (git): after the prompt mark, not holding up the card of the command.
-    __sshc_histno
     __sshc_list
     __sshc_ctx
     return "$ec"
@@ -761,6 +763,12 @@ if [[ $- == *i* && -n ${TERMWIRE_SHELL_INTEGRATION-} && -z ${__sshc_si-} ]]; the
   fi
   # termwire-bg }
   unset TERMWIRE_BG
-  PROMPT_COMMAND="__sshc_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND};__sshc_ps1"
+  # From bash 5.1 PROMPT_COMMAND may be an array, all of whose commands run.
+  if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501)) &&
+    [[ $(declare -p PROMPT_COMMAND 2>/dev/null) =~ ^declare\ -[A-Za-z]*a ]]; then
+    PROMPT_COMMAND=(__sshc_prompt "${PROMPT_COMMAND[@]}" __sshc_ps1)
+  else
+    PROMPT_COMMAND="__sshc_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND};__sshc_ps1"
+  fi
   PS0='$(__sshc_preexec)\e]133;C\a'"${PS0-}"
 fi
