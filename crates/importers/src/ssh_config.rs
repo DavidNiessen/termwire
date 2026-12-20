@@ -43,7 +43,8 @@ pub const DEFAULTS_GROUP_LABEL: &str = "OpenSSH defaults";
 const MAX_BLOCKS: usize = 10_000;
 const MAX_WILDCARD_BLOCKS: usize = 1_000;
 const MAX_HOSTS: usize = 10_000;
-const MAX_INCLUDES: usize = 1_000;
+/// Maximum number of included files read for one import.
+pub const MAX_INCLUDES: usize = 1_000;
 const MAX_JUMP_DEPTH: usize = 16;
 const MAX_PATTERN_LEN: usize = 255;
 const MAX_PATTERNS_PER_LINE: usize = 256;
@@ -75,13 +76,16 @@ pub fn include_paths(input: &str) -> Vec<String> {
 /// Parses an `ssh_config` file, resolving each `Include` argument through `resolver`.
 ///
 /// `resolver` receives the raw argument (e.g. `config.d/*` or `~/.ssh/work`) and returns the
-/// text to include, or `None` if it cannot be resolved (a warning is emitted). For glob
-/// arguments it should return the concatenation of all matching files in lexical order, as
-/// OpenSSH does. Includes nest at most [`MAX_INCLUDE_DEPTH`] levels, and the main file plus
-/// all included text must not exceed [`MAX_INPUT_BYTES`] in total.
+/// files it names as `(path, text)` pairs, or `None` if it cannot be resolved (a warning is
+/// emitted). For glob arguments it returns every matching file in lexical order, as OpenSSH
+/// does; an empty list means the glob matched nothing. Each file is parsed on its own, like
+/// OpenSSH reads it: options at its top belong to the block that contains the `Include`, and
+/// after each file parsing continues in that block. Includes nest at most
+/// [`MAX_INCLUDE_DEPTH`] levels, at most [`MAX_INCLUDES`] files are read, and the main file
+/// plus all included text must not exceed [`MAX_INPUT_BYTES`] in total.
 pub fn parse_with_includes(
     main: &str,
-    resolver: impl Fn(&str) -> Option<String>,
+    resolver: impl Fn(&str) -> Option<Vec<(String, String)>>,
 ) -> Result<ImportBundle, ImportError> {
     check_size(main.len())?;
     let mut bundle = ImportBundle::default();
@@ -319,9 +323,12 @@ enum Setting {
     StrictHostKeyChecking(HostKeyPolicy),
 }
 
+/// See [`parse_with_includes`]: maps an `Include` argument to `(path, text)` pairs.
+type IncludeResolver<'r> = dyn Fn(&str) -> Option<Vec<(String, String)>> + 'r;
+
 struct Parser<'r> {
     blocks: Vec<Block>,
-    resolver: &'r dyn Fn(&str) -> Option<String>,
+    resolver: &'r IncludeResolver<'r>,
     total_bytes: usize,
     includes: usize,
     unknown: HashSet<String>,
@@ -468,12 +475,11 @@ impl Parser<'_> {
                 loc.warn(
                     b,
                     WarningKind::Limit,
-                    format!("more than {MAX_INCLUDES} includes; {shown:?} skipped"),
+                    format!("more than {MAX_INCLUDES} included files; {shown:?} skipped"),
                 );
                 continue;
             }
-            self.includes += 1;
-            let Some(content) = (self.resolver)(path) else {
+            let Some(files) = (self.resolver)(path) else {
                 loc.warn(
                     b,
                     WarningKind::Include,
@@ -481,33 +487,59 @@ impl Parser<'_> {
                 );
                 continue;
             };
-            self.total_bytes = self.total_bytes.saturating_add(content.len());
-            if self.total_bytes > MAX_INPUT_BYTES {
-                loc.warn(
-                    b,
-                    WarningKind::Limit,
-                    format!("Include {shown:?} exceeds the total size limit; skipped"),
-                );
-                continue;
+            for (file, content) in &files {
+                let file_shown = truncate_for_display(file, 120);
+                if self.includes >= MAX_INCLUDES {
+                    loc.warn(
+                        b,
+                        WarningKind::Limit,
+                        format!("more than {MAX_INCLUDES} included files; {file_shown:?} skipped"),
+                    );
+                    break;
+                }
+                self.includes += 1;
+                self.total_bytes = self.total_bytes.saturating_add(content.len());
+                if self.total_bytes > MAX_INPUT_BYTES {
+                    loc.warn(
+                        b,
+                        WarningKind::Limit,
+                        format!("Include {file_shown:?} exceeds the total size limit; skipped"),
+                    );
+                    continue;
+                }
+                cur = self.include_file(b, file, content, depth, cur);
             }
-            let before = self.blocks.len();
-            self.parse_text(b, &content, Some(path), depth + 1, cur);
-            // OpenSSH restores the enclosing block after an Include. If the included text
-            // opened new blocks, continue the enclosing block in a fresh block so the file
-            // order of options (which decides "first value wins") is preserved.
-            if self.blocks.len() > before
-                && self.blocks.len() < MAX_BLOCKS
-                && let Some(enclosing) = self.blocks.get(cur)
-            {
-                let cont = Block {
-                    kind: enclosing.kind.clone(),
-                    guards: enclosing.guards.clone(),
-                    line: enclosing.line,
-                    settings: Vec::new(),
-                };
-                self.blocks.push(cont);
-                cur = self.blocks.len() - 1;
-            }
+        }
+        cur
+    }
+
+    /// Parses one included file inside block `cur`; returns the block that subsequent lines
+    /// belong to.
+    fn include_file(
+        &mut self,
+        b: &mut ImportBundle,
+        path: &str,
+        content: &str,
+        depth: usize,
+        cur: usize,
+    ) -> usize {
+        let before = self.blocks.len();
+        self.parse_text(b, content, Some(path), depth + 1, cur);
+        // OpenSSH restores the enclosing block after each included file. If the file opened
+        // new blocks, continue the enclosing block in a fresh block so the file order of
+        // options (which decides "first value wins") is preserved.
+        if self.blocks.len() > before
+            && self.blocks.len() < MAX_BLOCKS
+            && let Some(enclosing) = self.blocks.get(cur)
+        {
+            let cont = Block {
+                kind: enclosing.kind.clone(),
+                guards: enclosing.guards.clone(),
+                line: enclosing.line,
+                settings: Vec::new(),
+            };
+            self.blocks.push(cont);
+            return self.blocks.len() - 1;
         }
         cur
     }
@@ -1321,7 +1353,11 @@ Host *
     }
 
     fn user(h: &Host) -> Option<&str> {
-        match &h.config.ssh.credential {
+        user_of(h.config.ssh.credential.as_ref())
+    }
+
+    fn user_of(cred: Option<&Credential>) -> Option<&str> {
+        match cred {
             Some(Credential::Inline { username, .. }) => username.as_deref(),
             _ => None,
         }
@@ -1488,8 +1524,14 @@ Host *
     fn includes_are_resolved_in_place() {
         let main = "Include config.d/*\nHost main\n  HostName main.example.com\n  Include extra\n  Port 2201\n";
         let resolver = |p: &str| match p {
-            "config.d/*" => Some("Host inc\n  HostName inc.example.com\n".to_owned()),
-            "extra" => Some("User fromextra\nHost hidden\n  HostName hidden.example\n".to_owned()),
+            "config.d/*" => Some(vec![one(
+                "config.d/a",
+                "Host inc\n  HostName inc.example.com\n",
+            )]),
+            "extra" => Some(vec![one(
+                "extra",
+                "User fromextra\nHost hidden\n  HostName hidden.example\n",
+            )]),
             _ => None,
         };
         assert_eq!(include_paths(main), ["config.d/*", "extra"]);
@@ -1507,10 +1549,74 @@ Host *
         assert!(b.warnings.is_empty(), "{:?}", b.warnings);
     }
 
+    fn one(path: &str, text: &str) -> (String, String) {
+        (path.to_owned(), text.to_owned())
+    }
+
+    #[test]
+    fn each_globbed_file_starts_in_the_enclosing_block() {
+        // The second file's top-level options belong to the enclosing (global) block, not to
+        // the last Host of the first file; the first file has no trailing newline.
+        let main = "Include config.d/*\nHost c\n";
+        let b = parse_with_includes(main, |p| {
+            (p == "config.d/*").then(|| {
+                vec![
+                    one("config.d/a", "Host a\n  Port 2201"),
+                    one("config.d/b", "User shared\nHost b\n  Port 2202\n"),
+                ]
+            })
+        })
+        .unwrap();
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+        let a = host(&b, "a");
+        assert_eq!(a.config.ssh.port, Some(2201));
+        assert_eq!(host(&b, "b").config.ssh.port, Some(2202));
+        // `User shared` is a global option, inherited through the defaults group.
+        let group = b
+            .groups
+            .iter()
+            .find(|g| g.label == DEFAULTS_GROUP_LABEL)
+            .expect("defaults group");
+        assert_eq!(
+            user_of(group.config.ssh.credential.as_ref()),
+            Some("shared")
+        );
+        assert_eq!(user(a), None, "not attached to Host a");
+
+        // Inside a Host block, every file starts in that block again.
+        let main = "Host main\n  Include parts/*\n";
+        let b = parse_with_includes(main, |_| {
+            Some(vec![
+                one("parts/1", "Host other\n  Port 2203\n"),
+                one("parts/2", "User mainuser\n"),
+            ])
+        })
+        .unwrap();
+        assert_eq!(user(host(&b, "main")), Some("mainuser"));
+        assert!(b.hosts.iter().all(|h| h.label != "other"));
+    }
+
+    #[test]
+    fn empty_glob_matches_are_not_warned() {
+        let b = parse_with_includes("Include none/*\nHost a\n", |_| Some(Vec::new())).unwrap();
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    }
+
+    #[test]
+    fn include_file_count_is_bounded() {
+        let files: Vec<(String, String)> = (0..MAX_INCLUDES + 5)
+            .map(|i| one(&format!("f{i}"), "# empty\n"))
+            .collect();
+        let b = parse_with_includes("Include *\nInclude more\nHost a\n", |_| Some(files.clone()))
+            .unwrap();
+        assert!(b.warnings.iter().any(|w| w.kind == WarningKind::Limit));
+        assert_eq!(b.hosts.len(), 1);
+    }
+
     #[test]
     fn include_depth_and_unresolved() {
         let b = parse_with_includes("Include self\nHost a\n", |_| {
-            Some("Include self\n".to_owned())
+            Some(vec![one("self", "Include self\n")])
         })
         .unwrap();
         assert!(b.warnings.iter().any(|w| w.kind == WarningKind::Include));
@@ -1523,8 +1629,8 @@ Host *
     #[test]
     fn include_total_size_is_bounded() {
         let big = "#".repeat(MAX_INPUT_BYTES / 2 + 1);
-        let b = parse_with_includes("Include a\nInclude b\nInclude c\nHost x\n", |_| {
-            Some(big.clone())
+        let b = parse_with_includes("Include a\nInclude b\nInclude c\nHost x\n", |p| {
+            Some(vec![one(p, &big)])
         })
         .unwrap();
         assert!(b.warnings.iter().any(|w| w.kind == WarningKind::Limit));

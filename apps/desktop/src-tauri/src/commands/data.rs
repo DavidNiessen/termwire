@@ -145,10 +145,153 @@ fn file_dialog(
     builder
 }
 
-fn ssh_dir() -> Option<PathBuf> {
+fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(|h| PathBuf::from(h).join(".ssh"))
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+fn ssh_dir() -> Option<PathBuf> {
+    home_dir().map(|h| h.join(".ssh"))
+}
+
+/// Characters that make an `Include` argument a glob(3) pattern.
+fn has_glob_meta(s: &str) -> bool {
+    s.contains(['*', '?', '['])
+}
+
+/// Resolves an OpenSSH `Include` argument like a user configuration does: `~` and `~/`
+/// (also `~\` on Windows) are the home directory, other relative paths are relative to
+/// `~/.ssh`. Returns the literal base directory (empty for absolute arguments) and the part
+/// that comes from the argument, which may hold wildcards. `None` for `~user` forms, without
+/// a home directory, and for network or device paths on Windows.
+fn include_path(arg: &str, home: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
+    let (base, rest) = if arg == "~" {
+        (home?.to_path_buf(), PathBuf::new())
+    } else if let Some(rest) = arg
+        .strip_prefix("~/")
+        .or_else(|| arg.strip_prefix("~\\").filter(|_| cfg!(windows)))
+    {
+        (home?.to_path_buf(), PathBuf::from(rest))
+    } else if arg.starts_with('~') {
+        return None;
+    } else if Path::new(arg).is_absolute() {
+        (PathBuf::new(), PathBuf::from(arg))
+    } else {
+        (home?.join(".ssh"), PathBuf::from(arg))
+    };
+    if cfg!(windows) && is_unc_or_device_path(&base.join(&rest).to_string_lossy()) {
+        return None;
+    }
+    Some((base, rest))
+}
+
+/// Expands the glob(3) wildcards (`*`, `?`, `[...]`) of `pattern` below the literal directory
+/// `base`, one path component at a time like OpenSSH: wildcards never match a separator, a
+/// leading `.` must be matched literally, and the matches come in lexical order. Returns at
+/// most `max` paths.
+fn expand_glob(base: &Path, pattern: &Path, max: usize) -> Vec<PathBuf> {
+    use std::path::Component;
+    let mut found = vec![base.to_path_buf()];
+    for comp in pattern.components() {
+        let name = match comp {
+            Component::Normal(n) => n.to_string_lossy(),
+            other => {
+                for f in &mut found {
+                    f.push(other.as_os_str());
+                }
+                continue;
+            }
+        };
+        if !has_glob_meta(&name) {
+            for f in &mut found {
+                f.push(comp.as_os_str());
+            }
+            continue;
+        }
+        let Ok(glob) = globset::GlobBuilder::new(&name)
+            .literal_separator(true)
+            .backslash_escape(!cfg!(windows))
+            .case_insensitive(cfg!(windows))
+            .build()
+        else {
+            return Vec::new();
+        };
+        let matcher = glob.compile_matcher();
+        let dot_ok = name.starts_with('.');
+        let mut next = Vec::new();
+        for dir in &found {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                continue;
+            };
+            let mut names: Vec<std::ffi::OsString> = entries
+                .filter_map(Result::ok)
+                .map(|e| e.file_name())
+                .filter(|n| {
+                    let s = n.to_string_lossy();
+                    (dot_ok || !s.starts_with('.')) && matcher.is_match(&*s)
+                })
+                .collect();
+            names.sort();
+            next.extend(names.into_iter().map(|n| dir.join(n)));
+            if next.len() >= max {
+                break;
+            }
+        }
+        next.truncate(max);
+        found = next;
+        if found.is_empty() {
+            break;
+        }
+    }
+    found
+}
+
+/// Bytes that the included files of one import may take in total.
+struct IncludeBudget {
+    allowed: usize,
+    read: std::cell::Cell<usize>,
+}
+
+/// Reads the files named by an `Include` argument for the `ssh_config` importer, as
+/// `(path, text)` pairs in lexical order. A plain path that cannot be read is `None` (the
+/// importer warns); unreadable glob matches are skipped, as OpenSSH does.
+///
+/// Once the included files exceed the importer's total size limit, later files are not read
+/// any more: they are passed on without text, and the importer, already over its limit,
+/// skips them with a warning.
+fn read_include(
+    arg: &str,
+    home: Option<&Path>,
+    budget: &IncludeBudget,
+) -> Option<Vec<(String, String)>> {
+    let (base, rest) = include_path(arg, home)?;
+    let glob = has_glob_meta(&rest.to_string_lossy());
+    let paths = if glob {
+        expand_glob(&base, &rest, importers::ssh_config::MAX_INCLUDES)
+    } else {
+        vec![base.join(rest)]
+    };
+    let mut out = Vec::new();
+    for p in paths {
+        let name = p.to_string_lossy().into_owned();
+        if budget.read.get() > budget.allowed {
+            out.push((name, String::new()));
+            continue;
+        }
+        match read_limited(&p) {
+            Ok(bytes) => {
+                budget
+                    .read
+                    .set(budget.read.get().saturating_add(bytes.len()));
+                out.push((name, String::from_utf8_lossy(&bytes).into_owned()));
+            }
+            Err(_) if glob => {}
+            Err(_) => return None,
+        }
+    }
+    Some(out)
 }
 
 /// Path of the user's OpenSSH client configuration, if it exists.
@@ -226,24 +369,13 @@ pub fn import_file(
     };
     let bundle = if matches!(format, Format::OpenSshConfig) {
         let main = String::from_utf8_lossy(&bytes).into_owned();
-        let base = path.parent().map(Path::to_path_buf).or_else(ssh_dir);
+        let home = home_dir();
+        let budget = IncludeBudget {
+            allowed: importers::MAX_INPUT_BYTES.saturating_sub(main.len()),
+            read: std::cell::Cell::new(0),
+        };
         importers::ssh_config::parse_with_includes(&main, |inc| {
-            let expanded = inc.strip_prefix("~/").map_or_else(
-                || PathBuf::from(inc),
-                |rest| {
-                    ssh_dir()
-                        .and_then(|d| d.parent().map(|h| h.join(rest)))
-                        .unwrap_or_default()
-                },
-            );
-            let full = if expanded.is_absolute() {
-                expanded
-            } else {
-                base.clone()?.join(expanded)
-            };
-            read_limited(&full)
-                .ok()
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
+            read_include(inc, home.as_deref(), &budget)
         })
     } else {
         importers::import(format, &bytes)
@@ -402,6 +534,80 @@ mod tests {
         ] {
             assert!(!is_unc_or_device_path(p), "{p}");
         }
+    }
+
+    #[test]
+    fn include_paths_follow_openssh() {
+        let home = Path::new("/home/me");
+        let p = |a: &str| include_path(a, Some(home)).map(|(b, r)| b.join(r));
+        assert_eq!(p("~"), Some(home.to_path_buf()));
+        assert_eq!(p("~/x/y"), Some(home.join("x/y")));
+        assert_eq!(p("config.d/*"), Some(home.join(".ssh").join("config.d/*")));
+        assert_eq!(
+            include_path("work", Some(home)),
+            Some((home.join(".ssh"), "work".into()))
+        );
+        assert_eq!(p("~other/config"), None);
+        assert_eq!(include_path("work", None), None);
+        #[cfg(unix)]
+        assert_eq!(p("/etc/ssh/x"), Some(PathBuf::from("/etc/ssh/x")));
+    }
+
+    #[test]
+    fn includes_expand_globs_in_lexical_order() {
+        let home = std::env::temp_dir().join(format!("termwire-inc-[{}]", std::process::id()));
+        let conf = home.join(".ssh/config.d");
+        std::fs::create_dir_all(conf.join("sub")).unwrap();
+        std::fs::create_dir_all(home.join(".ssh/other.d")).unwrap();
+        std::fs::write(conf.join("b.conf"), "Host b").unwrap();
+        std::fs::write(conf.join("a.conf"), "Host a\n").unwrap();
+        std::fs::write(conf.join(".hidden"), "Host h\n").unwrap();
+        std::fs::write(conf.join("c.txt"), "Host c\n").unwrap();
+        std::fs::write(home.join(".ssh/other.d/x.conf"), "Host x\n").unwrap();
+        let budget = || IncludeBudget {
+            allowed: 1024,
+            read: std::cell::Cell::new(0),
+        };
+        let names = |arg: &str| {
+            read_include(arg, Some(&home), &budget()).map(|v| {
+                v.into_iter()
+                    .map(|(p, _)| Path::new(&p).strip_prefix(&home).unwrap().to_path_buf())
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(
+            names("config.d/*").unwrap(),
+            [
+                PathBuf::from(".ssh/config.d/a.conf"),
+                ".ssh/config.d/b.conf".into(),
+                ".ssh/config.d/c.txt".into()
+            ],
+            "directories are skipped, dotfiles need a literal dot"
+        );
+        assert_eq!(
+            names("~/.ssh/*.d/?.conf").unwrap(),
+            [
+                PathBuf::from(".ssh/config.d/a.conf"),
+                ".ssh/config.d/b.conf".into(),
+                ".ssh/other.d/x.conf".into()
+            ]
+        );
+        assert_eq!(names("config.d/.h*").unwrap().len(), 1);
+        assert_eq!(names("nothing/*").unwrap(), Vec::<PathBuf>::new());
+        assert_eq!(names("missing"), None);
+        let text = read_include("config.d/a.conf", Some(&home), &budget()).unwrap();
+        assert_eq!(text[0].1, "Host a\n");
+
+        // Past the budget, files are passed on without being read.
+        let small = IncludeBudget {
+            allowed: 3,
+            read: std::cell::Cell::new(0),
+        };
+        let v = read_include("config.d/*", Some(&home), &small).unwrap();
+        assert_eq!(v[0].1, "Host a\n");
+        assert_eq!(v[1].1, "");
+        assert_eq!(v[2].1, "");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

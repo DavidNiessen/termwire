@@ -232,7 +232,7 @@ proptest! {
 
     #[test]
     fn ssh_config_structured(s in lines(SSH_VOCAB, 40), inc in lines(SSH_VOCAB, 10)) {
-        let b = ssh_config::parse_with_includes(&s, |_| Some(inc.clone())).unwrap();
+        let b = ssh_config::parse_with_includes(&s, |p| Some(vec![(p.to_owned(), inc.clone())])).unwrap();
         check(&b);
     }
 
