@@ -27,30 +27,60 @@ fn decode(s: &str) -> CmdResult<Zeroizing<Vec<u8>>> {
 /// Stores `secret` under `account`.
 #[cfg(not(target_os = "android"))]
 pub fn set(account: &str, secret: &[u8]) -> CmdResult<()> {
-    let entry = keyring::Entry::new(SERVICE, account).map_err(map_err)?;
-    let encoded = Zeroizing::new(STANDARD.encode(secret));
-    entry.set_password(&encoded).map_err(map_err)
+    off_runtime(|| {
+        let entry = keyring::Entry::new(SERVICE, account).map_err(map_err)?;
+        let encoded = Zeroizing::new(STANDARD.encode(secret));
+        entry.set_password(&encoded).map_err(map_err)
+    })
 }
 
 /// Loads the secret stored under `account`, if any.
 #[cfg(not(target_os = "android"))]
 pub fn get(account: &str) -> CmdResult<Option<Zeroizing<Vec<u8>>>> {
-    let entry = keyring::Entry::new(SERVICE, account).map_err(map_err)?;
-    match entry.get_password() {
-        Ok(s) => decode(&Zeroizing::new(s)).map(Some),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(map_err(e)),
-    }
+    off_runtime(|| {
+        let entry = keyring::Entry::new(SERVICE, account).map_err(map_err)?;
+        match entry.get_password() {
+            Ok(s) => decode(&Zeroizing::new(s)).map(Some),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(map_err(e)),
+        }
+    })
 }
 
 /// Removes the secret stored under `account` (missing entries are fine).
 #[cfg(not(target_os = "android"))]
 pub fn delete(account: &str) -> CmdResult<()> {
-    let entry = keyring::Entry::new(SERVICE, account).map_err(map_err)?;
-    match entry.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(map_err(e)),
-    }
+    off_runtime(|| {
+        let entry = keyring::Entry::new(SERVICE, account).map_err(map_err)?;
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(map_err(e)),
+        }
+    })
+}
+
+/// Runs a key store call where it cannot panic. On Linux (and the BSDs) `keyring` talks to
+/// the Secret Service through zbus' blocking API, which drives its own Tokio runtime with
+/// `Runtime::block_on`; that panics ("Cannot start a runtime from within a runtime") on a
+/// thread that is already inside a Tokio runtime, such as an async command's task. The call
+/// therefore runs on a short-lived thread of its own, so callers need not remember
+/// `spawn_blocking`. Key store calls are rare (enrolment, unlock), so the thread is cheap.
+#[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos", windows)))]
+fn off_runtime<T: Send>(f: impl FnOnce() -> CmdResult<T> + Send) -> CmdResult<T> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("keystore".into())
+            .spawn_scoped(scope, f)
+            .map_err(|e| CmdError::internal(format!("cannot start the key store thread: {e}")))?
+            .join()
+            .map_err(|_| CmdError::internal("the system key store call panicked"))?
+    })
+}
+
+/// Apple and Windows key stores are plain synchronous system calls.
+#[cfg(any(target_os = "ios", target_os = "macos", windows))]
+fn off_runtime<T>(f: impl FnOnce() -> CmdResult<T>) -> CmdResult<T> {
+    f()
 }
 
 #[cfg(not(target_os = "android"))]
@@ -125,5 +155,16 @@ impl crate::unlock::KeyStore for OsKeyStore {
     #[cfg(windows)]
     fn pin_tpm(&self) -> Option<&dyn crate::unlock::PinTpm> {
         Some(&crate::unlock::platform::PcpTpm)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    /// Inside a Tokio runtime the Secret Service backend used to panic (zbus' blocking API
+    /// nests a runtime). Whether or not a Secret Service is reachable here, the call must
+    /// return instead of panicking.
+    #[tokio::test]
+    async fn get_inside_a_runtime_does_not_panic() {
+        let _ = super::get("termwire-test:missing-entry");
     }
 }
