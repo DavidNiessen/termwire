@@ -547,3 +547,41 @@ test('collapses the project explorer to its top folder and opens it again', asyn
     'true',
   );
 });
+
+test('renders only the rows in view of a large folder, and moves through all of them', async ({
+  page,
+}) => {
+  const here = local(page);
+  await page.evaluate(() => {
+    const make = (
+      window as unknown as {
+        __mockMakeDir: (s: { type: 'local' }, path: string, parents: boolean) => string | null;
+      }
+    ).__mockMakeDir;
+    for (let i = 0; i < 500; i++) make({ type: 'local' }, `/home/you/Many/d${String(i)}`, true);
+  });
+  await row(here, 'Many').dblclick();
+  const list = here.getByRole('listbox', { name: 'Files' });
+  await expect(row(here, 'd0')).toBeVisible();
+  const rendered = await list.getByRole('option').count();
+  expect(rendered).toBeGreaterThan(10);
+  expect(rendered).toBeLessThan(100);
+  await expect(here.getByText('500 items')).toBeVisible();
+  // The keyboard reaches rows that were not rendered, and scrolls them into view.
+  await row(here, 'd0').click();
+  await page.keyboard.press('End');
+  await expect(row(here, 'd499')).toBeFocused();
+  await expect(row(here, 'd499')).toBeInViewport();
+  await expect(row(here, 'd0')).toHaveCount(0);
+  await page.keyboard.press('Home');
+  await expect(row(here, 'd0')).toBeFocused();
+  // Scrolling renders the rows scrolled to, with their context menu.
+  await list.evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+  await expect(row(here, 'd250')).toBeVisible();
+  await row(here, 'd250').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Open', exact: true })).toBeVisible();
+  // (The rest of the window is hidden from the accessibility tree while the menu is open.)
+  await expect(page.locator('[data-index="250"]')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: 'Open', exact: true })).toHaveCount(0);
+});
