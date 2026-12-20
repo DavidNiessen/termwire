@@ -19,7 +19,9 @@ use crate::prefs::LoggingPrefs;
 use crate::state::AppState;
 use core_model::HostId;
 use parking_lot::Mutex;
-use session_log::{CastHeader, LogId, LogMetadata, LogWriter, SessionKind, WriterOptions};
+use session_log::{
+    CastHeader, LogError, LogId, LogMetadata, LogWriter, SessionKind, WriterOptions,
+};
 use std::fs::File;
 use std::io::BufWriter;
 use std::sync::{Arc, Weak};
@@ -57,6 +59,8 @@ struct Inner {
     /// Added to the index (at the first visible output).
     listed: bool,
     finished: bool,
+    /// Writing the log failed (said once in the app's log; the writer records nothing more).
+    write_failed: bool,
 }
 
 impl Recorder {
@@ -86,6 +90,7 @@ impl Recorder {
             history: Vec::new(),
             listed: false,
             finished: false,
+            write_failed: false,
         };
         let recording = inner.writer.is_some();
         let inner = Arc::new(Mutex::new(inner));
@@ -101,8 +106,10 @@ impl Recorder {
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {
-        if let Some(w) = self.inner.lock().writer.as_mut() {
-            let _ = w.resize(cols, rows);
+        let mut inner = self.inner.lock();
+        if let Some(w) = inner.writer.as_mut() {
+            let wrote = w.resize(cols, rows);
+            inner.wrote(wrote);
         }
     }
 
@@ -169,12 +176,24 @@ fn spawn_flusher(inner: Weak<Mutex<Inner>>) {
             let Some(w) = guard.writer.as_mut() else {
                 break;
             };
-            let _ = w.poll_flush();
+            let wrote = w.poll_flush();
+            guard.wrote(wrote);
         }
     });
 }
 
 impl Inner {
+    /// Takes note of how writing to the log went. After a failure (a full disk, say) the
+    /// writer records nothing more, and the log keeps what it had written completely: the
+    /// first failure is logged, later ones are the same.
+    fn wrote(&mut self, result: Result<(), LogError>) {
+        if let Err(e) = result
+            && !std::mem::replace(&mut self.write_failed, true)
+        {
+            tracing::warn!(error = %e, "could not write a session log: it stops recording");
+        }
+    }
+
     fn metadata(&self, ended_at: Option<i64>, bytes: u64) -> LogMetadata {
         LogMetadata {
             id: self.id,
@@ -207,8 +226,8 @@ impl Inner {
             return;
         }
         if let Some(w) = self.writer.as_mut() {
-            let _ = w.output(data);
-            let _ = w.poll_flush();
+            let wrote = w.output(data).and_then(|()| w.poll_flush());
+            self.wrote(wrote);
         }
         if !self.listed
             && self

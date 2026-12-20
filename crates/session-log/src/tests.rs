@@ -243,6 +243,65 @@ fn recovering_reader_reads_crashed_logs() {
     ));
 }
 
+/// A sink with room for `cap` bytes: it takes what fits, then fails (a full disk).
+struct Disk {
+    data: std::rc::Rc<std::cell::RefCell<Vec<u8>>>,
+    cap: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+impl std::io::Write for Disk {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let mut data = self.data.borrow_mut();
+        let room = self.cap.get().saturating_sub(data.len());
+        if room == 0 {
+            return Err(std::io::Error::other("no space left"));
+        }
+        let n = room.min(buf.len());
+        data.extend_from_slice(&buf[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_failed_write_ends_the_log_at_its_last_complete_chunk() {
+    let id = LogId::new();
+    let data = std::rc::Rc::default();
+    let cap = std::rc::Rc::new(std::cell::Cell::new(usize::MAX));
+    let disk = Disk {
+        data: std::rc::Rc::clone(&data),
+        cap: std::rc::Rc::clone(&cap),
+    };
+    let mut w = LogWriter::create(disk, &key(), id, &header(), WriterOptions::default()).unwrap();
+    w.output_at(ms(0), b"kept\r\n").unwrap();
+    w.flush().unwrap();
+    // The disk fills up in the middle of the next chunk.
+    let len = data.borrow().len();
+    cap.set(len + 10);
+    w.output_at(ms(10), b"lost\r\n").unwrap();
+    assert!(matches!(w.flush(), Err(LogError::Io(_))));
+    assert!(w.has_failed());
+    // Room again: still nothing more is written, after the part of a chunk.
+    cap.set(usize::MAX);
+    let torn = data.borrow().clone();
+    assert_eq!(torn.len(), len + 10);
+    assert!(matches!(
+        w.output_at(ms(20), b"after\r\n"),
+        Err(LogError::Failed)
+    ));
+    assert!(matches!(w.flush(), Err(LogError::Failed)));
+    assert!(matches!(w.finish(), Err(LogError::Failed)));
+    assert_eq!(*data.borrow(), torn);
+    let mut r = LogReader::open_recovering(Cursor::new(&torn), &key(), id).unwrap();
+    let events: Vec<_> = r.by_ref().collect::<Result<_, _>>().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].data, "kept\r\n");
+    assert!(!r.is_complete());
+}
+
 #[test]
 fn search_strips_ansi() {
     let id = LogId::new();

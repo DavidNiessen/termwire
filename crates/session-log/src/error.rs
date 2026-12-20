@@ -23,6 +23,10 @@ pub enum LogError {
     /// The writer was already finished.
     #[error("the log writer is already finished")]
     Finished,
+    /// Writing the log failed earlier (a full disk, say): nothing more is written, and the
+    /// log ends at its last complete chunk (see [`crate::LogReader::open_recovering`]).
+    #[error("the log could not be written earlier and is no longer recorded")]
+    Failed,
     #[error("cryptographic failure: {0}")]
     Crypto(#[from] vault::VaultError),
     #[error("i/o error: {0}")]
