@@ -7875,6 +7875,7 @@ dependencies = [
  "chacha20poly1305",
  "cloud-inventory",
  "core-model",
+ "futures-util",
  "gix",
  "gix-pack",
  "hex",

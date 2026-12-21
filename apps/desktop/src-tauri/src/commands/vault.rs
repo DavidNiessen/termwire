@@ -713,17 +713,28 @@ async fn unlock_with(
             let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let done2 = done.clone();
             session_pin_attempt(state, snap.key(), move |wrap| {
+                {
+                    let mut guard = slot.lock();
+                    let v = same_vault(&mut guard, &name2, vault_id)?;
+                    if !v.is_locked() {
+                        return Ok(None);
+                    }
+                    // As `Vault::unlock_quick` checks before Argon2id.
+                    if !v.accepts_quick(&wrap) {
+                        return Ok(Some(Err(VaultError::NoSuchUnlockMethod)));
+                    }
+                }
+                // Argon2id without the vault lock, which every other command waits for.
+                let opened = match vault::OpenedKey::from_quick(&wrap, pin.as_bytes()) {
+                    Ok(o) => o,
+                    Err(e) => return Ok(Some(Err(e))),
+                };
                 let mut guard = slot.lock();
-                let open = guard
-                    .as_mut()
-                    .filter(|o| o.name == name2 && o.vault.vault_id() == vault_id)
-                    .ok_or_else(|| {
-                        CmdError::new(ErrorCode::NoVault, "another vault was selected")
-                    })?;
-                if !open.vault.is_locked() {
+                let v = same_vault(&mut guard, &name2, vault_id)?;
+                if !v.is_locked() {
                     return Ok(None);
                 }
-                let result = open.vault.unlock_quick(&wrap, pin.as_bytes());
+                let result = v.unlock_opened(opened, &SlotSecret::default()).map(drop);
                 done2.store(result.is_ok(), Ordering::SeqCst);
                 Ok(Some(result))
             })
@@ -734,8 +745,13 @@ async fn unlock_with(
         }
         _ => {
             let inputs = gather(state, &snap, &request).await?;
+            let slots = snap.slots;
             let unlocked = tauri::async_runtime::spawn_blocking(move || -> CmdResult<bool> {
                 let ks = platform::key_store();
+                // Argon2id before taking the vault lock, which every other command waits for.
+                let opened = unlock::open_detached(vault_id, &slots, &inputs)
+                    .transpose()
+                    .map_err(CmdError::from)?;
                 let mut guard = slot.lock();
                 let open = guard
                     .as_mut()
@@ -747,7 +763,12 @@ async fn unlock_with(
                 if !open.vault.is_locked() {
                     return Ok(false);
                 }
-                unlock::apply_unlock(&mut open.vault, &inputs, ks.as_ref())?;
+                match opened {
+                    Some(opened) => {
+                        unlock::apply_opened(&mut open.vault, opened, &inputs, ks.as_ref())?;
+                    }
+                    None => unlock::apply_unlock(&mut open.vault, &inputs, ks.as_ref())?,
+                }
                 if let Err(e) = unlock::migrate_pin(&mut open.vault, &inputs, ks.as_ref()) {
                     tracing::warn!(error = %e, "could not turn the PIN into a session PIN");
                 }
@@ -766,6 +787,18 @@ async fn unlock_with(
         crate::commands::forwarding::autostart(&app2).await;
     });
     Ok(())
+}
+
+/// The vault in the slot, if it is still vault `name` with id `vault_id`.
+fn same_vault<'a>(
+    slot: &'a mut Option<OpenVault>,
+    name: &str,
+    vault_id: Uuid,
+) -> CmdResult<&'a mut Vault> {
+    slot.as_mut()
+        .filter(|o| o.name == name && o.vault.vault_id() == vault_id)
+        .map(|o| &mut o.vault)
+        .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "another vault was selected"))
 }
 
 /// Opens (selecting it if needed) and unlocks vault `name` with one of its unlock methods.
@@ -1118,12 +1151,29 @@ async fn add(state: &AppState, prepared: Prepared, replace: Vec<Uuid>) -> CmdRes
     let slot = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
         let ks = platform::key_store();
+        let locked = || CmdError::new(ErrorCode::Locked, "the vault is locked");
+        let sealer = slot
+            .lock()
+            .as_ref()
+            .filter(|o| !o.vault.is_locked())
+            .map(|o| o.vault.sealer());
+        // Sealed without the vault lock: a password or PIN slot runs Argon2id.
+        let sealed = match sealer.ok_or_else(locked).and_then(|s| {
+            s.and_then(|s| s.seal(&prepared.as_new()))
+                .map_err(CmdError::from)
+        }) {
+            Ok(sealed) => sealed,
+            Err(e) => {
+                prepared.discard(ks.as_ref());
+                return Err(e);
+            }
+        };
         let mut guard = slot.lock();
         let Some(open) = guard.as_mut().filter(|o| !o.vault.is_locked()) else {
             prepared.discard(ks.as_ref());
-            return Err(CmdError::new(ErrorCode::Locked, "the vault is locked"));
+            return Err(locked());
         };
-        unlock::apply_add(&mut open.vault, &prepared, &replace, ks.as_ref())?;
+        unlock::apply_add_sealed(&mut open.vault, sealed, &prepared, &replace, ks.as_ref())?;
         Ok(())
     })
     .await
@@ -1186,11 +1236,13 @@ pub async fn vault_set_password(
     if combined.is_empty() {
         let slot = state.vault.clone();
         tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+            let no_vault = || CmdError::new(ErrorCode::NoVault, "no vault is open");
+            let sealer = slot.lock().as_ref().ok_or_else(no_vault)?.vault.sealer()?;
+            // Argon2id without the vault lock, which every other command waits for.
+            let sealed = sealer.seal(&vault::NewSlot::password(password.as_bytes(), kdf))?;
             let mut guard = slot.lock();
-            let open = guard
-                .as_mut()
-                .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
-            open.vault.set_password(password.as_bytes(), kdf)?;
+            let open = guard.as_mut().ok_or_else(no_vault)?;
+            open.vault.set_password_sealed(sealed)?;
             Ok(())
         })
         .await

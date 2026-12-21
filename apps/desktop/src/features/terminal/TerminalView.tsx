@@ -69,6 +69,7 @@ import {
 import { useFontsLoaded, useTerminalFont } from '@/features/appearance/fonts';
 import { useActiveTheme } from '@/features/appearance/resolve';
 import { useGroups, useHosts, useSaveHost, useSettings, useSnippets } from '@/lib/queries';
+import { deleteSettings, saveSettings } from '@/lib/settingsWrites';
 import { clearedTab, useApp, type TerminalTab } from '@/stores/app';
 
 import { AccessoryBar, showsAccessoryBar } from './AccessoryBar';
@@ -103,7 +104,7 @@ import { listeningSource, usePortsLiveness } from '../ports/liveness';
 import { terminalPorts, usePorts } from '../ports/store';
 import { ResumeNote, type ResumeNoteState } from './ResumeNote';
 import { readResumeProgram, resumeDecision, resumeLine, type ResumeProgram } from './resume';
-import { logDoc, logOf, restoredCards, savedAt } from './savedLog';
+import { LogSaver, logDoc, logOf, onFlushLogs, restoredCards, savedAt } from './savedLog';
 import {
   createJobScreen,
   createJobTracker,
@@ -244,6 +245,8 @@ import { requestClose, splitPane } from './tabActions';
 import { handleOpenReport, listingFor, openFromTerminal, registerFileLinks } from './fileLinks';
 import { currentEditorSettings } from '../editor/settings';
 import { newFile } from '../editor/open';
+import { OutputAcks, parseFrame, rawBytes } from './outputFlow';
+import { latestEvery } from './latest';
 
 /** Where path suggestions can be listed for this tab. */
 function pathSource(tab: TerminalTab): PathSource {
@@ -368,6 +371,9 @@ function playBell(): void {
     // No audio output.
   }
 }
+
+/** Least time between two updates of the tab's title from the shell's (see `latestEvery`). */
+const TITLE_INTERVAL_MS = 250;
 
 function decodeBase64(b64: string): Uint8Array {
   const bin = atob(b64);
@@ -1864,7 +1870,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         updateSticky();
       });
     };
-    term.onScroll(updateSticky);
+    // (xterm reports every line scrolled while it parses output.)
+    term.onScroll(scheduleSticky);
     term.onWriteParsed(scheduleSticky);
     term.onCursorMove(scheduleSticky);
     term.onResize(scheduleSticky);
@@ -2013,8 +2020,12 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.onWriteParsed(() => {
       if (!passwordFrame) passwordFrame = requestAnimationFrame(checkPassword);
     });
-    // The tab's title follows it with the "Shell title" setting (see `useTabTitles`).
-    term.onTitleChange((title) => updateTab(tab.id, { shellTitle: title || undefined }));
+    // The tab's title follows it with the "Shell title" setting (see `useTabTitles`). Programs
+    // animate their title (a spinner): the tab follows at most a few times a second.
+    const shellTitle = latestEvery((title: string) => {
+      updateTab(tab.id, { shellTitle: title || undefined });
+    }, TITLE_INTERVAL_MS);
+    term.onTitleChange((title) => shellTitle.set(title));
     /**
      * The command at the prompt with where it starts on screen (absolute cell index), for
      * text-field style selections. `null` when there is no prompt line to edit.
@@ -2639,6 +2650,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       window.removeEventListener('mouseup', onClickUp, true);
       cancelAnimationFrame(stickyFrame);
       cancelAnimationFrame(liveFrame);
+      shellTitle.flush();
       box?.dispose();
       box = null;
       surfaceBox?.dispose();
@@ -3161,31 +3173,45 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       .catch(() => undefined);
   }, [tab.log, loadingSettings, settings.restoreOutput, hostedAttach, t]);
 
-  // The blocks are kept for the next start (see `savedLog.ts`), shortly after they change; a
-  // closed tab's go with it.
+  // The blocks are kept for the next start (see `savedLog.ts`), once they stopped changing
+  // for a moment (and before the vault locks or the window closes); a closed tab's go with it.
+  const logSaverRef = useRef<LogSaver | null>(null);
+  /** The last save of this tab's output, written or failed: deleting it waits for it. */
+  const logWrittenRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (loadingSettings) return;
     const doc = logDoc(tab.id);
     if (!settings.restoreTabs || !settings.restoreOutput) {
-      void commands.deleteSettings(doc).catch(() => undefined);
+      void logWrittenRef.current.then(() => deleteSettings(doc)).catch(() => undefined);
       return;
     }
-    const save = () => {
-      void commands
-        .saveSettings(doc, logOf(cardsRef.current, Date.now()), true)
-        .then(() => {
+    const saver = new LogSaver(
+      () => cardsRef.current,
+      (log) =>
+        saveSettings(doc, log, true).then(() => {
           // Saved under this tab's id now: the restored session's document is not needed.
           const from = restoredLogRef.current;
           if (from && from !== tab.id) {
             restoredLogRef.current = tab.id;
-            void commands.deleteSettings(logDoc(from)).catch(() => undefined);
+            void deleteSettings(logDoc(from)).catch(() => undefined);
           }
-        })
-        .catch(() => undefined);
+        }),
+    );
+    logSaverRef.current = saver;
+    saver.changed();
+    const off = onFlushLogs(() => saver.flush());
+    return () => {
+      off();
+      logSaverRef.current = null;
+      // Still open (the setting changed, or the view moved): what changed is not lost. A
+      // closed tab's output goes (below); a locked vault saves nothing any more.
+      logWrittenRef.current = useApp.getState().tabs.some((x) => x.id === tab.id)
+        ? saver.flush()
+        : saver.written();
+      saver.dispose();
     };
-    const timer = setTimeout(save, 1500);
-    return () => clearTimeout(timer);
-  }, [cards, tab.id, loadingSettings, settings.restoreTabs, settings.restoreOutput]);
+  }, [tab.id, loadingSettings, settings.restoreTabs, settings.restoreOutput]);
+  useEffect(() => logSaverRef.current?.changed(), [cards]);
   useEffect(
     () => () => {
       // Closed, not taken away by locking the vault or opening another (it reopens from the
@@ -3195,7 +3221,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Kept for "Reopen closed" while it remembers this terminal.
       if (restoreOutput) keepClosedOutput(tab.id, logOf(cardsRef.current, Date.now()));
       if (restoreTabs && restoreOutput) {
-        void commands.deleteSettings(logDoc(tab.id)).catch(() => undefined);
+        void logWrittenRef.current
+          .then(() => deleteSettings(logDoc(tab.id)))
+          .catch(() => undefined);
       }
     },
     [tab.id],
@@ -3987,6 +4015,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         });
       });
     };
+    // Rows scrolled back to are coloured once shown (only rows near the viewport are kept).
+    const highlightOnScroll = term.onScroll(() => {
+      if (settingsRef.current.highlightKeywords) highlightSoon();
+    });
     /** Output for the terminal itself (not tmux control mode). */
     const showOutput = (raw: Uint8Array, shown?: () => void) => {
       lastOutputRef.current = Date.now();
@@ -4173,49 +4205,71 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         setResumeNote({ kind: 'ask', program: waiting });
         return () => {
           disposed = true;
+          highlightOnScroll.dispose();
         };
       }
       firstResume = takeResume();
       if (decision === 'off') firstResume = null;
     }
-    const events = new Channel<SessionEvent>();
+    const events = new Channel<SessionEvent | ArrayBuffer>();
     /** Names this session's status records (see `programStatus.ts`). */
     const statusSession = crypto.randomUUID();
-    events.onmessage = (ev) => {
+    // The core reads on while what it sent is parsed (see `outputFlow.ts`).
+    const acks = new OutputAcks((id, bytes) => {
+      void commands.sessionAck(id, bytes).catch(() => undefined);
+    });
+    /** The terminal's output (see `showOutput`). */
+    const terminalOutput = (bytes: Uint8Array) => {
+      // The screen drawn again on attaching (see `hosted`), up to its last byte.
+      const replayed = Math.min(replayLeft, bytes.length);
+      replayLeft -= replayed;
+      const replayEnd =
+        replayed > 0 && replayLeft === 0
+          ? () => {
+              replayingRef.current = false;
+            }
+          : undefined;
+      const splitter = splitterRef.current;
+      if (settingsRef.current.tmuxIntegration || splitter.active) {
+        for (const part of splitter.feed(bytes)) {
+          if (part.kind === 'terminal') showOutput(part.data);
+          else if (part.kind === 'line') tmuxRef.current?.handleLine(part.line);
+          else if (part.kind === 'enter') startTmux();
+          else endTmux();
+        }
+        if (replayEnd) term.write('', replayEnd);
+      } else showOutput(bytes, replayEnd);
+      if (
+        replayed < bytes.length &&
+        (!document.hasFocus() || useApp.getState().activeTab !== tab.id)
+      ) {
+        updateTab(tab.id, { unread: true });
+      }
+      // Parsed once everything written before this is (whichever way it went).
+      const n = bytes.length;
+      term.write('', () => acks.parsed(n));
+    };
+    events.onmessage = (message) => {
       if (disposed) return;
+      const raw = rawBytes(message);
+      if (raw) {
+        const frame = parseFrame(raw);
+        if (frame?.kind === 'terminal') terminalOutput(frame.data);
+        else if (frame?.kind === 'job') {
+          const n = frame.data.length;
+          const job = jobTrackerRef.current.running().find((j) => j.id === frame.id);
+          if (job) job.screen.write(frame.data, () => acks.parsed(n));
+          // A block's output comes only after its `jobStarted` (the core holds it back until
+          // then) and before its `jobEnded`: one not known here ended with the terminal or view.
+          else acks.parsed(n);
+        }
+        return;
+      }
+      const ev = message as SessionEvent;
       switch (ev.type) {
         case 'programStatus':
           useProgramStatus.getState().apply(tab.id, statusSession, ev.version, ev.records);
           break;
-        case 'output': {
-          const bytes = decodeBase64(ev.data);
-          // The screen drawn again on attaching (see `hosted`), up to its last byte.
-          const replayed = Math.min(replayLeft, bytes.length);
-          replayLeft -= replayed;
-          const replayEnd =
-            replayed > 0 && replayLeft === 0
-              ? () => {
-                  replayingRef.current = false;
-                }
-              : undefined;
-          const splitter = splitterRef.current;
-          if (settingsRef.current.tmuxIntegration || splitter.active) {
-            for (const part of splitter.feed(bytes)) {
-              if (part.kind === 'terminal') showOutput(part.data);
-              else if (part.kind === 'line') tmuxRef.current?.handleLine(part.line);
-              else if (part.kind === 'enter') startTmux();
-              else endTmux();
-            }
-            if (replayEnd) term.write('', replayEnd);
-          } else showOutput(bytes, replayEnd);
-          if (
-            replayed < bytes.length &&
-            (!document.hasFocus() || useApp.getState().activeTab !== tab.id)
-          ) {
-            updateTab(tab.id, { unread: true });
-          }
-          break;
-        }
         case 'status':
           if (ev.status === 'connected') {
             updateTab(tab.id, { status: 'connected' });
@@ -4257,12 +4311,6 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           setJobs(tracker.running());
           break;
         }
-        case 'jobOutput':
-          jobTrackerRef.current
-            .running()
-            .find((j) => j.id === ev.id)
-            ?.screen.write(decodeBase64(ev.data));
-          break;
         case 'jobEnded':
           endJob(ev.id, ev.code);
           break;
@@ -4416,6 +4464,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           // disconnected, with nothing to send to.
           if (closed) return;
           sessionRef.current = id;
+          acks.attach(id);
           // The programs of an earlier session (before a reconnect) are not this one's; one
           // attached to again tells its own.
           updateTab(tab.id, attachTo ? { sessionId: id } : { sessionId: id, resume: null });
@@ -4452,6 +4501,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     }, 0);
     return () => {
       disposed = true;
+      acks.dispose();
       // Its session (closed here) takes its programs with it.
       useProgramStatus.getState().ended(tab.id);
       clearTimeout(opening);
@@ -4459,6 +4509,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       // Integration loading into it is given up: it never mutes or types into the next one.
       cancelBoot();
       cancelAnimationFrame(highlightFrame);
+      highlightOnScroll.dispose();
       pendingInputRef.current = null;
       tmuxRef.current?.dispose();
       tmuxRef.current = null;
@@ -5146,11 +5197,19 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           break;
       }
     };
-    // Scrolling with the mouse moves the text under the cursor box: draw it again.
-    const sub = term.onScroll(() => setCopyMode((m) => (m ? { ...m } : m)));
+    // Scrolling with the mouse moves the text under the cursor box: draw it again, once a
+    // frame (xterm reports every line scrolled).
+    let frame = 0;
+    const sub = term.onScroll(() => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        setCopyMode((m) => (m ? { ...m } : m));
+      });
+    });
     return () => {
       modalKeysRef.current = null;
       sub.dispose();
+      cancelAnimationFrame(frame);
     };
   }, [copyMode, t]);
 

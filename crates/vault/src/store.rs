@@ -240,6 +240,120 @@ pub enum UnlockOutcome {
     LegacyAutoUnlock(Uuid),
 }
 
+/// A vault key opened without the vault handle: the slow part of an unlock (Argon2id) runs on
+/// a copy of the slots ([`Self::from_slot`]) or on the session PIN's in-memory wrap
+/// ([`Self::from_quick`]), so whoever guards the handle need not wait for it.
+/// [`Vault::unlock_opened`] then loads it, if the way in is still there.
+pub struct OpenedKey {
+    vault_id: Uuid,
+    source: OpenedFrom,
+    key: SymmetricKey,
+}
+
+enum OpenedFrom {
+    Slot(Slot),
+    Quick { pin_id: Uuid },
+}
+
+impl std::fmt::Debug for OpenedKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenedKey")
+            .field("vault_id", &self.vault_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl OpenedKey {
+    /// Opens slot `slot_id` of `slots` (as [`Vault::slots`] returned them) with `secret`.
+    /// PIN slots count their attempts in the file, so they are refused: unlock those with
+    /// [`Vault::unlock`].
+    pub fn from_slot(
+        vault_id: Uuid,
+        slots: &[Slot],
+        slot_id: Uuid,
+        secret: &SlotSecret<'_>,
+    ) -> Result<Self, VaultError> {
+        let slot = slots
+            .iter()
+            .find(|s| s.id == slot_id)
+            .ok_or(VaultError::NoSuchUnlockMethod)?;
+        if slot.kind == SlotKind::Pin {
+            return Err(VaultError::Invalid(
+                "PIN slots count their attempts: unlock with the vault handle".into(),
+            ));
+        }
+        let key = slot.open(vault_id, secret)?;
+        Ok(Self {
+            vault_id,
+            source: OpenedFrom::Slot(slot.clone()),
+            key,
+        })
+    }
+
+    /// Opens the session PIN's in-memory wrap with `pin`.
+    pub fn from_quick(wrap: &QuickUnlock, pin: &[u8]) -> Result<Self, VaultError> {
+        let key = wrap.open(pin)?;
+        Ok(Self {
+            vault_id: wrap.vault_id(),
+            source: OpenedFrom::Quick {
+                pin_id: wrap.pin_id(),
+            },
+            key,
+        })
+    }
+}
+
+/// Seals new slots without the vault handle (Argon2id for a password or PIN slot), for
+/// [`Vault::add_sealed`], [`Vault::replace_sealed`] and [`Vault::set_password_sealed`].
+pub struct SlotSealer {
+    vault_id: Uuid,
+    key: SymmetricKey,
+}
+
+impl std::fmt::Debug for SlotSealer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SlotSealer")
+            .field("vault_id", &self.vault_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SlotSealer {
+    /// Wraps the vault key into a new slot.
+    pub fn seal(&self, new: &NewSlot<'_>) -> Result<SealedSlot, VaultError> {
+        Ok(SealedSlot {
+            vault_id: self.vault_id,
+            key: self.key.clone(),
+            slot: Slot::seal(&self.key, self.vault_id, new, now_ms())?,
+        })
+    }
+}
+
+/// A slot sealed by a [`SlotSealer`], not stored yet.
+pub struct SealedSlot {
+    vault_id: Uuid,
+    /// The key it wraps, to check that it is still the vault's key when stored.
+    key: SymmetricKey,
+    slot: Slot,
+}
+
+impl std::fmt::Debug for SealedSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SealedSlot")
+            .field("vault_id", &self.vault_id)
+            .field("slot", &self.slot.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SealedSlot {
+    /// The id the slot gets.
+    #[must_use]
+    pub fn id(&self) -> Uuid {
+        self.slot.id
+    }
+}
+
 /// The outcome of [`Vault::rotate_key`].
 #[derive(Debug)]
 #[non_exhaustive]
@@ -301,6 +415,20 @@ pub struct Vault {
     state: Option<Unlocked>,
     /// Tampering found in the header by this handle (see [`crate::integrity`]).
     integrity_issues: Vec<String>,
+    /// Inside [`Self::batch`].
+    batch: Option<Batch>,
+}
+
+/// A [`Vault::batch`] under way.
+#[derive(Default)]
+struct Batch {
+    /// The cached documents as they were before the batch wrote them (`None`: not cached),
+    /// put back if it rolls back.
+    undo: HashMap<String, Option<Doc>>,
+    /// Why a write of the batch failed. SQLite may have rolled the transaction back itself
+    /// then (`SQLITE_FULL`, `SQLITE_IOERR`, `RAISE(ROLLBACK)`...), and a later write would
+    /// commit on its own: none is made, and the batch fails even if its caller went on.
+    failed: Option<String>,
 }
 
 impl std::fmt::Debug for Vault {
@@ -464,6 +592,7 @@ impl Vault {
                 docs: HashMap::new(),
             }),
             integrity_issues: Vec::new(),
+            batch: None,
         })
     }
 
@@ -496,6 +625,7 @@ impl Vault {
             clock: Clock::new(DeviceId(device)),
             state: None,
             integrity_issues: Vec::new(),
+            batch: None,
         })
     }
 
@@ -561,6 +691,60 @@ impl Vault {
             return self.finish_legacy(&slot, secret);
         }
         Ok(UnlockOutcome::Done)
+    }
+
+    /// Loads a key opened with [`OpenedKey`]. The way in must still be there as it was
+    /// read (a slot removed or replaced meanwhile does not unlock, nor does a session PIN
+    /// changed meanwhile). `secret` is what opened it: a version 1 password slot is re-sealed
+    /// with it. An unlocked vault is left as it is if the key is its own.
+    pub fn unlock_opened(
+        &mut self,
+        opened: OpenedKey,
+        secret: &SlotSecret<'_>,
+    ) -> Result<UnlockOutcome, VaultError> {
+        if opened.vault_id != self.header.vault_id {
+            return Err(VaultError::NoSuchUnlockMethod);
+        }
+        self.refresh()?;
+        let slot = match opened.source {
+            OpenedFrom::Slot(slot) => {
+                let current = self.header.slot(slot.id)?;
+                if current.blob != slot.blob
+                    || current.kind != slot.kind
+                    || current.legacy != slot.legacy
+                {
+                    return Err(VaultError::NoSuchUnlockMethod);
+                }
+                Some(slot)
+            }
+            OpenedFrom::Quick { pin_id } => {
+                if self
+                    .header
+                    .quick_pin
+                    .as_ref()
+                    .is_none_or(|p| p.id != pin_id)
+                {
+                    return Err(VaultError::NoSuchUnlockMethod);
+                }
+                None
+            }
+        };
+        if !self.is_locked() {
+            self.check_same_key(&opened.key)?;
+            return Ok(UnlockOutcome::Done);
+        }
+        self.load(opened.key)?;
+        match slot {
+            Some(slot) if slot.legacy => self.finish_legacy(&slot, secret),
+            _ => Ok(UnlockOutcome::Done),
+        }
+    }
+
+    /// Whether `wrap` belongs to the session PIN stored now (as [`Self::unlock_quick`]
+    /// checks before it runs Argon2id).
+    #[must_use]
+    pub fn accepts_quick(&self, wrap: &QuickUnlock) -> bool {
+        wrap.matches(self.header.vault_id, self.header.quick_pin.as_ref())
     }
 
     /// Checks `secret` against slot `slot_id` without unlocking or changing anything, e.g.
@@ -747,8 +931,34 @@ impl Vault {
 
     /// Adds a slot (requires the vault to be unlocked). Returns its id.
     pub fn add_slot(&mut self, new: &NewSlot<'_>) -> Result<Uuid, VaultError> {
-        let vault_id = self.header.vault_id;
-        let slot = Slot::seal(&self.unlocked()?.key, vault_id, new, now_ms())?;
+        let sealed = self.sealer()?.seal(new)?;
+        self.add_sealed(sealed)
+    }
+
+    /// A [`SlotSealer`] for this vault's key (requires the vault to be unlocked).
+    pub fn sealer(&self) -> Result<SlotSealer, VaultError> {
+        Ok(SlotSealer {
+            vault_id: self.header.vault_id,
+            key: self.unlocked()?.key.clone(),
+        })
+    }
+
+    /// The slot of a sealed slot, if it wraps this vault's key (requires the vault to be
+    /// unlocked; the key may have been rotated since it was sealed).
+    fn check_sealed(&self, sealed: SealedSlot) -> Result<Slot, VaultError> {
+        if sealed.vault_id != self.header.vault_id
+            || self.unlocked()?.key.as_bytes() != sealed.key.as_bytes()
+        {
+            return Err(VaultError::Invalid(
+                "the vault key changed while the unlock method was set up".into(),
+            ));
+        }
+        Ok(sealed.slot)
+    }
+
+    /// [`Self::add_slot`] with a slot sealed beforehand. Returns its id.
+    pub fn add_sealed(&mut self, sealed: SealedSlot) -> Result<Uuid, VaultError> {
+        let slot = self.check_sealed(sealed)?;
         let id = slot.id;
         self.update_header(|h| {
             h.slots.push(slot);
@@ -760,8 +970,17 @@ impl Vault {
     /// Replaces slot `slot_id` by `new` in one header write (change the password or PIN,
     /// turn two-factor unlock on or off). Returns the new slot's id.
     pub fn replace_slot(&mut self, slot_id: Uuid, new: &NewSlot<'_>) -> Result<Uuid, VaultError> {
-        let vault_id = self.header.vault_id;
-        let slot = Slot::seal(&self.unlocked()?.key, vault_id, new, now_ms())?;
+        let sealed = self.sealer()?.seal(new)?;
+        self.replace_sealed(slot_id, sealed)
+    }
+
+    /// [`Self::replace_slot`] with a slot sealed beforehand. Returns its id.
+    pub fn replace_sealed(
+        &mut self,
+        slot_id: Uuid,
+        sealed: SealedSlot,
+    ) -> Result<Uuid, VaultError> {
+        let slot = self.check_sealed(sealed)?;
         let id = slot.id;
         self.update_header(|h| {
             let before = h.slots.clone();
@@ -878,10 +1097,18 @@ impl Vault {
 
     /// Sets or replaces the master password (the password-only slot).
     pub fn set_password(&mut self, password: &[u8], kdf: KdfParams) -> Result<(), VaultError> {
-        let new = NewSlot::password(password, kdf);
+        let sealed = self.sealer()?.seal(&NewSlot::password(password, kdf))?;
+        self.set_password_sealed(sealed)
+    }
+
+    /// [`Self::set_password`] with a password slot sealed beforehand.
+    pub fn set_password_sealed(&mut self, sealed: SealedSlot) -> Result<(), VaultError> {
+        if sealed.slot.kind != SlotKind::Password {
+            return Err(VaultError::Invalid("not a password slot".into()));
+        }
         match self.slot_of(SlotKind::Password).map(|s| s.id) {
-            Some(id) => self.replace_slot(id, &new).map(drop),
-            None => self.add_slot(&new).map(drop),
+            Some(id) => self.replace_sealed(id, sealed).map(drop),
+            None => self.add_sealed(sealed).map(drop),
         }
     }
 
@@ -1260,6 +1487,55 @@ impl Vault {
         self.delete_record(T::KIND, &record)
     }
 
+    /// Runs `f` with every entity, settings and secret write it makes in one database
+    /// transaction (e.g. an import of many records: one commit instead of one per record).
+    /// If `f` fails, nothing it wrote is kept. Other changes (unlock methods, sync) are not
+    /// allowed inside. A batch inside a batch is part of the outer one.
+    pub fn batch<R, E: From<VaultError>>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.unlocked()?;
+        if self.batch.is_some() {
+            return f(self);
+        }
+        self.conn
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(VaultError::from)?;
+        self.batch = Some(Batch::default());
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        let Batch { undo, failed } = self.batch.take().unwrap_or_default();
+        let committed = match (&out, failed) {
+            (Ok(Ok(_)), Some(why)) => Err(VaultError::BatchFailed(why)),
+            (Ok(Ok(_)), None) => self.conn.execute_batch("COMMIT").map_err(VaultError::from),
+            _ => Err(VaultError::Invalid("the batch failed".into())),
+        };
+        if let Err(e) = committed {
+            if !self.conn.is_autocommit() {
+                let _ = self.conn.execute_batch("ROLLBACK");
+            }
+            // Nothing of the batch is in the file (no write follows a failed one, see
+            // `persist`), so the cache goes back to what it was.
+            if let Some(state) = self.state.as_mut() {
+                for (record, doc) in undo {
+                    match doc {
+                        Some(d) => state.docs.insert(record, d),
+                        None => state.docs.remove(&record),
+                    };
+                }
+            }
+            match out {
+                Ok(Ok(_)) => return Err(e.into()),
+                Ok(Err(e)) => return Err(e),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        match out {
+            Ok(r) => r,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+
     // ----- settings -----------------------------------------------------------------------
 
     /// Stores a settings document (an arbitrary JSON object) under `name`.
@@ -1433,80 +1709,95 @@ impl Vault {
         let vault_id = self.header.vault_id;
         let key = self.unlocked()?.key.clone();
         let mut decoded = Vec::with_capacity(ops.len());
-        for sealed in ops {
-            let exists: bool = self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM ops WHERE id = ?1)",
-                [sealed.id.to_string()],
-                |r| r.get(0),
-            )?;
-            if exists {
-                continue;
+        let mut seen = std::collections::HashSet::with_capacity(ops.len());
+        {
+            let mut exists = self
+                .conn
+                .prepare_cached("SELECT EXISTS(SELECT 1 FROM ops WHERE id = ?1)")?;
+            for sealed in ops {
+                // The same op twice in one batch is applied once.
+                if !seen.insert(sealed.id)
+                    || exists.query_row([sealed.id.to_string()], |r| r.get(0))?
+                {
+                    continue;
+                }
+                let plain = key.open(op_aad(vault_id, sealed.id).as_bytes(), &sealed.blob)?;
+                let op: Op = serde_json::from_slice(&plain)?;
+                if op.id != sealed.id {
+                    return Err(VaultError::Corrupt("op id mismatch".into()));
+                }
+                if self.clock.is_too_far_ahead(op.hlc) {
+                    return Err(VaultError::Corrupt(format!(
+                        "op {} is dated too far in the future",
+                        op.id
+                    )));
+                }
+                decoded.push((sealed, op));
             }
-            let plain = key.open(op_aad(vault_id, sealed.id).as_bytes(), &sealed.blob)?;
-            let op: Op = serde_json::from_slice(&plain)?;
-            if op.id != sealed.id {
-                return Err(VaultError::Corrupt("op id mismatch".into()));
-            }
-            if self.clock.is_too_far_ahead(op.hlc) {
-                return Err(VaultError::Corrupt(format!(
-                    "op {} is dated too far in the future",
-                    op.id
-                )));
-            }
-            decoded.push((sealed, op));
         }
+        // Every op is applied to its record's document in memory; each document is then
+        // sealed and written once, however many ops it got.
         let mut events = Vec::new();
-        // Documents changed by this import, cached only once the transaction is committed:
-        // a failed import must leave the cache as it was, like the file.
-        let mut changed: HashMap<String, Doc> = HashMap::new();
+        let mut touched: Vec<(String, Doc)> = Vec::new();
+        let mut index: HashMap<String, usize> = HashMap::new();
         let tx = self.conn.unchecked_transaction()?;
-        for (sealed, op) in decoded {
-            self.clock.observe(op.hlc);
-            let cached = changed
-                .get(&op.record)
-                .or_else(|| self.state.as_ref().and_then(|s| s.docs.get(&op.record)));
-            let mut doc = match cached {
-                Some(d) => d.clone(),
-                None => read_doc_raw(&tx, &key, vault_id, &op.record)?
-                    .unwrap_or_else(|| Doc::new(op.kind.clone())),
-            };
-            tx.execute(
+        {
+            let mut insert_op = tx.prepare_cached(
                 "INSERT INTO ops (id, local, remote, blob) VALUES (?1, 0, 1, ?2)",
-                params![sealed.id.to_string(), sealed.blob],
             )?;
-            // This device's own records (its sync targets and state, consent lists, local
-            // secrets) are never synced, so no other device may write them.
-            if doc.local {
-                continue;
+            for (sealed, op) in decoded {
+                self.clock.observe(op.hlc);
+                let i = if let Some(i) = index.get(&op.record) {
+                    *i
+                } else {
+                    let cached = self.state.as_ref().and_then(|s| s.docs.get(&op.record));
+                    let doc = if let Some(d) = cached {
+                        d.clone()
+                    } else {
+                        read_doc_raw(&tx, &key, vault_id, &op.record)?
+                            .unwrap_or_else(|| Doc::new(op.kind.clone()))
+                    };
+                    index.insert(op.record.clone(), touched.len());
+                    touched.push((op.record.clone(), doc));
+                    touched.len() - 1
+                };
+                insert_op.execute(params![sealed.id.to_string(), sealed.blob])?;
+                let doc = &mut touched[i].1;
+                // This device's own records (its sync targets and state, consent lists, local
+                // secrets) are never synced, so no other device may write them.
+                if doc.local {
+                    continue;
+                }
+                let before = doc.to_value();
+                doc.apply(op.hlc, &op.change);
+                let after = doc.to_value();
+                if before != after {
+                    events.push(ChangeEvent {
+                        kind: doc.kind.clone(),
+                        record: op.record.clone(),
+                        deleted: after.is_none(),
+                    });
+                }
             }
-            let before = doc.to_value();
-            doc.apply(op.hlc, &op.change);
-            let blob = key.seal(
-                doc_aad(vault_id, &op.record).as_bytes(),
-                &serde_json::to_vec(&doc)?,
-            )?;
-            tx.execute(
-                "INSERT INTO docs (record, blob) VALUES (?1, ?2)
-                 ON CONFLICT(record) DO UPDATE SET blob = excluded.blob",
-                params![op.record, blob],
-            )?;
-            let after = doc.to_value();
-            if before != after {
-                events.push(ChangeEvent {
-                    kind: doc.kind.clone(),
-                    record: op.record.clone(),
-                    deleted: after.is_none(),
-                });
+            let mut write_doc = tx.prepare_cached(UPSERT_DOC)?;
+            for (record, doc) in &touched {
+                if doc.local {
+                    continue;
+                }
+                let blob = key.seal(
+                    doc_aad(vault_id, record).as_bytes(),
+                    &serde_json::to_vec(doc)?,
+                )?;
+                write_doc.execute(params![record, blob])?;
             }
-            changed.insert(op.record, doc);
         }
         tx.commit()?;
         if let Some(state) = self.state.as_mut() {
-            state.docs.extend(
-                changed
-                    .into_iter()
-                    .filter(|(record, _)| !record.starts_with("secret:")),
-            );
+            for (record, doc) in touched {
+                if !doc.local && !record.starts_with("secret:") {
+                    state.docs.insert(record, doc);
+                }
+            }
         }
         Ok(events)
     }
@@ -1744,29 +2035,61 @@ impl Vault {
     ) -> Result<(), VaultError> {
         let vault_id = self.header.vault_id;
         let key = self.unlocked()?.key.clone();
-        let tx = self.conn.unchecked_transaction()?;
-        for op in if local { &[] } else { ops } {
-            let blob = key.seal(op_aad(vault_id, op.id).as_bytes(), &serde_json::to_vec(op)?)?;
-            tx.execute(
-                "INSERT INTO ops (id, local, remote, blob) VALUES (?1, 0, 0, ?2)",
-                params![op.id.to_string(), blob],
-            )?;
+        if let Some(batch) = self.batch.as_mut() {
+            // Inside a batch, its transaction holds the writes; once one failed, or the
+            // transaction is gone, nothing more is written.
+            if let Some(why) = &batch.failed {
+                return Err(VaultError::BatchFailed(why.clone()));
+            }
+            let written = if self.conn.is_autocommit() {
+                Err(VaultError::BatchFailed(
+                    "the database ended the transaction".into(),
+                ))
+            } else {
+                write_rows(&self.conn, &key, vault_id, ops, record, &doc, local)
+            };
+            if let Err(e) = &written {
+                batch.failed = Some(e.to_string());
+            }
+            written?;
+        } else {
+            let tx = self.conn.unchecked_transaction()?;
+            write_rows(&tx, &key, vault_id, ops, record, &doc, local)?;
+            tx.commit()?;
         }
-        let blob = key.seal(
-            doc_aad(vault_id, record).as_bytes(),
-            &serde_json::to_vec(&doc)?,
-        )?;
-        tx.execute(
-            "INSERT INTO docs (record, blob) VALUES (?1, ?2)
-             ON CONFLICT(record) DO UPDATE SET blob = excluded.blob",
-            params![record, blob],
-        )?;
-        tx.commit()?;
         if cache && let Some(state) = self.state.as_mut() {
-            state.docs.insert(record.to_owned(), doc);
+            let before = state.docs.insert(record.to_owned(), doc);
+            if let Some(batch) = self.batch.as_mut() {
+                batch.undo.entry(record.to_owned()).or_insert(before);
+            }
         }
         Ok(())
     }
+}
+
+/// Writes a record's document and, unless it is `local`, its operations (see
+/// [`Vault::persist`]).
+fn write_rows(
+    conn: &Connection,
+    key: &SymmetricKey,
+    vault_id: Uuid,
+    ops: &[Op],
+    record: &str,
+    doc: &Doc,
+    local: bool,
+) -> Result<(), VaultError> {
+    for op in if local { &[] } else { ops } {
+        let blob = key.seal(op_aad(vault_id, op.id).as_bytes(), &serde_json::to_vec(op)?)?;
+        conn.prepare_cached("INSERT INTO ops (id, local, remote, blob) VALUES (?1, 0, 0, ?2)")?
+            .execute(params![op.id.to_string(), blob])?;
+    }
+    let blob = key.seal(
+        doc_aad(vault_id, record).as_bytes(),
+        &serde_json::to_vec(doc)?,
+    )?;
+    conn.prepare_cached(UPSERT_DOC)?
+        .execute(params![record, blob])?;
+    Ok(())
 }
 
 #[allow(
@@ -1807,9 +2130,8 @@ fn read_doc_raw(
     record: &str,
 ) -> Result<Option<Doc>, VaultError> {
     let blob: Option<Vec<u8>> = conn
-        .query_row("SELECT blob FROM docs WHERE record = ?1", [record], |r| {
-            r.get(0)
-        })
+        .prepare_cached("SELECT blob FROM docs WHERE record = ?1")?
+        .query_row([record], |r| r.get(0))
         .optional()?;
     match blob {
         None => Ok(None),
@@ -1819,6 +2141,9 @@ fn read_doc_raw(
         }
     }
 }
+
+const UPSERT_DOC: &str = "INSERT INTO docs (record, blob) VALUES (?1, ?2)
+     ON CONFLICT(record) DO UPDATE SET blob = excluded.blob";
 
 fn doc_aad(vault_id: Uuid, record: &str) -> String {
     format!("termwire/doc/v1|{vault_id}|{record}")

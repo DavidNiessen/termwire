@@ -86,6 +86,11 @@ export function changeTone(c: GitChange): GitTone {
 const TONE_RANK: Record<GitTone, number> = { danger: 3, warning: 2, success: 1, info: 0 };
 
 /** Indexes a status: changed files and the folders above them. */
+/** The key of the repository at `root` of `source` (`Repo.key`). */
+function repoKeyOf(source: FsSource, root: string): string {
+  return `${sourceKey(source)}\n${normPath(root)}`;
+}
+
 export function buildRepo(source: FsSource, status: GitStatus): Repo {
   const root = normPath(status.root);
   const files = new Map<string, GitFile>();
@@ -108,7 +113,7 @@ export function buildRepo(source: FsSource, status: GitStatus): Repo {
     if (f.path.endsWith('/')) dirs.set(abs, 'success');
   }
   return {
-    key: `${sourceKey(source)}\n${root}`,
+    key: repoKeyOf(source, root),
     source,
     status,
     files,
@@ -251,13 +256,19 @@ function applyStatus(key: string, source: FsSource, status: GitStatus | null): v
     );
     return;
   }
-  const repo = buildRepo(source, status);
-  const old = useGit.getState().repos[repo.key];
-  const same = old && JSON.stringify(old.status) === JSON.stringify(status);
-  useGit.setState((s) => ({
-    repos: same ? s.repos : { ...s.repos, [repo.key]: repo },
-    folders: s.folders[key] === repo.key ? s.folders : { ...s.folders, [key]: repo.key },
-  }));
+  const repoKey = repoKeyOf(source, status.root);
+  const old = useGit.getState().repos[repoKey];
+  const same = old !== undefined && JSON.stringify(old.status) === JSON.stringify(status);
+  // (Read every few seconds: unchanged, the state stays the same, and nothing renders again.)
+  const repo = same ? old : buildRepo(source, status);
+  useGit.setState((s) =>
+    s.repos[repoKey] === repo && s.folders[key] === repoKey
+      ? s
+      : {
+          repos: s.repos[repoKey] === repo ? s.repos : { ...s.repos, [repoKey]: repo },
+          folders: s.folders[key] === repoKey ? s.folders : { ...s.folders, [key]: repoKey },
+        },
+  );
   // Unless the app's own git command reads them again already.
   if (old && refsMoved(old.status, status) && !reloading.has(repo.key))
     void reloadQueries(repo.key);

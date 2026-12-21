@@ -18,7 +18,9 @@ import {
 } from 'lucide-react';
 import {
   Fragment,
+  memo,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -26,6 +28,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
 
 import { Tooltip } from '@/components/ui/controls';
 import { ContextMenu, type MenuItemDef } from '@/components/ui/overlay';
@@ -256,7 +259,11 @@ function BroadcastBadge({ ws }: { ws: WorkspaceTab }) {
   );
 }
 
-function Pane({
+/**
+ * One pane of a split. It renders again only when its own tab or the split changes, not when
+ * another pane's title, status or activity does.
+ */
+const Pane = memo(function Pane({
   ws,
   pane,
   active,
@@ -322,7 +329,7 @@ function Pane({
             <TerminalSlot id={pane.id} visible={active && shown} className="min-h-0 flex-1" />
           ) : (
             <div className="flex min-h-0 flex-1">
-              <ExplorerPane pane={pane} header={header} />
+              <ExplorerPane pane={pane} header={header} active={active && shown} />
             </div>
           )}
         </>
@@ -360,7 +367,7 @@ function Pane({
       ) : null}
     </div>
   );
-}
+});
 
 /** Where divider `index` of a split is, in percent of the split (its `aria-valuenow`). */
 function dividerValue(sizes: readonly number[], index: number): number {
@@ -645,13 +652,17 @@ function PaneSwitcher({ ws, panes }: { ws: WorkspaceTab; panes: PaneTab[] }) {
 
 export function WorkspaceView({ ws, active }: { ws: WorkspaceTab; active: boolean }) {
   const bp = useBreakpoint();
-  const tabs = useApp((s) => s.tabs);
+  // This split's panes alone: other tabs changing (titles, activity) do not render it again.
+  const list = useApp(
+    useShallow((s) =>
+      ws.panes.flatMap((id) => {
+        const p = s.tabs.find((x) => x.id === id);
+        return isPaneTab(p) ? [p] : [];
+      }),
+    ),
+  );
   const phone = bp === 'phone';
-  const panes = new Map<string, PaneTab>();
-  for (const id of ws.panes) {
-    const p = tabs.find((x) => x.id === id);
-    if (isPaneTab(p)) panes.set(id, p);
-  }
+  const panes = useMemo(() => new Map(list.map((p) => [p.id, p])), [list]);
   // Phones show the focused pane on its own.
   const view: WorkspaceTab = phone ? { ...ws, zoomed: ws.focused ?? ws.panes[0] ?? null } : ws;
 
@@ -667,14 +678,14 @@ export function WorkspaceView({ ws, active }: { ws: WorkspaceTab; active: boolea
   }, [active, ws.focused, ws.zoomed, ws.panes.length]);
 
   // Broadcast needs two terminals: it ends when fewer are left.
-  const broadcastable = canBroadcast(ws, tabs);
+  const broadcastable = useApp((s) => canBroadcast(ws, s.tabs));
   useEffect(() => {
     if (ws.broadcast && !broadcastable) setBroadcast(ws.id, false);
   }, [ws.broadcast, broadcastable, ws.id]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {phone ? <PaneSwitcher ws={ws} panes={[...panes.values()]} /> : null}
+      {phone ? <PaneSwitcher ws={ws} panes={list} /> : null}
       <div className={cn('relative min-h-0 flex-1', view.zoomed && 'invisible')}>
         <PaneTree
           ws={view}

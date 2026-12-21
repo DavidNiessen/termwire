@@ -2167,8 +2167,7 @@ test('a reopened terminal shows the blocks of its last session', async ({ page, 
   const cards = page.getByTestId('block-card');
   await page.keyboard.type('echo from the last session\r');
   await expect(cards.filter({ hasText: 'echo from the last session' })).toHaveCount(1);
-  // Saving is debounced.
-  await page.waitForTimeout(2000);
+  // Saved once it stops changing for a while, and before the vault locks: at once here.
   await page.getByRole('tab', { name: 'Home' }).click();
   await page.getByRole('button', { name: 'Lock vault' }).first().click();
   await page.getByLabel('Master password').fill('password');

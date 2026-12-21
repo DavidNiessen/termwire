@@ -34,6 +34,7 @@ use core_model::{Snippet, SnippetId};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// Default maximum number of suggestions.
 pub const DEFAULT_LIMIT: usize = 20;
@@ -261,6 +262,40 @@ pub struct KnownCommand {
     pub description: Option<String>,
 }
 
+/// The commands found on a machine, prepared for [`Completer::set_command_set`]: sorted by
+/// name, without duplicates or names the engine cannot offer. Building it sorts the whole
+/// listing, so it is built once per listing and shared (behind an [`Arc`]) by every
+/// completer that uses it.
+#[derive(Debug, Clone, Default)]
+pub struct KnownCommandSet {
+    list: Vec<KnownCommand>,
+    /// The names in lower case, as Windows shells compare them.
+    keys: std::collections::HashSet<String>,
+}
+
+impl KnownCommandSet {
+    #[must_use]
+    pub fn new(commands: impl IntoIterator<Item = KnownCommand>) -> Self {
+        let mut list: Vec<KnownCommand> = commands
+            .into_iter()
+            .filter(|c| {
+                !c.name.is_empty() && !c.name.contains('/') && !has_space_or_control(&c.name)
+            })
+            .take(MAX_ENTRIES)
+            .collect();
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        list.dedup_by(|a, b| a.name == b.name);
+        let keys = list.iter().map(|c| c.name.to_ascii_lowercase()).collect();
+        Self { list, keys }
+    }
+
+    /// The commands, sorted by name.
+    #[must_use]
+    pub fn commands(&self) -> &[KnownCommand] {
+        &self.list
+    }
+}
+
 #[derive(Debug, Clone)]
 struct SnippetEntry {
     id: SnippetId,
@@ -274,12 +309,11 @@ struct SnippetEntry {
 #[derive(Debug, Clone)]
 pub struct Completer {
     specs: Cow<'static, SpecSet>,
-    history: HistoryIndex,
-    snippets: Vec<SnippetEntry>,
-    /// Commands found on the machine (sorted by name, no duplicates).
-    commands: Vec<KnownCommand>,
-    /// Their names in lower case, as Windows shells compare them.
-    command_keys: std::collections::HashSet<String>,
+    // Shared, so that a clone (one per request) copies none of them; changed copy-on-write.
+    history: Arc<HistoryIndex>,
+    snippets: Arc<Vec<SnippetEntry>>,
+    /// Commands found on the machine.
+    commands: Arc<KnownCommandSet>,
     /// Environment variables for `$NAME` completion.
     env: Vec<crate::generators::Value>,
     /// Quoting rules and conventions of the shell.
@@ -299,10 +333,9 @@ impl Completer {
     pub fn new() -> Self {
         Self {
             specs: Cow::Borrowed(SpecSet::builtin()),
-            history: HistoryIndex::new(),
-            snippets: Vec::new(),
-            commands: Vec::new(),
-            command_keys: std::collections::HashSet::new(),
+            history: Arc::new(HistoryIndex::new()),
+            snippets: Arc::new(Vec::new()),
+            commands: Arc::new(KnownCommandSet::default()),
             env: crate::generators::env_values(std::iter::empty()),
             dialect: Dialect::Posix,
             limit: DEFAULT_LIMIT,
@@ -347,17 +380,17 @@ impl Completer {
 
     /// Mutable access to the history index (to record executed commands).
     pub fn history_mut(&mut self) -> &mut HistoryIndex {
-        &mut self.history
+        Arc::make_mut(&mut self.history)
     }
 
     /// Replaces the history index.
     pub fn set_history(&mut self, history: HistoryIndex) {
-        self.history = history;
+        self.history = Arc::new(history);
     }
 
     /// Replaces the snippets offered as suggestions.
     pub fn set_snippets(&mut self, snippets: &[Snippet]) {
-        self.snippets = snippets
+        let entries = snippets
             .iter()
             .take(MAX_SNIPPETS)
             .map(|s| SnippetEntry {
@@ -368,28 +401,24 @@ impl Completer {
                 script_lower: s.script.to_lowercase(),
             })
             .collect();
+        self.snippets = Arc::new(entries);
     }
 
     /// Sets the commands that exist on the machine (from `PATH`, builtins, aliases), offered
     /// at the command position next to the commands with a spec.
     pub fn set_commands(&mut self, commands: impl IntoIterator<Item = KnownCommand>) {
-        let mut list: Vec<KnownCommand> = commands
-            .into_iter()
-            .filter(|c| {
-                !c.name.is_empty() && !c.name.contains('/') && !has_space_or_control(&c.name)
-            })
-            .take(MAX_ENTRIES)
-            .collect();
-        list.sort_by(|a, b| a.name.cmp(&b.name));
-        list.dedup_by(|a, b| a.name == b.name);
-        self.command_keys = list.iter().map(|c| c.name.to_ascii_lowercase()).collect();
-        self.commands = list;
+        self.set_command_set(Arc::new(KnownCommandSet::new(commands)));
+    }
+
+    /// [`Self::set_commands`] with a set built beforehand (and shared).
+    pub fn set_command_set(&mut self, commands: Arc<KnownCommandSet>) {
+        self.commands = commands;
     }
 
     /// The commands set with [`Self::set_commands`].
     #[must_use]
     pub fn commands(&self) -> &[KnownCommand] {
-        &self.commands
+        self.commands.commands()
     }
 
     /// The commands the history starts with (aliases and functions included), leaving out
@@ -550,7 +579,7 @@ impl Completer {
         }
         let q = query.to_lowercase();
         let q_ascii = query.to_ascii_lowercase();
-        for s in &self.snippets {
+        for s in self.snippets.iter() {
             let score = if s.label_lower.starts_with(&q) {
                 Some(700.0 - (s.label.len() as f64).min(99.0))
             } else if let Some(quality) = fuzzy_quality(q_ascii.as_bytes(), s.label.as_bytes()) {
@@ -673,6 +702,7 @@ impl Completer {
             .map(|(n, d)| ((*n).to_owned(), Some(format!("shell builtin · {d}"))));
         let machine = self
             .commands
+            .list
             .iter()
             .map(|c| (c.name.clone(), c.description.clone()));
         for (name, description) in machine.chain(builtins) {
@@ -725,9 +755,10 @@ impl Completer {
     /// Whether a command of the machine is called `name` (compared as the shell does).
     fn has_command(&self, name: &str) -> bool {
         if self.dialect.is_windows() {
-            self.command_keys.contains(&name.to_ascii_lowercase())
+            self.commands.keys.contains(&name.to_ascii_lowercase())
         } else {
             self.commands
+                .list
                 .binary_search_by(|c| c.name.as_str().cmp(name))
                 .is_ok()
         }
@@ -745,7 +776,7 @@ impl Completer {
         if builtin || crate::generators::INTEGRATION_COMMANDS.contains(&name) {
             return Some(true);
         }
-        if self.commands.is_empty() {
+        if self.commands.list.is_empty() {
             return None;
         }
         Some(self.has_command(name))
@@ -2302,6 +2333,53 @@ mod tests {
         assert_eq!(c.expected, Some(ArgKind::Project));
         let bound = if cfg!(debug_assertions) { 300 } else { 10 };
         assert!(best.as_millis() < bound, "took {best:?}");
+    }
+
+    #[test]
+    fn a_shared_command_set_completes_like_its_own_list() {
+        let found = || {
+            [
+                ("quuxctl", Some("executable in /usr/bin")),
+                ("Quuxtool", None),
+                ("git", None),
+                ("quuxctl", None),
+                ("bad/name", None),
+            ]
+            .map(|(name, description)| KnownCommand {
+                name: name.into(),
+                description: description.map(Into::into),
+            })
+        };
+        let set = Arc::new(KnownCommandSet::new(found()));
+        assert_eq!(
+            set.commands()
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Quuxtool", "git", "quuxctl"]
+        );
+        for dialect in [Dialect::Posix, Dialect::PowerShell] {
+            let mut own = Completer::new();
+            own.set_dialect(dialect);
+            own.set_commands(found());
+            let mut shared = Completer::new();
+            shared.set_dialect(dialect);
+            shared.set_command_set(set.clone());
+            for line in ["quux", "qu", "g", "quuxtool "] {
+                assert_eq!(
+                    labels(&own.complete(line, line.len(), NOW)),
+                    labels(&shared.complete(line, line.len(), NOW)),
+                    "{line}"
+                );
+            }
+        }
+        // A clone shares the history until one of them records a command.
+        let mut a = Completer::new();
+        a.history_mut().record("make deploy", Some(NOW));
+        let mut b = a.clone();
+        b.history_mut().record("make test", Some(NOW));
+        assert_eq!(a.history().items().len(), 1);
+        assert_eq!(b.history().items().len(), 2);
     }
 
     #[test]

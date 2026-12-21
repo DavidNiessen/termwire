@@ -6,6 +6,7 @@ use tauri::{AppHandle, State};
 
 use crate::agent::tools::editor::AgentEditorResponse;
 use crate::agent::{self, AgentDecision, AgentSettings, AgentState, AgentStatus, AuditEntry};
+use crate::commands::run_blocking;
 use crate::error::{CmdError, CmdResult, ErrorCode};
 
 /// Agent settings, connected clients and setup snippets.
@@ -18,15 +19,22 @@ pub fn agent_status(app: AppHandle) -> AgentStatus {
 /// Saves agent settings and starts or stops the local endpoint.
 #[tauri::command]
 #[specta::specta]
-pub fn agent_save_settings(app: AppHandle, settings: AgentSettings) -> CmdResult<AgentStatus> {
+pub async fn agent_save_settings(
+    app: AppHandle,
+    settings: AgentSettings,
+) -> CmdResult<AgentStatus> {
     if !cfg!(desktop) && settings.enabled {
         return Err(CmdError::new(
             ErrorCode::Unsupported,
             "AI agents connect to the desktop app",
         ));
     }
-    agent::update_settings(&app, settings)?;
-    Ok(agent::status(&app))
+    // Writes the vault and the access file.
+    run_blocking(move || {
+        agent::update_settings(&app, settings)?;
+        Ok(agent::status(&app))
+    })
+    .await
 }
 
 /// Answers an approval request.
@@ -54,9 +62,13 @@ pub fn agent_audit_log(state: State<'_, Arc<AgentState>>) -> Vec<AuditEntry> {
 /// Replaces the access token and disconnects every agent.
 #[tauri::command]
 #[specta::specta]
-pub fn agent_rotate_token(app: AppHandle) -> CmdResult<AgentStatus> {
-    agent::rotate_token(&app)?;
-    Ok(agent::status(&app))
+pub async fn agent_rotate_token(app: AppHandle) -> CmdResult<AgentStatus> {
+    // Writes the token file.
+    run_blocking(move || {
+        agent::rotate_token(&app)?;
+        Ok(agent::status(&app))
+    })
+    .await
 }
 
 /// Disconnects every agent without changing settings.

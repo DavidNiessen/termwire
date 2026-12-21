@@ -68,11 +68,12 @@ pub fn spawn(
         );
         loop {
             tokio::select! {
-                ev = events.recv() => match ev {
+                // Not while the terminal in the UI is behind (see `flow`): the server is held
+                // back meanwhile, input still goes through.
+                ev = async { sink.writable().await; events.recv().await } => match ev {
                     Some(Event::Output(data)) => {
-                        // Shown before it is recorded: the log never holds up the screen.
-                        sink.output(&data);
                         rec.output(&data);
+                        sink.output(data);
                     }
                     Some(Event::Status(_)) => {}
                     Some(Event::Closed { reason }) => {

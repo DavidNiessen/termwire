@@ -26,7 +26,9 @@ import {
   type RunbookRun,
   type Snippet,
   type SnippetPackage,
+  type VaultChanged,
 } from './ipc';
+import { queueSettings, readSettings } from './settingsWrites';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -55,6 +57,17 @@ const kindToKey: Record<string, string[]> = {
   log: ['logs'],
 };
 
+/**
+ * The queries a vault change makes stale: those of its kind, and for a settings document
+ * only those of that document (some change all the time, e.g. the open tabs). Everything
+ * for a kind this does not know.
+ */
+export function changedQueries(e: VaultChanged): { queryKey: string[] } | undefined {
+  if (e.kind === 'settings' && e.name !== undefined) return { queryKey: ['settings', e.name] };
+  const key = kindToKey[e.kind];
+  return key ? { queryKey: key } : undefined;
+}
+
 /** Keeps the query cache in sync with changes made anywhere (other windows, sync, imports). */
 export function useVaultEvents(enabled: boolean): void {
   const qc = useQueryClient();
@@ -64,8 +77,7 @@ export function useVaultEvents(enabled: boolean): void {
     let cancelled = false;
     let unlistenRuns: (() => void) | undefined;
     void onVaultChanged((e) => {
-      const key = kindToKey[e.kind];
-      void qc.invalidateQueries(key ? { queryKey: key } : undefined);
+      void qc.invalidateQueries(changedQueries(e));
       // Open logs that were still being recorded may have ended or grown, and output searched
       // before may have changed (a log ended, or went).
       if (e.kind === 'log') {
@@ -161,66 +173,51 @@ export const useSaveKnownHost = () =>
 export const useDeleteKnownHost = () =>
   useDelete('knownHosts', (id) => commands.deleteKnownHost(id));
 
-/**
- * Saves of each settings document, one after the other: each one saves the document as it is
- * once the one before has been saved, so that none undoes another.
- */
-const settingsSaves = new Map<string, Promise<unknown>>();
-
-function serializeSave<R>(name: string, job: () => Promise<R>): Promise<R> {
-  const run = (settingsSaves.get(name) ?? Promise.resolve()).then(job);
-  const tail = run.catch(() => undefined);
-  settingsSaves.set(name, tail);
-  void tail.then(() => {
-    if (settingsSaves.get(name) === tail) settingsSaves.delete(name);
-  });
-  return run;
-}
-
 /** A change to a settings document: keys to merge in, or the whole document. */
 type SettingsChange<T> = { patch: Partial<T> } | { value: T };
 
 /** Typed settings document stored (encrypted) in the vault. */
 export function useSettings<T extends object>(name: string, defaults: T) {
   const qc = useQueryClient();
-  const queryKey = ['settings', name];
-  const queryFn = async () => {
-    const v = await commands.getSettings(name);
-    return { ...defaults, ...((v ?? {}) as Partial<T>) };
-  };
-  const query = useQuery({ queryKey, queryFn });
-  const mutation = useMutation({
-    mutationFn: (change: SettingsChange<T>) =>
-      serializeSave(name, async () => {
-        // Merged into the document as stored (with the changes before it), never into the
-        // defaults shown while it loads: that would save them over the user's settings.
-        const base = qc.getQueryData<T>(queryKey) ?? (await qc.query({ queryKey, queryFn }));
-        const value = 'value' in change ? change.value : { ...base, ...change.patch };
-        qc.setQueryData(queryKey, value);
-        await commands.saveSettings(name, value, false);
-        return value;
-      }),
-    onMutate: (change) => {
-      // Shown at once when the document is there; otherwise once it has loaded.
-      const current = qc.getQueryData<T>(queryKey);
-      if ('value' in change) qc.setQueryData(queryKey, change.value);
-      else if (current) qc.setQueryData(queryKey, { ...current, ...change.patch });
-    },
-    onError: (e) => {
-      toast.error(errorMessage(e));
-      // What is shown goes back to what is stored.
-      void qc.invalidateQueries({ queryKey });
-    },
+  const key = ['settings', name];
+  const withDefaults = (v: unknown): T => ({ ...defaults, ...((v ?? {}) as Partial<T>) });
+  const query = useQuery({
+    queryKey: key,
+    // Not older than a change still being saved (see `change`).
+    queryFn: async () => withDefaults(await readSettings(name)),
   });
+  /**
+   * Shows a change at once where the document is loaded, and saves it in the order made, one
+   * write of the document after the other (see `settingsWrites`). Each change is merged into
+   * the document as stored with the changes before it, never into the defaults shown while it
+   * loads or could not be read: that would save them over the user's settings. A failed save
+   * shows what is stored again.
+   */
+  const change = (c: SettingsChange<T>) => {
+    const shown = qc.getQueryData<T>(key);
+    if ('value' in c) qc.setQueryData(key, c.value);
+    else if (shown) qc.setQueryData(key, { ...shown, ...c.patch });
+    let saving = false;
+    queueSettings(name, async () => {
+      // The writes queued before are done. Read here, not through the query: its read waits
+      // for this write.
+      const base = qc.getQueryData<T>(key) ?? withDefaults(await commands.getSettings(name));
+      const value = 'value' in c ? c.value : { ...base, ...c.patch };
+      qc.setQueryData(key, value);
+      saving = true;
+      await commands.saveSettings(name, value, false);
+    }).catch((e: unknown) => {
+      toast.error(errorMessage(e));
+      // What is shown goes back to what is stored (a document that could not be read shows
+      // nothing of the change).
+      if (saving) void qc.invalidateQueries({ queryKey: key });
+    });
+  };
   return {
     settings: query.data ?? defaults,
     loading: query.isLoading,
-    update: (patch: Partial<T>) => {
-      mutation.mutate({ patch });
-    },
+    update: (patch: Partial<T>) => change({ patch }),
     /** Saves `value` as the whole document (`update` merges, so it cannot remove a key). */
-    replace: (value: T) => {
-      mutation.mutate({ value });
-    },
+    replace: (value: T) => change({ value }),
   };
 }

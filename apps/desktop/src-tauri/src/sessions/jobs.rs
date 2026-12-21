@@ -7,18 +7,16 @@
 //! Where the hidden shell runs is the terminal's [`Place`]: this computer, the session host
 //! (for terminals that keep running when the app closes, so their background blocks do too),
 //! or the same SSH connection. Each runs in a pseudo-terminal of its own, the size of the
-//! terminal's. What it writes goes to the terminal's tab as [`SessionEvent::JobOutput`] (never
-//! into the terminal itself), and the tab can stop it at any time: Ctrl+C written to its
+//! terminal's. What it writes goes to the terminal's tab as raw output of its own (see
+//! [`super::ipc::JOB`]; never into the terminal itself, but under the terminal's flow control), and the tab can stop it at any time: Ctrl+C written to its
 //! terminal ([`Stop::Interrupt`]), or every process it started killed ([`Stop::Kill`]).
 //!
 //! A background block ends with its terminal, unless the terminal keeps running in the session
 //! host: then its blocks keep running there too, and come back with it when it is attached to
 //! again ([`reattach`]).
 
-use super::{EventSink, Out, SessionEvent};
+use super::{EventSink, SessionEvent};
 use crate::error::{CmdError, CmdResult, ErrorCode};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -224,10 +222,10 @@ pub async fn start(
     let (tx, rx) = mpsc::unbounded_channel();
     let jobs = app.state::<Jobs>();
     jobs.add(&id, terminal, tx);
-    sink.event(SessionEvent::JobStarted { job: info });
+    let out = sink.job_started(info);
     let app = app.clone();
     let nonce = sink.nonce().to_owned();
-    tauri::async_runtime::spawn(run(app, id, sink, nonce, hidden, rx));
+    tauri::async_runtime::spawn(run(app, id, sink, out, nonce, hidden, rx));
     Ok(())
 }
 
@@ -261,17 +259,15 @@ pub async fn reattach(
         let id = uuid::Uuid::now_v7().to_string();
         let (tx, rx) = mpsc::unbounded_channel();
         app.state::<Jobs>().add(&id, terminal, tx);
-        sink.event(SessionEvent::JobStarted {
-            job: JobInfo {
-                id: id.clone(),
-                command: job.command,
-                cwd: job.cwd,
-                started_at: job.started_at,
-                reattached: true,
-            },
+        let out = sink.job_started(JobInfo {
+            id: id.clone(),
+            command: job.command,
+            cwd: job.cwd,
+            started_at: job.started_at,
+            reattached: true,
         });
         let nonce = sink.nonce().to_owned();
-        tauri::async_runtime::spawn(run(app.clone(), id, sink.clone(), nonce, hidden, rx));
+        tauri::async_runtime::spawn(run(app.clone(), id, sink.clone(), out, nonce, hidden, rx));
     }
 }
 
@@ -283,9 +279,13 @@ enum Event {
     Exited(Option<i32>),
 }
 
+/// Events of a hidden shell waiting to be handled: while its terminal's UI is behind, its
+/// reading stops once these are queued.
+const EVENT_QUEUE: usize = 64;
+
 /// A hidden shell that runs.
 struct Hidden {
-    events: mpsc::UnboundedReceiver<Event>,
+    events: mpsc::Receiver<Event>,
     control: Control,
     /// Its output starts with the runner's ready report (a new one; not when attached to
     /// again).
@@ -324,7 +324,7 @@ impl Control {
             Self::Local(p) => p.resize(cols, rows),
             #[cfg(desktop)]
             Self::Hosted { client, id } => {
-                let _ = client.resize(*id, cols, rows).await;
+                let _ = client.tell_resize(*id, cols, rows).await;
             }
             Self::Ssh(c) => c.resize(cols, rows).await,
         }
@@ -336,8 +336,9 @@ impl Control {
             #[cfg(desktop)]
             Self::Local(p) => p.kill(),
             #[cfg(desktop)]
+            // Nothing here needs its answer.
             Self::Hosted { client, id } => {
-                let _ = client.kill(*id).await;
+                let _ = client.tell_kill(*id).await;
             }
             Self::Ssh(c) => c.kill(pid).await,
         }
@@ -360,12 +361,13 @@ impl Control {
 /// Ctrl+C, as a terminal sends it.
 const CTRL_C: &[u8] = b"\x03";
 
-/// Runs background block `id` until it ends: its output and end go to `sink`, the stops and
-/// resizes of `commands` to it.
+/// Runs background block `id` until it ends: its output and end go to `out` (waiting on
+/// `sink`'s flow control), the stops and resizes of `commands` to it.
 async fn run(
     app: tauri::AppHandle,
     id: String,
     sink: EventSink,
+    out: super::JobOutput,
     nonce: String,
     hidden: Hidden,
     mut commands: mpsc::UnboundedReceiver<Command>,
@@ -380,44 +382,40 @@ async fn run(
     let mut pid = None;
     let mut killed = false;
     let mut interrupted = false;
-    // Its output, then its end (which must not overtake the output before it).
-    let (out_tx, out_rx) = mpsc::unbounded_channel();
-    {
-        let sink = sink.clone();
-        let ended = sink.clone();
-        let id = id.clone();
-        tauri::async_runtime::spawn(super::forward_output(
-            out_rx,
-            move |buf| {
-                sink.try_event(SessionEvent::JobOutput {
-                    id: id.clone(),
-                    data: STANDARD.encode(buf),
-                })
-            },
-            move |event| ended.try_event(event),
-        ));
-    }
-    let code = loop {
-        tokio::select! {
-            ev = events.recv() => match ev {
-                Some(Event::Output(data)) => {
-                    let data = match ready.as_mut() {
-                        Some(r) => {
-                            let out = r.push(&data);
-                            if let Some(p) = r.ready() {
-                                pid = Some(p).filter(|p| *p > 1);
-                                ready = None;
-                            }
-                            out
-                        }
-                        None => data,
-                    };
-                    if !data.is_empty() {
-                        let _ = out_tx.send(Out::Data(data));
-                    }
+    // Shows what it wrote, without the runner's ready report.
+    let shown = |ready: &mut Option<ReadyScanner>, pid: &mut Option<u32>, data: Vec<u8>| {
+        let data = match ready.as_mut() {
+            Some(r) => {
+                let shown = r.push(&data);
+                if let Some(p) = r.ready() {
+                    *pid = Some(p).filter(|p| *p > 1);
+                    *ready = None;
                 }
-                Some(Event::Exited(code)) => break code,
-                None => break None,
+                shown
+            }
+            None => data,
+        };
+        out.output(data);
+    };
+    /// How the loop ended.
+    enum Leave {
+        Exited(Option<i32>),
+        Detach,
+        End,
+    }
+    let end = loop {
+        tokio::select! {
+            // Not while the terminal's UI is behind (see `flow`): the hidden shell waits.
+            ev = async { sink.writable().await; events.recv().await } => match ev {
+                Some(Event::Output(data)) => shown(&mut ready, &mut pid, data),
+                Some(Event::Exited(code)) => {
+                    // What it wrote last and is queued already.
+                    while let Ok(Event::Output(data)) = events.try_recv() {
+                        shown(&mut ready, &mut pid, data);
+                    }
+                    break Leave::Exited(code);
+                }
+                None => break Leave::Exited(None),
             },
             cmd = commands.recv() => match cmd {
                 Some(Command::Stop(Stop::Interrupt)) => {
@@ -429,33 +427,40 @@ async fn run(
                     control.kill(pid).await;
                 }
                 Some(Command::Resize(cols, rows)) => control.resize(cols, rows).await,
-                Some(Command::Detach) => {
-                    control.detach().await;
-                    app.state::<Jobs>().remove(&id);
-                    return;
-                }
-                Some(Command::End) | None => {
-                    control.end(pid).await;
-                    app.state::<Jobs>().remove(&id);
-                    return;
-                }
+                Some(Command::Detach) => break Leave::Detach,
+                Some(Command::End) | None => break Leave::End,
             },
         }
     };
+    // Its events are not taken from here: what reads them ends (and a session host's hold
+    // on them with it, see `session_host::client::Events`).
+    drop(events);
+    let code = match end {
+        Leave::Exited(code) => code,
+        Leave::Detach => {
+            control.detach().await;
+            app.state::<Jobs>().remove(&id);
+            return;
+        }
+        Leave::End => {
+            control.end(pid).await;
+            app.state::<Jobs>().remove(&id);
+            return;
+        }
+    };
     app.state::<Jobs>().remove(&id);
-    let ended = SessionEvent::JobEnded {
+    // After what it wrote last.
+    out.event(SessionEvent::JobEnded {
         id,
         code,
         stopped: killed || interrupted,
-    };
-    // (The forwarder only stops once the UI is gone.)
-    let _ = out_tx.send(Out::Event(ended));
+    });
 }
 
 /// Hidden shells on this computer.
 #[cfg(desktop)]
 mod local {
-    use super::{Control, Event, Hidden};
+    use super::{Control, EVENT_QUEUE, Event, Hidden};
     use crate::error::{CmdError, CmdResult};
     use crate::sessions::local::PtyWriter;
     use parking_lot::Mutex;
@@ -543,7 +548,7 @@ mod local {
             .map_err(|e| CmdError::internal(e.to_string()))?;
         let (writer, _) = PtyWriter::spawn(writer);
         let master = Arc::new(Mutex::new(Some(pair.master)));
-        let (tx, events) = mpsc::unbounded_channel();
+        let (tx, events) = mpsc::channel(EVENT_QUEUE);
         let out = tx.clone();
         let answer = writer.clone();
         let (reader_done, reader_ended) = std::sync::mpsc::channel::<()>();
@@ -562,7 +567,8 @@ mod local {
                             answer.write(b"\x1b[1;1R".to_vec());
                             data = rest;
                         }
-                        if out.send(Event::Output(data.to_vec())).is_err() {
+                        // Waits while its terminal's UI is behind (see `run`).
+                        if out.blocking_send(Event::Output(data.to_vec())).is_err() {
                             break;
                         }
                     }
@@ -578,13 +584,14 @@ mod local {
                 .ok()
                 .map(|s| i32::try_from(s.exit_code()).unwrap_or(i32::MAX));
             // Its end follows the rest of its output: closing the terminal ends the output
-            // the reader sees (ConPTY keeps it open until then).
+            // the reader sees (ConPTY keeps it open until then), unless something it started
+            // keeps the terminal open.
             let master = closing.lock().take();
             drop(master);
             if reader_ended.recv_timeout(READER_GRACE).is_err() {
                 log::info!("a background block's output did not end: it ends without the rest");
             }
-            let _ = tx.send(Event::Exited(code));
+            let _ = tx.blocking_send(Event::Exited(code));
         });
         Ok(Hidden {
             events,
@@ -605,10 +612,11 @@ mod hosted {
     use super::{Control, Event, Hidden, HostedParent, JobInfo};
     use crate::error::{CmdError, CmdResult};
     use crate::session_host::{JobMeta, Meta};
+    use session_host::client::Events;
     use session_host::{Client, CreateSpec, HostEvent, SessionInfo};
     use std::sync::Arc;
     use term_intel::background::Background;
-    use tokio::sync::{mpsc, mpsc::UnboundedReceiver};
+    use tokio::sync::mpsc;
 
     /// The environment the hidden shell starts with: the app's, as for the terminal's own
     /// shell (the runner sets the shell's).
@@ -622,28 +630,25 @@ mod hosted {
         env
     }
 
-    fn wire(
-        client: Arc<Client>,
-        info: &SessionInfo,
-        events: UnboundedReceiver<HostEvent>,
-        fresh: bool,
-    ) -> Hidden {
-        let (tx, rx) = mpsc::unbounded_channel();
+    fn wire(client: Arc<Client>, info: &SessionInfo, events: Events, fresh: bool) -> Hidden {
+        let (tx, rx) = mpsc::channel(super::EVENT_QUEUE);
         let mut events = events;
         tokio::spawn(async move {
             while let Some(ev) = events.recv().await {
                 let stop = match ev {
-                    HostEvent::Output(d) => tx.send(Event::Output(d)).is_err(),
+                    HostEvent::Output(d) => tx.send(Event::Output(d)).await.is_err(),
                     HostEvent::Exited(code) => {
-                        let _ = tx.send(Event::Exited(
-                            code.map(|c| i32::try_from(c).unwrap_or(i32::MAX)),
-                        ));
+                        let _ = tx
+                            .send(Event::Exited(
+                                code.map(|c| i32::try_from(c).unwrap_or(i32::MAX)),
+                            ))
+                            .await;
                         true
                     }
                     HostEvent::Resume(_) => false,
                     // Taken over elsewhere, or the host went away: it ends here.
                     HostEvent::Detached | HostEvent::Lost => {
-                        let _ = tx.send(Event::Exited(None));
+                        let _ = tx.send(Event::Exited(None)).await;
                         true
                     }
                 };
@@ -722,6 +727,7 @@ mod hosted {
 mod ssh {
     use super::{Control, Event, Hidden};
     use crate::error::{CmdError, CmdResult};
+    use crate::sessions::backlog::Backlog;
     use ssh_engine::{ShellEvent, ShellHandle, ShellRequest};
     use term_intel::background::Background;
     use tokio::sync::mpsc;
@@ -821,22 +827,36 @@ mod ssh {
             })
             .await
             .map_err(|e| CmdError::internal(e.to_string()))?;
-        let (tx, events) = mpsc::unbounded_channel();
+        let (tx, events) = mpsc::channel(super::EVENT_QUEUE);
         tokio::spawn(async move {
+            // Read on while the terminal's UI is behind: the connection must not wait for
+            // it (see `backlog`).
+            let mut backlog = Backlog::default();
             let mut code = None;
-            while let Some(ev) = shell_events.recv().await {
-                match ev {
-                    ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. } => {
-                        if tx.send(Event::Output(d)).is_err() {
-                            return;
+            let mut ended = false;
+            while !ended || !backlog.is_empty() {
+                tokio::select! {
+                    ev = shell_events.recv(), if !ended => match ev {
+                        Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. }) => {
+                            backlog.push(d, drop);
                         }
-                    }
-                    ShellEvent::ExitStatus(c) => code = Some(i32::try_from(c).unwrap_or(i32::MAX)),
-                    ShellEvent::Closed => break,
-                    _ => {}
+                        Some(ShellEvent::ExitStatus(c)) => {
+                            code = Some(i32::try_from(c).unwrap_or(i32::MAX));
+                        }
+                        Some(ShellEvent::Closed) | None => ended = true,
+                        Some(_) => {}
+                    },
+                    permit = tx.reserve(), if !backlog.is_empty() => match permit {
+                        Ok(permit) => {
+                            if let Some(d) = backlog.pop() {
+                                permit.send(Event::Output(d));
+                            }
+                        }
+                        Err(_) => return,
+                    },
                 }
             }
-            let _ = tx.send(Event::Exited(code));
+            let _ = tx.send(Event::Exited(code)).await;
         });
         Ok(Hidden {
             events,

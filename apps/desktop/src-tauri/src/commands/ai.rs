@@ -225,9 +225,13 @@ pub async fn ai_remove(ai: State<'_, AiManager>) -> CmdResult<()> {
     if let Some(old) = install.take() {
         old.stop().await;
     }
-    mgr.unload();
-    mgr.remove(model())
-        .map_err(|e| CmdError::internal(e.to_string()))
+    // Deletes a large file and waits for the engine to let go of it.
+    crate::commands::run_blocking(move || {
+        mgr.unload();
+        mgr.remove(model())
+            .map_err(|e| CmdError::internal(e.to_string()))
+    })
+    .await
 }
 
 async fn engine(ai: &AiManager) -> CmdResult<Arc<local_ai::Engine>> {

@@ -52,7 +52,7 @@ fn payload_aad(header: &[u8]) -> Vec<u8> {
 /// Exports all syncable data of an unlocked vault, protected by `passphrase`, using Argon2id
 /// parameters suitable for phones (64 MiB, t=3) so the file can be imported anywhere.
 pub fn export_file(vault: &Vault, passphrase: &[u8]) -> Result<Vec<u8>, SyncError> {
-    export_file_with(vault, passphrase, KdfParams::mobile()?)
+    export_file_keyed(vault, &ExportKey::derive(passphrase)?)
 }
 
 /// Like [`export_file`] with explicit KDF parameters (a fresh salt is recommended:
@@ -62,18 +62,50 @@ pub fn export_file_with(
     passphrase: &[u8],
     kdf: KdfParams,
 ) -> Result<Vec<u8>, SyncError> {
-    if passphrase.is_empty() {
-        return Err(SyncError::Format("the passphrase must not be empty".into()));
+    export_file_keyed(vault, &ExportKey::derive_with(passphrase, kdf)?)
+}
+
+/// The key an export file's vault key is wrapped with: Argon2id of the passphrase. It does
+/// not need the vault, so it can be derived before whatever guards the vault is taken.
+pub struct ExportKey {
+    kdf: KdfParams,
+    kek: SymmetricKey,
+}
+
+impl std::fmt::Debug for ExportKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExportKey")
+            .field("kdf", &self.kdf)
+            .finish_non_exhaustive()
     }
+}
+
+impl ExportKey {
+    /// With the parameters of [`export_file`].
+    pub fn derive(passphrase: &[u8]) -> Result<Self, SyncError> {
+        Self::derive_with(passphrase, KdfParams::mobile()?)
+    }
+
+    /// With the parameters of [`export_file_with`].
+    pub fn derive_with(passphrase: &[u8], kdf: KdfParams) -> Result<Self, SyncError> {
+        if passphrase.is_empty() {
+            return Err(SyncError::Format("the passphrase must not be empty".into()));
+        }
+        let kek = kdf.derive(passphrase)?;
+        Ok(Self { kdf, kek })
+    }
+}
+
+/// [`export_file`] with a key derived beforehand.
+pub fn export_file_keyed(vault: &Vault, key: &ExportKey) -> Result<Vec<u8>, SyncError> {
     let vault_id = vault.vault_id();
     let ops = vault.all_syncable_ops()?;
-    let kek = kdf.derive(passphrase)?;
     let header = Header {
         vault_id,
-        kdf,
+        kdf: key.kdf.clone(),
         created_at: now_ms(),
         op_count: ops.len(),
-        wrapped_key: vault.export_wrapped_key(&kek)?,
+        wrapped_key: vault.export_wrapped_key(&key.kek)?,
     };
     let header = serde_json::to_vec(&header).map_err(|e| SyncError::Format(e.to_string()))?;
     let vk = vault_key(vault)?;

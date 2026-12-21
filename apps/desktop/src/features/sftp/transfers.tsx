@@ -7,17 +7,18 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { Check, File, X } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { cn } from '@/lib/cn';
 import { EMPTY } from '@/lib/empty';
 import { containerKey } from '@/features/containers/model';
-import { commands, type Transfer } from '@/lib/ipc';
+import { commands, onTransfersChanged, type Transfer } from '@/lib/ipc';
+import { queryClient } from '@/lib/queries';
 
 import { refreshListings } from './actions';
-import { baseName, parentDir, samePath } from './paths';
+import { baseName, parentDir, pathParts, samePath } from './paths';
 import type { PaneSource } from './store';
 
 /** Still moving bytes (or about to). */
@@ -25,15 +26,55 @@ export function isActive(t: Transfer): boolean {
   return t.state === 'queued' || t.state === 'running' || t.state === 'paused';
 }
 
-/** The transfer queue, polled quickly while something is moving. */
+let listening = false;
+
+/**
+ * Reads the queue again whenever the core says it changed (a transfer queued or finished by
+ * another window, the core or the `tw` CLI), once per window and from its first read on.
+ */
+function listenForQueue(): void {
+  if (listening) return;
+  listening = true;
+  void onTransfersChanged(() => {
+    void queryClient.invalidateQueries({ queryKey: ['transfers'] });
+  }).catch(() => {
+    listening = false;
+  });
+}
+
+/**
+ * The transfer queue: read quickly while something is moving (also while the window is in the
+ * background, so that failures are told and landed files show), not at all while nothing is.
+ * Whatever changes the queue, in any window, reads it again (`invalidateQueries(['transfers'])`
+ * here, and on the core's `sftp://transfers` event everywhere), which starts the polling.
+ */
+const transfersQuery = {
+  queryKey: ['transfers'],
+  queryFn: () => {
+    listenForQueue();
+    return commands.transferList();
+  },
+  refetchInterval: (q: { state: { data?: Transfer[] | undefined } }) =>
+    (q.state.data ?? []).some(isActive) ? 400 : false,
+  refetchIntervalInBackground: true,
+} as const;
+
+/** The transfer queue. */
 export function useTransfers(): Transfer[] {
-  return (
-    useQuery({
-      queryKey: ['transfers'],
-      queryFn: () => commands.transferList(),
-      refetchInterval: (q) => ((q.state.data ?? []).some(isActive) ? 400 : 1500),
-    }).data ?? EMPTY
+  return useQuery(transfersQuery).data ?? EMPTY;
+}
+
+/**
+ * The transfers from or to `source`'s place. Its own selection of the queue: the same array
+ * while they do not change, so a pane does not render again for transfers elsewhere.
+ */
+export function usePlaceTransfers(source: PaneSource): Transfer[] {
+  const place = transferPlace(source);
+  const select = useCallback(
+    (all: Transfer[]) => all.filter((t) => t.fromPlace === place || t.toPlace === place),
+    [place],
   );
+  return useQuery({ ...transfersQuery, select }).data ?? EMPTY;
 }
 
 /** Where a pane's files are, as the core names the ends of a transfer. */
@@ -42,24 +83,45 @@ function transferPlace(s: PaneSource): string {
   return s.kind === 'remote' ? `host:${s.hostId}` : 'local';
 }
 
+/** A path as `samePath` compares it. */
+export function pathKey(path: string): string {
+  return pathParts(path).join('/');
+}
+
+/**
+ * The transfer copying each path from or to `source` (by `pathKey`), preferring one that is
+ * still running, else the last one.
+ */
+export function transfersByPath(
+  transfers: readonly Transfer[],
+  source: PaneSource,
+): Map<string, Transfer> {
+  const place = transferPlace(source);
+  const out = new Map<string, Transfer>();
+  const add = (path: string, t: Transfer) => {
+    const key = pathKey(path);
+    const had = out.get(key);
+    if (!had || !isActive(had)) out.set(key, t);
+  };
+  for (const t of transfers) {
+    if (t.fromPlace === place) add(t.sourcePath, t);
+    if (t.toPlace === place) add(t.destinationPath, t);
+  }
+  return out;
+}
+
 /** The transfer copying `path` from or to `source`, preferring one that is still running. */
 export function transferAt(
-  transfers: Transfer[],
+  transfers: readonly Transfer[],
   source: PaneSource,
   path: string,
 ): Transfer | undefined {
-  const place = transferPlace(source);
-  const matches = transfers.filter(
-    (t) =>
-      (t.fromPlace === place && samePath(t.sourcePath, path)) ||
-      (t.toPlace === place && samePath(t.destinationPath, path)),
-  );
-  return matches.find(isActive) ?? matches[matches.length - 1];
+  return transfersByPath(transfers, source).get(pathKey(path));
 }
 
 /** Running transfers into directory `dir` of `source` whose file is not listed there yet. */
 export function incomingTo(
-  transfers: Transfer[],
+  transfers: readonly Transfer[],
   source: PaneSource,
   dir: string,
   listed: string[],
@@ -201,6 +263,9 @@ export function TransferWatcher() {
   const finished = transfers.some((x) => !isActive(x));
   useEffect(() => {
     let landed = false;
+    // Transfers cleared from the queue are not heard of again.
+    const ids = new Set(transfers.map((x) => x.id));
+    for (const id of seen.current.keys()) if (!ids.has(id)) seen.current.delete(id);
     for (const x of transfers) {
       const before = seen.current.get(x.id);
       if (before === x.state) continue;
@@ -217,7 +282,11 @@ export function TransferWatcher() {
   useEffect(() => {
     if (active || !finished) return;
     const timer = window.setTimeout(() => {
-      void commands.transferClearFinished().catch(() => undefined);
+      // (Read again: nothing polls the queue while nothing moves; the core's event does too.)
+      void commands
+        .transferClearFinished()
+        .catch(() => undefined)
+        .then(() => queryClient.invalidateQueries({ queryKey: ['transfers'] }));
     }, SHOW_DONE_MS);
     return () => window.clearTimeout(timer);
   }, [active, finished]);

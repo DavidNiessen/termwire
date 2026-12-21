@@ -4,6 +4,7 @@
 //! Secrets flow **one way**: the UI can store a secret and receives an opaque [`SecretRef`],
 //! but there is no command that returns secret material to the UI.
 
+use crate::commands::ordered::with_vault;
 use crate::error::{CmdError, CmdResult, JsonValue};
 use crate::state::AppState;
 use core_model::{
@@ -24,6 +25,26 @@ pub const VAULT_CHANGED: &str = "vault://changed";
 #[serde(rename_all = "camelCase")]
 pub struct VaultChanged {
     pub kind: String,
+}
+
+/// [`VaultChanged`] for a settings document: says which, so that only what reads it is
+/// refreshed (some documents change all the time, e.g. the open tabs).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsChanged {
+    /// Always `settings`.
+    pub kind: &'static str,
+    pub name: String,
+}
+
+fn notify_settings(app: &AppHandle, name: &str) {
+    let _ = app.emit(
+        VAULT_CHANGED,
+        SettingsChanged {
+            kind: "settings",
+            name: name.to_owned(),
+        },
+    );
 }
 
 fn now_ms() -> i64 {
@@ -133,7 +154,7 @@ macro_rules! crud {
         #[tauri::command]
         #[specta::specta]
         pub fn $list(state: State<'_, AppState>) -> CmdResult<Vec<$ty>> {
-            state.with_vault(|v| Ok(v.list::<$ty>()?))
+            with_vault(&state, |v| Ok(v.list::<$ty>()?))
         }
 
         #[tauri::command]
@@ -141,8 +162,8 @@ macro_rules! crud {
         pub fn $save(app: AppHandle, state: State<'_, AppState>, entity: $ty) -> CmdResult<$ty> {
             let mut $e = entity;
             $touch;
-            let saved = $e.clone();
-            let changed = state.with_vault(|v| {
+            let saved = $e;
+            let changed = with_vault(&state, |v| {
                 $guard(v, &saved)?;
                 Ok(v.put(&saved)?)
             })?;
@@ -156,7 +177,7 @@ macro_rules! crud {
         #[tauri::command]
         #[specta::specta]
         pub fn $delete(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
-            let deleted = state.with_vault(|v| Ok(v.delete::<$ty>(&id)?))?;
+            let deleted = with_vault(&state, |v| Ok(v.delete::<$ty>(&id)?))?;
             if deleted {
                 notify(&app, $kind);
             }
@@ -305,7 +326,7 @@ crud!(
 #[tauri::command]
 #[specta::specta]
 pub fn save_group(app: AppHandle, state: State<'_, AppState>, entity: Group) -> CmdResult<Group> {
-    state.with_vault(|v| {
+    with_vault(&state, |v| {
         let hosts = v.list::<Host>()?;
         let mut groups = v.list::<Group>()?;
         groups.retain(|g| g.id != entity.id);
@@ -330,7 +351,7 @@ pub fn delete_group(app: AppHandle, state: State<'_, AppState>, id: String) -> C
     let gid: GroupId = id
         .parse()
         .map_err(|_| CmdError::invalid("invalid group id"))?;
-    let deleted = state.with_vault(|v| {
+    let deleted = with_vault(&state, |v| {
         let Some(group) = v.get::<Group>(&id)? else {
             return Ok(false);
         };
@@ -364,7 +385,7 @@ pub fn delete_host(app: AppHandle, state: State<'_, AppState>, id: String) -> Cm
     let hid: HostId = id
         .parse()
         .map_err(|_| CmdError::invalid("invalid host id"))?;
-    let deleted = state.with_vault(|v| {
+    let deleted = with_vault(&state, |v| {
         let Some(host) = v.get::<Host>(&id)? else {
             return Ok(false);
         };
@@ -396,7 +417,7 @@ pub fn delete_package(app: AppHandle, state: State<'_, AppState>, id: String) ->
     let pid: PackageId = id
         .parse()
         .map_err(|_| CmdError::invalid("invalid package id"))?;
-    let deleted = state.with_vault(|v| {
+    let deleted = with_vault(&state, |v| {
         if v.get::<SnippetPackage>(&id)?.is_none() {
             return Ok(false);
         }
@@ -423,7 +444,7 @@ pub fn resolve_host(state: State<'_, AppState>, id: String) -> CmdResult<Resolve
     let hid: HostId = id
         .parse()
         .map_err(|_| CmdError::invalid("invalid host id"))?;
-    state.with_vault(|v| {
+    with_vault(&state, |v| {
         let hosts = v.list::<Host>()?;
         let groups = v.list::<Group>()?;
         Ok(Resolver::new(&hosts, &groups).resolve(hid)?)
@@ -440,7 +461,7 @@ pub fn store_secret(
     device_only: bool,
 ) -> CmdResult<SecretRef> {
     let value = Zeroizing::new(value);
-    state.with_vault(|v| {
+    with_vault(&state, |v| {
         if let Some(id) = existing {
             v.update_secret(id, value.as_bytes(), device_only)?;
             return Ok(id);
@@ -455,7 +476,7 @@ pub fn store_secret(
 #[tauri::command]
 #[specta::specta]
 pub fn delete_secret(state: State<'_, AppState>, id: SecretRef) -> CmdResult<bool> {
-    state.with_vault(|v| Ok(v.delete_secret(id)?))
+    with_vault(&state, |v| Ok(v.delete_secret(id)?))
 }
 
 /// Reads a settings document (non-secret application preferences).
@@ -463,7 +484,7 @@ pub fn delete_secret(state: State<'_, AppState>, id: SecretRef) -> CmdResult<boo
 #[specta::specta]
 pub fn get_settings(state: State<'_, AppState>, name: String) -> CmdResult<Option<JsonValue>> {
     validate_settings_name(&name)?;
-    state.with_vault(|v| Ok(v.get_settings(&name)?.map(JsonValue)))
+    with_vault(&state, |v| Ok(v.get_settings(&name)?.map(JsonValue)))
 }
 
 /// Writes a settings document.
@@ -477,9 +498,11 @@ pub fn save_settings(
     device_only: bool,
 ) -> CmdResult<()> {
     validate_settings_name(&name)?;
-    let changed = state.with_vault(|v| Ok(v.put_settings(&name, &value.0, device_only)?))?;
+    let changed = with_vault(&state, |v| {
+        Ok(v.put_settings(&name, &value.0, device_only)?)
+    })?;
     if changed {
-        notify(&app, "settings");
+        notify_settings(&app, &name);
     }
     Ok(())
 }
@@ -490,9 +513,9 @@ pub fn save_settings(
 #[specta::specta]
 pub fn delete_settings(app: AppHandle, state: State<'_, AppState>, name: String) -> CmdResult<()> {
     validate_settings_name(&name)?;
-    let changed = state.with_vault(|v| Ok(v.delete_settings(&name)?))?;
+    let changed = with_vault(&state, |v| Ok(v.delete_settings(&name)?))?;
     if changed {
-        notify(&app, "settings");
+        notify_settings(&app, &name);
     }
     Ok(())
 }
@@ -511,7 +534,7 @@ pub fn list_settings(state: State<'_, AppState>, prefix: String) -> CmdResult<Ve
     {
         return Err(CmdError::invalid("invalid settings name"));
     }
-    let names = state.with_vault(|v| Ok(v.settings_names(&prefix)?))?;
+    let names = with_vault(&state, |v| Ok(v.settings_names(&prefix)?))?;
     Ok(names
         .into_iter()
         .filter(|n| !core_owned_settings(n))

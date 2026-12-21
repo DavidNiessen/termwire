@@ -19,9 +19,10 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useShallow } from 'zustand/react/shallow';
 
 import { isLayoutDragging, onLayoutDragEnd } from '@/lib/layoutDrag';
-import { useApp, type TerminalTab } from '@/stores/app';
+import { useApp, type Tab, type TerminalTab } from '@/stores/app';
 
 import { TerminalView } from './TerminalView';
 
@@ -127,6 +128,21 @@ function cornersOf(slot: HTMLElement, r: DOMRect): string {
 }
 
 /**
+ * What of the tab list decides where the terminals' slots are: which tabs and panes there are
+ * and how the splits are laid out (not titles, statuses or activity, which change far more
+ * often and move nothing).
+ */
+export function slotLayoutKey(tabs: readonly Tab[]): string {
+  return JSON.stringify(
+    tabs.map((t) =>
+      t.kind === 'workspace'
+        ? [t.id, t.layout, t.zoomed]
+        : [t.id, t.kind, 'workspace' in t ? (t.workspace ?? null) : null],
+    ),
+  );
+}
+
+/**
  * Renders all terminal tabs (and panes) and keeps each over its slot. A terminal's box follows
  * its slot without rendering: the slots' ResizeObserver writes it to the terminal's element in
  * the same frame (after layout, so reading the slots' boxes does not force one).
@@ -137,8 +153,10 @@ function cornersOf(slot: HTMLElement, r: DOMRect): string {
  * (and fits it, see TerminalView) once the drag ends.
  */
 export function TerminalLayer() {
-  const tabs = useApp((s) => s.tabs);
-  const terminals = tabs.filter((t): t is TerminalTab => t.kind === 'terminal');
+  const terminals = useApp(
+    useShallow((s) => s.tabs.filter((t): t is TerminalTab => t.kind === 'terminal')),
+  );
+  const layout = useApp((s) => slotLayoutKey(s.tabs));
   const layerRef = useRef<HTMLDivElement>(null);
   const visible = useSyncExternalStore(subscribe, () => shown);
 
@@ -218,13 +236,13 @@ export function TerminalLayer() {
     };
   }, []);
 
-  // After a slot or tab changed: at once, and again next frame (slots can also move without
-  // resizing, e.g. when a sibling appears).
+  // After a slot or the tabs' arrangement changed: at once, and again next frame (slots can
+  // also move without resizing, e.g. when a sibling appears).
   useLayoutEffect(() => {
     place?.();
     const frame = requestAnimationFrame(() => place?.());
     return () => cancelAnimationFrame(frame);
-  }, [visible, tabs]);
+  }, [visible, layout]);
 
   return (
     <div ref={layerRef} className="pointer-events-none absolute inset-0" data-terminal-layer>

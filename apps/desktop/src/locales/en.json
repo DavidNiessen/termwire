@@ -1768,6 +1768,7 @@
       "open": "Show output",
       "close": "Hide output",
       "noOutput": "No output yet",
+      "showEarlier": "Show earlier output",
       "interrupt": "Interrupt (Ctrl+C)",
       "forceQuit": "Force quit",
       "stopping": "Stopping…",

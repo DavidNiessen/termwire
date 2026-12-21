@@ -14,6 +14,7 @@
  */
 import type { TFunction } from 'i18next';
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 
 import type { BlockedKind, ProgramState, ProgramStatusRecord } from '@/lib/ipc';
 import { useApp, type Tab } from '@/stores/app';
@@ -185,35 +186,50 @@ export function needsYouList(
   tabs: readonly Tab[],
   byTab: Readonly<Record<string, TerminalStatus>>,
 ): NeedsYouItem[] {
+  return needsYouOf(terminalIds(tabs), byTab);
+}
+
+/** The ids of the terminal tabs and panes in `tabs`. */
+function terminalIds(tabs: readonly Tab[]): string[] {
+  return tabs.flatMap((t) => (t.kind === 'terminal' ? [t.id] : []));
+}
+
+/** `needsYouList` of terminals `ids`. */
+function needsYouOf(
+  ids: readonly string[],
+  byTab: Readonly<Record<string, TerminalStatus>>,
+): NeedsYouItem[] {
   const items: NeedsYouItem[] = [];
-  for (const tab of tabs) {
-    if (tab.kind !== 'terminal') continue;
-    const waiting = recordsOf(byTab[tab.id]).filter((r) => needsUser(r.state));
+  for (const id of ids) {
+    const waiting = recordsOf(byTab[id]).filter((r) => needsUser(r.state));
     const record = mostUrgent(waiting);
-    if (record) items.push({ tabId: tab.id, record, count: waiting.length });
+    if (record) items.push({ tabId: id, record, count: waiting.length });
   }
   return items.sort((a, b) => byUrgency(a.record, b.record));
 }
 
-/** The terminals that need you, for components (stable while nothing changes). */
+/**
+ * The terminals that need you, for components (stable while nothing changes). It follows which
+ * terminals there are, not every change to the tabs (titles, activity).
+ */
 export function useNeedsYou(): NeedsYouItem[] {
-  const tabs = useApp((s) => s.tabs);
+  const ids = useApp(useShallow((s) => terminalIds(s.tabs)));
   const byTab = useProgramStatus((s) => s.byTab);
-  return needsYouCached(tabs, byTab);
+  return needsYouCached(ids, byTab);
 }
 
 let cache: {
-  tabs: readonly Tab[];
+  ids: readonly string[];
   byTab: Readonly<Record<string, TerminalStatus>>;
   items: NeedsYouItem[];
 } | null = null;
 
 function needsYouCached(
-  tabs: readonly Tab[],
+  ids: readonly string[],
   byTab: Readonly<Record<string, TerminalStatus>>,
 ): NeedsYouItem[] {
-  if (cache?.tabs !== tabs || cache.byTab !== byTab) {
-    cache = { tabs, byTab, items: needsYouList(tabs, byTab) };
+  if (cache?.ids !== ids || cache.byTab !== byTab) {
+    cache = { ids, byTab, items: needsYouOf(ids, byTab) };
   }
   return cache.items;
 }

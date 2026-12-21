@@ -67,11 +67,15 @@ export async function confirmUnsavedAll(): Promise<boolean> {
   return dirty.length === 0 || confirmDiscard(dirty);
 }
 
-/** Closing the window asks about unsaved files first (desktop app only). */
-export function guardWindowClose(): () => void {
+/**
+ * Closing the window asks about unsaved files first (desktop app only), after `before` (what
+ * else is saved then).
+ */
+export function guardWindowClose(before?: () => Promise<void>): () => void {
   if (!hasNativeDialogs()) return () => undefined;
   let asking = false;
   const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
+    await before?.();
     if (!Object.values(useEditor.getState().docs).some((d) => d.dirty)) return;
     event.preventDefault();
     if (asking) return;

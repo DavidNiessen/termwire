@@ -9,6 +9,7 @@
 //! events carrying the whole [`RunbookRun`], and the finished run is kept in the vault on this
 //! device only.
 
+use crate::commands::{blocking, ordered};
 use crate::error::{CmdError, CmdResult};
 use crate::net::{self, Asker};
 use crate::sessions::resolve::{self, Plan};
@@ -101,7 +102,7 @@ pub fn list_runbook_runs(
         .map(|id| parse_id(id, "runbook"))
         .transpose()?;
     let active = runs.snapshot();
-    let mut out: Vec<RunbookRun> = state.with_vault(|v| Ok(v.list::<RunbookRun>()?))?;
+    let mut out: Vec<RunbookRun> = ordered::with_vault(&state, |v| Ok(v.list::<RunbookRun>()?))?;
     out.retain(|r| !active.iter().any(|a| a.id == r.id));
     out.extend(active);
     if let Some(f) = filter {
@@ -119,7 +120,7 @@ pub fn delete_runbook_run(
     state: State<'_, AppState>,
     id: String,
 ) -> CmdResult<bool> {
-    let deleted = state.with_vault(|v| Ok(v.delete::<RunbookRun>(&id)?))?;
+    let deleted = ordered::with_vault(&state, |v| Ok(v.delete::<RunbookRun>(&id)?))?;
     if deleted {
         notify(&app, "runbookRun");
     }
@@ -131,7 +132,7 @@ pub fn delete_runbook_run(
 #[specta::specta]
 pub fn delete_runbook(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<bool> {
     let rb: RunbookId = parse_id(&id, "runbook")?;
-    let deleted = state.with_vault(|v| {
+    let deleted = ordered::with_vault(&state, |v| {
         for run in v.list::<RunbookRun>()? {
             if run.runbook == rb {
                 v.delete::<RunbookRun>(&run.id.to_string())?;
@@ -149,10 +150,8 @@ pub fn delete_runbook(app: AppHandle, state: State<'_, AppState>, id: String) ->
 /// Starts a runbook on the given hosts. Every variable without a default needs a value.
 #[tauri::command]
 #[specta::specta]
-pub fn runbook_start(
+pub async fn runbook_start(
     app: AppHandle,
-    state: State<'_, AppState>,
-    runs: State<'_, RunbookManager>,
     runbook_id: String,
     host_ids: Vec<String>,
     values: Vec<RunbookValue>,
@@ -173,24 +172,27 @@ pub fn runbook_start(
             "a run can target at most {MAX_HOSTS} hosts"
         )));
     }
-    let (runbook, hosts) = state.with_vault(|v| {
-        let runbook = v
-            .list::<Runbook>()?
-            .into_iter()
-            .find(|r| r.id == rb_id)
-            .ok_or_else(|| CmdError::not_found("runbook not found"))?;
-        let all = v.list::<Host>()?;
-        let hosts = ids
-            .iter()
-            .map(|id| {
-                all.iter()
-                    .find(|h| h.id == *id)
-                    .cloned()
-                    .ok_or_else(|| CmdError::not_found("host not found"))
-            })
-            .collect::<CmdResult<Vec<_>>>()?;
-        Ok((runbook, hosts))
-    })?;
+    let (runbook, hosts) = blocking(app.clone(), move |state| {
+        state.with_vault(|v| {
+            let runbook = v
+                .list::<Runbook>()?
+                .into_iter()
+                .find(|r| r.id == rb_id)
+                .ok_or_else(|| CmdError::not_found("runbook not found"))?;
+            let all = v.list::<Host>()?;
+            let hosts = ids
+                .iter()
+                .map(|id| {
+                    all.iter()
+                        .find(|h| h.id == *id)
+                        .cloned()
+                        .ok_or_else(|| CmdError::not_found("host not found"))
+                })
+                .collect::<CmdResult<Vec<_>>>()?;
+            Ok((runbook, hosts))
+        })
+    })
+    .await?;
     let values: Vec<(String, String)> = values.into_iter().map(|v| (v.name, v.value)).collect();
     if let Some(missing) = runbook
         .variables()
@@ -225,7 +227,7 @@ pub fn runbook_start(
         finished_at: None,
     };
     let (cancel, cancel_rx) = watch::channel(false);
-    runs.active.lock().insert(
+    app.state::<RunbookManager>().active.lock().insert(
         run.id,
         Active {
             run: run.clone(),

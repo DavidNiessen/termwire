@@ -65,8 +65,8 @@ pub mod vt;
 
 pub use blocks::{Block, BlockRecorder, Notice};
 pub use complete::{
-    Completer, Completion, KnownCommand, NeedsPaths, PathEntry, PathProvider, Suggestion,
-    SuggestionKind,
+    Completer, Completion, KnownCommand, KnownCommandSet, NeedsPaths, PathEntry, PathProvider,
+    Suggestion, SuggestionKind,
 };
 pub use history::{HistoryEntry, HistoryFormat, HistoryIndex, HistoryItem};
 pub use risk::{Risk, RiskLevel, assess_risk};

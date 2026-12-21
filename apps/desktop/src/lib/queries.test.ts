@@ -19,7 +19,7 @@ vi.mock('./ipc', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
-const { useSettings } = await import('./queries');
+const { changedQueries, useSettings } = await import('./queries');
 
 interface Prefs {
   a: number;
@@ -94,5 +94,20 @@ describe('settings documents', () => {
     await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(2));
     await new Promise((r) => setTimeout(r, 10));
     expect(saveSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('changedQueries', () => {
+  it('refreshes only the settings document that changed', () => {
+    expect(changedQueries({ kind: 'settings', name: 'tabs' })).toEqual({
+      queryKey: ['settings', 'tabs'],
+    });
+    // Without a name, any document may have changed.
+    expect(changedQueries({ kind: 'settings' })).toEqual({ queryKey: ['settings'] });
+  });
+
+  it('refreshes the lists of a kind, and everything for a kind it does not know', () => {
+    expect(changedQueries({ kind: 'host' })).toEqual({ queryKey: ['hosts'] });
+    expect(changedQueries({ kind: 'somethingNew' })).toBeUndefined();
   });
 });

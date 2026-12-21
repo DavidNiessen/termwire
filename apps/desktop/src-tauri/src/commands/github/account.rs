@@ -139,7 +139,7 @@ async fn my_repos(gh: &Gh, host: &str) -> CmdResult<MyRepos> {
 #[tauri::command]
 #[specta::specta]
 pub async fn github_my_repos(host: String) -> CmdResult<MyRepos> {
-    my_repos(&gh()?, &host).await
+    my_repos(&gh().await?, &host).await
 }
 
 /// Where the account may create repositories.
@@ -209,7 +209,7 @@ async fn owners(gh: &Gh, host: &str) -> CmdResult<GitHubOwners> {
 #[tauri::command]
 #[specta::specta]
 pub async fn github_owners(host: String) -> CmdResult<GitHubOwners> {
-    owners(&gh()?, &host).await
+    owners(&gh().await?, &host).await
 }
 
 /// A repository to create.
@@ -286,7 +286,7 @@ async fn create_repo(gh: &Gh, host: &str, r: &NewRepo) -> CmdResult<CreatedRepo>
 #[tauri::command]
 #[specta::specta]
 pub async fn github_create_repo(host: String, repo: NewRepo) -> CmdResult<CreatedRepo> {
-    create_repo(&gh()?, &host, &repo).await
+    create_repo(&gh().await?, &host, &repo).await
 }
 
 /// Where a fork goes.
@@ -331,7 +331,7 @@ async fn fork(gh: &Gh, repo: &GitHubRepo, f: &ForkRequest) -> CmdResult<CreatedR
 #[tauri::command]
 #[specta::specta]
 pub async fn github_fork(repo: GitHubRepo, fork_to: ForkRequest) -> CmdResult<CreatedRepo> {
-    fork(&gh()?, &repo, &fork_to).await
+    fork(&gh().await?, &repo, &fork_to).await
 }
 
 #[cfg(test)]

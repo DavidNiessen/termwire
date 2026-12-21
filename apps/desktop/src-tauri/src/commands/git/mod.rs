@@ -54,6 +54,7 @@ pub mod conflict;
 pub mod history;
 pub mod remote;
 pub mod stash;
+mod status_cache;
 pub mod tags;
 
 use crate::commands::files::FsSource;
@@ -1411,8 +1412,29 @@ async fn runner(app: &AppHandle, source: &FsSource) -> CmdResult<Option<Runner>>
 
 // --- Commands -----------------------------------------------------------------------------------
 
-/// The status of the repository folder `dir` is in; `None` outside a repository.
+/// The status of the repository folder `dir` is in; `None` outside a repository (what
+/// [`git_status`] reads, without what it keeps between calls).
+#[cfg(test)]
 pub(crate) async fn status(r: &Runner, dir: &str) -> CmdResult<Option<GitStatus>> {
+    let Some(found) = find_repo(r, dir).await? else {
+        return Ok(None);
+    };
+    status_in(r, &found).await.map(Some)
+}
+
+/// Where the repository a folder is in is (what `git rev-parse` says about the folder).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FoundRepo {
+    /// The working tree's top folder, as git spells it.
+    top: String,
+    /// The root as the caller spells it (see [`root_of`]).
+    root: String,
+    /// The repository's git folder (absolute); empty when git did not say.
+    git_dir: String,
+}
+
+/// The repository folder `dir` is in; `None` outside a repository.
+async fn find_repo(r: &Runner, dir: &str) -> CmdResult<Option<FoundRepo>> {
     let found = r
         .git(
             &[],
@@ -1438,14 +1460,20 @@ pub(crate) async fn status(r: &Runner, dir: &str) -> CmdResult<Option<GitStatus>
     let prefix = lines.next().unwrap_or_default();
     let git_dir = lines.next().unwrap_or_default().to_owned();
     let root = root_of(dir, prefix).unwrap_or_else(|| top.clone());
+    Ok(Some(FoundRepo { top, root, git_dir }))
+}
 
-    let extra = filters_off(r, &top).await?;
+/// The status of repository `found`. Its filters are looked up every time: a filter the
+/// repository's configuration adds must never run in a folder that is not trusted.
+async fn status_in(r: &Runner, found: &FoundRepo) -> CmdResult<GitStatus> {
+    let FoundRepo { top, root, git_dir } = found;
+    let extra = filters_off(r, top).await?;
     let out = r
         .git(
             &extra,
             &[
                 "-C",
-                &top,
+                top,
                 "status",
                 "--porcelain=v2",
                 "-z",
@@ -1464,11 +1492,11 @@ pub(crate) async fn status(r: &Runner, dir: &str) -> CmdResult<Option<GitStatus>
     let operation = if git_dir.is_empty() {
         None
     } else {
-        branch::operation(r, &git_dir).await?
+        branch::operation(r, git_dir).await?
     };
-    Ok(Some(GitStatus {
+    Ok(GitStatus {
         operation,
-        root,
+        root: root.clone(),
         commit: p.oid.as_deref().map(|o| o.chars().take(7).collect()),
         branch: p.branch,
         upstream: p.upstream,
@@ -1476,7 +1504,7 @@ pub(crate) async fn status(r: &Runner, dir: &str) -> CmdResult<Option<GitStatus>
         behind: p.behind,
         files: p.files,
         truncated: p.truncated,
-    }))
+    })
 }
 
 /// The text of file `path` at `rev`; `None` when it is not in a repository or not there.
@@ -2314,11 +2342,32 @@ pub async fn git_status(
     path: String,
 ) -> CmdResult<Option<GitStatus>> {
     check_path(&path)?;
-    let Some(r) = runner(&app, &source).await? else {
-        return Ok(None);
-    };
-    // Filters run in trusted folders: files they change are not shown as modified.
-    status(&r.for_repo(&app, &path), &path).await
+    // Read every few seconds per folder shown (and by every window): requests for the same
+    // folder share a reading, and where the folder's repository is is remembered a while.
+    let key = format!("{source:?}\n{path}");
+    status_cache::single_flight(
+        &key,
+        Box::pin(async {
+            let Some(r) = runner(&app, &source).await? else {
+                return Ok(None);
+            };
+            // Filters run in trusted folders: files they change are not shown as modified.
+            let r = r.for_repo(&app, &path);
+            if let Some(found) = status_cache::found(&key) {
+                // (Moved or gone since: looked up again.)
+                if let Ok(s) = status_in(&r, &found).await {
+                    return Ok(Some(s));
+                }
+                status_cache::forget(&key);
+            }
+            let Some(found) = find_repo(&r, &path).await? else {
+                return Ok(None);
+            };
+            status_cache::remember(&key, found.clone());
+            status_in(&r, &found).await.map(Some)
+        }),
+    )
+    .await
 }
 
 /// Watches repositories on this device for changes made outside Termwire: `owner` (a view of

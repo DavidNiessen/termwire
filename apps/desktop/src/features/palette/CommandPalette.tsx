@@ -207,17 +207,12 @@ function integrationLoadable(term: TerminalTab): boolean {
 function Palette({ onLock, onImport }: PaletteProps) {
   const { t } = useTranslation();
   const platform = usePlatform();
-  const {
-    paletteOpen,
-    setPaletteOpen,
-    tabs,
-    activeTab,
-    activate,
-    setSection,
-    select,
-    setNewTabOpen,
-    setRenaming,
-  } = useApp();
+  // What the commands show; the store's other state (side panel, renaming…) does not render
+  // the palette again.
+  const tabs = useApp((s) => s.tabs);
+  const activeTab = useApp((s) => s.activeTab);
+  const { setPaletteOpen, activate, setSection, select, setNewTabOpen, setRenaming } =
+    useApp.getState();
   const closed = useClosedItems();
   const closedDetail = useClosedDetail();
   const scheme = useScheme();
@@ -361,7 +356,8 @@ function Palette({ onLock, onImport }: PaletteProps) {
 
   return (
     <Dialog
-      open={paletteOpen}
+      // (Mounted only while open, see CommandPalette.)
+      open
       onOpenChange={setPaletteOpen}
       title={t('palette.title')}
       className="sm:top-[18%] sm:translate-y-0"

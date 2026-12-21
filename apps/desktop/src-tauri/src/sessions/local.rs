@@ -310,10 +310,60 @@ const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 /// UI may not be listening yet when the query arrives (e.g. a tab restored on start), which
 /// would leave the tab blank for good. Returns the output without the query, or `None` when
 /// `first` (the session's first output) does not start with one.
-fn answer_startup_query(first: &[u8], reply: &mpsc::UnboundedSender<Vec<u8>>) -> Option<Vec<u8>> {
+fn answer_startup_query(first: &[u8], reply: &PtyWriter) -> Option<Vec<u8>> {
     let rest = first.strip_prefix(CURSOR_QUERY)?;
-    let _ = reply.send(b"\x1b[1;1R".to_vec());
+    reply.write(b"\x1b[1;1R".to_vec());
     Some(rest.to_vec())
+}
+
+/// Pieces of input waiting for a pseudo terminal's writer thread (see [`PtyWriter`]).
+const INPUT_QUEUE: usize = 256;
+
+/// Writes to a pseudo terminal on a thread of its own, in order: a write that waits for the
+/// program to read its input (a program that does not read it, a paste larger than the
+/// terminal's queue) holds up nothing else, so the session goes on handling resizes and the
+/// tab closing. Input for a program that has not read the last [`INPUT_QUEUE`] pieces is
+/// dropped (as in the session host). Dropping the last handle ends the thread once what was
+/// queued is written.
+#[derive(Clone)]
+pub(crate) struct PtyWriter {
+    tx: mpsc::Sender<Vec<u8>>,
+}
+
+impl PtyWriter {
+    /// Starts writing to `writer`. The receiver resolves when writing failed (the terminal
+    /// is gone) or every handle was dropped.
+    pub(crate) fn spawn(
+        mut writer: Box<dyn Write + Send>,
+    ) -> (Self, tokio::sync::oneshot::Receiver<()>) {
+        let (tx, mut rx) = mpsc::channel::<Vec<u8>>(INPUT_QUEUE);
+        let (failed_tx, failed) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            while let Some(data) = rx.blocking_recv() {
+                if writer
+                    .write_all(&data)
+                    .and_then(|()| writer.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            drop(writer);
+            let _ = failed_tx.send(());
+        });
+        (Self { tx }, failed)
+    }
+
+    /// Queues `data`; it is dropped once writing failed, or while the program has not read
+    /// the last [`INPUT_QUEUE`] pieces.
+    pub(crate) fn write(&self, data: Vec<u8>) {
+        if data.is_empty() {
+            return;
+        }
+        if let Err(mpsc::error::TrySendError::Full(_)) = self.tx.try_send(data) {
+            log::warn!("input to a program that does not read it was dropped");
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -546,7 +596,7 @@ pub(super) fn spawn_pty(
 
     // Blocking reader thread → sink.
     let out = sink.clone();
-    let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    let reply = writer.clone();
     // Recorded like SSH sessions: a session log (if enabled) and the command history.
     let rec = super::record::Recorder::start(app, kind, None, label, cols, rows, sink.nonce());
     let reader_rec = rec.clone();
@@ -556,22 +606,26 @@ pub(super) fn spawn_pty(
         // ConPTY asks for the cursor position first and blocks until it is answered.
         let mut handshake = cfg!(windows);
         loop {
+            // While the terminal in the UI is behind, the program waits for it (as with a slow
+            // terminal) instead of the output piling up.
+            out.wait_writable();
             match reader.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
                     let data = if std::mem::take(&mut handshake)
-                        && let Some(rest) = answer_startup_query(&buf[..n], &reply_tx)
+                        && let Some(rest) = answer_startup_query(&buf[..n], &reply)
                     {
                         rest
                     } else {
                         buf[..n].to_vec()
                     };
-                    // Shown before it is recorded: the log never holds up the screen.
-                    out.output(&data);
+                    // (The recorder works on a thread of its own: it never holds up the screen.)
                     reader_rec.output(&data);
+                    out.output(data);
                 }
             }
         }
+        drop(reply);
         reader_rec.finish();
         let _ = reader_done.send(());
     });
@@ -592,7 +646,6 @@ pub(super) fn spawn_pty(
         let (reason, asked) = loop {
             tokio::select! {
                 _ = prune.tick(), if resumes => sink.prune_resume(),
-                Some(reply) = reply_rx.recv() => writer.write(reply),
                 _ = &mut write_failed => break (None, false),
                 msg = input.recv() => match msg {
                     Some(Input::Data(d)) => writer.write(d),
@@ -627,47 +680,6 @@ pub(super) fn spawn_pty(
         let _ = tauri::async_runtime::spawn_blocking(move || rec.finish()).await;
     });
     Ok(())
-}
-
-/// Writes to a pseudo terminal on a thread of its own, in order: a write that waits for the
-/// program to read its input (a program that does not read it, a paste larger than the
-/// terminal's queue) holds up nothing else. Dropping the last handle ends the thread once
-/// what was queued is written.
-#[derive(Clone)]
-pub(super) struct PtyWriter {
-    tx: std::sync::mpsc::Sender<Vec<u8>>,
-}
-
-impl PtyWriter {
-    /// Starts writing to `writer`. The receiver resolves when writing failed (the terminal
-    /// is gone) or every handle was dropped.
-    pub(super) fn spawn(
-        mut writer: Box<dyn Write + Send>,
-    ) -> (Self, tokio::sync::oneshot::Receiver<()>) {
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-        let (failed_tx, failed) = tokio::sync::oneshot::channel();
-        std::thread::spawn(move || {
-            while let Ok(data) = rx.recv() {
-                if writer
-                    .write_all(&data)
-                    .and_then(|()| writer.flush())
-                    .is_err()
-                {
-                    break;
-                }
-            }
-            drop(writer);
-            let _ = failed_tx.send(());
-        });
-        (Self { tx }, failed)
-    }
-
-    /// Queues `data`; it is dropped once writing failed.
-    pub(super) fn write(&self, data: Vec<u8>) {
-        if !data.is_empty() {
-            let _ = self.tx.send(data);
-        }
-    }
 }
 
 /// How long the end of a local session waits for the rest of its output before it ends
@@ -782,15 +794,36 @@ mod startup_tests {
         assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
     }
 
+    /// A pipe end that hands what is written to it on to a channel.
+    struct Capture(std::sync::mpsc::Sender<Vec<u8>>);
+
+    impl Write for Capture {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            let _ = self.0.send(data.to_vec());
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
     #[test]
     fn conpty_cursor_query_is_answered_and_hidden() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let rest = answer_startup_query(b"\x1b[6n\x1b[?9001hPS> ", &tx);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (writer, _) = PtyWriter::spawn(Box::new(Capture(tx)));
+        let rest = answer_startup_query(b"\x1b[6n\x1b[?9001hPS> ", &writer);
         assert_eq!(rest.as_deref(), Some(&b"\x1b[?9001hPS> "[..]));
-        assert_eq!(rx.try_recv().ok().as_deref(), Some(&b"\x1b[1;1R"[..]));
+        let wait = std::time::Duration::from_secs(5);
+        assert_eq!(
+            rx.recv_timeout(wait).ok().as_deref(),
+            Some(&b"\x1b[1;1R"[..])
+        );
         // Anything else is left for the terminal, which answers queries itself.
-        assert_eq!(answer_startup_query(b"hello \x1b[6n", &tx), None);
-        assert!(rx.try_recv().is_err());
+        assert_eq!(answer_startup_query(b"hello \x1b[6n", &writer), None);
+        drop(writer);
+        // The writer thread ends without writing anything more.
+        assert!(rx.recv_timeout(wait).is_err());
     }
 
     #[test]

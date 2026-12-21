@@ -1523,3 +1523,298 @@ fn a_forged_mac_suggests_rotation() {
     assert_eq!(v.integrity_issues().len(), 1);
     assert!(v.rotation_suggested());
 }
+
+#[test]
+fn keys_opened_outside_the_handle_unlock_while_the_way_in_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let host = Host::new("web", "10.0.0.1");
+    let pw_slot = {
+        let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+        v.put(&host).unwrap();
+        v.slot_of(SlotKind::Password).unwrap().id
+    };
+    let mut v = Vault::open(&path).unwrap();
+    let (id, slots) = (v.vault_id(), v.slots().to_vec());
+    let secret = SlotSecret::password(PW.as_bytes());
+    assert!(matches!(
+        OpenedKey::from_slot(
+            id,
+            &slots,
+            pw_slot,
+            &SlotSecret::password(OTHER_PW.as_bytes())
+        ),
+        Err(VaultError::Authentication)
+    ));
+    let opened = OpenedKey::from_slot(id, &slots, pw_slot, &secret).unwrap();
+    assert_eq!(
+        v.unlock_opened(opened, &secret).unwrap(),
+        UnlockOutcome::Done
+    );
+    assert_eq!(v.list::<Host>().unwrap(), vec![host]);
+    // Unlocked already: a key of this vault changes nothing.
+    let again = OpenedKey::from_slot(id, &slots, pw_slot, &secret).unwrap();
+    v.unlock_opened(again, &secret).unwrap();
+
+    // The password changed (through another handle) after the slots were read: the key
+    // opened with the old one does not unlock.
+    v.lock();
+    let stale = OpenedKey::from_slot(id, &slots, pw_slot, &secret).unwrap();
+    {
+        let mut other = Vault::open(&path).unwrap();
+        other.unlock_with_password(PW.as_bytes()).unwrap();
+        other
+            .set_password(OTHER_PW.as_bytes(), KdfParams::insecure_for_tests())
+            .unwrap();
+    }
+    assert!(matches!(
+        v.unlock_opened(stale, &secret),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    assert!(v.is_locked());
+    let fresh_slots = v.slots().to_vec();
+    let new_secret = SlotSecret::password(OTHER_PW.as_bytes());
+    let new_id = v.slot_of(SlotKind::Password).unwrap().id;
+    let opened = OpenedKey::from_slot(id, &fresh_slots, new_id, &new_secret).unwrap();
+    v.unlock_opened(opened, &new_secret).unwrap();
+    assert!(!v.is_locked());
+}
+
+#[test]
+fn pin_slots_are_not_opened_outside_the_handle() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let pin_id = v.add_slot(&pin_slot(pin(), &*SECRET)).unwrap();
+    let secret = SlotSecret {
+        password: Some(pin()),
+        factor: Some(&*SECRET),
+    };
+    assert!(matches!(
+        OpenedKey::from_slot(v.vault_id(), v.slots(), pin_id, &secret),
+        Err(VaultError::Invalid(_))
+    ));
+}
+
+#[test]
+fn session_pin_keys_opened_outside_the_handle() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let wrap = v
+        .set_quick_pin(pin(), KdfParams::insecure_for_tests())
+        .unwrap();
+    v.lock();
+    assert!(v.accepts_quick(&wrap));
+    assert!(matches!(
+        OpenedKey::from_quick(&wrap, wrong_pin()),
+        Err(VaultError::Authentication)
+    ));
+    let opened = OpenedKey::from_quick(&wrap, pin()).unwrap();
+    v.unlock_opened(opened, &SlotSecret::default()).unwrap();
+    assert!(!v.is_locked());
+
+    // A PIN changed after the key was opened: the old wrap no longer unlocks.
+    let stale = OpenedKey::from_quick(&wrap, pin()).unwrap();
+    v.set_quick_pin(new_pin(), KdfParams::insecure_for_tests())
+        .unwrap();
+    v.lock();
+    assert!(!v.accepts_quick(&wrap));
+    assert!(matches!(
+        v.unlock_opened(stale, &SlotSecret::default()),
+        Err(VaultError::NoSuchUnlockMethod)
+    ));
+    assert!(v.is_locked());
+}
+
+#[test]
+fn slots_sealed_outside_the_handle() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let sealer = v.sealer().unwrap();
+    let sealed = sealer
+        .seal(&NewSlot::password(
+            OTHER_PW.as_bytes(),
+            KdfParams::insecure_for_tests(),
+        ))
+        .unwrap();
+    let id = sealed.id();
+    v.set_password_sealed(sealed).unwrap();
+    assert_eq!(v.slot_of(SlotKind::Password).unwrap().id, id);
+    assert_eq!(v.slots().len(), 1, "the old password was replaced");
+    v.lock();
+    assert!(v.unlock_with_password(PW.as_bytes()).is_err());
+    v.unlock_with_password(OTHER_PW.as_bytes()).unwrap();
+
+    // Only a password slot replaces the password.
+    let device = v
+        .sealer()
+        .unwrap()
+        .seal(&factor_slot(SlotKind::Device, &*DEVICE))
+        .unwrap();
+    assert!(v.set_password_sealed(device).is_err());
+
+    // A slot sealed with a key that was rotated away since is refused.
+    let old = v.sealer().unwrap();
+    let keep = [NewSlot::password(
+        OTHER_PW.as_bytes(),
+        KdfParams::insecure_for_tests(),
+    )];
+    v.rotate_key(uuid::Uuid::new_v4(), &keep, false, &|_| false)
+        .unwrap();
+    let late = old.seal(&factor_slot(SlotKind::Device, &*DEVICE)).unwrap();
+    assert!(v.add_sealed(late).is_err());
+    assert_eq!(v.slots().len(), 1);
+}
+
+#[test]
+fn batches_commit_together_or_not_at_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let kept = Host::new("kept", "10.0.0.1");
+    v.put(&kept).unwrap();
+    let mut changed = kept.clone();
+    changed.label = "renamed".into();
+    let a = Host::new("a", "10.0.0.2");
+    let b = Host::new("b", "10.0.0.3");
+
+    // A failed batch leaves nothing behind, in memory or in the file.
+    let failed: Result<(), VaultError> = v.batch(|v| {
+        v.put(&a)?;
+        v.put(&changed)?;
+        v.put_secret(b"x", false)?;
+        Err(VaultError::Invalid("stop".into()))
+    });
+    assert!(failed.is_err());
+    assert_eq!(v.list::<Host>().unwrap(), vec![kept.clone()]);
+    let (ops, _) = v.local_ops_since(0).unwrap();
+
+    let n: Result<usize, VaultError> = v.batch(|v| {
+        let mut n = 0;
+        for h in [&a, &b, &changed] {
+            n += usize::from(v.put(h)?);
+        }
+        // Reads inside the batch see its writes.
+        assert_eq!(v.get::<Host>(&a.id.to_string())?.unwrap(), a);
+        Ok(n)
+    });
+    assert_eq!(n.unwrap(), 3);
+    assert!(v.local_ops_since(0).unwrap().0.len() > ops.len());
+    drop(v);
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    let mut hosts = v.list::<Host>().unwrap();
+    hosts.sort_by(|x, y| x.label.cmp(&y.label));
+    assert_eq!(hosts, vec![a, b, changed]);
+}
+
+/// A batch like an import that turns a failed write into a warning and goes on; `fail` is the
+/// trigger action that makes writing `b` fail.
+fn batch_with_failed_write(fail: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut v = Vault::create(&path, &opts(PW.as_bytes())).unwrap();
+    let kept = Host::new("kept", "10.0.0.1");
+    v.put(&kept).unwrap();
+    let (a, b, c) = (
+        Host::new("a", "10.0.0.2"),
+        Host::new("b", "10.0.0.3"),
+        Host::new("c", "10.0.0.4"),
+    );
+    // Another handle on the file, as SQLite itself would fail (a full disk, an I/O error).
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER fail BEFORE INSERT ON docs WHEN NEW.record = 'host:{}' \
+             BEGIN SELECT {fail}; END;",
+            b.id
+        ))
+        .unwrap();
+
+    let mut warnings = Vec::new();
+    let out: Result<(), VaultError> = v.batch(|v| {
+        v.put(&a)?;
+        if let Err(e) = v.put(&b) {
+            warnings.push(e.to_string());
+        }
+        // Not written: it would commit on its own after SQLite rolled back.
+        if let Err(e) = v.put(&c) {
+            warnings.push(e.to_string());
+        }
+        Ok(())
+    });
+    assert!(matches!(out, Err(VaultError::BatchFailed(_))), "{out:?}");
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    // The cache and the file agree: nothing of the batch.
+    assert_eq!(v.list::<Host>().unwrap(), vec![kept.clone()]);
+    drop(v);
+    let mut v = Vault::open(&path).unwrap();
+    v.unlock_with_password(PW.as_bytes()).unwrap();
+    assert_eq!(v.list::<Host>().unwrap(), vec![kept]);
+    // And the vault takes writes again.
+    v.put(&a).unwrap();
+}
+
+#[test]
+fn a_batch_rolled_back_by_sqlite_writes_nothing_more() {
+    batch_with_failed_write("RAISE(ROLLBACK, 'database or disk is full')");
+}
+
+#[test]
+fn a_batch_fails_as_a_whole_after_a_failed_write() {
+    batch_with_failed_write("RAISE(ABORT, 'disk I/O error')");
+}
+
+#[test]
+fn many_remote_ops_on_one_record_apply_like_one_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = Vault::create(dir.path().join("a.db"), &opts(PW.as_bytes())).unwrap();
+    let mut host = Host::new("web", "10.0.0.1");
+    a.put(&host).unwrap();
+    for port in 1..=5 {
+        host.config.ssh.port = Some(port);
+        host.tags.push(format!("t{port}"));
+        a.put(&host).unwrap();
+    }
+    let other = Host::new("db", "10.0.0.2");
+    a.put(&other).unwrap();
+    a.delete::<Host>(&other.id.to_string()).unwrap();
+    let (ops, _) = a.local_ops_since(0).unwrap();
+
+    let transfer = SymmetricKey::generate().unwrap();
+    let wrapped = a.export_wrapped_key(&transfer).unwrap();
+    let vk = unwrap_exported_key(&transfer, &wrapped, a.vault_id()).unwrap();
+    let replica = |name: &str| {
+        Vault::create_replica(
+            dir.path().join(name),
+            a.vault_id(),
+            &vk,
+            &opts(PW.as_bytes()),
+        )
+        .unwrap()
+    };
+    // All at once (with an op repeated) and one op at a time give the same documents and
+    // the same events.
+    let mut all = replica("b.db");
+    let mut doubled = ops.clone();
+    doubled.push(ops[0].clone());
+    let events = all.apply_remote(&doubled).unwrap();
+    let mut single = replica("c.db");
+    let mut single_events = Vec::new();
+    for op in &ops {
+        single_events.extend(single.apply_remote(std::slice::from_ref(op)).unwrap());
+    }
+    assert_eq!(events, single_events);
+    assert_eq!(all.list::<Host>().unwrap(), vec![host.clone()]);
+    assert_eq!(single.list::<Host>().unwrap(), vec![host.clone()]);
+    assert!(all.apply_remote(&ops).unwrap().is_empty());
+
+    // What was written is what a fresh handle reads.
+    let path = all.path().to_path_buf();
+    drop(all);
+    let mut reopened = Vault::open(&path).unwrap();
+    reopened.unlock_with_password(PW.as_bytes()).unwrap();
+    assert_eq!(reopened.list::<Host>().unwrap(), vec![host]);
+}

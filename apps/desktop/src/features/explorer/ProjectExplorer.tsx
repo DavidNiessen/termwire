@@ -35,8 +35,9 @@ import {
   TextSearch,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
 
 import { IconButton } from '@/components/ui/IconButton';
 import { DenseMenusProvider, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
@@ -68,19 +69,49 @@ import { sourcesOf } from '../terminal/fileLinks';
 import { sendInput, terminalRegistry } from '../terminal/registry';
 import { arrowFocus } from '../focus/arrowFocus';
 import { focusPaneElement } from '../workspaces/paneFocus';
-import { explorerOwner } from './context';
+import { explorerOwner, explorerTreeId } from './context';
 import { entryMenu } from './entryMenu';
 import { ExplorerSearch } from './ExplorerSearch';
 import { relativeTo } from './relative';
 import { EXPLORER_LIMITS, useExplorer, type ExplorerView } from './store';
 
 /**
+ * What the explorer uses of the terminal it follows. Selected alone: the tab's title, status
+ * and activity change far more often (with every command), and the explorer need not render
+ * again for them.
+ */
+export type ExplorerTerminal = Pick<
+  TerminalTab,
+  'id' | 'protocol' | 'sessionId' | 'hostId' | 'container' | 'cwd'
+>;
+/** What the explorer uses of the editor pane it follows. */
+export type ExplorerEditor = Pick<EditorTab, 'id'>;
+
+/**
  * What the explorer follows: the terminal of the active tab (the focused pane of a split, or
  * the split's terminal pane focused last) and the editor pane files open in.
  */
-export function useExplorerOwner(): { term: TerminalTab | null; editor: EditorTab | null } {
-  const term = useApp((s) => explorerOwner(s.tabs, s.activeTab).term);
-  const editor = useApp((s) => explorerOwner(s.tabs, s.activeTab).editor);
+export function useExplorerOwner(): {
+  term: ExplorerTerminal | null;
+  editor: ExplorerEditor | null;
+} {
+  const term = useApp(
+    useShallow((s): ExplorerTerminal | null => {
+      const t = explorerOwner(s.tabs, s.activeTab).term;
+      return t
+        ? {
+            id: t.id,
+            protocol: t.protocol,
+            sessionId: t.sessionId,
+            hostId: t.hostId,
+            container: t.container,
+            cwd: t.cwd,
+          }
+        : null;
+    }),
+  );
+  const editorId = useApp((s) => explorerOwner(s.tabs, s.activeTab).editor?.id ?? null);
+  const editor = useMemo(() => (editorId ? { id: editorId } : null), [editorId]);
   return { term, editor };
 }
 
@@ -93,7 +124,7 @@ interface Root {
 }
 
 /** The terminal's working directory: reported by its shell, else the one it started in. */
-function useCwd(term: TerminalTab | null): string | null {
+function useCwd(term: ExplorerTerminal | null): string | null {
   const reported = useTerminalCwd((s) => (term ? s.byTab[term.id] : undefined));
   return term
     ? terminalCwd(term, reported, () => terminalRegistry.get(term.id)?.cwd() ?? null)
@@ -112,8 +143,8 @@ function useEditorFolder(id: string | null): FileRef | null {
 }
 
 function useRoot(
-  term: TerminalTab | null,
-  editor: EditorTab | null,
+  term: ExplorerTerminal | null,
+  editor: ExplorerEditor | null,
 ): {
   root: Root | null;
   cwd: string | null;
@@ -223,8 +254,8 @@ function FilesPane({
   cwd,
   focusNonce,
 }: {
-  term: TerminalTab | null;
-  editor: EditorTab | null;
+  term: ExplorerTerminal | null;
+  editor: ExplorerEditor | null;
   root: Root;
   cwd: string | null;
   focusNonce: number;
@@ -240,7 +271,7 @@ function FilesPane({
   const collapsed = collapsedRoot === root.path;
   const box = useRef<HTMLDivElement>(null);
   const { source } = root;
-  const treeId = `explorer:${sourceKey(source)}:${root.path}`;
+  const treeId = explorerTreeId(source, root.path);
   const windows = windowsShell(source);
   const quote = (p: string) => quotePath(p, windows);
   const owner = term ?? editor;
@@ -435,6 +466,7 @@ function FilesPane({
         selected={target?.path ?? null}
         reveal={target?.path ?? null}
         className={cn('flex-1 pl-3.5', (searching || collapsed) && 'hidden')}
+        active={!searching && !collapsed}
         onOpen={(e, how) => openInEditor({ source, path: e.path, preview: how.preview, ...opts })}
         menuFor={(e) => [
           ...terminalItems(e),

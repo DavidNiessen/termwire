@@ -4,6 +4,7 @@
  * working directory, through the same transfer queue as the SFTP view.
  */
 import { commands, errorMessage } from '@/lib/ipc';
+import { queryClient } from '@/lib/queries';
 
 /** How often the transfer queue is checked while an upload runs. */
 const POLL_MS = 500;
@@ -40,6 +41,8 @@ export async function uploadToSession(
   } catch (e) {
     return { ok: false, name: baseName(paths[0] ?? ''), error: errorMessage(e) };
   }
+  // The transfer queue is read only while something moves: it does now.
+  void queryClient.invalidateQueries({ queryKey: ['transfers'] });
   const started = Date.now();
   for (;;) {
     await new Promise((r) => setTimeout(r, POLL_MS));

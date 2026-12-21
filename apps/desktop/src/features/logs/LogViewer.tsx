@@ -8,9 +8,17 @@ import { RefreshCw, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { Channel } from '@tauri-apps/api/core';
+
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { commands, errorMessage, type LogEventDto } from '@/lib/ipc';
+import {
+  commands,
+  errorMessage,
+  type LogContent,
+  type LogEventDto,
+  type LogReadEvent,
+} from '@/lib/ipc';
 import { useScheme } from '@/features/appearance/resolve';
 import type { LogTab } from '@/stores/app';
 
@@ -39,6 +47,34 @@ export function parseSize(data: string): { cols: number; rows: number } | null {
   return cols > 0 && rows > 0 ? { cols, rows } : null;
 }
 
+/** A decrypted log: its summary and its events. */
+export type LoadedLog = LogContent & { events: LogEventDto[] };
+
+/**
+ * Collects what `log_read` sends: the events come in chunks (one message of a whole long log
+ * would hold up the IPC while it is encoded and parsed), then the summary.
+ */
+export function logCollector(done: (log: LoadedLog) => void): (m: LogReadEvent) => void {
+  const events: LogEventDto[] = [];
+  return (m) => {
+    if (m.type === 'events') {
+      // Not `push(...m.events)`: a chunk can hold more items than a call takes arguments.
+      for (const e of m.events) events.push(e);
+    } else {
+      done({ ...m.content, events });
+    }
+  };
+}
+
+/** Reads (decrypts) a log. */
+export function readLog(id: string): Promise<LoadedLog> {
+  return new Promise((resolve, reject) => {
+    const channel = new Channel<LogReadEvent>();
+    channel.onmessage = logCollector(resolve);
+    commands.logRead(id, channel).catch(reject);
+  });
+}
+
 export function LogViewer({ tab }: { tab: LogTab }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
@@ -51,7 +87,7 @@ export function LogViewer({ tab }: { tab: LogTab }) {
   const pendingSearch = useRef(tab.search ?? '');
   const log = useQuery({
     queryKey: ['log', tab.logId],
-    queryFn: () => commands.logRead(tab.logId),
+    queryFn: () => readLog(tab.logId),
   });
 
   // One terminal for the life of the tab: replacing it (e.g. when the colour scheme changes)

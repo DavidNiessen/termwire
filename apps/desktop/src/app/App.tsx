@@ -108,9 +108,19 @@ function useAutoLock(enabled: boolean, lock: () => void) {
   }, [enabled, lock, settings, platform.mobile]);
 }
 
-/** Asks about unsaved files (resolves `true` to go on). */
+/** Saves the terminals' output that changed since it was saved (before locking, closing). */
+function saveTerminalLogs(): Promise<void> {
+  return editor?.flushTerminalLogs() ?? Promise.resolve();
+}
+
+/**
+ * Asks about unsaved files (resolves `true` to go on, once the terminals' output is saved
+ * too).
+ */
 function confirmUnsaved(): Promise<boolean> {
-  return editor?.confirmUnsavedAll() ?? Promise.resolve(true);
+  return (editor?.confirmUnsavedAll() ?? Promise.resolve(true)).then((go) =>
+    go ? saveTerminalLogs().then(() => true) : false,
+  );
 }
 
 /**
@@ -200,7 +210,7 @@ function Root() {
       void loadShell().then((m) => {
         if (gone) return;
         setShell(m);
-        off = editor?.guardWindowClose();
+        off = editor?.guardWindowClose(saveTerminalLogs);
       });
     });
     return () => {
@@ -210,11 +220,13 @@ function Root() {
     };
   }, []);
   // Locked automatically (inactivity, background): auto-unlock reopens with one click. Auto
-  // save gets a moment to save open files first; nothing else waits.
-  // A save that fails does not keep the vault open.
+  // save gets a moment to save open files first, the terminals their output; nothing else
+  // waits. A save that fails does not keep the vault open.
   const autoLock = useCallback(() => {
-    void (editor?.autoSaveAll('focus', 3000) ?? Promise.resolve())
-      .catch(() => undefined)
+    void Promise.all([
+      (editor?.autoSaveAll('focus', 3000) ?? Promise.resolve()).catch(() => undefined),
+      saveTerminalLogs().catch(() => undefined),
+    ])
       .then(() => commands.vaultLock('auto'))
       .then(onStatus, (e: unknown) => toast.error(errorMessage(e)));
   }, [onStatus]);

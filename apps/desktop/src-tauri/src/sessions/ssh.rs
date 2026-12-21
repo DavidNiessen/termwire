@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! SSH and Mosh sessions on top of `ssh-engine` and `mosh-proto`.
 
+use super::backlog::Backlog;
 use super::record::Recorder;
 use super::resolve::SshPlan;
 use super::{EventSink, Input, SessionEvent, SessionPhase};
@@ -68,7 +69,7 @@ async fn run(
         match x11_forward() {
             Ok(x11) => Some(x11),
             Err(e) => {
-                sink.output(format!("[X11 forwarding is off: {e}]\r\n").as_bytes());
+                sink.output(format!("[X11 forwarding is off: {e}]\r\n").into_bytes());
                 None
             }
         }
@@ -129,7 +130,8 @@ async fn run(
     });
     if shell.x11_refused() {
         sink.output(
-            b"[the server refused X11 forwarding; check X11Forwarding and xauth there]\r\n",
+            b"[the server refused X11 forwarding; check X11Forwarding and xauth there]\r\n"
+                .to_vec(),
         );
     }
     super::probe::spawn(app, &conn, plan.host_id, &prefs);
@@ -201,8 +203,8 @@ pub(super) async fn pump(
     // the completer, not to the screen or the recording.
     let mut listings = term_intel::listing::ListingFilter::new();
     let nonce = sink.nonce().to_owned();
-    let mut shown = |d: &[u8]| -> Vec<u8> {
-        let (out, reports) = listings.feed(d);
+    let mut shown = |d: Vec<u8>| -> Vec<u8> {
+        let (out, reports) = listings.feed_owned(d);
         for r in reports {
             if let Some(l) = term_intel::listing::parse_listing(&r, &nonce) {
                 app.state::<crate::commands::complete::CompletionState>()
@@ -212,10 +214,9 @@ pub(super) async fn pump(
         out
     };
     if !early.is_empty() {
-        let early = shown(&early);
-        // Shown before it is recorded: the log never holds up the screen.
-        sink.output(&early);
+        let early = shown(early);
         rec.output(&early);
+        sink.output(early);
     }
     if let Some(script) = startup {
         let mut s = script.to_owned();
@@ -224,24 +225,28 @@ pub(super) async fn pump(
         }
         let _ = shell.write(s.as_bytes()).await;
     }
+    // Read on while the terminal in the UI is behind: the connection must not wait for it
+    // (see `backlog`).
+    let mut backlog = Backlog::default();
     // After the shell's end of output, its exit status and the channel's close follow:
     // waited for, a while.
     let mut eof = false;
     let given_up = tokio::time::sleep(EXIT_GRACE);
     tokio::pin!(given_up);
     let closed = loop {
+        sink.output_from(&mut backlog);
         tokio::select! {
             () = &mut given_up, if eof => break None,
             ev = events.recv() => match ev {
                 Some(ShellEvent::Data(d) | ShellEvent::ExtendedData { data: d, .. }) => {
-                    let d = shown(&d);
-                    // Shown before it is recorded: the log never holds up the screen.
-                    sink.output(&d);
+                    let d = shown(d);
                     rec.output(&d);
+                    backlog.push(d, |old| sink.skipped(&old));
                 }
                 Some(ShellEvent::ExitStatus(code)) => {
                     if code != 0 {
-                        sink.output(format!("\r\n[exit status {code}]\r\n").as_bytes());
+                        let note = format!("\r\n[exit status {code}]\r\n").into_bytes();
+                        backlog.push(note, |old| sink.skipped(&old));
                     }
                 }
                 Some(ShellEvent::Eof) if !eof => {
@@ -251,6 +256,8 @@ pub(super) async fn pump(
                 Some(ShellEvent::Closed) | None => break None,
                 Some(_) => {}
             },
+            // The UI caught up: what waits goes on (above).
+            () = sink.writable(), if !backlog.is_empty() => {}
             msg = input.recv() => match msg {
                 Some(Input::Data(d)) => { let _ = shell.write(&d).await; }
                 Some(Input::Resize { cols, rows }) => {
@@ -263,6 +270,7 @@ pub(super) async fn pump(
                 }
             },
             reason = conn.closed() => {
+                sink.output_all(&mut backlog);
                 let network = reason.category == CloseCategory::Network;
                 sink.closed(network.then(|| "network".to_owned()), false);
                 rec.finish();
@@ -271,6 +279,7 @@ pub(super) async fn pump(
         }
     };
     let _ = closed;
+    sink.output_all(&mut backlog);
     rec.finish();
     conn.close().await;
     sink.closed(None, false);
@@ -426,13 +435,16 @@ async fn run_mosh(
         rows,
         sink.nonce(),
     );
+    // Read on while the terminal in the UI is behind: the session serves input and keepalives
+    // only while its events are taken (see `backlog`).
+    let mut backlog = Backlog::default();
     loop {
+        sink.output_from(&mut backlog);
         tokio::select! {
             ev = events.recv() => match ev {
                 Some(mosh_proto::Event::Output(d)) => {
-                    // Shown before it is recorded: the log never holds up the screen.
-                    sink.output(&d);
                     rec.output(&d);
+                    backlog.push(d, |old| sink.skipped(&old));
                 }
                 // The server's screen took a new size: the output after it is drawn for that
                 // size, so the log resizes here rather than when the window was resized.
@@ -442,6 +454,8 @@ async fn run_mosh(
                 Some(mosh_proto::Event::Status(_)) => {}
                 Some(mosh_proto::Event::Closed { .. }) | None => break,
             },
+            // The UI caught up: what waits goes on (above).
+            () = sink.writable(), if !backlog.is_empty() => {}
             msg = input.recv() => match msg {
                 Some(Input::Data(d)) => { let _ = session.write(&d).await; }
                 Some(Input::Resize { cols, rows }) => { let _ = session.resize(cols, rows).await; }
@@ -452,6 +466,7 @@ async fn run_mosh(
             }
         }
     }
+    sink.output_all(&mut backlog);
     rec.finish();
     sink.closed(None, false);
 }

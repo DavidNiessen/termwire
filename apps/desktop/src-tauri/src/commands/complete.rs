@@ -40,11 +40,26 @@ const VALUES_MAX_AGE: Duration = Duration::from_secs(8);
 
 type Values = Arc<Vec<term_intel::generators::Value>>;
 
+/// A listing of the commands of a machine.
+struct Found {
+    commands: Vec<term_intel::KnownCommand>,
+    /// As completers use them: built once per listing (it sorts thousands of names), not per
+    /// keystroke.
+    set: Arc<term_intel::KnownCommandSet>,
+}
+
+impl Found {
+    fn new(commands: Vec<term_intel::KnownCommand>) -> Self {
+        let set = Arc::new(term_intel::KnownCommandSet::new(commands.iter().cloned()));
+        Self { commands, set }
+    }
+}
+
 /// Commands found on one machine.
 struct Discovered {
     at: Instant,
     /// The last successful listing.
-    commands: Option<Arc<Vec<term_intel::KnownCommand>>>,
+    commands: Option<Arc<Found>>,
     /// A listing is running.
     pending: bool,
     /// A folder on `PATH` changed since: list again at the next request.
@@ -109,11 +124,11 @@ fn discover_commands(
             let before = map.get(&key).and_then(|d| d.commands.clone());
             // Keep the last good listing when this one failed.
             let (commands, dirs) = match found {
-                Some(f) => (Some(Arc::new(f.commands)), Some(f.dirs)),
+                Some(f) => (Some(Arc::new(Found::new(f.commands))), Some(f.dirs)),
                 None => (before.clone(), None),
             };
             let changed = match (&before, &commands) {
-                (Some(a), Some(b)) => !same_names(a, b),
+                (Some(a), Some(b)) => !same_names(&a.commands, &b.commands),
                 _ => false,
             };
             map.insert(
@@ -230,7 +245,7 @@ impl CompletionState {
         fs: &Arc<dyn sftp_engine::FileSystem>,
         local: bool,
         app: &AppHandle,
-    ) -> Option<Arc<Vec<term_intel::KnownCommand>>> {
+    ) -> Option<Arc<Found>> {
         let mut map = self.discovered.lock();
         if let Some(d) = map.get(key) {
             let fresh = match &d.commands {
@@ -817,7 +832,7 @@ pub async fn term_complete(
         if lists_commands(m, dialect)
             && let Some(found) = completions.commands(&m.key, &m.fs, m.local, &app)
         {
-            completer.set_commands(found.iter().cloned());
+            completer.set_command_set(found.set.clone());
         }
         if m.local {
             let names = local_env_names();
@@ -956,13 +971,19 @@ pub struct KnownCommandsRequest {
 /// The commands found on the machine of a terminal.
 #[tauri::command]
 #[specta::specta]
-pub fn term_commands(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    completions: State<'_, CompletionState>,
-    files: State<'_, FilesState>,
-    req: KnownCommandsRequest,
-) -> KnownCommands {
+pub async fn term_commands(app: AppHandle, req: KnownCommandsRequest) -> KnownCommands {
+    // Reads the vault and may parse the specs: not on the main thread.
+    tauri::async_runtime::spawn_blocking(move || known_commands(&app, req))
+        .await
+        .unwrap_or_default()
+}
+
+fn known_commands(app: &AppHandle, req: KnownCommandsRequest) -> KnownCommands {
+    let (state, completions, files) = (
+        app.state::<AppState>(),
+        app.state::<CompletionState>(),
+        app.state::<FilesState>(),
+    );
     let Some(m) = machine(
         &completions,
         &files,
@@ -976,9 +997,9 @@ pub fn term_commands(
     if !lists_commands(&m, dialect) {
         return KnownCommands::default();
     }
-    match completions.commands(&m.key, &m.fs, m.local, &app) {
+    match completions.commands(&m.key, &m.fs, m.local, app) {
         Some(found) => {
-            let mut names: Vec<String> = found.iter().map(|c| c.name.clone()).collect();
+            let mut names: Vec<String> = found.commands.iter().map(|c| c.name.clone()).collect();
             names.extend(
                 term_intel::generators::shell_builtins(dialect)
                     .iter()
@@ -998,7 +1019,7 @@ pub fn term_commands(
                 .map(core_model::HostId);
             if let Ok(mut completer) = completions.completer(&state, host_id) {
                 completer.set_dialect(dialect);
-                completer.set_commands(found.iter().cloned());
+                completer.set_command_set(found.set.clone());
                 names.extend(completer.history_commands());
             }
             names.extend(
@@ -1053,14 +1074,31 @@ fn command_shape(spec: &term_intel::CommandSpec) -> CommandShape {
 /// by every spelling, so the terminal can colour subcommands as they are typed.
 #[tauri::command]
 #[specta::specta]
-pub fn term_command_shapes(shell: Option<ShellDialect>) -> BTreeMap<String, CommandShape> {
+pub async fn term_command_shapes(shell: Option<ShellDialect>) -> BTreeMap<String, CommandShape> {
     let dialect: term_intel::Dialect = shell.unwrap_or_default().into();
+    // The specs may still be parsed (see `prewarm_specs`): not on the main thread.
+    tauri::async_runtime::spawn_blocking(move || command_shapes(dialect))
+        .await
+        .unwrap_or_default()
+}
+
+fn command_shapes(dialect: term_intel::Dialect) -> BTreeMap<String, CommandShape> {
     term_intel::SpecSet::for_dialect(dialect)
         .names()
         .into_iter()
         .filter(|(_, spec)| !spec.subcommands.is_empty())
         .map(|(name, spec)| (name.to_owned(), command_shape(spec)))
         .collect()
+}
+
+/// Parses the built-in command specs (several MB of JSON, parsed on first use) ahead of the
+/// first terminal; on Windows also those of PowerShell and cmd.
+pub fn prewarm_specs() {
+    let _ = term_intel::SpecSet::builtin();
+    if cfg!(windows) {
+        let _ = term_intel::SpecSet::for_dialect(term_intel::Dialect::PowerShell);
+        let _ = term_intel::SpecSet::for_dialect(term_intel::Dialect::Cmd);
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]
@@ -1175,11 +1213,24 @@ pub async fn term_vitals(
             .flatten()
         }
     };
-    let (loadavg, meminfo, stat, uptime) = tokio::join!(
+    // The disk of the working directory (an absolute path from the terminal's output).
+    let disk_path = req
+        .cwd
+        .filter(|c| c.starts_with('/') && c.len() <= 4096 && !is_unc(c))
+        .unwrap_or_else(|| "/".to_owned());
+    let disk = async {
+        tokio::time::timeout(discover::VALUES_TIMEOUT, m.fs.disk_usage(&disk_path))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+    };
+    let (loadavg, meminfo, stat, uptime, disk) = tokio::join!(
         read(vitals::LOADAVG),
         read(vitals::MEMINFO),
         read(vitals::STAT),
         read(vitals::UPTIME),
+        disk,
     );
     let mem = meminfo.as_deref().and_then(vitals::memory);
     let times = stat.as_deref().and_then(vitals::cpu_times);
@@ -1187,16 +1238,6 @@ pub async fn term_vitals(
         let before = CPU_SAMPLES.lock().insert(m.key.clone(), now);
         before.and_then(|b| vitals::cpu_percent(b, now))
     });
-    // The disk of the working directory (an absolute path from the terminal's output).
-    let disk_path = req
-        .cwd
-        .filter(|c| c.starts_with('/') && c.len() <= 4096 && !is_unc(c))
-        .unwrap_or_else(|| "/".to_owned());
-    let disk = tokio::time::timeout(discover::VALUES_TIMEOUT, m.fs.disk_usage(&disk_path))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .flatten();
     #[allow(clippy::cast_precision_loss)]
     let float = |v: u64| v as f64;
     Ok(TermVitals {
@@ -1407,24 +1448,36 @@ fn bootstrap(nonce: &str, options: term_intel::scripts::ScriptOptions) -> Integr
     }
 }
 
-/// Rebuilds completers whenever the vault reports a change (history, snippets, sync).
-/// Session logs starting and ending change nothing they use.
+/// Rebuilds completers whenever the vault reports a change to what they read: snippets and
+/// command histories. Everything else (session logs starting and ending, the open tabs saved
+/// as settings, hosts) changes nothing they use.
 pub fn watch_vault(app: &AppHandle) {
     use tauri::Listener as _;
     let handle = app.clone();
     app.listen(crate::commands::entities::VAULT_CHANGED, move |event| {
-        if !only_logs_changed(event.payload()) {
+        if affects_completers(event.payload()) {
             handle.state::<CompletionState>().invalidate();
         }
     });
 }
 
-/// Whether a [`crate::commands::entities::VaultChanged`] payload is about session logs only.
-fn only_logs_changed(payload: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(payload).is_ok_and(|v| {
-        v.get("kind").and_then(serde_json::Value::as_str)
-            == Some(crate::commands::logs::LOG_CHANGED_KIND)
-    })
+/// Whether a [`crate::commands::entities::VaultChanged`] payload (or a
+/// [`crate::commands::entities::SettingsChanged`] one) is about something completers read.
+fn affects_completers(payload: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(payload) else {
+        return true;
+    };
+    let field = |f: &str| v.get(f).and_then(serde_json::Value::as_str);
+    match field("kind") {
+        // Without a kind it may be anything.
+        Some("snippet" | "package" | "history") | None => true,
+        // A settings document without a name may be any of them.
+        Some("settings") => field("name").is_none_or(|n| {
+            n == crate::commands::logs::HISTORY
+                || n.starts_with(&format!("{}-", crate::commands::logs::HISTORY))
+        }),
+        Some(_) => false,
+    }
 }
 
 #[cfg(test)]
@@ -1432,15 +1485,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn log_changes_leave_completers_alone() {
-        assert!(only_logs_changed(r#"{"kind":"log"}"#));
-        assert!(!only_logs_changed(r#"{"kind":"history"}"#));
-        assert!(!only_logs_changed("not json"));
+    fn only_changes_to_what_completers_read_rebuild_them() {
+        for payload in [
+            r#"{"kind":"snippet"}"#,
+            r#"{"kind":"history"}"#,
+            r#"{"kind":"settings"}"#,
+            r#"{"kind":"settings","name":"history"}"#,
+            r#"{"kind":"settings","name":"history-7d8e"}"#,
+            "not json",
+        ] {
+            assert!(affects_completers(payload), "{payload}");
+        }
+        for payload in [
+            r#"{"kind":"log"}"#,
+            r#"{"kind":"host"}"#,
+            r#"{"kind":"settings","name":"tabs"}"#,
+            r#"{"kind":"settings","name":"historyView"}"#,
+        ] {
+            assert!(!affects_completers(payload), "{payload}");
+        }
     }
 
     #[test]
     fn command_shapes_list_subcommands_and_value_options() {
-        let shapes = term_command_shapes(None);
+        let shapes = command_shapes(term_intel::Dialect::Posix);
         let git = &shapes["git"];
         assert!(git.value_options.contains(&"-C".to_owned()));
         let commit = &git.subcommands["commit"];
@@ -1450,7 +1518,7 @@ mod tests {
         assert!(!shapes.contains_key("ls"));
         // PowerShell's own specs have no subcommands, but the POSIX ones it builds on do.
         assert!(
-            term_command_shapes(Some(ShellDialect::Cmd))
+            command_shapes(term_intel::Dialect::Cmd)
                 .values()
                 .all(|s| !s.subcommands.is_empty())
         );

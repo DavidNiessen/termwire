@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { Terminal } from '@xterm/xterm';
+import { Terminal, type IMarker } from '@xterm/xterm';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { attachBlocks, type BlockTracker } from './blocks';
+import { attachBlocks, blockAt, type BlockTracker } from './blocks';
 
 // Output of Windows PowerShell 5.1 with the integration script through ConPTY, as recorded
 // with a portable-pty probe (100×30).
@@ -196,5 +196,22 @@ describe('command blocks', () => {
     expect(finished(tracker)).toHaveLength(1);
     await write(t, run('seq 12', `${Array.from({ length: 12 }, (_, i) => i).join('\r\n')}\r\n`));
     expect(finished(tracker).map((b) => b.command)).toEqual(['seq 12']);
+  });
+});
+
+describe('the block of a row', () => {
+  const marker = (line: number, isDisposed = false) => ({
+    prompt: { line, isDisposed } as IMarker,
+  });
+
+  it('is the last whose prompt is at or above it, disposed prompts skipped', () => {
+    const blocks = [marker(0), marker(5), marker(9, true), marker(12)];
+    expect(blockAt(blocks, -1)).toBeNull();
+    expect(blockAt(blocks, 0)).toBe(blocks[0]);
+    expect(blockAt(blocks, 4)).toBe(blocks[0]);
+    expect(blockAt(blocks, 5)).toBe(blocks[1]);
+    expect(blockAt(blocks, 11)).toBe(blocks[1]);
+    expect(blockAt(blocks, 400)).toBe(blocks[3]);
+    expect(blockAt([], 3)).toBeNull();
   });
 });

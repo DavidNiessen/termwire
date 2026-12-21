@@ -3,13 +3,12 @@
 //! client is connected, and a host in a process of its own.
 #![cfg(all(unix, feature = "host"))]
 
-use session_host::client::{Client, ClientError, HostEvent};
+use session_host::client::{self, Client, ClientError, Events, HostEvent};
 use session_host::proto::{self, Hello, Message, RefusedReason};
 use session_host::{CreateSpec, HostConfig, Listener, SessionId};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::mpsc::UnboundedReceiver;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
@@ -67,7 +66,7 @@ fn shell() -> CreateSpec {
 }
 
 /// Reads events until the output so far contains `needle`.
-async fn output_until(events: &mut UnboundedReceiver<HostEvent>, needle: &str) -> String {
+async fn output_until(events: &mut Events, needle: &str) -> String {
     let mut seen = Vec::new();
     let found = tokio::time::timeout(Duration::from_secs(10), async {
         while let Some(ev) = events.recv().await {
@@ -253,6 +252,74 @@ async fn sessions_keep_running_without_a_client_and_show_their_screen_again() {
         third.attach(info.id, 80, 24).await,
         Err(e) if e.is_not_found()
     ));
+}
+
+#[tokio::test]
+async fn a_terminal_behind_holds_its_session_back_not_the_others() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let path = socket(&dir);
+    let _host = serve_here(&path, Duration::from_secs(30));
+    let client = connect(&path).await;
+    let (flood, mut flooding) = client
+        .create(shell())
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (quiet, mut other) = client
+        .create(shell())
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    // A flood whose events are not taken (its terminal is behind).
+    client
+        .input(flood.id, b"yes flooding\r")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let held = flooding.queued();
+    assert!(held > client::HOLD_HIGH, "{held}");
+    // Bounded: once held, at most what was on its way when the host was asked comes.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(flooding.queued(), held);
+    assert!(held < 32 * 1024 * 1024, "{held}");
+    // The other session and the requests go on meanwhile.
+    client
+        .input(quiet.id, b"echo qu''iet\r")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    output_until(&mut other, "quiet").await;
+    let listed = tokio::time::timeout(Duration::from_secs(5), client.list())
+        .await
+        .unwrap_or_else(|_| panic!("no reply"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(listed.len(), 2);
+    // Taken again: it is sent on, and Ctrl+C typed meanwhile reached it.
+    client
+        .input(flood.id, b"\x03echo stop''ped\r")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        let mut tail = Vec::new();
+        while let Some(ev) = flooding.recv().await {
+            if let HostEvent::Output(d) = ev {
+                tail.extend_from_slice(&d);
+                if tail.windows(7).any(|w| w == b"stopped") {
+                    return;
+                }
+                let keep = tail.len().saturating_sub(16);
+                tail.drain(..keep);
+            }
+        }
+        panic!("the session ended");
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the flood was not sent on, or did not stop"));
+    client
+        .close(flood.id)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    client
+        .close(quiet.id)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
 }
 
 /// Whether a process runs whose command line has `word` (Linux).

@@ -51,7 +51,7 @@ use commands::{
     runbooks, search, sessions as session_cmd, sync as sync_cmd, update, vault as vault_cmd,
 };
 use state::AppState;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_specta::{Builder, collect_commands};
 
 /// Builds the typed command registry. Also used by the binding generator test.
@@ -121,6 +121,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             entities::list_settings,
             session_cmd::session_open,
             session_cmd::session_write,
+            session_cmd::session_ack,
             session_cmd::session_has_password,
             session_cmd::session_fill_password,
             session_cmd::session_resize,
@@ -453,7 +454,7 @@ pub fn run() {
     .plugin(tauri_plugin_os::init())
     .plugin(tauri_plugin_process::init())
     .plugin(tauri_plugin_termwire_mobile::init())
-    .invoke_handler(builder.invoke_handler())
+    .invoke_handler(commands::ordered::invoke_handler(builder.invoke_handler()))
     .setup(move |app| {
         platform::prepare();
         vault_cmd::prepare_capabilities();
@@ -469,7 +470,10 @@ pub fn run() {
         app.manage(net::ConnectionPool::default());
         app.manage(forwarding::ForwardManager::default());
         app.manage(ports::PortsState::default());
-        app.manage(files::FilesState::new());
+        let handle = app.handle().clone();
+        app.manage(files::FilesState::new(move || {
+            let _ = handle.emit(files::TRANSFERS_EVENT, ());
+        }));
         app.manage(containers::ContainersState::default());
         app.manage(editor::EditorState::default());
         app.manage(archive::ArchiveState::default());
@@ -483,6 +487,8 @@ pub fn run() {
         app.manage(logs::LogState::default());
         app.manage(runbooks::RunbookManager::default());
         complete::watch_vault(app.handle());
+        // Parsed on first use otherwise, by the first terminal (several MB of JSON).
+        std::thread::spawn(complete::prewarm_specs);
         app.manage(ai::AiManager::new(&app.path().app_data_dir()?));
         mobile::init(app.handle());
         app.manage(std::sync::Arc::new(agent::AgentState::new(
@@ -512,6 +518,9 @@ pub fn run() {
                 launch::handle_args(app.handle(), &argv, &cwd);
             }
             std::thread::spawn(launch::integration::upgrade);
+            // The login shell's environment (git, gh and language servers need it) takes a
+            // while to read: start now rather than when the first of them asks.
+            std::thread::spawn(shell_env::prewarm);
             configure_window(app, !quick_only);
             sleep::start(app.handle());
         }

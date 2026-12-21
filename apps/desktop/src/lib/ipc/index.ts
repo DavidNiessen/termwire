@@ -11,6 +11,7 @@ export { commands } from './bindings';
 
 export type Host = B.Host_Serialize;
 export type LogContent = B.LogContent;
+export type LogReadEvent = B.LogReadEvent;
 export type LogEventDto = B.LogEventDto;
 export type LogKind = B.LogKind;
 export type LogSearchHit = B.LogSearchHit;
@@ -257,6 +258,8 @@ export const VAULT_CHANGED = 'vault://changed';
 
 export interface VaultChanged {
   kind: string;
+  /** For `settings`: the document that changed (absent when any may have). */
+  name?: string;
 }
 
 /** Subscribes to vault change notifications emitted by the core. */
@@ -282,6 +285,19 @@ export const FS_CHANGED = 'fs://changed';
 export async function onFsChanged(cb: (dirs: string[]) => void): Promise<UnlistenFn> {
   return listen<string[]>(FS_CHANGED, (event) => {
     cb(event.payload);
+  });
+}
+
+/**
+ * The transfer queue changed: a transfer was queued, changed state or was cleared, from any
+ * window, the core or the `tw` CLI (mere progress is not told).
+ */
+export const TRANSFERS_CHANGED = 'sftp://transfers';
+
+/** Subscribes to changes of the transfer queue. */
+export async function onTransfersChanged(cb: () => void): Promise<UnlistenFn> {
+  return listen(TRANSFERS_CHANGED, () => {
+    cb();
   });
 }
 

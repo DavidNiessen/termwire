@@ -6,8 +6,10 @@
  * `window.__mockOsDrop(paths, x, y)` simulates files dropped from the OS at a viewport point;
  * `window.__mockTouch(source, path, text)` changes a file as another program would;
  * `window.__mockMakeDir(source, path, parents)` makes a folder as another program would;
- * `window.__mockGitWatched()` lists the repositories the app watches, and
- * `window.__mockGitCommitOutside(message)` commits in the repository as a terminal would.
+ * `window.__mockGitWatched()` lists the repositories the app watches,
+ * `window.__mockGitCommitOutside(message)` commits in the repository as a terminal would, and
+ * `window.__mockTransferElsewhere(from, path, to, toDir)` queues a transfer as another window
+ * or the `tw` CLI would (this window hears of it only through the core's event).
  */
 import { emit } from '@tauri-apps/api/event';
 
@@ -397,6 +399,11 @@ function placeKey(source: Source): string {
   }
 }
 
+/** Tells every window that the queue changed, as the core does (not for progress). */
+function transfersChanged(): void {
+  void emit('sftp://transfers', null);
+}
+
 function startTransfer(from: Source, path: string, to: Source, toDir: string, conflict: string) {
   const src = fsOf(from);
   const dst = fsOf(to);
@@ -417,11 +424,13 @@ function startTransfer(from: Source, path: string, to: Source, toDir: string, co
     toPlace: placeKey(to),
   };
   transfers.push(t);
+  transfersChanged();
   const steps = [
     window.setTimeout(() => {
       t.state = 'running';
       t.done = Math.round(total / 2);
       t.rate = Math.max(1, total);
+      transfersChanged();
     }, 250),
     window.setTimeout(() => {
       try {
@@ -432,6 +441,7 @@ function startTransfer(from: Source, path: string, to: Source, toDir: string, co
         t.state = 'failed';
         t.error = (e as { message?: string }).message ?? 'failed';
       }
+      transfersChanged();
     }, 900),
   ];
   timers.set(t.id, steps);
@@ -3109,12 +3119,14 @@ export const fsHandlers: Record<string, Handler> = {
     if (t && (t.state === 'queued' || t.state === 'running')) {
       for (const h of timers.get(t.id) ?? []) window.clearTimeout(h);
       t.state = 'cancelled';
+      transfersChanged();
     }
     return null;
   },
   transfer_clear_finished: () => {
     const keep = transfers.filter((t) => ['queued', 'running', 'paused'].includes(t.state));
     transfers.splice(0, transfers.length, ...keep);
+    transfersChanged();
     return null;
   },
 };
@@ -3130,6 +3142,11 @@ async function mockOsDrop(paths: string[], x: number, y: number): Promise<void> 
 /** The roots of the repositories the app watches, sorted. */
 function mockGitWatched(): string[] {
   return [...new Set([...gitWatched.values()].flat())].sort();
+}
+
+/** Queues a copy of `path` into `toDir` without this window asking for it. */
+function mockTransferElsewhere(from: Source, path: string, to: Source, toDir: string): string {
+  return startTransfer(from, path, to, toDir, 'keepBoth');
 }
 
 /**
@@ -3155,10 +3172,12 @@ export function installMockFs(): void {
     __mockMakeDir: typeof mockMakeDir;
     __mockGitWatched: typeof mockGitWatched;
     __mockGitCommitOutside: typeof mockGitCommitOutside;
+    __mockTransferElsewhere: typeof mockTransferElsewhere;
   };
   w.__mockOsDrop = mockOsDrop;
   w.__mockTouch = mockTouch;
   w.__mockMakeDir = mockMakeDir;
   w.__mockGitWatched = mockGitWatched;
   w.__mockGitCommitOutside = mockGitCommitOutside;
+  w.__mockTransferElsewhere = mockTransferElsewhere;
 }

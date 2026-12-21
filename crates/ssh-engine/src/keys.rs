@@ -195,19 +195,7 @@ pub fn inspect_private_key(text: &str, passphrase: Option<&str>) -> Result<KeyIn
         Err(e) => return Err(e),
     };
     Ok(match public {
-        Some(pk) => {
-            let info = public_key_info(&pk);
-            KeyInfo {
-                format,
-                encrypted,
-                algorithm: info.algorithm,
-                bits: Some(info.bits),
-                public_key: Some(info.line),
-                fingerprint: Some(info.fingerprint),
-                randomart: Some(info.randomart),
-                comment: Some(pk.comment().to_string()).filter(|c| !c.is_empty()),
-            }
-        }
+        Some(pk) => public_info(format, encrypted, &pk),
         None => KeyInfo {
             format,
             encrypted,
@@ -219,6 +207,33 @@ pub fn inspect_private_key(text: &str, passphrase: Option<&str>) -> Result<KeyIn
             comment: None,
         },
     })
+}
+
+/// Decodes a private key (as [`decode_private_key`]) and inspects it (as
+/// [`inspect_private_key`] with the same passphrase), decrypting it once.
+pub fn decode_and_inspect(
+    text: &str,
+    passphrase: Option<&str>,
+) -> Result<(PrivateKey, KeyInfo), KeyError> {
+    let key = decode_private_key(text, passphrase)?;
+    let format = detect_format(text)
+        .ok_or_else(|| KeyError::UnsupportedFormat("no private key header found".into()))?;
+    let info = public_info(format, is_encrypted(text), key.public_key());
+    Ok((key, info))
+}
+
+fn public_info(format: KeyFormat, encrypted: bool, pk: &PublicKey) -> KeyInfo {
+    let info = public_key_info(pk);
+    KeyInfo {
+        format,
+        encrypted,
+        algorithm: info.algorithm,
+        bits: Some(info.bits),
+        public_key: Some(info.line),
+        fingerprint: Some(info.fingerprint),
+        randomart: Some(info.randomart),
+        comment: Some(pk.comment().to_string()).filter(|c| !c.is_empty()),
+    }
 }
 
 fn ppk_public_key(text: &str) -> Option<PublicKey> {
@@ -794,6 +809,18 @@ mod tests {
         let info = inspect_private_key(&g.private_key_pem, None).expect("inspect");
         assert!(info.encrypted);
         assert_eq!(info.fingerprint.as_deref(), Some(g.fingerprint.as_str()));
+        // Decoding and inspecting at once gives what both give.
+        assert_eq!(
+            decode_and_inspect(&g.private_key_pem, None).expect_err("needs pass"),
+            KeyError::NeedsPassphrase
+        );
+        let (k, both) =
+            decode_and_inspect(&g.private_key_pem, Some("correct horse")).expect("decrypt");
+        assert_eq!(sha256_fingerprint(k.public_key().key_data()), g.fingerprint);
+        assert_eq!(
+            both,
+            inspect_private_key(&g.private_key_pem, Some("correct horse")).expect("inspect")
+        );
     }
 
     // Generated with: openssl genpkey -algorithm ed25519

@@ -7,6 +7,7 @@ import { findPorts } from '../../features/ports/detect';
 import { KEY_SETS, PUT_PART, type IntegrationKeys } from '../../features/terminal/integrationKeys';
 import type { ContainerPlace, ContainerRef, SessionEvent } from './index';
 import { ConPtyScreen } from './mockConpty';
+import { encodeFrame } from '../../features/terminal/outputFlow';
 import {
   mockCopyContent,
   mockCreateFile,
@@ -22,7 +23,8 @@ import { servingHere } from './mockPorts';
 import { MockTmux } from './mockTmux';
 
 interface MockChannel {
-  onmessage: (msg: SessionEvent) => void;
+  /** Events, and output raw as the core sends it (see `outputFlow.ts`). */
+  onmessage: (msg: SessionEvent | ArrayBuffer) => void;
 }
 
 interface FakeSession {
@@ -193,7 +195,7 @@ function send(s: FakeSession, text: string) {
     const h = hosted.get(s.hostedId);
     if (h) h.transcript = (h.transcript + text).slice(-TRANSCRIPT_MAX);
   }
-  s.channel.onmessage({ type: 'output', data: b64(text) });
+  s.channel.onmessage(encodeFrame(enc.encode(text)));
   // The core reads the output for program status (after it passes it on).
   mockStatusOutput(s.channel, text);
   outputHook?.(text);
@@ -759,7 +761,7 @@ function script(io: JobIo, command: string) {
 
 /**
  * Starts `command` as the core starts a background block: in a hidden shell of its own, its
- * output, end and stop sent to the tab as events (`jobStarted`, `jobOutput`, `jobEnded`).
+ * output, end and stop sent to the tab as events (`jobStarted`, raw output, `jobEnded`).
  */
 function startJob(s: FakeSession, command: string) {
   jobCount += 1;
@@ -781,7 +783,7 @@ function startJob(s: FakeSession, command: string) {
   const write = (text: string) => {
     if (!live()) return;
     job.written = (job.written + text).slice(-TRANSCRIPT_MAX);
-    s.channel.onmessage({ type: 'jobOutput', id, data: b64(text) });
+    s.channel.onmessage(encodeFrame(enc.encode(text), id));
   };
   const job: MockJob = {
     id,
@@ -1772,11 +1774,11 @@ function attachHosted(
     channel.onmessage({ type: 'status', status: 'connected' });
     // In two pieces, as a long screen comes from the host.
     const half = screen.indexOf('\n', screen.length >> 1) + 1;
-    channel.onmessage({ type: 'output', data: b64(half > 0 ? screen.slice(0, half) : screen) });
+    channel.onmessage(encodeFrame(enc.encode(half > 0 ? screen.slice(0, half) : screen)));
     if (half > 0 && half < screen.length) {
       setTimeout(() => {
         if (sessions.get(id) === h.session) {
-          channel.onmessage({ type: 'output', data: b64(screen.slice(half)) });
+          channel.onmessage(encodeFrame(enc.encode(screen.slice(half))));
         }
       }, 60);
     }
@@ -1787,7 +1789,7 @@ function attachHosted(
         type: 'jobStarted',
         job: { id: jobId, command, cwd, startedAt, reattached: true },
       });
-      if (job.written) channel.onmessage({ type: 'jobOutput', id: jobId, data: b64(job.written) });
+      if (job.written) channel.onmessage(encodeFrame(enc.encode(job.written), jobId));
     }
   }, 150);
   return id;

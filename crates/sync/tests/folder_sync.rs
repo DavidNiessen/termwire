@@ -491,3 +491,80 @@ async fn a_bad_newest_snapshot_falls_back_to_the_chain() {
     let r = c.sync(&b).await;
     assert!(r.is_clean(), "{:?}", r.issues);
 }
+
+/// A folder backend whose reads take a while, counting how many run at once.
+struct SlowReads {
+    inner: FolderBackend,
+    running: std::sync::atomic::AtomicUsize,
+    most: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl SyncBackend for SlowReads {
+    async fn list(&self, prefix: &str) -> Result<Vec<sync::ObjectInfo>, sync::SyncError> {
+        self.inner.list(prefix).await
+    }
+    async fn get(&self, name: &str) -> Result<Vec<u8>, sync::SyncError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let now = self.running.fetch_add(1, SeqCst) + 1;
+        self.most.fetch_max(now, SeqCst);
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        self.running.fetch_sub(1, SeqCst);
+        self.inner.get(name).await
+    }
+    async fn put(
+        &self,
+        name: &str,
+        bytes: &[u8],
+        precondition: Option<sync::Precondition>,
+    ) -> Result<String, sync::SyncError> {
+        self.inner.put(name, bytes, precondition).await
+    }
+    async fn delete(&self, name: &str) -> Result<(), sync::SyncError> {
+        self.inner.delete(name).await
+    }
+}
+
+#[tokio::test]
+async fn segments_are_downloaded_a_few_at_a_time_and_applied_in_order() {
+    let (tmp, b) = setup();
+    let mut a = Device::new(new_vault(dir(&tmp), "a.db"));
+    let mut bdev = Device::new(replica(&a.vault, dir(&tmp), "b.db"));
+    let mut names = Vec::new();
+    for i in 0..9 {
+        let name = format!("host-{i}");
+        add_host(&mut a.vault, &name);
+        names.push(name);
+        a.sync(&b).await;
+    }
+    // A gap after the sixth: the segments after it are not applied, and the bad one there
+    // (downloaded ahead) is not reported.
+    let files = segment_files(&b, &a.vault, &a.vault).await;
+    assert_eq!(files.len(), 9);
+    std::fs::remove_file(&files[6].1).unwrap();
+    std::fs::write(&files[7].1, b"junk").unwrap();
+
+    let slow = SlowReads {
+        inner: FolderBackend::new(b.root().to_path_buf()),
+        running: 0.into(),
+        most: 0.into(),
+    };
+    let r = SyncEngine::default()
+        .sync(&mut bdev.vault, &slow, &mut bdev.state)
+        .await
+        .unwrap();
+    assert_eq!(
+        r.issues,
+        vec![Issue::Gap {
+            device: a.vault.device_id(),
+            expected: 7,
+            found: 8
+        }]
+    );
+    assert_eq!(r.segments_applied, 6);
+    let mut expected = names[..6].to_vec();
+    expected.sort();
+    assert_eq!(labels(&bdev.vault), expected);
+    let most = slow.most.load(std::sync::atomic::Ordering::SeqCst);
+    assert!((2..=4).contains(&most), "{most} downloads at once");
+}

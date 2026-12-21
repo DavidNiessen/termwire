@@ -1768,6 +1768,7 @@
       "open": "Ausgabe anzeigen",
       "close": "Ausgabe ausblenden",
       "noOutput": "Noch keine Ausgabe",
+      "showEarlier": "Frühere Ausgabe zeigen",
       "interrupt": "Unterbrechen (Strg+C)",
       "forceQuit": "Beenden erzwingen",
       "stopping": "Wird beendet…",

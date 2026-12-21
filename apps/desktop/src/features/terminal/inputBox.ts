@@ -330,12 +330,43 @@ export function attachInputBox(term: Terminal, deps: InputBoxDeps): InputBox {
     return deps.styles?.(c.text, cursor) ?? [];
   };
 
-  /** The terminal's cell size, and where the box is drawn (and its row at the top). */
-  const place = () => {
+  /**
+   * The terminal's screen and cell size, kept between renders (reading them is a layout, and the
+   * box is drawn again for every frame the terminal draws): measured again once the screen or
+   * the terminal changes size.
+   */
+  let measured: { screen: HTMLElement; cw: number; ch: number } | null = null;
+  let observed: HTMLElement | null = null;
+  const sizes = new ResizeObserver(() => {
+    measured = null;
+  });
+  disposables.push({ dispose: () => sizes.disconnect() });
+  disposables.push(
+    term.onResize(() => {
+      measured = null;
+    }),
+  );
+  const measure = () => {
+    if (measured?.screen.isConnected) return measured;
     const screen = term.element?.querySelector<HTMLElement>('.xterm-screen') ?? null;
     if (!screen || !term.rows || !term.cols) return null;
+    if (observed !== screen) {
+      if (observed) sizes.unobserve(observed);
+      sizes.observe(screen);
+      observed = screen;
+    }
     const cw = screen.clientWidth / term.cols;
     const ch = screen.clientHeight / term.rows;
+    // Not laid out yet (hidden): measured again next time.
+    if (cw > 0 && ch > 0) measured = { screen, cw, ch };
+    return { screen, cw, ch };
+  };
+
+  /** The terminal's cell size, and where the box is drawn (and its row at the top). */
+  const place = () => {
+    const m = measure();
+    if (!m || !term.rows || !term.cols) return null;
+    const { screen, cw, ch } = m;
     const t = deps.target?.() ?? null;
     // A box drawn elsewhere is not drawn on the terminal's cells meanwhile.
     if (deps.target && !t) return null;

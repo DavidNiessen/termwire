@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { KEY_SETS } from '@/features/terminal/integrationKeys';
+import { parseFrame, rawBytes } from '@/features/terminal/outputFlow';
 
 import { mockSessionClose, mockSessionOpen, mockSessionWrite } from './mockShell';
 
@@ -25,10 +26,11 @@ function open(cols: number, target: Record<string, unknown> = ROUTER) {
   term = t;
   const parsed: Promise<void>[] = [];
   const channel = {
-    onmessage: (m: { type: string; data?: string }) => {
-      if (m.type !== 'output' || !m.data) return;
-      const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
-      parsed.push(new Promise((res) => t.write(bytes, res)));
+    onmessage: (m: unknown) => {
+      const raw = rawBytes(m);
+      const frame = raw && parseFrame(raw);
+      if (frame?.kind !== 'terminal') return;
+      parsed.push(new Promise((res) => t.write(frame.data, res)));
     },
   };
   id = mockSessionOpen({

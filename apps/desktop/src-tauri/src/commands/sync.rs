@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Serverless sync: user-owned storage targets, encrypted export/import and device pairing.
 
+use crate::commands::ordered;
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::{AppState, OpenVault};
 use core_model::{Credential, SecretRef};
@@ -142,7 +143,7 @@ fn save_targets(v: &mut Vault, list: &TargetList) -> CmdResult<()> {
 #[tauri::command]
 #[specta::specta]
 pub fn sync_list_targets(state: State<'_, AppState>) -> CmdResult<Vec<SyncTarget>> {
-    state.with_vault(|v| Ok(load_targets(v)?.targets))
+    ordered::with_vault(&state, |v| Ok(load_targets(v)?.targets))
 }
 
 /// Adds a sync target. `secret` is the WebDAV password or S3 secret key.
@@ -154,7 +155,15 @@ pub fn sync_add_target(
     config: SyncTargetConfig,
     secret: Option<String>,
 ) -> CmdResult<SyncTarget> {
-    let secret = secret.map(Zeroizing::new);
+    add_target(&state, label, config, secret.map(Zeroizing::new))
+}
+
+fn add_target(
+    state: &AppState,
+    label: String,
+    config: SyncTargetConfig,
+    secret: Option<Zeroizing<String>>,
+) -> CmdResult<SyncTarget> {
     match &config {
         SyncTargetConfig::Folder { path } => {
             if !std::path::Path::new(path).is_dir() {
@@ -186,7 +195,7 @@ pub fn sync_add_target(
             validate_branch(branch).map_err(plain)?;
         }
     }
-    state.with_vault(|v| {
+    ordered::with_vault(state, |v| {
         let secret_ref = match &secret {
             Some(s) if !s.is_empty() => Some(v.put_secret(s.as_bytes(), true)?),
             _ => None,
@@ -210,7 +219,11 @@ pub fn sync_add_target(
 #[tauri::command]
 #[specta::specta]
 pub fn sync_remove_target(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    state.with_vault(|v| {
+    remove_target(&state, &id)
+}
+
+fn remove_target(state: &AppState, id: &str) -> CmdResult<()> {
+    ordered::with_vault(state, |v| {
         let mut list = load_targets(v)?;
         if let Some(t) = list.targets.iter().find(|t| t.id == id)
             && let Some(s) = t.secret
@@ -221,7 +234,7 @@ pub fn sync_remove_target(state: State<'_, AppState>, id: String) -> CmdResult<(
         save_targets(v, &list)
     })?;
     // The local Git working repository is only a cache of the remote.
-    if let Ok(dir) = crate::sync_git::repo_dir(&state.data_dir, &id)
+    if let Ok(dir) = crate::sync_git::repo_dir(&state.data_dir, id)
         && dir.exists()
     {
         let _ = std::fs::remove_dir_all(dir);
@@ -561,11 +574,16 @@ pub async fn sync_export_file(
     };
     let slot = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<bool> {
-        let guard = slot.lock();
-        let open = guard
-            .as_ref()
-            .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
-        let bytes = sync::export_file(&open.vault, passphrase.as_bytes()).map_err(map_sync)?;
+        // Argon2id first, and the file written afterwards: the vault lock, which every other
+        // command waits for, is held only to read the vault.
+        let key = sync::ExportKey::derive(passphrase.as_bytes()).map_err(map_sync)?;
+        let bytes = {
+            let guard = slot.lock();
+            let open = guard
+                .as_ref()
+                .ok_or_else(|| CmdError::new(ErrorCode::NoVault, "no vault is open"))?;
+            sync::export_file_keyed(&open.vault, &key).map_err(map_sync)?
+        };
         std::fs::write(&path, bytes)?;
         Ok(true)
     })

@@ -389,6 +389,7 @@ mod tests {
     /// body), in a fresh directory that is the whole `PATH` (with `cat` linked in), so tools
     /// installed on the machine running the tests stay out.
     fn fake(scripts: &[(&str, &str)]) -> (LocalExec, PathBuf) {
+        use std::io::Write as _;
         use std::os::unix::fs::PermissionsExt;
         // A counter, not the clock: tests run in parallel, and some clocks (macOS) only count
         // microseconds.
@@ -401,9 +402,25 @@ mod tests {
         // Left over from an earlier run with this process id.
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("dir");
+        // The scripts are written by a child process, not by this one: while this process
+        // holds a file open for writing, a sibling test that forks inherits that descriptor
+        // until its child execs, and running the script then fails with ETXTBSY ("text file
+        // busy"), which `discover` reports as a failed runtime.
         for (name, body) in scripts {
             let p = dir.join(name);
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).expect("write");
+            let mut write = std::process::Command::new("/bin/sh")
+                .args(["-c", "cat > \"$1\"", "sh"])
+                .arg(&p)
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .expect("write");
+            write
+                .stdin
+                .take()
+                .expect("stdin")
+                .write_all(format!("#!/bin/sh\n{body}\n").as_bytes())
+                .expect("write");
+            assert!(write.wait().expect("write").success(), "write {name}");
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         }
         let cat = ["/bin/cat", "/usr/bin/cat"]

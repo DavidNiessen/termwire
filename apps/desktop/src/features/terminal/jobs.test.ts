@@ -9,6 +9,7 @@ import {
   createJobTracker,
   jobLabel,
   MIN_COLS,
+  reuseLines,
   sends,
   withEndedJob,
   type JobInfo,
@@ -32,6 +33,7 @@ function fakeScreen(): JobScreen & { disposed: boolean } {
     resize: () => undefined,
     setScrollback: () => undefined,
     lines: () => [],
+    rows: () => 0,
     subscribe: () => () => undefined,
     version: () => 0,
     settled: () => Promise.resolve(),
@@ -218,6 +220,16 @@ describe('the screen of a background block', () => {
     expect(plainText(lines).split('\n').at(-1)).toBe('line 39');
   });
 
+  it('gives the last rows only, from the start of a line', async () => {
+    const s = open(40, 10, 100);
+    await write(s, Array.from({ length: 30 }, (_, i) => `line ${String(i)}`).join('\r\n'));
+    expect(s.rows()).toBe(30);
+    expect(plainText(s.lines(3))).toBe('line 27\nline 28\nline 29');
+    // A line the terminal wrapped is whole.
+    await write(s, `\r\n${'y'.repeat(50)}`);
+    expect(plainText(s.lines(1))).toBe('y'.repeat(50));
+  });
+
   it('is at least as large as the hidden terminal', async () => {
     const s = open(10, 2);
     await write(s, 'x'.repeat(MIN_COLS));
@@ -225,5 +237,23 @@ describe('the screen of a background block', () => {
     s.resize(MIN_COLS + 10, 20);
     await write(s, '\r\n');
     expect(plainText(s.lines())).toBe('x'.repeat(MIN_COLS));
+  });
+});
+
+describe('lines taken again', () => {
+  const line = (text: string, fg?: number) => ({ runs: [{ text, style: fg ? { fg } : {} }] });
+
+  it('keep the objects of lines that did not change, each once', () => {
+    const prev = [line('a'), line(''), line(''), line('b', 1)];
+    const next = [line(''), line(''), line('b', 1), line('c'), line('')];
+    const out = reuseLines(prev, next);
+    expect(out[0]).toBe(prev[1]);
+    expect(out[1]).toBe(prev[2]);
+    expect(out[2]).toBe(prev[3]);
+    expect(out[3]).toBe(next[3]);
+    // Both blank lines of before are taken: this one is new.
+    expect(out[4]).toBe(next[4]);
+    // Same text, other colour: not the same line.
+    expect(reuseLines([line('b', 2)], [line('b', 1)])[0]?.runs[0]?.style).toEqual({ fg: 1 });
   });
 });

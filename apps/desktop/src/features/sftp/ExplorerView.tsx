@@ -33,18 +33,25 @@ import {
   X,
 } from 'lucide-react';
 import {
+  memo,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type Ref,
+  type RefCallback,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { useShallow } from 'zustand/react/shallow';
 
 import { askText } from '@/components/ask';
 import { OsIcon } from '@/components/OsIcon';
@@ -57,8 +64,9 @@ import {
   type MenuItemDef,
 } from '@/components/ui/overlay';
 import { cn } from '@/lib/cn';
+import { compareNatural } from '@/lib/collate';
 import { EMPTY } from '@/lib/empty';
-import { commands, errorMessage, type FileEntry } from '@/lib/ipc';
+import { commands, errorMessage, type FileEntry, type Transfer } from '@/lib/ipc';
 import { usePlatform } from '@/lib/platform';
 import { useHosts } from '@/lib/queries';
 import { useApp, type ExplorerTab } from '@/stores/app';
@@ -66,7 +74,9 @@ import { useApp, type ExplorerTab } from '@/stores/app';
 import { openInEditor } from '../editor/open';
 import { useEditorSettings } from '../editor/settings';
 import { EntryIcon } from '../files/fileIcons';
-import { REMOTE_REFRESH, useFolderWatch } from '../files/listing';
+import { REMOTE_REFRESH, useFolderWatch, useRefreshWhenShown } from '../files/listing';
+import { useKeepFocusInList } from '../files/keepFocus';
+import { useRowHeight } from '../files/rowHeight';
 import { requestClose, splitPane } from '../terminal/tabActions';
 
 import {
@@ -120,11 +130,19 @@ import {
   TransferIcon,
   TransferWatcher,
   incomingTo,
-  transferAt,
-  useTransfers,
+  pathKey,
+  transfersByPath,
+  usePlaceTransfers,
 } from './transfers';
 
 const LONG_PRESS_MS = 450;
+/** Row height with a mouse and with a finger (the rows' `h-8` and `pointer-coarse:h-11`). */
+const ROW_FINE = 32;
+const ROW_COARSE = 44;
+/** Rows rendered above and below the visible ones. */
+const OVERSCAN = 12;
+/** Modification dates (one formatter: `toLocaleString` with options builds one per call). */
+const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
 
 /**
  * The list's columns, by the width of the pane (container queries: a split can make it narrow
@@ -170,20 +188,25 @@ export function formatSize(n: number | null): string {
   return `${v.toFixed(v < 10 ? 1 : 0)} ${u[i] ?? 'TB'}`;
 }
 
-/** The listing of the folder file explorer `paneId` shows. */
-function useListing(paneId: string, source: PaneSource) {
+/**
+ * The listing of the folder file explorer `paneId` shows. `active`: the explorer is in view
+ * (its tab is shown, it is not a pane hidden behind a maximized one).
+ */
+function useListing(paneId: string, source: PaneSource, active: boolean) {
   const listing = useQuery({
     queryKey: ['sftp', paneId, placeKey(source), source.path],
     queryFn: () => commands.fsList(toFsSource(source), source.path),
     retry: false,
-    // A folder on this device is watched (below); one on a server is read again now and then.
-    refetchInterval: source.kind === 'local' ? false : REMOTE_REFRESH,
+    // A folder on this device is watched (below); one on a server is read again now and then
+    // while it is in view, and when it comes into view again.
+    refetchInterval: source.kind === 'local' || !active ? false : REMOTE_REFRESH,
     refetchOnWindowFocus: true,
     refetchOnMount: 'always',
   });
   const shown = listing.data?.path;
   const { refetch } = listing;
   useFolderWatch(toFsSource(source), shown ? [shown] : [], () => void refetch());
+  useRefreshWhenShown(active && source.kind !== 'local', () => void refetch());
   return listing;
 }
 
@@ -223,6 +246,227 @@ function entryIcon(e: FileEntry) {
   return <EntryIcon name={e.name} kind={e.kind} path={e.path} />;
 }
 
+interface RowProps {
+  entry: FileEntry;
+  index: number;
+  count: number;
+  selected: boolean;
+  /** The row the keyboard enters the list on. */
+  tabStop: boolean;
+  /** The highlighted drop target. */
+  drop: boolean;
+  /** A copy of the entry from or to here, shown on its icon. */
+  transfer: Transfer | undefined;
+  /** Hands the focus to the list when the row is scrolled away (`useKeepFocusInList`). */
+  keepFocus: RefCallback<HTMLElement>;
+}
+
+/**
+ * One row of the listing. Only what it shows: the list handles the pointer, the keyboard and
+ * the context menu for all rows, so a row renders again only when its own state changes.
+ */
+const ExplorerRow = memo(function ExplorerRow({
+  entry: e,
+  index,
+  count,
+  selected,
+  tabStop,
+  drop,
+  transfer,
+  keepFocus,
+}: RowProps) {
+  return (
+    <div
+      ref={keepFocus}
+      role="option"
+      aria-selected={selected}
+      // (Only the rows in view are rendered.)
+      aria-posinset={index + 1}
+      aria-setsize={count}
+      data-index={index}
+      data-drop-path={e.kind === 'dir' ? e.path : undefined}
+      tabIndex={tabStop ? 0 : -1}
+      draggable={false}
+      className={cn(
+        // One line at any width: every row is as tall as the others.
+        'grid h-8 cursor-default items-center gap-3 rounded-[var(--radius-tab)] px-2.5 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] pointer-coarse:h-11',
+        COLUMNS,
+        selected ? 'bg-text/[0.08]' : 'hover:bg-text/[0.05]',
+        e.hidden && 'opacity-60',
+        drop && 'ring-accent bg-accent-soft ring-2',
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        {transfer ? <TransferIcon transfer={transfer}>{entryIcon(e)}</TransferIcon> : entryIcon(e)}
+        <span className="min-w-0 truncate text-[13px]" title={e.name}>
+          {e.name}
+        </span>
+      </div>
+      <div className={cn('text-subtle truncate font-mono text-[11px]', PERMISSIONS_COLUMN)}>
+        {e.permissions}
+      </div>
+      <div className={cn('text-subtle truncate text-xs tabular-nums', MODIFIED_COLUMN)}>
+        {e.modified ? DATE.format(new Date(e.modified)) : '—'}
+      </div>
+      <div className={cn('text-subtle truncate text-right text-xs tabular-nums', SIZE_COLUMN)}>
+        {e.kind === 'dir' ? '—' : formatSize(e.size ?? null)}
+      </div>
+    </div>
+  );
+});
+
+/** What the pane does with the pointer and focus on its rows (the latest handlers). */
+interface RowEvents {
+  pointerDown: (ev: ReactPointerEvent, e: FileEntry) => void;
+  click: (ev: MouseEvent, e: FileEntry) => void;
+  doubleClick: (e: FileEntry) => void;
+  focus: (e: FileEntry) => void;
+  /** Before the context menu opens for `e`. */
+  contextMenu: (e: FileEntry) => void;
+}
+
+/** Lets the pane bring a row into view (it may not be rendered). */
+interface RowsHandle {
+  /** Scrolls row `index` into the rendered rows; returns its element. */
+  show: (index: number) => HTMLElement | null;
+}
+
+/**
+ * The rows of the listing: only those in view (and a few around them) are rendered, so a
+ * folder with thousands of entries opens and scrolls smoothly. `scroller` is the list that
+ * scrolls them; the rows have a fixed height.
+ */
+const ExplorerRows = memo(function ExplorerRows({
+  ref,
+  entries,
+  scroller,
+  events,
+  selected,
+  tabStop,
+  dropPath,
+  transfers,
+  menu,
+  onTabStopShown,
+}: {
+  ref: Ref<RowsHandle>;
+  entries: FileEntry[];
+  scroller: RefObject<HTMLDivElement | null>;
+  events: RefObject<RowEvents | null>;
+  selected: ReadonlySet<string>;
+  tabStop: string | undefined;
+  /** The highlighted drop target in this pane, if any. */
+  dropPath: string | null;
+  /** Transfers from or to here, by `pathKey`. */
+  transfers: ReadonlyMap<string, Transfer>;
+  /** The context menu's items (for the row it was opened on). */
+  menu: MenuItemDef[];
+  /** Whether the tab stop row is rendered (the list takes the keyboard otherwise). */
+  onTabStopShown: (shown: boolean) => void;
+}) {
+  const ROW = useRowHeight(ROW_FINE, ROW_COARSE);
+  const box = useRef<HTMLDivElement>(null);
+  const keepFocus = useKeepFocusInList(scroller);
+  // The rows' part of the list in view: from `top` (may be negative), `height` tall.
+  const [view, setView] = useState({ top: 0, height: 1000 });
+  const measure = () => {
+    const el = scroller.current;
+    const rows = box.current;
+    if (!el || !rows) return;
+    const top = el.scrollTop - rows.offsetTop;
+    const height = el.clientHeight;
+    setView((v) => (v.top === top && v.height === height ? v : { top, height }));
+  };
+  // (After the commit: the list's ref is set after its children's layout effects.)
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    el.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('scroll', measure);
+    };
+    // (Once: `measure` reads only refs.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scroller]);
+
+  const count = entries.length;
+  const first = Math.max(0, Math.floor(view.top / ROW) - OVERSCAN);
+  const last = Math.min(count, Math.ceil((view.top + view.height) / ROW) + OVERSCAN);
+  const stopIndex = tabStop === undefined ? -1 : entries.findIndex((e) => e.path === tabStop);
+  const stopShown = stopIndex >= first && stopIndex < last;
+  useEffect(() => onTabStopShown(stopShown), [stopShown, onTabStopShown]);
+
+  useImperativeHandle(ref, () => ({
+    show: (index) => {
+      const el = scroller.current;
+      const rows = box.current;
+      if (!el || !rows || index < 0) return null;
+      const find = () => rows.querySelector<HTMLElement>(`[data-index="${String(index)}"]`);
+      const found = find();
+      if (found) return found;
+      const top = rows.offsetTop + index * ROW;
+      el.scrollTop = top < el.scrollTop ? top : top + ROW - el.clientHeight;
+      flushSync(measure);
+      return find();
+    },
+  }));
+
+  const rowOf = (target: EventTarget): FileEntry | undefined => {
+    const row = (target as HTMLElement).closest<HTMLElement>('[data-index]');
+    return row ? entries[Number(row.dataset.index)] : undefined;
+  };
+
+  return (
+    <ContextMenu items={menu}>
+      {/* Keyboard input is handled by the listbox (roving focus). */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+      <div
+        ref={box}
+        style={{ paddingTop: first * ROW, paddingBottom: (count - last) * ROW }}
+        onPointerDown={(ev) => {
+          const e = rowOf(ev.target);
+          if (e) events.current?.pointerDown(ev, e);
+        }}
+        onClick={(ev) => {
+          const e = rowOf(ev.target);
+          if (e) events.current?.click(ev, e);
+        }}
+        onDoubleClick={(ev) => {
+          const e = rowOf(ev.target);
+          if (e) events.current?.doubleClick(e);
+        }}
+        onFocus={(ev: FocusEvent) => {
+          const e = rowOf(ev.target);
+          if (e) events.current?.focus(e);
+        }}
+        onContextMenu={(ev) => {
+          const e = rowOf(ev.target);
+          // (Not on a row: no menu of the rows.)
+          if (e) events.current?.contextMenu(e);
+          else ev.preventDefault();
+        }}
+      >
+        {entries.slice(first, last).map((e, k) => (
+          <ExplorerRow
+            key={e.path}
+            entry={e}
+            index={first + k}
+            count={count}
+            selected={selected.has(e.path)}
+            tabStop={e.path === tabStop}
+            drop={dropPath !== null && samePath(dropPath, e.path)}
+            transfer={transfers.size > 0 ? transfers.get(pathKey(e.path)) : undefined}
+            keepFocus={keepFocus}
+          />
+        ))}
+      </div>
+    </ContextMenu>
+  );
+});
+
 interface PaneProps {
   paneId: string;
   source: PaneSource;
@@ -230,9 +474,11 @@ interface PaneProps {
   wsId: string | null;
   /** Shows its own split and close buttons (a split's pane header has them otherwise). */
   controls: boolean;
+  /** The explorer is in view. */
+  active: boolean;
 }
 
-function Pane({ paneId, source, wsId, controls }: PaneProps) {
+function Pane({ paneId, source, wsId, controls, active: shown }: PaneProps) {
   const { t } = useTranslation();
   const hosts = useHosts().data ?? EMPTY;
   const pane: PaneRef = useMemo(() => ({ paneId }), [paneId]);
@@ -258,11 +504,16 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
     if (filterOpen) filterRef.current?.focus();
   }, [filterOpen]);
   const listRef = useRef<HTMLDivElement>(null);
+  const rowsHandle = useRef<RowsHandle | null>(null);
+  const rowHeight = useRowHeight(ROW_FINE, ROW_COARSE);
+  const [stopShown, setStopShown] = useState(true);
+  // The row the context menu was opened on.
+  const [menuEntry, setMenuEntry] = useState<FileEntry | null>(null);
   const pointerType = useRef<string>('mouse');
   const longPressed = useRef(false);
   const active = useActiveDrop();
 
-  const listing = useListing(paneId, source);
+  const listing = useListing(paneId, source, shown);
   const path = listing.data?.path ?? source.path ?? '';
   // Other panes copy into the folder shown here.
   const loaded = listing.data?.path;
@@ -279,7 +530,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
       if (d !== 0) return d;
       const v =
         sort.key === 'name'
-          ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+          ? compareNatural(a.name, b.name)
           : sort.key === 'size'
             ? (a.size ?? 0) - (b.size ?? 0)
             : (a.modified ?? 0) - (b.modified ?? 0);
@@ -288,9 +539,8 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
   }, [listing.data, showHidden, filter, sort]);
   const order = useMemo(() => entries.map((e) => e.path), [entries]);
   // Copies from or to this pane show their progress on the entry's icon.
-  const transfers = useTransfers();
-  const transferOf = (e: FileEntry) =>
-    transfers.length > 0 ? transferAt(transfers, source, e.path) : undefined;
+  const transfers = usePlaceTransfers(source);
+  const transferMap = useMemo(() => transfersByPath(transfers, source), [transfers, source]);
   const incoming = useMemo(
     () =>
       path
@@ -323,7 +573,10 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
     setPlace(paneId, { ...source, path: p });
   };
   const refresh = () => refreshListings();
-  const selectedEntries = entries.filter((e) => sel.selected.has(e.path));
+  const selectedEntries = useMemo(
+    () => (sel.selected.size === 0 ? EMPTY : entries.filter((e) => sel.selected.has(e.path))),
+    [entries, sel.selected],
+  );
   const targetsFor = (e: FileEntry) => (sel.selected.has(e.path) ? selectedEntries : [e]);
   const host = source.kind === 'remote' ? hosts.find((h) => h.id === source.hostId) : null;
   // What the place is called in the header: the host, this device or the container.
@@ -331,9 +584,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
     source.kind === 'container' ? placeName(source, hosts) : (host?.label ?? t('sftp.local'));
 
   // The other file explorers of the split: copies go to the folder one of them shows.
-  const tabs = useApp((s) => s.tabs);
-  const targets = useMemo(() => siblingExplorers(paneId, tabs), [paneId, tabs]);
-  const dirs = useShownDirs((s) => s.dirs);
+  const targets = useApp(useShallow((s) => siblingExplorers(paneId, s.tabs)));
   const transferLabel = (to: ExplorerTab) =>
     source.kind === 'local' && to.place.kind !== 'local'
       ? t('sftp.uploadTo', { name: placeName(to.place, hosts) })
@@ -341,7 +592,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
         ? t('sftp.downloadToDevice')
         : t('sftp.copyToTarget');
   const transfer = (items: FileEntry[], to: ExplorerTab) => {
-    const dir = dirOn(to.place, dirs[to.id]);
+    const dir = dirOn(to.place, useShownDirs.getState().dirs[to.id]);
     if (!dir) {
       toast.error(t('sftp.noTarget'));
       return;
@@ -582,10 +833,26 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
     );
   };
 
+  // The rows call the latest handlers (they render again only when their own state changes).
+  const rowEvents = useRef<RowEvents | null>(null);
+  useLayoutEffect(() => {
+    rowEvents.current = {
+      pointerDown: onRowPointerDown,
+      click: onRowClick,
+      doubleClick: (e) => {
+        if (!selecting) openEntry(e);
+      },
+      focus: (e) => setSel((s) => (s.focus === e.path ? s : { ...s, focus: e.path })),
+      contextMenu: (e) => {
+        setSel((s) => ensureSelected(s, e.path));
+        setMenuEntry(e);
+      },
+    };
+  });
+
   const focusRow = (key: string | null) => {
     if (key === null) return;
-    const i = order.indexOf(key);
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-index="${String(i)}"]`);
+    const el = rowsHandle.current?.show(order.indexOf(key));
     el?.focus();
     el?.scrollIntoView({ block: 'nearest' });
   };
@@ -595,10 +862,6 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
     const move = KEY_MOVES[ev.key];
     if (move && !ev.altKey) {
       ev.preventDefault();
-      const rowHeight = Math.max(
-        1,
-        listRef.current?.querySelector<HTMLElement>('[role="option"]')?.offsetHeight ?? 36,
-      );
       const page = Math.max(1, Math.floor((listRef.current?.clientHeight ?? 400) / rowHeight));
       const next = moveFocus(sel, order, move, ev.shiftKey, page);
       setSel(next);
@@ -733,6 +996,7 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
   };
   const choose = (place: PaneSource) => setPlace(paneId, place);
   const tabStop = sel.focus !== null && order.includes(sel.focus) ? sel.focus : order[0];
+  const menu = menuEntry ? menuFor(targetsFor(menuEntry)) : EMPTY;
 
   return (
     <section
@@ -990,9 +1254,10 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
       </div>
       <div
         ref={listRef}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1.5 py-1 outline-none select-none"
+        className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1.5 py-1 outline-none select-none"
         role="listbox"
-        tabIndex={-1}
+        // The keyboard enters on the tab stop row; on the list while that is scrolled away.
+        tabIndex={stopShown || order.length === 0 ? -1 : 0}
         aria-multiselectable
         aria-label={t('sftp.files')}
         onKeyDown={onListKeyDown}
@@ -1007,71 +1272,18 @@ function Pane({ paneId, source, wsId, controls }: PaneProps) {
         {listing.isLoading ? (
           <p className="text-subtle p-4 text-[13px]">{t('common.loading')}</p>
         ) : null}
-        {entries.map((e, i) => {
-          const isSel = sel.selected.has(e.path);
-          const moving = transferOf(e);
-          return (
-            <ContextMenu key={e.path} items={menuFor(targetsFor(e))}>
-              {/* Keyboard input is handled by the listbox (roving focus). */}
-              {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events */}
-              <div
-                role="option"
-                aria-selected={isSel}
-                data-index={i}
-                data-drop-path={e.kind === 'dir' ? e.path : undefined}
-                tabIndex={e.path === tabStop ? 0 : -1}
-                draggable={false}
-                onPointerDown={(ev) => onRowPointerDown(ev, e)}
-                onContextMenu={() => setSel((s) => ensureSelected(s, e.path))}
-                onClick={(ev) => onRowClick(ev, e)}
-                onDoubleClick={() => {
-                  if (!selecting) openEntry(e);
-                }}
-                onFocus={() => setSel((s) => (s.focus === e.path ? s : { ...s, focus: e.path }))}
-                className={cn(
-                  // One line at any width: every row is as tall as the others.
-                  'grid h-8 cursor-default items-center gap-3 rounded-[var(--radius-tab)] px-2.5 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] pointer-coarse:h-11',
-                  COLUMNS,
-                  isSel ? 'bg-text/[0.08]' : 'hover:bg-text/[0.05]',
-                  e.hidden && 'opacity-60',
-                  isDrop(e.path) && 'ring-accent bg-accent-soft ring-2',
-                )}
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  {moving ? (
-                    <TransferIcon transfer={moving}>{entryIcon(e)}</TransferIcon>
-                  ) : (
-                    entryIcon(e)
-                  )}
-                  <span className="min-w-0 truncate text-[13px]" title={e.name}>
-                    {e.name}
-                  </span>
-                </div>
-                <div
-                  className={cn('text-subtle truncate font-mono text-[11px]', PERMISSIONS_COLUMN)}
-                >
-                  {e.permissions}
-                </div>
-                <div className={cn('text-subtle truncate text-xs tabular-nums', MODIFIED_COLUMN)}>
-                  {e.modified
-                    ? new Date(e.modified).toLocaleString(undefined, {
-                        dateStyle: 'short',
-                        timeStyle: 'short',
-                      })
-                    : '—'}
-                </div>
-                <div
-                  className={cn(
-                    'text-subtle truncate text-right text-xs tabular-nums',
-                    SIZE_COLUMN,
-                  )}
-                >
-                  {e.kind === 'dir' ? '—' : formatSize(e.size)}
-                </div>
-              </div>
-            </ContextMenu>
-          );
-        })}
+        <ExplorerRows
+          entries={entries}
+          scroller={listRef}
+          ref={rowsHandle}
+          events={rowEvents}
+          selected={sel.selected}
+          tabStop={tabStop}
+          dropPath={active?.paneId === paneId ? active.path : null}
+          transfers={transferMap}
+          menu={menu}
+          onTabStopShown={setStopShown}
+        />
         {incoming.map((x) => (
           <IncomingRow key={x.id} transfer={x} />
         ))}
@@ -1211,20 +1423,35 @@ export function ExplorerGlobals() {
   );
 }
 
-/** A file explorer pane; its menus are the compact ones of the tool areas. */
-export function ExplorerPane(props: { pane: ExplorerTab; header?: boolean }) {
+/**
+ * A file explorer pane; its menus are the compact ones of the tool areas. `active`: it is in
+ * view (a hidden one does not read its folder on a server again every few seconds).
+ */
+export const ExplorerPane = memo(function ExplorerPane(props: {
+  pane: ExplorerTab;
+  header?: boolean;
+  active?: boolean;
+}) {
   return (
     <DenseMenusProvider>
       <ExplorerPaneBody {...props} />
     </DenseMenusProvider>
   );
-}
+});
 
 /**
  * A file explorer: a tab of its own, or a pane of a split. `header`: the split draws a pane
  * header with the split and close buttons, so the explorer leaves its own out.
  */
-function ExplorerPaneBody({ pane, header = false }: { pane: ExplorerTab; header?: boolean }) {
+function ExplorerPaneBody({
+  pane,
+  header = false,
+  active = true,
+}: {
+  pane: ExplorerTab;
+  header?: boolean;
+  active?: boolean;
+}) {
   const hosts = useHosts();
   const dir = dirOn(
     pane.place,
@@ -1248,6 +1475,7 @@ function ExplorerPaneBody({ pane, header = false }: { pane: ExplorerTab; header?
         source={pane.place}
         wsId={pane.workspace ?? null}
         controls={!header}
+        active={active}
       />
     </div>
   );

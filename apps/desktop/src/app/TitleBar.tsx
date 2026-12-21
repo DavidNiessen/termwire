@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { memo, useEffect, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
 
 import { Tooltip } from '@/components/ui/controls';
 import { ContextMenu, DropdownMenu, type MenuItemDef } from '@/components/ui/overlay';
@@ -42,7 +43,7 @@ import { VAULT_TAB, isHiddenPane, useApp, type Tab, type TerminalTab } from '@/s
 import { primaryBinding, useKeymap, type ShortcutId } from '../features/palette/shortcuts';
 import { NeedsYouButton, useStatusShown } from '../features/terminal/NeedsYou';
 import { NewTabMenu, ProfileIcon } from '../features/terminal/ProfileMenu';
-import { statusOfTab, useProgramStatus } from '../features/terminal/programStatus';
+import { mostUrgent, recordsOf, useProgramStatus } from '../features/terminal/programStatus';
 import { TabJobsMark } from '../features/terminal/JobsMark';
 import { StatusIndicator } from '../features/terminal/StatusIndicator';
 import { profileOf } from '../features/terminal/profiles';
@@ -270,6 +271,24 @@ function statusShownOn(status: ProgramStatusRecord | null, active: boolean): boo
   return Boolean(status && (!active || status.state === 'working' || status.state === 'blocked'));
 }
 
+/** The terminals of tab `tab`: itself, or a split's terminal panes. */
+function terminalsOf(tab: Tab, tabs: readonly Tab[]): string[] {
+  if (tab.kind === 'terminal') return [tab.id];
+  if (tab.kind !== 'workspace') return [];
+  return tab.panes.filter((id) => tabs.some((t) => t.id === id && t.kind === 'terminal'));
+}
+
+/**
+ * The most urgent status a program in tab `tab` reported (see `programStatus.ts`), if statuses
+ * are shown. It follows that tab's terminals alone: a report from another one does not render
+ * the caller again.
+ */
+export function useTabStatus(tab: Tab): ProgramStatusRecord | null {
+  const shown = useStatusShown();
+  const ids = useApp(useShallow((s) => (shown ? terminalsOf(tab, s.tabs) : [])));
+  return useProgramStatus((s) => mostUrgent(ids.flatMap((id) => recordsOf(s.byTab[id]))));
+}
+
 /**
  * A session tab of the tab bar. It renders again only when its own tab changes (or becomes
  * active, shows other activity or a program in it reports something, or is renamed), not
@@ -279,15 +298,14 @@ const SessionTab = memo(function SessionTab({
   tab,
   active,
   activity,
-  status,
 }: {
   tab: Tab;
   active: boolean;
   activity: Activity | null;
-  /** The most urgent status a program in it reported (see `programStatus.ts`). */
-  status: ProgramStatusRecord | null;
 }) {
   const { t } = useTranslation();
+  // The most urgent status a program in it reported (see `programStatus.ts`).
+  const status = useTabStatus(tab);
   const activate = useApp((s) => s.activate);
   const editing = useApp((s) => s.renaming === tab.id);
   const setRenaming = useApp((s) => s.setRenaming);
@@ -483,14 +501,32 @@ function BroadcastButton() {
   );
 }
 
+/**
+ * The session tabs of the tab bar. The only part of the bar that follows every change to the
+ * tabs (titles, activity); each tab renders again only when its own state changes.
+ */
+function SessionTabs() {
+  const tabs = useApp((s) => s.tabs);
+  const activeTab = useApp((s) => s.activeTab);
+  return tabs.map((tab) =>
+    isHiddenPane(tab) ? null : (
+      <SessionTab
+        key={tab.id}
+        tab={tab}
+        active={activeTab === tab.id}
+        activity={activityOf(tab, tabs)}
+      />
+    ),
+  );
+}
+
 export function TitleBar() {
   const { t } = useTranslation();
   const platform = usePlatform();
   const controls = useWindowControls(platform);
-  const tabs = useApp((s) => s.tabs);
   const activeTab = useApp((s) => s.activeTab);
-  const statusShown = useStatusShown();
-  const statusByTab = useProgramStatus((s) => s.byTab);
+  const tabCount = useApp((s) => s.tabs.length);
+  const activeKind = useApp((s) => s.tabs.find((x) => x.id === s.activeTab)?.kind);
   const setNewTabOpen = useApp((s) => s.setNewTabOpen);
   const setPaletteOpen = useApp((s) => s.setPaletteOpen);
   const sidePanelOpen = useApp((s) => s.sidePanelOpen);
@@ -498,7 +534,6 @@ export function TitleBar() {
   const mac = platform.kind === 'macos';
   const settingsOpen = useApp((s) => s.activeTab === VAULT_TAB && s.section === 'settings');
   // The active tab stays in view when the bar scrolls (a new tab, Ctrl+Tab…).
-  const tabCount = tabs.length;
   useEffect(() => {
     const el = document.querySelector<HTMLElement>(
       `[data-tab-strip] [data-tab-id="${CSS.escape(activeTab)}"]`,
@@ -513,7 +548,6 @@ export function TitleBar() {
   const newTabHint = [t('tabs.new'), fmt('connect') ? `(${fmt('connect') ?? ''})` : '']
     .filter(Boolean)
     .join(' ');
-  const activeKind = tabs.find((x) => x.id === activeTab)?.kind;
   const splittable =
     activeKind === 'terminal' || activeKind === 'explorer' || activeKind === 'workspace';
   // The split dropdown also offers the other kind of pane than the one split.
@@ -559,7 +593,7 @@ export function TitleBar() {
             icon={<House className="size-4" />}
             active={activeTab === VAULT_TAB}
           />
-          {tabs.length > 0 && (
+          {tabCount > 0 && (
             <div className="bg-border-strong mx-1 h-3.5 w-px shrink-0" aria-hidden />
           )}
           <div
@@ -574,17 +608,7 @@ export function TitleBar() {
               e.currentTarget.scrollLeft += lines ? e.deltaY * 16 : e.deltaY;
             }}
           >
-            {tabs.map((tab) =>
-              isHiddenPane(tab) ? null : (
-                <SessionTab
-                  key={tab.id}
-                  tab={tab}
-                  active={activeTab === tab.id}
-                  activity={activityOf(tab, tabs)}
-                  status={statusShown ? statusOfTab(tab, tabs, statusByTab) : null}
-                />
-              ),
-            )}
+            <SessionTabs />
           </div>
         </div>
         <Tooltip content={newTabHint}>

@@ -11,13 +11,14 @@
 //! As editors do, Termwire asks the user's shell once, as a terminal would start it (a login,
 //! interactive shell), what its environment is: it runs `env -0` between two markers, with
 //! `TERMWIRE_RESOLVING_ENVIRONMENT=1` set (start-up files can skip slow parts with it), no
-//! input and a time limit. The answer is kept for a minute, so a `PATH` changed meanwhile is
-//! picked up by the next lookup. Not on Windows, where apps get the user's environment, nor on
-//! phones.
+//! input and a time limit. The answer is renewed in the background when it is more than a
+//! minute old, so a `PATH` changed meanwhile is picked up soon after. Not on Windows, where
+//! apps get the user's environment, nor on phones.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -76,38 +77,94 @@ const EXTRA_DIRS: &[&str] = &[
 
 type Env = Arc<HashMap<String, String>>;
 
-/// The last answer and when it was read (`None`: the shell could not be asked).
-static CACHE: Mutex<Option<(Instant, Option<Env>)>> = Mutex::new(None);
-/// Held while the shell is asked, so that callers at the same time wait for one answer.
-static ASKING: Mutex<()> = Mutex::new(());
+/// The login shell's environment (`None`: the shell could not be asked).
+static ENV: Renewed<Option<Env>> = Renewed::new(FRESH);
 
 /// The environment of the user's login shell (`None` where it is not asked, or did not
-/// answer). Blocks while the shell is asked: call it off the async runtime.
+/// answer). Only before the first answer does this wait for the shell (at most [`TIMEOUT`]):
+/// call it off the async runtime. [`prewarm`] asks at start-up.
 pub fn login_env() -> Option<Env> {
     if cfg!(any(windows, mobile)) {
         return None;
     }
-    let cached = || {
-        CACHE
-            .lock()
-            .as_ref()
-            .filter(|(at, _)| at.elapsed() < FRESH)
-            .map(|(_, env)| env.clone())
-    };
-    if let Some(env) = cached() {
-        return env;
+    ENV.get(|| {
+        let env = shell().and_then(|s| ask(&s)).map(Arc::new);
+        if env.is_none() {
+            tracing::warn!("could not read the login shell's environment");
+        }
+        env
+    })
+}
+
+/// Reads the login shell's environment ahead of the first program that needs it (blocks: run
+/// it on a thread of its own).
+pub fn prewarm() {
+    let _ = login_env();
+}
+
+/// A value that takes a while to get, kept and renewed: one older than `fresh` is still
+/// returned while a new one is got on a thread of its own (once at a time); only the first
+/// caller waits, and callers at the same time wait for the same answer.
+struct Renewed<T> {
+    value: Mutex<Option<(Instant, T)>>,
+    /// Held while the value is got.
+    getting: Mutex<()>,
+    renewing: AtomicBool,
+    fresh: Duration,
+}
+
+impl<T: Clone + Send + 'static> Renewed<T> {
+    const fn new(fresh: Duration) -> Self {
+        Self {
+            value: Mutex::new(None),
+            getting: Mutex::new(()),
+            renewing: AtomicBool::new(false),
+            fresh,
+        }
     }
-    let _asking = ASKING.lock();
-    // Another caller may have asked meanwhile.
-    if let Some(env) = cached() {
-        return env;
+
+    fn get(&'static self, get: fn() -> T) -> T {
+        let kept = self.value.lock().clone();
+        if let Some((at, value)) = kept {
+            if at.elapsed() >= self.fresh {
+                self.renew(get);
+            }
+            return value;
+        }
+        let _getting = self.getting.lock();
+        // Got while this waited.
+        if let Some((_, value)) = self.value.lock().clone() {
+            return value;
+        }
+        self.keep(get())
     }
-    let env = shell().and_then(|s| ask(&s)).map(Arc::new);
-    if env.is_none() {
-        tracing::warn!("could not read the login shell's environment");
+
+    fn keep(&self, value: T) -> T {
+        *self.value.lock() = Some((Instant::now(), value.clone()));
+        value
     }
-    *CACHE.lock() = Some((Instant::now(), env.clone()));
-    env
+
+    fn renew(&'static self, get: fn() -> T) {
+        if self
+            .renewing
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("renew".into())
+            .spawn(move || {
+                {
+                    let _getting = self.getting.lock();
+                    self.keep(get());
+                }
+                self.renewing.store(false, Ordering::Release);
+            });
+        if spawned.is_err() {
+            self.renewing.store(false, Ordering::Release);
+        }
+    }
 }
 
 /// The variables a program started for the user gets on top of Termwire's own: the login
@@ -254,6 +311,36 @@ fn parse(out: &[u8], marker: &str) -> Option<HashMap<String, String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_answers_are_used_while_a_new_one_is_got() {
+        use std::sync::atomic::AtomicUsize;
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        fn ask() -> usize {
+            std::thread::sleep(Duration::from_millis(200));
+            ASKED.fetch_add(1, Ordering::SeqCst) + 1
+        }
+        let renewed: &'static Renewed<usize> = Box::leak(Box::new(Renewed::new(Duration::ZERO)));
+        // The first callers wait, for one answer.
+        let first: Vec<usize> = std::thread::scope(|s| {
+            let waiting: Vec<_> = (0..3).map(|_| s.spawn(|| renewed.get(ask))).collect();
+            waiting
+                .into_iter()
+                .map(|h| h.join().expect("join"))
+                .collect()
+        });
+        assert_eq!(first, [1, 1, 1]);
+        // Then the old answer comes back at once while one new one is got.
+        let start = Instant::now();
+        assert_eq!(renewed.get(ask), 1);
+        assert_eq!(renewed.get(ask), 1);
+        assert!(start.elapsed() < Duration::from_millis(150));
+        while renewed.renewing.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(ASKED.load(Ordering::SeqCst), 2);
+        assert_eq!(renewed.value.lock().as_ref().map(|(_, v)| *v), Some(2));
+    }
 
     #[test]
     fn reads_the_variables_between_the_markers() {

@@ -511,7 +511,8 @@ pub async fn github_pulls(
 ) -> CmdResult<PullList> {
     let (host, owner, name) = repo.checked()?;
     let query = format!("{LIST_QUERY}\n{PULL_FIELDS}");
-    let data: SearchData = gh()?
+    let data: SearchData = gh()
+        .await?
         .graphql(
             host,
             &query,
@@ -956,7 +957,8 @@ fn detail_of(data: DetailData, number: u32) -> CmdResult<PullDetail> {
 pub async fn github_pull(repo: GitHubRepo, number: u32) -> CmdResult<PullDetail> {
     let (host, owner, name) = repo.checked()?;
     let query = format!("{DETAIL_QUERY}\n{PULL_FIELDS}");
-    let data: DetailData = gh()?
+    let data: DetailData = gh()
+        .await?
         .graphql(
             host,
             &query,
@@ -1074,7 +1076,7 @@ pub async fn github_pull_files(
 ) -> CmdResult<PullFiles> {
     let (host, owner, name) = repo.checked()?;
     let (base, head) = (check_oid(&base)?, check_oid(&head)?);
-    let gh = gh()?;
+    let gh = gh().await?;
     let compare = format!("repos/{owner}/{name}/compare/{base}...{head}?per_page=1");
     let compare = gh.api::<Compare>(host, "GET", &compare, None);
     let list = async {
@@ -1131,7 +1133,7 @@ pub async fn github_file(
     let rev = check_oid(&rev)?;
     let encoded = encode_repo_path(&path)?;
     let url = format!("repos/{owner}/{name}/contents/{encoded}?ref={rev}");
-    match gh()?.api_raw(host, "GET", &url, RAW, None).await {
+    match gh().await?.api_raw(host, "GET", &url, RAW, None).await {
         Ok(bytes) => Ok(Some(GitHubFile {
             size: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
             text: text_of(bytes),

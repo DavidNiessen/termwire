@@ -8,6 +8,7 @@ use super::{EventSink, Input, SessionEvent, SessionPhase};
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::session_host::{Hosts, Meta};
 use portable_pty::CommandBuilder;
+use session_host::client::Events;
 use session_host::{Client, CreateSpec, HostEvent, SessionId, SessionInfo};
 use std::sync::Arc;
 use tauri::Manager as _;
@@ -17,7 +18,7 @@ use tokio::sync::mpsc;
 pub struct Hosted {
     client: Arc<Client>,
     info: SessionInfo,
-    events: mpsc::UnboundedReceiver<HostEvent>,
+    events: Events,
     reattached: bool,
 }
 
@@ -229,38 +230,38 @@ pub(crate) fn run(
     );
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let (reason, error) = loop {
+        /// How the loop ended.
+        enum End {
+            /// Locked or quitting (or the app is going away): it keeps running there.
+            Detach,
+            /// The tab was closed: the terminal ends.
+            Close,
+            Ended(Option<String>, bool),
+        }
+        // Resizes are not waited for: nothing here needs their answers.
+        let end = loop {
             tokio::select! {
                 msg = input.recv() => match msg {
                     Some(Input::Data(d)) => {
                         if client.input(hid, &d).await.is_err() {
-                            break (Some(LOST.to_owned()), true);
+                            break End::Ended(Some(LOST.to_owned()), true);
                         }
                     }
                     Some(Input::Resize { cols, rows }) => {
-                        let _ = client.resize(hid, cols, rows).await;
+                        let _ = client.tell_resize(hid, cols, rows).await;
                         rec.resize(cols, rows);
                     }
-                    // Locked or quitting (or the app is going away): it keeps running there.
-                    Some(Input::Close) if sink.keeps_running() => {
-                        let _ = client.detach(hid).await;
-                        break (None, false);
-                    }
-                    None => {
-                        let _ = client.detach(hid).await;
-                        break (None, false);
-                    }
-                    // The tab was closed: the terminal ends.
-                    Some(Input::Close) => {
-                        client.forget(hid);
-                        let _ = client.close(hid).await;
-                        break (None, false);
-                    }
+                    Some(Input::Close) if sink.keeps_running() => break End::Detach,
+                    None => break End::Detach,
+                    Some(Input::Close) => break End::Close,
                 },
-                ev = events.recv() => match ev {
+                // Not while the terminal in the UI is behind (see `flow`): the session host is
+                // asked to hold the session's output back meanwhile (see `Events`), and the
+                // program waits once the host's queue is full; input still goes through.
+                ev = async { sink.writable().await; events.recv().await } => match ev {
                     Some(HostEvent::Output(d)) => {
-                        sink.output(&d);
                         rec.output(&d);
+                        sink.output(d);
                     }
                     Some(HostEvent::Resume(p)) => sink.event(SessionEvent::ProgramResume {
                         program: p.map(program),
@@ -269,12 +270,28 @@ pub(crate) fn run(
                         let reason = code
                             .filter(|c| *c != 0)
                             .map(|c| format!("shell exited with status {c}"));
-                        break (reason, false);
+                        break End::Ended(reason, false);
                     }
-                    Some(HostEvent::Detached) => break (Some(ELSEWHERE.to_owned()), false),
-                    Some(HostEvent::Lost) | None => break (Some(LOST.to_owned()), true),
+                    Some(HostEvent::Detached) => {
+                        break End::Ended(Some(ELSEWHERE.to_owned()), false);
+                    }
+                    Some(HostEvent::Lost) | None => break End::Ended(Some(LOST.to_owned()), true),
                 },
             }
+        };
+        // Its events are not taken from here: a hold on them ends (see `Events`).
+        drop(events);
+        let (reason, error) = match end {
+            End::Detach => {
+                let _ = client.detach(hid).await;
+                (None, false)
+            }
+            End::Close => {
+                client.forget(hid);
+                let _ = client.close(hid).await;
+                (None, false)
+            }
+            End::Ended(reason, error) => (reason, error),
         };
         sink.closed(reason, error);
         super::finish(&app, &id);

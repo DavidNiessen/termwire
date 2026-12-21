@@ -137,14 +137,11 @@ pub enum SessionPhase {
     Connected,
 }
 
-/// Events streamed from the core to a terminal tab.
+/// Events streamed from the core to a terminal tab. Output (the terminal's and its background
+/// blocks') comes raw on the same channel, in order with these (see `sessions::ipc`).
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SessionEvent {
-    /// Terminal output, base64 encoded (batched).
-    Output {
-        data: String,
-    },
     Status {
         status: SessionPhase,
     },
@@ -212,12 +209,6 @@ pub enum SessionEvent {
     /// terminal's (see `sessions::jobs`).
     JobStarted {
         job: super::jobs::JobInfo,
-    },
-    /// What a background block wrote, base64 encoded (batched): the output of its own hidden
-    /// terminal, which is the size of this one.
-    JobOutput {
-        id: String,
-        data: String,
     },
     /// A background block ended, with its exit status if known (`stopped`: it was asked to).
     JobEnded {

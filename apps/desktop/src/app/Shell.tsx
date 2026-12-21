@@ -61,7 +61,6 @@ import { HostInspector } from '../features/hosts/HostInspector';
 import { HostsView } from '../features/hosts/HostsView';
 import { ImportDialog } from '../features/import/ImportDialog';
 import { useLaunchRequests } from '../features/launch/launch';
-import { LogViewer } from '../features/logs/LogViewer';
 import { CommandPalette } from '../features/palette/CommandPalette';
 import { NewTabDialog } from '../features/palette/NewTabDialog';
 import { placeOf, runEditorAction, runTerminalAction } from '../features/palette/keyTargets';
@@ -101,7 +100,7 @@ import {
   useProgramStatusWatcher,
   useStatusShown,
 } from '../features/terminal/NeedsYou';
-import { statusOfTab, useNeedsYou, useProgramStatus } from '../features/terminal/programStatus';
+import { useNeedsYou } from '../features/terminal/programStatus';
 import { TabJobsMark } from '../features/terminal/JobsMark';
 import { StatusIndicator } from '../features/terminal/StatusIndicator';
 import {
@@ -148,7 +147,7 @@ import { SerialDialog } from '../features/terminal/SerialDialog';
 import type { LockScreenStart } from '../features/vault-lock/LockScreen';
 import { GlobalPrompts } from './GlobalPrompts';
 import { WindowBar } from './WindowControls';
-import { TitleBar, useTabMenu } from './TitleBar';
+import { TitleBar, useTabMenu, useTabStatus } from './TitleBar';
 import { SECTIONS, VaultBadge, VaultNav } from './VaultNav';
 
 // The vault's sections other than the hosts and snippets (which terminals use too): each is
@@ -170,6 +169,10 @@ const RunbooksView = lazy(() =>
 );
 const SettingsView = lazy(() =>
   import('../features/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
+);
+// A saved session log in a tab of its own.
+const LogViewer = lazy(() =>
+  import('../features/logs/LogViewer').then((m) => ({ default: m.LogViewer })),
 );
 
 interface ShellProps {
@@ -647,11 +650,15 @@ const SessionTabView = memo(function SessionTabView({
           </div>
         ) : null}
         {tab.kind === 'workspace' ? <WorkspaceView ws={tab} active={active} /> : null}
-        {tab.kind === 'log' ? <LogViewer tab={tab} /> : null}
+        {tab.kind === 'log' ? (
+          <Suspense fallback={null}>
+            <LogViewer tab={tab} />
+          </Suspense>
+        ) : null}
         {tab.kind === 'explorer' ? (
           // A tab or pane dragged onto a plain file explorer tab splits it.
           <div data-drop-tab={tab.id} data-drop-pane={tab.id} className="flex h-full">
-            <ExplorerPane pane={tab} />
+            <ExplorerPane pane={tab} active={active} />
           </div>
         ) : null}
         {tab.kind === 'editor' ? (
@@ -1001,10 +1008,7 @@ function PhoneSessionBar({ onBack }: { onBack: () => void }) {
 
 /** The status a program in a tab reported (see `programStatus.ts`), as a mark, if shown. */
 function TabStatus({ tab }: { tab: Tab }) {
-  const shown = useStatusShown();
-  const tabs = useApp((s) => s.tabs);
-  const byTab = useProgramStatus((s) => s.byTab);
-  const status = shown ? statusOfTab(tab, tabs, byTab) : null;
+  const status = useTabStatus(tab);
   return status ? <StatusIndicator record={status} where={tab.title} /> : null;
 }
 

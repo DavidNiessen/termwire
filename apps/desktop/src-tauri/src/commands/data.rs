@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Importing from other clients and cloud inventories.
 
+use crate::commands::blocking;
 use crate::commands::entities::{VAULT_CHANGED, VaultChanged};
 use crate::error::{CmdError, CmdResult, ErrorCode};
 use crate::state::AppState;
@@ -297,9 +298,14 @@ fn read_include(
 /// Path of the user's OpenSSH client configuration, if it exists.
 #[tauri::command]
 #[specta::specta]
-pub fn default_ssh_config_path() -> Option<String> {
-    let p = ssh_dir()?.join("config");
-    p.is_file().then(|| p.to_string_lossy().into_owned())
+pub async fn default_ssh_config_path() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let p = ssh_dir()?.join("config");
+        p.is_file().then(|| p.to_string_lossy().into_owned())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Stores an import bundle in the vault (secrets first, then entities).
@@ -309,36 +315,41 @@ fn apply_bundle(state: &AppState, bundle: ImportBundle) -> CmdResult<ImportSumma
         ..ImportSummary::default()
     };
     let key_files: Vec<_> = bundle.keys;
+    // One transaction for the whole import rather than one per record. A host the vault
+    // refuses (it does not validate) is left out with a warning; a write that fails (a full
+    // disk) fails the whole batch, also when it is a host's, and nothing is imported.
     state.with_vault(|v| {
-        for s in &bundle.secrets {
-            v.update_secret(s.slot, &s.value, false)?;
-        }
-        for g in &bundle.groups {
-            if v.put(g)? {
-                summary.groups += 1;
+        v.batch(|v| {
+            for s in &bundle.secrets {
+                v.update_secret(s.slot, &s.value, false)?;
             }
-        }
-        for h in &bundle.hosts {
-            match v.put(h) {
-                Ok(true) => summary.hosts += 1,
-                Ok(false) => {}
-                Err(e) => summary.warnings.push(format!("{}: {e}", h.label)),
+            for g in &bundle.groups {
+                if v.put(g)? {
+                    summary.groups += 1;
+                }
             }
-        }
-        for i in &bundle.identities {
-            v.put(i)?;
-        }
-        for k in &bundle.known_hosts {
-            if v.put(k)? {
-                summary.known_hosts += 1;
+            for h in &bundle.hosts {
+                match v.put(h) {
+                    Ok(true) => summary.hosts += 1,
+                    Ok(false) => {}
+                    Err(e) => summary.warnings.push(format!("{}: {e}", h.label)),
+                }
             }
-        }
-        for f in &bundle.forwards {
-            if v.put(f)? {
-                summary.forwards += 1;
+            for i in &bundle.identities {
+                v.put(i)?;
             }
-        }
-        Ok(())
+            for k in &bundle.known_hosts {
+                if v.put(k)? {
+                    summary.known_hosts += 1;
+                }
+            }
+            for f in &bundle.forwards {
+                if v.put(f)? {
+                    summary.forwards += 1;
+                }
+            }
+            Ok(())
+        })
     })?;
     for key in key_files {
         match crate::commands::keys::import_key_file(state, &key) {
@@ -354,9 +365,18 @@ fn apply_bundle(state: &AppState, bundle: ImportBundle) -> CmdResult<ImportSumma
 /// Imports a file from another client. `format` is detected when `None`.
 #[tauri::command]
 #[specta::specta]
-pub fn import_file(
+pub async fn import_file(
     app: AppHandle,
-    state: State<'_, AppState>,
+    path: String,
+    format: Option<ImportFormat>,
+) -> CmdResult<ImportSummary> {
+    let summary = blocking(app.clone(), move |state| import(state, path, format)).await?;
+    notify_all(&app);
+    Ok(summary)
+}
+
+fn import(
+    state: &AppState,
     path: String,
     format: Option<ImportFormat>,
 ) -> CmdResult<ImportSummary> {
@@ -381,9 +401,7 @@ pub fn import_file(
         importers::import(format, &bytes)
     }
     .map_err(|e| CmdError::invalid(e.to_string()))?;
-    let summary = apply_bundle(&state, bundle)?;
-    notify_all(&app);
-    Ok(summary)
+    apply_bundle(state, bundle)
 }
 
 /// Settings key under which cloud reconciliation state is kept.

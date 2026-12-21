@@ -110,6 +110,22 @@ export function hasUnsafeControls(s: string): boolean {
   return UNSAFE_CONTROLS.test(s);
 }
 
+/**
+ * The block whose prompt is the last at or above `row`, of `blocks` in the order of their
+ * prompts (whose disposed prompts are skipped). From the newest, as most rows asked about (the
+ * output just parsed) are in the last few blocks of up to hundreds.
+ */
+export function blockAt<B extends { prompt: IMarker }>(
+  blocks: readonly B[],
+  row: number,
+): B | null {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i];
+    if (b && !b.prompt.isDisposed && b.prompt.line <= row) return b;
+  }
+  return null;
+}
+
 export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
   const blocks: Block[] = [];
   let current: Block | null = null;
@@ -491,15 +507,7 @@ export function attachBlocks(term: Terminal, ev: BlockEvents): BlockTracker {
 
   const finished = () => blocks.filter((b) => b.output && b.command);
 
-  const at = (row: number): Block | null => {
-    let found: Block | null = null;
-    for (const b of blocks) {
-      if (b.prompt.isDisposed) continue;
-      if (b.prompt.line <= row) found = b;
-      else break;
-    }
-    return found;
-  };
+  const at = (row: number): Block | null => blockAt(blocks, row);
 
   const isPromptRow = (row: number): boolean => {
     const b = at(row);
