@@ -1,0 +1,273 @@
+{
+  "source": "graphql",
+  "generatedAt": "2026-12-26T08:38:15.449Z",
+  "login": "DavidNiessen",
+  "name": "DavidNiessen",
+  "createdAt": null,
+  "avatarUrl": "",
+  "bio": "",
+  "company": "",
+  "location": "",
+  "blog": "",
+  "followers": 0,
+  "following": 0,
+  "repoCount": 0,
+  "weeks": [],
+  "lastYearTotal": 0,
+  "yearTotal": 0,
+  "allTimeTotal": 0,
+  "totals": {
+    "commits": null,
+    "pullRequests": null,
+    "issues": null,
+    "reviews": null,
+    "stars": null,
+    "forks": null,
+    "privateContributions": null
+  },
+  "languages": [],
+  "projects": [],
+  "repos": [],
+  "yearTotals": {},
+  "events": [],
+  "commitHours": null,
+  "weather": null,
+  "releases": [],
+  "feeds": {},
+  "project": {
+    "owner": "DavidNiessen",
+    "name": "termwire",
+    "fullName": "DavidNiessen/termwire",
+    "description": "A secure, serverless SSH client, terminal and code editor for Windows, macOS, Linux, Android and iOS, with SFTP, Mosh, Telnet and serial",
+    "homepage": "http://termwire.niessen.dev/",
+    "url": "https://github.com/DavidNiessen/termwire",
+    "topics": [
+      "android",
+      "code-editor",
+      "cross-platform",
+      "end-to-end-encryption",
+      "ios",
+      "local-first",
+      "mcp",
+      "mosh",
+      "post-quantum",
+      "privacy",
+      "rust",
+      "serial",
+      "sftp",
+      "ssh",
+      "ssh-client",
+      "tauri",
+      "telnet",
+      "terminal",
+      "terminal-emulator",
+      "typescript"
+    ],
+    "license": "GPL-3.0",
+    "defaultBranch": "main",
+    "createdAt": "2026-11-27T11:14:20Z",
+    "pushedAt": "2026-12-25T08:59:11Z",
+    "stars": 0,
+    "forks": 0,
+    "watchers": 0,
+    "openIssues": 0,
+    "closedIssues": 3,
+    "openPulls": 13,
+    "mergedPulls": 157,
+    "size": 57304,
+    "language": {
+      "name": "TypeScript",
+      "color": "#3178c6"
+    },
+    "languages": [
+      {
+        "name": "TypeScript",
+        "color": "#3178c6",
+        "bytes": 6084680
+      },
+      {
+        "name": "Rust",
+        "color": "#dea584",
+        "bytes": 5929561
+      },
+      {
+        "name": "Shell",
+        "color": "#89e051",
+        "bytes": 100294
+      },
+      {
+        "name": "Kotlin",
+        "color": "#A97BFF",
+        "bytes": 65583
+      },
+      {
+        "name": "JavaScript",
+        "color": "#f1e05a",
+        "bytes": 62033
+      },
+      {
+        "name": "CSS",
+        "color": "#663399",
+        "bytes": 52520
+      },
+      {
+        "name": "PowerShell",
+        "color": "#012456",
+        "bytes": 35861
+      },
+      {
+        "name": "NSIS",
+        "color": "#8b8b8f",
+        "bytes": 12527
+      },
+      {
+        "name": "Swift",
+        "color": "#F05138",
+        "bytes": 6617
+      },
+      {
+        "name": "Python",
+        "color": "#3572A5",
+        "bytes": 3243
+      },
+      {
+        "name": "Dockerfile",
+        "color": "#384d54",
+        "bytes": 1898
+      },
+      {
+        "name": "HTML",
+        "color": "#e34c26",
+        "bytes": 657
+      }
+    ],
+    "contributors": [
+      {
+        "login": "DavidNiessen",
+        "avatar": "data:image/jpeg;base64,/9j/2wCEAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDIBCQkJDAsMGA0NGDIhHCEyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMv/AABEIAEAAQAMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AOc0LUvs9r5P2ZJGTcyyHjaCO/41kTTebIWwAScnjvXoem+HNNtfAz6hdSKZJbV3QZ6yZwAP0rzsxNG2D97PI965nobLcQDIp4BwByQKFvLG2vFF2kjoD+82Hbj2HrV/V/EuhWd2Fs9NW4h775CuffjHP50rPoirLqzPINIa3LS78N+IoClkJtPvVGRHK29JPx6g1ly2zxuyOMEUr9GFupDGCT7CpuAKEj2L1yaUrk1RLNHUbm4k0bSowsiW9vleehc8msoOftTSHnGTgirL31xe2cVszgxW4MmMY5PWqikuzHHLelJlLQpad4fv/EMsrWxUKHwzueM1syfDV0iaS4vwCBxtXiuh8Hy2mm6LMtzLFDJ9obG9gpbIBH+fatm+1O0tbUzTzAR9j1zSlUleyOmnRpuN2eR3WkTaJcxyiUsA2c7cHH0q/Y6o0921rL82M7Hz29K09engv0uJYVkaMJgExsAPzrH0rRbhdUeckCODaDnqxZc1V7r3jGcLO0djcEeRmk8rB6VeEQx15pskRT0pGRh2jBbabLYYrgD1pYmKspBwQeDVi8s1s7+4tFIfyn2ZHfHeocYb6UFHQabp0WoWV6peMSxsmJHQMcHOcZ+lbE2l2/8AY0Vq7lgFJ8wda5nTb6Cyd/tUnlwSgIz+hzwf8+9dLdQyARb5NwI+UKeD+tZyudlBxcbENhpFrGjCWd7gMCuJDkYqvqHkwztBDFtYbQx9QAMVbjha3d5pHyT0HYe3vWPcXyPrdxby4RxtK5P3gVB/xpRV2KvK0bIlXLdR0pGUs2T2qdNrHC/nUhjxxWpxnNuF5l81WaQltp6qO2TVOS9hgByC7eg4FUNRvikixRnofmP9Ky/NYg5JNaxgt2RKfRFvUb17xQMBVAyAK9M0d7u60CykhjEieWCvGSPb8K8jknGNq/McYr0r4U6+XSTRZyCVzLCD6Z5H9fxp1IJodKo4SujaFpeTOGkjkbb0G3AFcD4jdrfxTOjH5hGhP19vzFe5XDiKPOxfYAdTXzt4g1SW68R3t0QHR5m49QOBz9MVFOFncurUclY6PT/ERjmjS6i3xY5KHDf/AF6211WyuJP3E3U8K4wa87bUFuEASN0deRwOKSW4MjoSegzj3rRwTMVJn//Z",
+        "contributions": 1942
+      }
+    ],
+    "contributorCount": 2,
+    "commitWeeks": [],
+    "lastCommit": {
+      "message": "chore(readme-studio): update the README [skip ci]",
+      "sha": "339e2d6",
+      "date": "2026-12-25T08:59:10Z",
+      "author": "github-actions[bot]"
+    },
+    "releases": [
+      {
+        "repo": "termwire",
+        "tag": "v0.16.1",
+        "name": "v0.16.1",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.16.1",
+        "publishedAt": "2026-12-21T10:17:23Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.16.0",
+        "name": "v0.16.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.16.0",
+        "publishedAt": "2026-12-15T22:39:01Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.15.0",
+        "name": "v0.15.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.15.0",
+        "publishedAt": "2026-12-13T01:11:02Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.14.0",
+        "name": "v0.14.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.14.0",
+        "publishedAt": "2026-12-12T21:36:44Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.13.0",
+        "name": "v0.13.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.13.0",
+        "publishedAt": "2026-12-12T18:12:50Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.12.0",
+        "name": "v0.12.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.12.0",
+        "publishedAt": "2026-12-12T09:32:52Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.11.0",
+        "name": "v0.11.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.11.0",
+        "publishedAt": "2026-12-10T22:31:20Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.10.0",
+        "name": "v0.10.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.10.0",
+        "publishedAt": "2026-12-10T12:53:55Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.9.0",
+        "name": "v0.9.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.9.0",
+        "publishedAt": "2026-12-10T11:53:15Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.8.0",
+        "name": "v0.8.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.8.0",
+        "publishedAt": "2026-12-08T20:50:32Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.7.0",
+        "name": "v0.7.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.7.0",
+        "publishedAt": "2026-12-06T20:34:04Z"
+      },
+      {
+        "repo": "termwire",
+        "tag": "v0.6.0",
+        "name": "v0.6.0",
+        "url": "https://github.com/DavidNiessen/termwire/releases/tag/v0.6.0",
+        "publishedAt": "2026-12-05T21:39:59Z"
+      }
+    ],
+    "releaseNotes": {
+      "v0.16.1": "0.16.1 (2026-12-21) · Bug Fixes · agent: keep pipe and socket listeners accepting after errors (4fe092b)",
+      "v0.16.0": "0.16.0 (2026-12-15) · Features · ports: read the ports this device listens on (d9f17de), closes #182",
+      "v0.15.0": "0.15.0 (2026-12-13) · Features · agents: keep agent access settings in each vault (3edf9ce)",
+      "v0.14.0": "0.14.0 (2026-12-12) · Features · proc-tree: find and kill a process with everything it started (4bb9efe)",
+      "v0.13.0": "0.13.0 (2026-12-12) · Features · guide: a quick terminal chapter that sets it up right in the guide (29be2d5)",
+      "v0.12.0": "0.12.0 (2026-12-12) · Features · agents: drive terminals from tw and MCP with one control API (fc2b118)",
+      "v0.11.0": "0.11.0 (2026-12-10) · Features · container-engine: browse and change a container's files without SFTP (4468396)",
+      "v0.10.0": "0.10.0 (2026-12-10) · Features · explorer: resize the explorer from the keyboard too (14f6c8b)",
+      "v0.9.0": "0.9.0 (2026-12-10) · Features · editor: compact menus in the tool areas and group the git menu (91569d3)",
+      "v0.8.0": "0.8.0 (2026-12-08) · Features · editor: find usages and rename symbols across files like IntelliJ (65d464d)",
+      "v0.7.0": "0.7.0 (2026-12-06) · Features · keep background output out of the line where Windows' console paints the screen (5525399)",
+      "v0.6.0": "0.6.0 (2026-12-05) · Features · logs: delete all logs at once (18b7f04)"
+    },
+    "starHistory": [
+      {
+        "date": "2026-12-26",
+        "stars": 0
+      }
+    ],
+    "ci": {
+      "name": "Fuzz",
+      "status": "running",
+      "url": "https://github.com/DavidNiessen/termwire/actions/runs/51922491867"
+    },
+    "milestones": [],
+    "downloads": []
+  }
+}
