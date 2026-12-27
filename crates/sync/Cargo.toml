@@ -17,7 +17,7 @@ fuzzing = []
 vault = { path = "../vault" }
 cloud-inventory = { path = "../cloud-inventory" }
 async-trait = "0.1"
-base64 = "0.22"
+base64 = "0.23"
 # Downloads a few segments at once.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # Pairing channel: per-direction AEAD frames after the SPAKE2 handshake.
