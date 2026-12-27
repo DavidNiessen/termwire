@@ -21,7 +21,7 @@ base64 = "0.22"
 # Downloads a few segments at once.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # Pairing channel: per-direction AEAD frames after the SPAKE2 handshake.
-chacha20poly1305 = "0.10"
+chacha20poly1305 = "0.11"
 gix = { version = "0.91", default-features = false, features = ["sha1"] }
 # Indexing received packs (the same version gix uses; `streaming-input` adds the writer).
 gix-pack = { version = "0.78", default-features = false, features = ["sha1", "streaming-input"] }
